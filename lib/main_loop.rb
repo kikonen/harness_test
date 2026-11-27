@@ -1,5 +1,11 @@
 # frozen_string_literal: true
 
+require "io/console"
+require_relative "input_path"
+require_relative "task"
+require_relative "queued_event"
+require_relative "ui/spinner"
+
 # MainLoop: the run's ONE main loop on the MAIN thread (issue #286 increment 3).
 # It replaces CLI#run's idle loop and the per-turn drain loop: the idle prompt
 # read and a turn's event drain are two modes of the SAME loop. It owns stdin,
@@ -8,27 +14,10 @@
 # A prompt submits a WORK item to that worker and drains its events; a submit
 # while a turn is live is a note or a mid-turn command. There is no second reader of
 # the queue and no second main. Design: doc/unified_loop_design.md, doc/task_design.md.
-
-require "io/console"
-require_relative "input_path"
-require_relative "task"
-require_relative "queued_event"
-require_relative "ui/spinner"
-
 class MainLoop
-  # What the mid-turn read shows. See #poll_for_note.
   NOTE_PROMPT = "> "
-
-  # The prompt the idle read shows (the input path's own default is the note
-  # prompt; the two are the SAME read, only the label differs).
   IDLE_PROMPT = "  "
 
-  # The run-level collaborators: the registry (the ONE queue), the single console
-  # sink, the command dispatcher, and the shared input path. The loop holds NO
-  # worker: a worker belongs to its JOB (job.worker), and the loop shows the
-  # FOREGROUND job, so the worker it acts on is always shown_job.worker. The
-  # modeline is a callable (the idle prompt's own renderer) so the loop does not
-  # know what an idle line looks like.
   def initialize(registry:, ui:, commands:, input_path:,
                  modeline: nil, logger: nil)
     @registry    = registry
@@ -43,17 +32,10 @@ class MainLoop
 
   attr_reader :registry, :ui, :commands, :input_path, :modeline, :logger
 
-  # The job whose events this loop renders: the registry's foreground job. A
-  # /jobs switch changes only that - the shown job's parked worker follows it,
-  # and no worker is ever stopped by a switch.
   def shown_job
     registry.foreground_job
   end
 
-  # The worker the loop acts on: the shown JOB's own parked worker. It is
-  # built on first use so a registry whose foreground job has no worker yet
-  # (a restored job, a /jobs switch to one) gets one lazily, and an interrupt
-  # revives the SAME Task rather than replacing it.
   def worker
     job = shown_job
     return nil if job.nil?
@@ -66,29 +48,15 @@ class MainLoop
     event[:job] == shown_job.id
   end
 
-  # A command's ask to the live turn, mid-drain: a block-kind QueuedEvent
-  # (:compact / :retry) posted onto the shown job's worker EventQueue. The
-  # live turn services it as a mini-turn at its next request boundary; a
-  # parked worker runs it when it is admitted. Nothing waits for an answer -
-  # fire-and-forget. A command calls this while the loop is draining; an idle
-  # command starts its own turn with #begin_turn (through Command#submit_turn)
-  # instead.
   def request_event(kind:, block:)
     worker.event_queue.post(QueuedEvent.build(kind:, job_id: shown_job.id, block:))
     self
   end
 
-  # Stop every job's parked worker for the run's shutdown. A foreground switch
-  # NEVER stops a worker - each job keeps its own - so the only sweep is the
-  # run ending (and an interrupt's revival of the shown job's worker, which
-  # revives rather than replaces).
   def stop_all_workers
     registry.jobs.each { |job| job.worker&.stop }
   end
 
-  # The next event this loop shows: pull from the ONE queue, record what belongs
-  # to another job, and keep pulling until an event for the shown job arrives or
-  # the queue goes quiet. The filter lives HERE: the loop is the queue's reader.
   def next_shown_event(timeout = Task::DEFAULT_POLL_TIMEOUT)
     loop do
       event = registry.poll(timeout)
@@ -100,24 +68,6 @@ class MainLoop
     end
   end
 
-  # The run loop (main thread). Traps SIGINT for the whole run so an interrupt
-  # targets the loop. Ctrl+C during a LIVE turn is a TURN abort, not a run exit
-  # (the master shape: the drain loop stopped the worker and the idle loop
-  # survived): the shown job's worker is stopped and the run re-prompts - the
-  # next #worker call REVIVES that same Task on the job. Ctrl+C AT the idle
-  # read (no live turn) exits the run and re-raises for the CLI's cleanup.
-  # Returns when the user quits (Ctrl-D at the idle prompt) or a command ends
-  # the run.
-  #
-  # +trap_int+ installs the SIGINT handler for the run; false skips it so a
-  # caller (a spec) drives the loop without hijacking the process's Ctrl+C -
-  # the Interrupt is then raised by whatever the caller injects.
-  #
-  # ONE loop, two states (issue #286 increment 4c): a submit that starts a turn
-  # posts a :prompt event and the SAME loop drains the queue until that turn's
-  # :done. There is no nested per-turn loop and no modal turn mode - the drain
-  # is a state of the run loop, so anything the loop can do between ticks (the
-  # mid-turn note read, a request event) belongs to the loop, not to a helper.
   def run(trap_int: true)
     old_trap  = trap_int ? trap("INT") { raise Interrupt } : nil
     raw_stdin = hold_raw_stdin
@@ -172,9 +122,6 @@ class MainLoop
     end
   end
 
-  # The idle mode: render the modeline, then the blocking read. Returns the
-  # submitted text, or nil when the user quits (Ctrl-D on an empty buffer). The
-  # worker is parked here, so nothing is drained - the read owns stdin.
   def read_prompt
     loop do
       modeline&.call
@@ -203,17 +150,6 @@ class MainLoop
   # it. There is no re-entrant turn mode and nothing blocks the main thread, so
   # a submit while a turn is live can only be a note or a request event.
 
-  # Post one QueuedEvent on the shown job's worker EventQueue and return the
-  # job the drain follows. The job is marked running HERE, synchronously:
-  # live-ness is the JOB's status and the drain tests it, so a submit whose
-  # worker has not yet reached service_turn must not read as a finished turn.
-  # A block-kind event given a block runs it as the round itself (the idle
-  # /compact and /retry route); a bare prompt carries only its payload text.
-  # The CALLER (the run loop, via CommandHandler#handle) drains it - this
-  # never waits, so the main thread is never blocked on a turn.
-  # A block-kind event given a block runs it as the round itself (the idle
-  # /compact and /retry route); a :prompt event given a block overrides its
-  # turn block (a spec driving the live-turn shape without a harness).
   def begin_turn(event, &block)
     if block
       event = QueuedEvent.build(
@@ -222,27 +158,23 @@ class MainLoop
         payload: event.payload,
         block:)
     end
-    shown_job&.mark_running
     worker.event_queue.post(event)
     shown_job
   end
 
-  # Drain finished when the job the drain follows is no longer RUNNING: its
-  # :done was recorded (Job#finish flips the status). A dead worker alone does
-  # NOT end the drain - the queue is the drain's clock (a tick blocks on the
-  # poll), and a turn that is still working must not be abandoned because its
-  # thread is momentarily parked.
   def drain_finished?(job)
     return true if job.nil?
+
+    worker = job.worker
+    return true if worker.nil? || !worker.alive?
+
+    queue = worker.event_queue
+    return false unless queue.inbox_empty?
+    return false if queue.pending_kinds.any? { |kind| kind != :note }
 
     !job.running?
   end
 
-  # One drain tick: peek the input path for a note, then render the events that
-  # have arrived. An empty queue is a spinner frame, not a missed tick.
-  # +error+ is the drain's ERROR SLOT (a 1-element array; #run's own local is
-  # its slot): a tick's :error_ctrl branch fills it so the caller's finished
-  # drain can read it back.
   def drain_tick(_job, error = [])
     catch(:turn_aborted) do
       poll_for_note
@@ -272,25 +204,17 @@ class MainLoop
     end
   end
 
-  # Ctrl+C during a live turn: stop the shown job's worker (StopSignal unwinds
-  # the live turn, :shutdown ends the parked loop; the next #worker call
-  # REVIVES the same Task on the job) and tell the user the turn was
-  # interrupted.
   def abort_turn(job)
-    job&.worker&.stop
+    job&.worker&.abort
     ui.puts "[interrupted]"
     logger&.info("Turn interrupted (job #{job&.id})") if logger
   end
 
-  # A finished drain: nothing may remain in the queue, then the command side
-  # reports the turn's error (nil when there was none).
   def report_and_reset_turn(job, error)
     drain_remaining
     commands.report_turn_error(job, error)
   end
 
-  # Hold a POSIX real-tty stdin in raw mode for the run so a lone keypress opens
-  # the note editor; gated off on Windows, where raw mode breaks Ctrl+C.
   def hold_raw_stdin
     stdin = ui.stdin
     return nil unless self.class.raw_hold_host_supported? &&
@@ -311,8 +235,6 @@ class MainLoop
     RbConfig::CONFIG.fetch("host_os", "").match?(/mswin|mingw|cygwin/)
   end
 
-  # Create the single spinner when none is running. The spinner storage is the
-  # loop's (issue #286 increment 3): the loop is the only code that animates it.
   def ensure_spinner_running
     return if visible_spinner
 
@@ -359,9 +281,6 @@ class MainLoop
     "[job #{job.id} #{job.kind}]"
   end
 
-  # The posture tags: one bracket per NON-default posture. Re-read every frame so
-  # a mid-turn toggle shows at once. Shared with the idle modeline so a posture
-  # cannot read differently in the two.
   def self.mode_badge(harness)
     tags = []
     tags << "[#{harness&.settings&.command_mode_label}]" if harness&.settings&.command_mode_label
@@ -378,9 +297,6 @@ class MainLoop
     visible_spinner&.render!
   end
 
-  # The mid-turn read: peek the shared input path; a keypress opens the editor.
-  # Safe to call every tick: the read only PEEKS, and while the editor is open
-  # this thread owns stdin. Cancel keeps the turn running; :eof aborts it.
   def poll_for_note
     return unless worker&.harness
 
@@ -405,13 +321,11 @@ class MainLoop
       worker.note_draft = result.text
     when :eof
       # Like Ctrl+C: the worker must not keep working in the background.
-      worker.stop
+      worker.abort
       throw(:turn_aborted)
     end
   end
 
-  # Commit one input event: route it to the job's inbox (the override rule
-  # applies), then ack and record it. Main thread only.
   def commit_input(event)
     registry.route_input(shown_job.id, event)
     commit_note(event[:content])
@@ -453,9 +367,6 @@ class MainLoop
     end
   end
 
-  # Store one output event into the shown job's buffer and render it. The buffer
-  # keeps the ROLE CONTENT as the emitter stated it; the console line is the
-  # renderer's decision.
   def store_and_render(msg)
     type   = msg[:type]
     buffer = shown_job.buffer
@@ -481,8 +392,6 @@ class MainLoop
     end
   end
 
-  # After :done, drain any remaining events so one pushed in the same window is
-  # not lost.
   def drain_remaining
     loop do
       msg = next_shown_event(0)

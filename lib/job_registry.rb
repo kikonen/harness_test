@@ -10,19 +10,15 @@ require_relative "task"
 class JobRegistry
   # Same timeout as the drain loop, so a poll costs the same everywhere.
   DEFAULT_POLL_TIMEOUT = 0.1
+
   attr_reader :max_memory, :max_saved, :tasks_kept, :jobs, :next_id
   attr_reader :settings
 
-  # A nil limit means the caller resolved the config value already, so the
-  # buffer's built-in default has to be passed in here.
   def initialize(
     max_memory: OutputBuffer::DEFAULT_MAX_MEMORY,
     max_saved: OutputBuffer::DEFAULT_MAX_SAVED,
     tasks_kept: nil,
     settings: nil,
-    # A resumed run must continue numbering where its saved system left off, or
-    # its next job reuses an id already on disk. 0 = a fresh run; the CLI seeds
-    # it from the saved system.json's next_id.
     next_id: 0
   )
     @max_memory = max_memory
@@ -32,15 +28,9 @@ class JobRegistry
     @jobs       = []
     @next_id    = next_id
     @foreground = nil
-    # The run's SystemSettings: the postures a save records are SYSTEM state,
-    # and the registry is the system-side object a record may read them from.
     @settings = settings
   end
 
-  # Ids go in add order so the main turn, added first, is job #0 - no special
-  # case for it. A resumed run REBUILDS a saved job with its saved id (so its
-  # live id matches the job dir its files live under); next_id is then advanced
-  # past every used id so a new job never reuses one.
   def add_job(
     kind:,
     dependencies: [],
@@ -68,28 +58,21 @@ class JobRegistry
     @jobs.find { |j| j.id == id }
   end
 
-  # Cross-job order is defined only because every job pushes onto this ONE
-  # queue; the event's job field names the buffer it belongs to.
   def <<(event)
     @queue << event
     event
   end
 
-  # The registry is the queue's only reader, which is what makes routing
-  # conflict-free: job threads never read it.
   def poll(timeout = DEFAULT_POLL_TIMEOUT)
     @queue.pop(false, timeout:)
   rescue ThreadError
     nil
   end
 
-  # True when no event is waiting on the ONE queue (the spinner check).
   def queue_empty?
     @queue.empty?
   end
 
-  # Give a job its parked worker (issue #286). The worker has NO block: it waits
-  # for a WORK item, so a job is ready for a turn without one being started.
   def worker_for(job, ui:, input_path: nil)
     task = Task.new(registry: self, job:, input_path:)
     task.prepare(harness: job.harness, ui:)
@@ -102,8 +85,6 @@ class JobRegistry
     { type: :note, content: text.to_s }
   end
 
-  # Input is routed to a job's inbox through #deliver, so the override rule (a
-  # note replaces a pending note only) is applied on the way in.
   def route_input(job_id, event)
     target = job(job_id)
     return event if target.nil?
@@ -114,8 +95,6 @@ class JobRegistry
 
   # -- Dialogs ----------------------------------------------------------------
 
-  # A job outside the foreground cannot be shown a dialog, so it is denied with
-  # an answer value. Grant dialogs are excepted: denying one would stop the job.
   def denied?(job, dialog = nil)
     return false if job.nil? || foreground?(job.id)
     return false if dialog&.grant?
@@ -123,9 +102,6 @@ class JobRegistry
     true
   end
 
-  # mode decides head vs tail, so an event that carries no mode is a committed
-  # entry: the head must never be the only copy of an answer. Control types are
-  # handled as control flow by the drain loop, never stored.
   def record(event)
     return nil if event.nil?
 
@@ -168,9 +144,6 @@ class JobRegistry
     @foreground == id
   end
 
-  # Which saved job ids this registry can rebuild a live Job from - the ones it
-  # already has. A saved id naming nothing is a dropped job, and an edge naming
-  # it stays dangling. Reads only, writes nothing.
   def resumable_job_ids(saved_entries)
     Array(saved_entries).filter_map do |entry|
       id = entry.is_a?(Hash) ? (entry[:id] || entry["id"]) : entry
@@ -186,9 +159,6 @@ class JobRegistry
     foreground_job&.buffer
   end
 
-  # Does ANY retained job own session state worth saving? A background/sub-agent
-  # job that did real work must count even when the foreground chain is empty. A
-  # job the run never drove (harness nil) owns no conversation, so it is not counted.
   def any_job_has_session_state?
     @jobs.any? { |job| job.harness && !job.harness.session.empty? }
   end
@@ -199,40 +169,26 @@ class JobRegistry
   # per-LLM turn engine - is its owner. Main-thread only. max_saved 0 is the
   # disable: records nothing.
 
-  # The user's own submitted line, recorded as a first-class ROLE (type :user)
-  # so the resume redraw labels it 'user:'. `job:` names whose buffer carries
-  # the line (the foreground when not named), so a prompt handed to a switched-to
-  # job lands in the buffer a resume redraws FOR that job.
   def record_user_prompt(text, job: nil)
     record_report(type: :user, origin: :user, content: text.to_s, job:)
   end
 
-  # Record a main-thread slash-command report so a resumed run redraws it. A
-  # structured :list payload is stored AS the structure, not a pre-rendered line.
   def record_report_output(type:, origin:, content:, job: nil)
     record_report(type:, origin:, content:, job:)
   end
 
-  # The saved form of the tail (Entry#to_h hashes) for the session JSON.
   def replay_tail_for_save
     return [] if @max_saved.zero?
 
     Array(foreground_buffer&.replay_tail(@max_saved)).map(&:to_h)
   end
 
-  # The saved tail of ANY retained job's buffer, not only the foreground one.
-  # The registry is the only writer of every job's buffer, so reading a job's
-  # tail is main-safe for every job. A job the registry does not retain has no tail.
   def replay_tail_for_job(job_id)
     return [] if @max_saved.zero?
 
     Array(job(job_id)&.buffer&.replay_tail(@max_saved)).map(&:to_h)
   end
 
-  # Seed ONE job's OWN record from its saved tail: the foreground one at resume,
-  # the switched-to one on /jobs switch. It lands in that job's buffer only while
-  # it holds nothing recorded, so the resume seed and a later switch cannot double
-  # the record. restore() normalizes the JSON's string type/origin back to symbols.
   def restore_replay_tail(entries, job: nil)
     return if @max_saved.zero?
 
@@ -251,9 +207,6 @@ class JobRegistry
     target.deliver(value)
   end
 
-  # Ask a retained job's own agent to persist its conversation at its next safe
-  # point. The registry only reaches the job; the save happens on that job's own
-  # thread. A job with no agent (no LLM round) saves nothing.
   def request_save(job_id)
     target = job(job_id)
     return nil if target.nil?
@@ -263,9 +216,6 @@ class JobRegistry
 
   # -- Retention (tasks_kept) -------------------------------------------------
 
-  # A dropped job can no longer be answered or read, so a running job and the
-  # foreground job are never drop candidates; a finished foreground job still
-  # occupies one of the retained slots.
   def retain(job)
     return job if @tasks_kept.nil?
 
@@ -290,8 +240,6 @@ class JobRegistry
 
   private
 
-  # Write one entry into the named job's buffer and enforce the saved window -
-  # the same pair every tail put through #record does.
   def record_report(type:, origin:, content:, job: nil)
     return if @max_saved.zero?
 
