@@ -231,6 +231,98 @@ RSpec.describe Task do
     end
   end
 
+  # issue #286 step 4: a mid-run Ctrl+C aborts the TURN, not the worker. The
+  # live turn unwinds (StopSignal), the worker loop survives and parks.
+  describe 'abort' do
+    # A worker is not in its round the instant #start returns, and aborting one
+    # that has not reached it is a different case (see the parked-worker
+    # example). Wait for the round to be live before unwinding it.
+    def wait_for_turn(task)
+      200.times do
+        break if task.job.running?
+        sleep 0.01
+      end
+    end
+
+    it 'posts :stop, not :shutdown, on its own queue' do
+      task = new_task { }
+      task.start
+      task.abort(0.1)
+
+      # The :stop went on the worker's OWN queue (a :shutdown would have ended
+      # the loop): the worker PARKED (its loop ended, its thread alive on the
+      # queue) rather than being killed.
+      expect(task.parked?).to be true
+      expect(task.event_queue.pending_kinds).not_to include(:shutdown)
+    end
+
+    it 'unwinds the live turn and pushes :error_ctrl + :done' do
+      task = new_task do
+        sleep 5
+      end
+      task.start
+      wait_for_turn(task)
+      task.abort(2)
+
+      types = drain_outbox(task).map { |m| m[:type] }
+      expect(types).to eq(%i[error_ctrl done])
+    end
+
+    # A worker that has already parked has no live turn to unwind: a second
+    # abort is a no-op, not a kill - the parked thread survives it.
+    it 'is safe on a parked worker (nothing to unwind)' do
+      task = new_task { }
+      task.start
+      task.abort(0.1)
+      task.abort(0.1)
+
+      expect(task.parked?).to be true
+    end
+
+    # The abort PARKS the worker: its loop ended but the Task and its thread
+    # live on, and the same Task runs the next turn when the loop revives it
+    # (MainLoop#worker calls #start on the parked worker).
+    it 'parks the worker so the same Task runs the next turn' do
+      registry = JobRegistry.new
+      main = registry.add_job(kind: :main)
+      task = described_class.new(registry:, job: main) do
+        sleep 5
+      end
+      task.prepare(ui: UI::Console.new(stdout: StringIO.new, stdin: nil))
+      task.start
+      wait_for_turn(task)
+      task.abort(2)
+      expect(task.parked?).to be true
+      expect(task.alive?).to be false
+      expect(task.thread).not_to be_nil # parked, not dead
+      expect(main.worker).to equal(task)
+
+      task.start # the loop's revive: the SAME Task, not a replacement
+      task.submit_prompt('next turn')
+      types = []
+      100.times do
+        m = task.poll(0.1)
+        break if m.nil? && !types.empty?
+        types << m[:type] if m
+        break if types.include?(:done)
+      end
+      expect(types).to eq([:done])
+    end
+
+    # An aborted turn answers what it owes, exactly like #stop does.
+    it 'answers a request the aborted turn still owes' do
+      registry = JobRegistry.new
+      main = registry.add_job(kind: :main)
+      background = registry.add_job(kind: :command, requested_by: main)
+      task = described_class.new(registry:, job: main) { }
+      background.mark_awaiting
+
+      task.abort(0.1)
+
+      expect(background.inbox.pop(true)).to eq(Job::INTERRUPTED_ANSWER)
+    end
+  end
+
   describe 'Task.puts (single event queue)' do
     it 'pushes :text events onto the active task outbox' do
       task = new_task { }

@@ -538,7 +538,7 @@ RSpec.describe MainLoop do
 
   # The loop is the queue's reader for EVERY job: it records all of them and
   # renders only the job it shows. doc/task_model_design.md.
-  xdescribe 'the loop polls all jobs and shows one (issue #286)' do
+  describe 'the loop polls all jobs and shows one (issue #286)' do
     def two_jobs
       registry = JobRegistry.new
       main = registry.add_job(kind: :main)
@@ -661,7 +661,7 @@ RSpec.describe MainLoop do
   # EventQueue and the loop's drain ticks (#drain_tick / #drain_finished?)
   # render the queue until the shown job's :done. #drain_to mirrors what one
   # run of #run does.
-  xdescribe 'MainLoop drain state (issue #286 steps 3-4)' do
+  describe 'MainLoop drain state (issue #286 steps 3-4)' do
     def turn_loop(harness: nil)
       registry = JobRegistry.new
       registry.add_job(kind: :main, harness:)
@@ -814,7 +814,7 @@ RSpec.describe MainLoop do
   # inject the Interrupt where a SIGINT would land: the worker thread, or the
   # main thread. commands.handle mirrors CommandHandler#handle: a bare submit
   # submits the turn and returns the job the loop drains.
-  xdescribe 'MainLoop#run interrupt semantics (turn abort vs run exit, #286 4c)' do
+  describe 'MainLoop#run interrupt semantics (turn abort vs run exit, #286 4c)' do
     def interrupt_loop(mode)
       registry = JobRegistry.new
       registry.add_job(kind: :main)
