@@ -39,27 +39,16 @@ Keep this in mind:
   && condb && condc` is unreadable - no cop checks it, review judgement.
 - Preserve existing formatting and style when editing - do not reformat
   untouched code.
-- Comments: hard budget, enforced by a delete test. A comment may say ONLY
-  what the code cannot say: an invariant, a gotcha, an ordering constraint,
-  a labeled HACK. Never explain the programming language (`== true` is a
-  boolean check; `!!` is a truthiness cast - the reader knows both) and never
-  restate the line below the comment. Budget: at most ONE *why* sentence per
-  method (2-3 lines max); short obvious control flow (label lookups, getters,
-  setters, formatting, one-liners) gets NO comment at all. Delete test: if
-  deleting a comment loses no information the code does not already carry,
-  delete it - a comment that merely restates code is fluff, and one that
-  states a wrong mechanism (e.g. calling `val == true` "coercion") is worse
-  than none. Issue numbers, bug numbers and design history do NOT belong in
-  method bodies - they belong in CHANGELOG and the issue (commit messages stay brief).
-  When the user flags a comment as useless, the ASSISTANT strips it (never
-  the user) and audits the same file for the same pattern in the same pass.
+- write code, not comments. Add one only to explain a non-obvious "why", max one line.
+- Don't touch existing comments unless the code they describe changed.
+- A change that only edits comments is not progress. Fix the logic.
+- No issue/ticket numbers in comments.
 - Design documentation lives in `doc/<topic>.md`, not in a source-file header.
   A long file-level header (prose explaining a subsystem's architecture,
   protocol or ownership rules) moves to `doc/`; the source keeps at most a
   3-line header naming the invariant and pointing at the doc. Docs hold the
-  rationale a reader needs BEFORE reading the code; comments stay for what a
-  specific line cannot say. One topic per file, and a version-sensitive doc
-  names the version it was verified against.
+  rationale a reader needs BEFORE reading the code; One topic per file,
+  and a version-sensitive doc names the version it was verified against.
 - Prefer small, focused methods; keep classes cohesive.
 - Lines should be at maximum 90 characters long.
 - Ruby and other text files must retain trailing newline in the end
