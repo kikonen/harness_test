@@ -43,13 +43,3 @@ RSpec.configure do |config|
   end
 end
 
-# SPEC_TRACE=1 prints one line per example BEFORE it runs, so a spec that
-# hangs can be identified from the log instead of guessed at.
-if ENV['SPEC_TRACE'] == '1'
-  RSpec.configure do |config|
-    config.before(:each) do |example|
-      $stderr.puts("[trace] #{example.location}")
-      $stderr.flush
-    end
-  end
-end

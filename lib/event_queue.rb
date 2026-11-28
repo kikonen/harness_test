@@ -82,19 +82,6 @@ class EventQueue
     @staged.slice!(0..index)
   end
 
-  # Discard events still ARRIVED (in the inbox, not yet admitted) up to and
-  # including the first one of +kind+. Main-thread use only: a revival sweeps
-  # the dead worker's :stop out of the inbox before the new loop starts, and
-  # nothing else may post concurrently with it.
-  def discard_queued(kind)
-    loop do
-      event = @inbox.pop(true)
-      break if event.kind == kind
-    rescue ThreadError
-      break
-    end
-  end
-
   # Kinds currently staged (duplicates kept, arrival order): the main thread's
   # posting-rule snapshot. A fresh array, so the caller cannot touch the queue.
   def pending_kinds

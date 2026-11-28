@@ -75,10 +75,20 @@ class Job
     @status == :finished
   end
 
+  # A worker round started on this job. A job a worker drives is NEVER
+  # :finished: its turn's :done only ends the TURN, and the job stays open for
+  # the next submit (an aborted turn included). Only an explicit #finish - a
+  # job with no live worker, or one closed on purpose - ends the JOB and lets
+  # the registry drop it.
   def mark_running
     @status = :running
+    reopen
   end
 
+  # Re-open a job whose worker round ENDED, so the same worker can take the
+  # next turn. Only a finished job re-opens, and only while a live worker still
+  # owns it: that is what keeps Job#finish's retain rule meaningful for a job
+  # nobody is driving anymore.
   def reopen
     @status = :running if @status == :finished && @worker&.alive?
     @status

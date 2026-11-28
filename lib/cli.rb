@@ -208,9 +208,9 @@ class CLI
     begin
       # ONE loop for the whole run (issue #286 increment 3): the idle prompt read
       # and a turn's event drain are two modes of the same MainLoop. The foreground
-      # job gets its parked worker lazily (the loop acts on shown_job.worker);
-      # the loop submits a prompt as a WORK item and drains its events, so there
-      # is no per-turn nested drain loop.
+      # job gets its worker lazily (the loop acts on shown_job.worker) and that
+      # worker then runs for the job's whole life; the loop submits a prompt as an
+      # event and drains its events, so there is no per-turn nested drain loop.
       input_path = InputPath.new(ui: @ui, prompt: MainLoop::IDLE_PROMPT)
       input_path.target   = -> { @registry.foreground_job }
       input_path.registry = -> { @registry }
