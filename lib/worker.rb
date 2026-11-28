@@ -34,8 +34,8 @@ class Worker
 
   attr_accessor :harness
 
-  # A worker built for a job reads the registry's ONE outbox queue; its own
-  # EventQueue is the worker's inbox (see #start).
+  # A worker built for a job pushes onto the registry's ONE inbox and reads its
+  # poll there; its own EventQueue is the worker's own inbox (see #start).
   def initialize(registry:, job:)
     # A worker has NO turn block of its own: every round arrives as a QueuedEvent
     # and #dispatch builds that round's block (see #start).

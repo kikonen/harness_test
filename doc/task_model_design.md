@@ -118,12 +118,14 @@ A's inbox** when B completes. This is the same primitive for a sub-agent return,
 command handle, and a timer fire - a dependency edge is a precondition, not a
 message-passing feature. A job's inbox is its own; nothing is shared.
 
-## Event channel: fan-in to the ONE registry queue (owner, 2026-11-14)
+## Event channel: fan-in to the ONE registry inbox (owner, 2026-11-14)
 
-Jobs have an inbox (registry -> job) but no outbox of their own. Every job pushes its
-events onto the registry's ONE queue, and each event carries the job id. The registry is
-the only reader of that queue and the only place that turns an event into a record entry
-in the job's buffer.
+Jobs have an inbox (registry -> job) but no sender-side queue of their own - there is
+no staged "outbox" to keep coherent with a second store, a job pushes straight in.
+Every job pushes its events onto the registry's ONE inbox, and each event carries the
+job id. The registry is the only reader of that inbox and the only place that turns an
+event into a record entry in the job's buffer. ("Outbox" in `doc/worker_design.md` is
+the WORKER's word for this queue - the worker does not own it.)
 
 Why fan-in rather than one queue per job: the single-queue rule in `doc/worker_design.md`
 is what guarantees total ordering. One queue means the order of events across jobs is the

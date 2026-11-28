@@ -4,8 +4,9 @@ require_relative "output_buffer"
 require_relative "job"
 require_relative "worker"
 
-# The flat job list, the ONE fan-in queue that orders events across jobs, and
-# the executor: a turn is AWAITED here rather than run in place by a caller.
+# The flat job list, the ONE fan-in INBOX every job and worker pushes its events
+# into (the ordering across jobs is that inbox's FIFO order), and the executor:
+# a turn is AWAITED here rather than run in place by a caller.
 # Design: doc/task_model_design.md.
 class JobRegistry
   # Same timeout as the drain loop, so a poll costs the same everywhere.
@@ -24,7 +25,7 @@ class JobRegistry
     @max_memory = max_memory
     @max_saved  = max_saved
     @tasks_kept = tasks_kept
-    @queue      = Thread::Queue.new
+    @inbox      = Thread::Queue.new
     @jobs       = []
     @next_id    = next_id
     @foreground = nil
@@ -59,18 +60,18 @@ class JobRegistry
   end
 
   def <<(event)
-    @queue << event
+    @inbox << event
     event
   end
 
   def poll(timeout = DEFAULT_POLL_TIMEOUT)
-    @queue.pop(false, timeout:)
+    @inbox.pop(false, timeout:)
   rescue ThreadError
     nil
   end
 
-  def queue_empty?
-    @queue.empty?
+  def inbox_empty?
+    @inbox.empty?
   end
 
   def worker_for(job)

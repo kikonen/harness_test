@@ -19,7 +19,9 @@ guarantees total ordering.
 
 ## Single event queue
 
-The outbox (`Thread::Queue`) is the ONLY worker-to-main channel. Both output
+The outbox (`Thread::Queue`) is the ONLY worker-to-main channel - it is the WORKER's
+name for the registry's ONE inbox (`JobRegistry#inbox`), which the worker does not own.
+Both output
 events (`:text`, `:spinner_detail`, ...) AND control events (`:done`,
 `:error_ctrl`, `:__request__`) travel on it. The drain loop pops one message at
 a time and dispatches by type. Total ordering of all visible output follows
