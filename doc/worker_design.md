@@ -117,13 +117,18 @@ See `doc/output_buffer_design.md`.
 
 ## Spinner ownership - the runner decides, trivially
 
-The drain loop shows the spinner while the outbox is EMPTY (the worker is
-silently working - i.e. while waiting for a slow operation such as an LLM
-request). A `:spinner_detail` event re-points what the current wait looks like
-(message + optional suffix) and keeps the spinner alive after that batch. Any
-OTHER data clears the spinner line BEFORE it is rendered (output lines must
-never land under a stale spin frame). It comes back on the next tick only if
-the outbox is empty again.
+The drain loop shows the spinner while the SHOWN JOB is working: a job whose
+worker is in a round is working, and its spinner must be visible whether or not
+an event queue happens to be empty at that instant. Gating the frame on an
+empty queue was the bug (issue #286): a submitted `/compact` or `/retry` spends
+its wait with its own round still queued, and a BACKGROUND job's events fill the
+registry inbox constantly, so gating there made the shown job's spinner flash on
+and off while that job idled. A `:spinner_detail` event re-points what the
+current wait looks like (message + optional suffix) and keeps the spinner alive
+after that batch - it is the wait's live view, so it never clears the line it is
+re-pointing. Data that is about to be PRINTED clears the line first (output
+lines must never land under a stale spin frame), and the frame returns on the
+next tick while the job is still working.
 
 A re-point describes ONE wait. The runner remembers it only so a spinner
 rebuilt inside that same wait keeps its message instead of falling back to the
@@ -163,15 +168,14 @@ A ROUND announces itself the same way: `Worker#run_round` emits one
 the loop's default). A round that will NOT run announces nothing: `/retry` with
 nothing to replay reports it as the command's own note and submits no round, so
 no spinner is started for work that never happens. Without it a round whose work emits no re-point of its own
-(an idle `/retry`) runs with NO spinner at all: the loop's bare default only
-ever shows on a tick whose inbox is already empty, and a submitted round's
-first tick always has its own round still in the queue. The block's own
+(an idle `/retry`) would run with NO spinner at all: the announce is the only
+event such a round ever emits, and the wait after it is silent. The block's own
 re-point (a `/compact` names the message count and the live context suffix)
 lands after it and overwrites it, as every wait's re-point does.
 
 The spinner's own segments (elapsed turn time, posture badge) come from
 the runner too, always as callables: the drain loop rebuilds the spinner
-whenever the outbox empties again, so anything the spinner computed itself
+whenever a wait goes quiet again, so anything the spinner computed itself
 would restart on every rebuild. Only the runner knows how long the turn has
 been running (issue #277). The badge is `MainLoop.mode_badge` - one bracket per
 NON-default posture - and it is the SAME builder the idle prompt line uses, so a

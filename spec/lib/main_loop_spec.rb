@@ -269,6 +269,107 @@ RSpec.describe MainLoop do
     end
   end
 
+  # Spinner visibility is the SHOWN JOB's state, not the queue's (issue #286):
+  # a shown job whose worker is in a round must draw frames even while its own
+  # queued work still fills a queue, and a BACKGROUND job's events must never
+  # make it flash. Frames are counted in the console sink - an installed
+  # stand-in spinner is unobservable because #store_and_render replaces it
+  # through #ensure_spinner_running.
+  describe 'spinner visibility is the shown job state (issue #286)' do
+    # A StringIO sink answers no #winsize, so a spinner resolves no width and
+    # draws nothing at all: the sink must report a terminal size.
+    def frame_sink
+      Class.new(StringIO) do
+        def winsize
+          [24, 80]
+        end
+        def tty?
+          true
+        end
+      end.new
+    end
+
+    # A frame is the erase-then-draw escape every render! write starts with.
+    def frame_count(stdout)
+      stdout.string.scan(/\r\e\[2K/).size
+    end
+
+    # A loop over a main job plus one BACKGROUND job, so a tick can be faced
+    # with the registry inbox full of events the loop is NOT showing.
+    def frame_loop
+      registry = JobRegistry.new
+      main = registry.add_job(kind: :main)
+      background = registry.add_job(kind: :command, requested_by: main)
+      ui = UI::Console.new(stdout: frame_sink, stdin: StringIO.new)
+      loop_ = described_class.new(registry:, ui:, commands: Object.new,
+                                  input_path: InputPath.new(ui:))
+      [loop_, main, background]
+    end
+
+    # The wait a submitted /compact or /retry spends: the round is admitted but
+    # not yet dispatched (the worker parks, so the round's own announcement has
+    # already been drained), the shown job is :running and its round is still
+    # staged. The spinner must animate through the whole event-less wait.
+    it 'animates while the shown job waits with its round still staged' do
+      loop_, main, = frame_loop
+      worker = loop_.worker
+      event = QueuedEvent.build(kind: :compact, job_id: 0, block: -> { sleep 0.4 })
+      worker.event_queue.post(event)
+      main.mark_running
+      worker.event_queue.admit_next(timeout: 0.3)
+      worker.event_queue.dispatch(event)
+      expect(main.running?).to be true
+
+      loop_.drain_tick(loop_.shown_job)
+      loop_.drain_tick(loop_.shown_job)
+
+      expect(frame_count(loop_.ui.stdout)).to eq(2)
+      worker.stop
+    end
+
+    it 'stays hidden while the shown job idles, whatever else fills the inbox' do
+      loop_, _main, background = frame_loop
+      background.push_event(type: :text, origin: :task, content: 'background')
+      background.push_event(type: :spinner_detail, origin: :task,
+                            content: { message: 'background wait' })
+      expect(loop_.registry.inbox_empty?).to be false
+      expect(loop_.shown_job.running?).to be false
+
+      loop_.drain_tick(loop_.shown_job)
+
+      expect(frame_count(loop_.ui.stdout)).to be_zero
+      loop_.worker&.stop
+    end
+
+    # A :spinner_detail is the wait's live view, not output about to be printed:
+    # it must not erase the spinner line it is re-pointing. Output that IS
+    # printed still clears it first, and the next tick brings it back.
+    it 'a spinner detail keeps the line; printed output clears it first' do
+      loop_, main, = frame_loop
+      worker = loop_.worker
+      staged = QueuedEvent.build(kind: :compact, job_id: 0, block: -> { sleep 0.4 })
+      worker.event_queue.post(staged)
+      main.mark_running
+      worker.event_queue.admit_next(timeout: 0.3)
+      worker.event_queue.dispatch(staged)
+      loop_.drain_tick(main) # no event: the spinner is now on the line
+      worker.event_queue.post(QueuedEvent.build(kind: :compact, job_id: 0, block: -> {
+        w = Worker.current
+        w.push_event(type: :text, origin: :task, content: 'second report')
+        w.push_event(type: :spinner_detail, origin: :session_manager,
+                     content: { message: 'Summarising again' })
+        sleep 0.4
+      }))
+
+      loop_.drain_tick(main)
+
+      # One erase only: the frame, then the report line. The detail in between
+      # re-points the frame instead of clearing it.
+      expect(frame_count(loop_.ui.stdout)).to eq(1)
+      worker.stop
+    end
+  end
+
   describe 'MainLoop#poll_for_note with no harness (the guard, at unit level)' do
     # The CLI always builds the worker with the job's harness, so the
     # harness-less loop is not a production path any more. The guard itself is
