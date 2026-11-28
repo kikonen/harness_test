@@ -73,9 +73,11 @@ class JobRegistry
     @queue.empty?
   end
 
-  def worker_for(job, ui:, input_path: nil)
-    task = Task.new(registry: self, job:, input_path:)
-    task.prepare(harness: job.harness, ui:)
+  def worker_for(job)
+    task = Task.new(registry: self, job:)
+    # A worker needs its harness and nothing else: the console, the renderer,
+    # the spinner and the note editor belong to the MainLoop.
+    task.prepare(harness: job.harness)
     task.start
   end
 

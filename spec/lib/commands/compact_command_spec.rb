@@ -72,6 +72,9 @@ RSpec.xdescribe Commands::CompactCommand do
   # drains inline.
   def loop_double(registry, worker, console: ui)
     loop_ = Object.new
+    # The drain loop renders what it drains (the renderer belongs to the loop,
+    # not to the worker it drives).
+    renderer = UI::Renderer.new(ui: console)
     loop_.define_singleton_method(:begin_turn) do |event|
       worker.job.mark_running
       worker.event_queue.post(event)
@@ -86,8 +89,8 @@ RSpec.xdescribe Commands::CompactCommand do
         registry.record(event)
         finished = event[:type] == :done && event[:job] == job.id
 
-        line = worker.renderer.line(type: event[:type],
-                                    content: event[:content], origin: event[:origin])
+        line = renderer.line(type: event[:type],
+                             content: event[:content], origin: event[:origin])
         console.puts(line)
       end
       job
@@ -99,7 +102,7 @@ RSpec.xdescribe Commands::CompactCommand do
 
   def command
     registry = registry_with_harness
-    worker   = registry.worker_for(registry.foreground_job, ui:)
+    worker   = registry.worker_for(registry.foreground_job)
     described_class.new(file_list: nil, registry:, ui:,
                         main_loop: loop_double(registry, worker))
   end
@@ -143,7 +146,7 @@ RSpec.xdescribe Commands::CompactCommand do
   # it - it asserts the worker SURVIVES a raising round.
   it 'keeps the worker parked after a raising round' do
     registry = registry_with_harness
-    worker   = registry.worker_for(registry.foreground_job, ui:)
+    worker   = registry.worker_for(registry.foreground_job)
     allow(manager).to receive(:compact_session).and_raise(RuntimeError, 'boom')
     cmd = described_class.new(file_list: nil, registry:, ui:,
                               main_loop: loop_double(registry, worker))
@@ -155,7 +158,7 @@ RSpec.xdescribe Commands::CompactCommand do
 
   it 'emits lines as task events instead of writing to the stream' do
     registry = registry_with_harness
-    worker   = registry.worker_for(registry.foreground_job, ui:)
+    worker   = registry.worker_for(registry.foreground_job)
     cmd = described_class.new(file_list: nil, registry:, ui:,
                               main_loop: loop_double(registry, worker))
 

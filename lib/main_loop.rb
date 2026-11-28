@@ -17,10 +17,16 @@ require_relative "ui/spinner"
 class MainLoop
   NOTE_PROMPT = "> "
   IDLE_PROMPT = "  "
+  DEFAULT_SPINNER_MESSAGE = "Working"
 
   def initialize(registry:, ui:, commands:, input_path:,
+                 settings: nil, renderer: nil,
                  modeline: nil, logger: nil)
     @registry    = registry
+    # The loop is the run's ONLY writer of console output, so the renderer it
+    # paints with belongs here and not on a worker.
+    @settings    = settings
+    @renderer    = renderer || build_renderer
     @ui          = ui
     @commands    = commands
     @input_path  = input_path
@@ -30,7 +36,7 @@ class MainLoop
     @draft       = nil
   end
 
-  attr_reader :registry, :ui, :commands, :input_path, :modeline, :logger
+  attr_reader :registry, :ui, :commands, :input_path, :modeline, :logger, :renderer
 
   def shown_job
     registry.foreground_job
@@ -43,7 +49,7 @@ class MainLoop
     # A job's worker runs for the job's whole life: the loop builds one the
     # first time it needs the job and never replaces it. An idle worker is a
     # live thread pending in its pop, so this returns it unchanged.
-    job.worker || registry.worker_for(job, ui:, input_path:)
+    job.worker || registry.worker_for(job)
   end
 
   def shown_event?(event)
@@ -246,7 +252,7 @@ class MainLoop
 
     detail  = shown_job.buffer.latest_head(:spinner_detail)&.content || {}
     spinner = UI::Spinner.new(
-      detail[:message] || Task::DEFAULT_SPINNER_MESSAGE,
+      detail[:message] || DEFAULT_SPINNER_MESSAGE,
       detail[:suffix],
       ui:)
     spinner.badge = -> { self.class.turn_badge(job: shown_job, harness: worker.harness) }
@@ -343,7 +349,7 @@ class MainLoop
     # the worker's EventQueue, whose :note dispatch sets the mailbox. Writing it
     # here too is a second writer of the same note (measured: the note landed
     # twice on a harness that counts its writes).
-    line = worker.renderer.line(
+    line = renderer.line(
       type: :ack_note,
       content: note,
       origin: "note",
@@ -366,14 +372,9 @@ class MainLoop
       return
     end
 
-    task = worker
-    task.instance_variable_set(:@dialog_open, true)
-    begin
-      answer = dialog.perform_direct(ui:)
-      target.respond(answer)
-    ensure
-      task.instance_variable_set(:@dialog_open, false)
-    end
+    # Served on the MAIN thread (the loop owns stdin); the answer goes to the
+    # job the request NAMED.
+    target.respond(dialog.perform_direct(ui:))
   end
 
   def store_and_render(msg)
@@ -389,12 +390,12 @@ class MainLoop
       ensure_spinner_running unless visible_spinner
       visible_spinner&.update_detail(**payload)
     when :text
-      line = worker.renderer.line(type:, content: msg[:content], origin: msg[:origin])
+      line = renderer.line(type:, content: msg[:content], origin: msg[:origin])
       ui.puts(line)
       buffer.put(type: :text, origin: msg[:origin] || :task, content: msg[:content])
       buffer.keep_window
     else
-      line = worker.renderer.line(type:, content: msg[:content], origin: msg[:origin])
+      line = renderer.line(type:, content: msg[:content], origin: msg[:origin])
       ui.puts(line) unless msg[:content].nil?
       buffer.put(type:, origin: msg[:origin] || :task, content: msg[:content])
       buffer.keep_window
@@ -409,5 +410,16 @@ class MainLoop
 
       store_and_render(msg)
     end
+  end
+
+  private
+
+  # The palette comes from the SINK (so a mid-session /palette switch keeps
+  # working); the markdown knobs are the run's settings.
+  def build_renderer
+    UI::Renderer.new(
+      palette: UI::Renderer.palette_for(ui:, settings: @settings),
+      ui:,
+      markdown_max_width: @settings&.markdown_max_width)
   end
 end

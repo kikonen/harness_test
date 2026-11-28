@@ -58,9 +58,10 @@ cyan, not `Allow`.
 ## Where the palette lives: on the console, not in the call
 
 The first wiring attempt passed the palette into the dialog
-(`palette: task.renderer&.palette` in `Task.handle_request`). That is the leak
-this issue is about: a caller of a dialog has no reason to know which renderer a
-turn chose, and every call site that learned it would have to keep learning it.
+(`palette: task.renderer&.palette`, from when a Task still held a renderer).
+That is the leak this issue is about: a caller of a dialog has no reason to know
+which renderer a turn chose, and every call site that learned it would have to
+keep learning it.
 
 So presentation hangs off the sink the dialog was ALREADY handed:
 
@@ -76,10 +77,10 @@ So presentation hangs off the sink the dialog was ALREADY handed:
   status line reaches, with `palette: -> { @harness&.output_palette }`. The
   console exists before the Harness that resolves the palette and `/palette` can
   change it mid-run, hence the callable.
-- `Task.handle_request` serves a task-routed dialog on **the task's own console**
-  - the same stream pair the drain loop renders to, so it already carries the
-  run's presentation. It used to rebuild a second `UI::Console` from
-  `task.ui.stdout/stdin`, which duplicated the sink while dropping its palette.
+- `MainLoop#handle_request` serves a task-routed dialog on **the run's own
+  console** - the same stream pair the drain loop renders to, so it already
+  carries the run's presentation. It used to rebuild a second `UI::Console` from
+  the runner's console, which duplicated the sink while dropping its palette.
 
 `CommandRunner`'s main-thread status lines keep their existing route (they build
 a `UI::Renderer` from the harness palette) - the console palette is for the lines

@@ -217,6 +217,8 @@ class CLI
       @commands.main_loop = MainLoop.new(
         registry: @registry, ui: @ui, commands: @commands,
         input_path:,
+        # The loop renders what it drains, so the run's settings belong to it.
+        settings: @settings,
         modeline: -> { render_modeline },
         logger: @harness_factory.logger)
       @main_loop = @commands.main_loop
