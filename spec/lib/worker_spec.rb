@@ -36,6 +36,58 @@ RSpec.describe Worker do
     task
   end
 
+  # A round the user named (/compact, /retry) has no work of its own to
+  # announce, so the round states its own wait before the block runs. Without
+  # it such a round runs with NO spinner at all: the loop's bare default only
+  # ever shows on a tick whose inbox is already empty.
+  describe 'the round announcement (a round names its own wait)' do
+    PROMPT_HARNESS = Class.new do
+      def session_manager
+        Class.new { def run_prompt = nil }.new
+      end
+    end.new
+
+    def first_event(kind)
+      registry = JobRegistry.new
+      job = registry.add_job(kind: :main)
+      task = described_class.new(registry:, job:)
+      task.prepare(harness: PROMPT_HARNESS)
+      if kind == :prompt
+        task.submit_prompt('go')
+      else
+        task.submit_block(kind: kind, block: -> { nil })
+      end
+      task.start
+      100.times do
+        event = registry.poll(0.1)
+        return event if event
+      end
+      nil
+    end
+
+    it 'a :compact round announces the compaction it is doing' do
+      event = first_event(:compact)
+
+      expect(event[:type]).to eq(:spinner_detail)
+      expect(event[:origin]).to eq(:worker)
+      expect(event[:content]).to eq(message: 'Compacting session')
+    end
+
+    it 'a :retry round announces the re-send it is doing' do
+      event = first_event(:retry)
+
+      expect(event[:type]).to eq(:spinner_detail)
+      expect(event[:content]).to eq(message: 'Re-sending the message chain')
+    end
+
+    it 'a :prompt turn keeps the loop default wording' do
+      event = first_event(:prompt)
+
+      expect(event[:type]).to eq(:spinner_detail)
+      expect(event[:content]).to eq(message: Worker::DEFAULT_ROUND_MESSAGE)
+    end
+  end
+
   describe 'push_event (single event queue)' do
     it 'delivers messages to the outbox in order' do
       task = new_task
@@ -48,9 +100,11 @@ RSpec.describe Worker do
       sleep 0.1 # let the thread start and push its events before draining
       messages = drain_outbox(task)
 
-      expect(messages.map { |m| m[:type] }).to eq(%i[output stats done])
-      expect(messages[0][:content]).to eq('hello')
-      expect(messages[1][:content]).to eq('3 iterations')
+      # The round announces its own wait first (its spinner message), then the
+      # block's own events, then the round's :done.
+      expect(messages.map { |m| m[:type] }).to eq(%i[spinner_detail output stats done])
+      expect(messages[1][:content]).to eq('hello')
+      expect(messages[2][:content]).to eq('3 iterations')
     end
 
     it 'delivers a :done message when the block completes' do
@@ -271,7 +325,7 @@ RSpec.describe Worker do
       wait_for_turn(task)
       task.abort(2)
 
-      expect(drain_types(task)).to eq(%i[error_ctrl done])
+      expect(drain_types(task)).to eq(%i[spinner_detail error_ctrl done])
       expect(task.alive?).to be true
     end
 
@@ -305,14 +359,14 @@ RSpec.describe Worker do
       expect(task.alive?).to be true
       expect(task.thread).to equal(thread)
       expect(main.worker).to equal(task)
-      expect(drain_types(task)).to eq(%i[error_ctrl done])
+      expect(drain_types(task)).to eq(%i[spinner_detail error_ctrl done])
 
       round(task) { :second }
       # The drain above never records, so the job still reads :running - the
       # dispatch rule parks a round onto a worker whose own round is live, and
       # this worker is idle (its round ended, its :done unread). The shape under
       # test is that the SAME worker runs a second round.
-      expect(drain_types(task)).to eq([:done])
+      expect(drain_types(task)).to eq(%i[spinner_detail done])
     end
 
     # An aborted turn answers what it owes, exactly like #stop does.
@@ -515,7 +569,7 @@ RSpec.describe Worker do
       expect(main.buffer.tail).to be_empty
     end
 
-    # service_turn pushes :done with the block's value; JobRegistry#record is
+    # #run_round pushes :done with the block's value; JobRegistry#record is
     # what turns that event into the job's finish + result.
     it 'the block value lands as the :done result record finishes the job with' do
       registry = JobRegistry.new

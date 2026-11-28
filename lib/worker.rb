@@ -13,7 +13,7 @@ require_relative "queued_event"
 # Design: doc/worker_design.md
 class Worker
   # Raised INTO the worker thread to unwind a live round (the :stop rule);
-  # service_turn rescues it like an Interrupt.
+  # #run_round rescues it like an Interrupt.
   StopSignal = Class.new(Interrupt)
 
   DEFAULT_POLL_TIMEOUT = 0.1
@@ -27,6 +27,17 @@ class Worker
 
   # Event types the drain loop treats as control flow (never stored or rendered).
   CONTROL_EVENTS = %i[error_ctrl __request__].freeze
+
+  # A round the user did not name (a :prompt turn) keeps the loop's own default
+  # wording rather than announcing itself.
+  DEFAULT_ROUND_MESSAGE = "Working"
+
+  # The spinner message each round kind states for its own wait.
+  ROUND_MESSAGES = {
+    prompt: DEFAULT_ROUND_MESSAGE,
+    compact: "Compacting session",
+    retry: "Re-sending the message chain"
+  }.freeze
 
   attr_reader :thread, :job, :registry
   # The job's event queue (QueuedEvent items); see #start.
@@ -65,6 +76,9 @@ class Worker
     # the worker's own Thread#raise slot (see #signal_worker); nil once the
     # worker has taken the signal
     @pending_signal = nil
+
+    # the kind of the round this worker is running (see #run_round); nil when idle
+    @round_kind = nil
 
     # The job's event queue: the worker loop admits QueuedEvents from it.
     @event_queue  = EventQueue.new
@@ -139,15 +153,13 @@ class Worker
       event_queue.discard_up_to(:stop)
       :park
     when :prompt
-      turn_block = ->(_worker) { harness.session_manager.run_prompt(event.payload) }
-      service_turn(turn_block)
+      run_round(:prompt) { harness.session_manager.run_prompt(event.payload) }
       :park
     when :note
       harness.user_note_text = event.payload
       :park
     when :compact, :retry
-      turn_block = ->(_worker) { event.block.call }
-      service_turn(turn_block)
+      run_round(event.kind, &event.block)
       :park
     end
   end
@@ -165,16 +177,21 @@ class Worker
     end
   end
 
-  # One round. The block is a PARAMETER, never state: #dispatch builds it from the
-  # event it is running, so a worker can never re-run a previous round's block.
-  def service_turn(turn_block)
+  # One round. The block is a PARAMETER, never state: #dispatch builds it from
+  # the event it is running, so a worker can never re-run a previous round's block.
+  def run_round(kind, &block)
+    # The round announces its own wait: a round whose work emits no
+    # :spinner_detail of its own (an idle /retry) would otherwise run with no
+    # feedback at all - the loop's bare default only ever shows on an idle tick.
+    @round_kind = kind
+    announce_round
     @job.mark_running
     @started_at = Time.now
     @turn_live = true
     @turn_done = false
 
     begin
-      value = turn_block.call(self)
+      value = block.arity.zero? ? block.call : block.call(self)
       service_pending_requests
     rescue StandardError, Interrupt => e
       push_event(type: :error_ctrl, content: ErrorText.label(e))
@@ -182,6 +199,7 @@ class Worker
     ensure
       @turn_live = false
       @turn_done = true
+      @round_kind = nil
       push_event(type: :done, result: value)
     end
     self
@@ -194,6 +212,15 @@ class Worker
     return "#{secs}s" if secs < 60
 
     "#{(secs / 60)}m #{format('%02d', secs % 60)}s"
+  end
+
+  def announce_round
+    return if @round_kind.nil?
+
+    push_event(
+      type: :spinner_detail,
+      origin: :worker,
+      content: { message: ROUND_MESSAGES.fetch(@round_kind, DEFAULT_ROUND_MESSAGE) })
   end
 
   def poll(timeout = DEFAULT_POLL_TIMEOUT)
@@ -222,7 +249,7 @@ class Worker
   # Mid-run Ctrl+C: abort the TURN, not the worker. Answer what the turn owes,
   # post :stop, and raise only when this worker has a live round to unwind - an
   # idle worker takes the :stop from its own pop and keeps polling. The grace
-  # waits for the unwound round's :done, which service_turn's ensure owes the
+  # waits for the unwound round's :done, which #run_round's ensure owes the
   # drain; the thread stays alive either way.
   def abort(timeout = DEFAULT_STOP_JOIN_TIMEOUT)
     unwinding = @turn_live
