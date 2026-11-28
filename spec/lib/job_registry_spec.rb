@@ -144,8 +144,7 @@ RSpec.describe JobRegistry do
   describe '#worker_for (the parked worker, issue #286)' do
     it 'gives the job a live worker ready for a turn' do
       job = registry.add_job(kind: :main, harness: spec_harness)
-      ui  = UI::Console.new(stdout: StringIO.new, stdin: StringIO.new)
-      worker = registry.worker_for(job, ui:)
+      worker = registry.worker_for(job)
 
       expect(worker.job).to equal(job)
       expect(worker.alive?).to be true

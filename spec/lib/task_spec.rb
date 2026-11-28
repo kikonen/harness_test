@@ -21,10 +21,10 @@ RSpec.describe Task do
   # A Task always runs on a registry + job (#286): the run's registry is its
   # executor and the home of the run record. These stand-ins build the smallest
   # real one (a single main job) so every Task here is a genuine registry task.
-  def new_task(input_path: nil)
+  def new_task
     registry = JobRegistry.new
     job = registry.add_job(kind: :main)
-    described_class.new(registry:, job:, input_path:)
+    described_class.new(registry:, job:)
   end
 
   # A worker has no turn block of its own (#286 step 4): a round is a QUEUED
@@ -297,7 +297,6 @@ RSpec.describe Task do
       registry = JobRegistry.new
       main = registry.add_job(kind: :main)
       task = described_class.new(registry:, job: main)
-      task.prepare(ui: UI::Console.new(stdout: StringIO.new, stdin: nil))
       task.start
       round(task) { sleep 5 }
       thread = task.thread
@@ -428,51 +427,6 @@ RSpec.describe Task do
     end
   end
 
-  describe 'the ONE spinner (owned by the drain loop)' do
-    let(:task) { new_task }
-
-    def make_spinner(running: true)
-      sp = UI::Spinner.new('Working', ui: UI::Console.new(stdout: StringIO.new))
-      running ? sp.start : nil
-      sp
-    end
-
-    it 'spinner= replaces the spinner and visible_spinner tracks it' do
-      a = make_spinner
-      b = make_spinner
-
-      task.spinner = a
-      expect(task.visible_spinner).to equal(a)
-
-      b.start
-      task.spinner = b
-      expect(task.visible_spinner).to equal(b)
-    end
-
-    it 'visible_spinner is nil when no spinner has been set yet' do
-      expect(task.spinner).to be_nil
-      expect(task.visible_spinner).to be_nil
-    end
-
-    it 'visible_spinner is nil once the spinner is stopped' do
-      sp = make_spinner
-      task.spinner = sp
-      sp.stop
-
-      expect(task.visible_spinner).to be_nil
-    end
-
-    it 'clear_all_spinners stops the spinner' do
-      sp = make_spinner
-      task.spinner = sp
-
-      task.clear_all_spinners
-
-      expect(sp.running?).to be(false)
-      expect(task.visible_spinner).to be_nil
-    end
-  end
-
   # issue #221 review (bug 1): the spinner content the task asked for is
   # remembered, so a spinner rebuilt later in the same wait does not fall
   # back to the bare 'Working' default.
@@ -532,7 +486,6 @@ RSpec.describe Task do
   describe 'a task built for a job (the registry is the executor)' do
     def registry_task(registry, job)
       task = described_class.new(registry:, job:)
-      task.ui = UI::Console.new(stdout: StringIO.new, stdin: StringIO.new)
       task
     end
 
@@ -568,16 +521,6 @@ RSpec.describe Task do
       expect(event[:job]).to eq(other.id)
       expect(other.buffer.tail).to be_empty
       expect(main.buffer.tail).to be_empty
-    end
-
-    it 'outbox_empty? reads the ONE registry queue' do
-      registry = JobRegistry.new
-      job = registry.add_job(kind: :main)
-      task = registry_task(registry, job)
-
-      expect(task.outbox_empty?).to be true
-      job.push_event(type: :text, content: 'waiting')
-      expect(task.outbox_empty?).to be false
     end
 
     # service_turn pushes :done with the block's value; JobRegistry#record is

@@ -8,9 +8,11 @@ the main thread.
 
 ## Single-thread I/O rule
 
-The Task runs a block on a background thread and owns ALL console I/O for that
-turn. The task thread NEVER writes to an IO stream. It pushes typed events onto
-the SINGLE event queue (the outbox); the main thread's drain loop reads from
+The Task runs a round on a background thread and writes NOTHING to a stream.
+Rendering, the spinner, the console and the note editor belong to the drain loop
+(MainLoop), never to a worker: a worker holds its job, its registry, its event
+queue, its harness and its turn clock, and nothing else. It pushes typed events
+onto the SINGLE event queue (the outbox); the main thread's drain loop reads from
 that queue, stores each output event into the OutputBuffer (structured log),
 and renders to stdout in order. There is no second channel - one queue
 guarantees total ordering.
@@ -160,11 +162,13 @@ posture cannot read differently in the spinner and the prompt (issue #387).
 
 ## Console injection
 
-`Task#prepare` takes a `ui:` (a `UI::Console` wrapping an explicit stdout/stdin
-pair). The same console is used for spinner frames, text output, and dialog
-prompts so tests can capture everything through a single StringIO-backed
-console. It is published on the task instance and passed explicitly to every
-I/O call.
+The run's `UI::Console` (an explicit stdout/stdin pair) is handed to the
+MainLoop, which is the only writer: spinner frames, text output and dialog
+prompts all go through it, so a test captures everything through one
+StringIO-backed console. A worker never receives it - `Task#prepare` takes the
+harness and nothing else. The loop's renderer is built from the SINK's palette
+(so a mid-session /palette switch keeps working) plus the run settings'
+markdown knobs.
 
 ## Ctrl+C
 

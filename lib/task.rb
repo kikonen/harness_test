@@ -1,22 +1,15 @@
 # frozen_string_literal: true
 
-require "io/console"
 require_relative "job"
-require_relative "input_path"
-require_relative "output_buffer"
-require_relative "ui/renderer"
-require_relative "ui/editor"
-require_relative "ui/spinner"
 require_relative "error_text"
 require_relative "harness_error"
 require_relative "event_queue"
 require_relative "queued_event"
 
-# Task: runs the turn block on a background thread and owns ALL console I/O
-# for it (single-thread I/O rule); design and protocol: doc/task_design.md
+# Task: one job's worker thread. It runs a round and turns everything it produces
+# into typed events on the ONE queue; the drain loop (MainLoop) is the run's only
+# writer of console output (single-thread I/O rule). Design: doc/task_design.md
 class Task
-  DEFAULT_SPINNER_MESSAGE = "Working"
-
   # Raised INTO the worker thread to unwind a live round (the :stop rule);
   # service_turn rescues it like an Interrupt.
   StopSignal = Class.new(Interrupt)
@@ -33,20 +26,15 @@ class Task
   # Event types the drain loop treats as control flow (never stored or rendered).
   CONTROL_EVENTS = %i[error_ctrl __request__].freeze
 
-  attr_reader :thread, :buffer, :ui, :renderer, :job, :registry, :input_path
+  attr_reader :thread, :buffer, :job, :registry
   # The job's event queue (QueuedEvent items); see #start.
   attr_reader :event_queue
 
-  # Set by #run from the harness's configured palette; the constructor's own
-  # renderer colors nothing, which is what a Task without a harness needs.
-  attr_writer :renderer
-
-  attr_accessor :note_editor
   attr_accessor :harness
 
   # A task built for a job reads the registry's ONE outbox queue; its own
   # EventQueue is the worker's inbox (see #start).
-  def initialize(registry:, job:, input_path: nil)
+  def initialize(registry:, job:)
     # A worker has NO turn block of its own: every round arrives as a QueuedEvent
     # and #dispatch builds that round's block (see #start).
 
@@ -63,18 +51,7 @@ class Task
     # registry. The drain loop is the single writer; the task thread never touches it.
     @buffer = job.buffer
 
-    # The drain loop asks the renderer for patterns/colors; #run replaces it with
-    # the harness's configured palette, so this one colors nothing.
-    @renderer  = UI::Renderer.new
-    @spinner = nil
     @thread  = nil
-    @ui = nil # set by Task.run before start
-
-    # true while perform_direct is on stdin
-    @dialog_open = false
-
-    @note_editor = nil
-    @input_path = input_path
 
     # turn clock, set by #start
     @started_at = nil
@@ -93,19 +70,6 @@ class Task
 
     # The job's event queue: the worker loop admits QueuedEvents from it.
     @event_queue  = EventQueue.new
-  end
-
-  attr_writer :ui
-
-  # While true, store_and_render must not clear output lines: a Choice
-  # prompt on stdin would vanish with them.
-  def dialog_open?
-    @dialog_open
-  end
-
-  # True while the poll loop is in the edit state (the user is typing).
-  def edit_state?
-    input_path&.edit_state?
   end
 
   attr_accessor :note_draft
@@ -237,10 +201,6 @@ class Task
     @registry.poll(timeout)
   rescue ThreadError
     nil
-  end
-
-  def outbox_empty?
-    @registry.queue_empty?
   end
 
   def respond(value)
@@ -397,35 +357,11 @@ class Task
     nil
   end
 
-  # -- The ONE spinner (held on the task, driven by the MainLoop) --------------
-
-  attr_reader :spinner
-  def spinner=(sp); @spinner = sp; end
-
-  def visible_spinner
-    @spinner if @spinner&.running?
-  end
-
-  def clear_all_spinners
-    return unless @spinner
-    if @ui && @spinner.running?
-      @spinner.clear_line
-    end
-    @spinner.stop
-    @spinner = nil
-  end
-
-  # -- Drain loop entry (main thread) ----------------------------------------
-
-  def prepare(harness: nil, ui:)
+  # The worker's own context: its harness. The renderer, the spinner, the
+  # console and the note editor all belong to the drain loop (MainLoop), the
+  # run's only writer of output and the owner of stdin.
+  def prepare(harness: nil)
     @harness = harness if harness
-    @ui      = ui
-    settings = harness&.settings
-    @renderer = UI::Renderer.new(
-      palette: settings&.output_palette,
-      markdown: settings&.markdown?,
-      markdown_max_width: settings&.markdown_max_width)
-    @note_editor = UI::Editor.new(ui.stdin) if ui.stdin && harness
     self
   end
 end

@@ -33,7 +33,7 @@ RSpec.describe MainLoop do
   def worker_loop(ui:, registry: nil, job: nil, input_path: nil, commands: Object.new)
     registry ||= JobRegistry.new
     job ||= registry.add_job(kind: :main)
-    worker = registry.worker_for(job, ui:)
+    worker = registry.worker_for(job)
     [described_class.new(registry:, ui:, commands:,
                          input_path: input_path || InputPath.new(ui:)), worker]
   end
@@ -623,8 +623,8 @@ RSpec.describe MainLoop do
     it "a foreground switch never stops a job's worker" do
       registry, main, other = two_jobs
       ui = UI::Console.new(stdout: StringIO.new, stdin: StringIO.new)
-      main_worker = registry.worker_for(main, ui:)
-      other_worker = registry.worker_for(other, ui:)
+      main_worker = registry.worker_for(main)
+      other_worker = registry.worker_for(other)
       loop_ = described_class.new(registry:, ui:, commands: Object.new,
                                   input_path: InputPath.new(ui:))
 
