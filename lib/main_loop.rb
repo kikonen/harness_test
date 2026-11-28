@@ -81,12 +81,16 @@ class MainLoop
         if job.nil?
           text = read_prompt
           break if text.nil?
-          break if commands.exiting?
+          break if commands.exiting? # a previous submit asked to leave
 
           # A submit that starts a turn (bare text, or a command that needs an
           # LLM round) posts a :prompt event to the worker; the rest of the
           # commands return nil and ran inline on the main thread.
           job = commands.handle(text)
+          # A command that ENDS the run (/exit) is decided by its own effect,
+          # not by a re-read: checking the flag before the dispatch made /exit
+          # need a second submit to take effect.
+          break if commands.exiting?
           next if job
 
           ui.puts
