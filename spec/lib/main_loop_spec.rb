@@ -7,6 +7,7 @@ require 'harness'
 require 'input_path'
 require 'job_registry'
 require 'ui/spinner'
+require 'system_settings'
 require 'stringio'
 
 # The MainLoop is the run's ONE main loop (issue #286 increment 3): the idle
@@ -58,6 +59,31 @@ RSpec.describe MainLoop do
       expect(loop_.shown_job.buffer.cell(:session_manager, :spinner_detail).content)
         .to eq(message: 'Sending', suffix: 'ctx 12%')
       expect(seen).to eq([['Sending', 'ctx 12%']])
+    end
+  end
+
+  # The loop's renderer is resolved PER RENDER (issue #286): the markdown
+  # posture is the run settings' live value, so /markdown reaches the NEXT
+  # answer - and a markdown-off run stays byte-for-byte raw.
+  describe 'the loop renders with the live markdown posture (issue #106)' do
+    def render_response(markdown)
+      settings = SystemSettings.from_options({ markdown: markdown })
+      ui = UI::Console.new(stdout: StringIO.new, stdin: StringIO.new)
+      loop_ = spec_loop(ui: ui, settings: settings)
+      loop_.store_and_render({ type: :response, origin: :task,
+                               content: 'Some **bold** text.' })
+      ui.stdout.string
+    end
+
+    it 'an opted-in :response answer is rendered as markdown' do
+      out = render_response(true)
+
+      expect(out).to include("\e[1mbold\e[0m")
+      expect(out).not_to include('**')
+    end
+
+    it 'a markdown-off answer stays verbatim' do
+      expect(render_response(false)).to include('Some **bold** text.')
     end
   end
 
