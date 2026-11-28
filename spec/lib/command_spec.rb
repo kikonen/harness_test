@@ -68,13 +68,12 @@ RSpec.describe Command do
     it 'is false for commands that drive an LLM round or rebuild the run' do
       expect(Commands::RetryCommand.mid_turn_safe?).to be false
       expect(Commands::ExitCommand.mid_turn_safe?).to be false
+      # /compact is an LLM round of its own: it submits a :compact round and the
+      # loop drains it. Deferring it to "the model's next request" let a /compact
+      # sit unserviced for the rest of a turn (#286).
+      expect(Commands::CompactCommand.mid_turn_safe?).to be false
     end
 
-    # /compact no longer opts out: mid-turn it sends a RequestEvent to the live
-    # turn instead of starting a nested round (#286 increment 4).
-    it 'is true for /compact (it reaches the live turn as a request event)' do
-      expect(Commands::CompactCommand.mid_turn_safe?).to be true
-    end
   end
 
   describe '#initialize' do

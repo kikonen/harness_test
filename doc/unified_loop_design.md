@@ -207,8 +207,12 @@ Where the code already stands (measured against `refactor/286-unified-loop`):
   B's mechanism already ships (increment 2/2a).
 - Steering notes are already event-only: `route_input` -> job inbox -> drained
   at the request boundary; a worker never receives a note "block".
-- `/compact` mid-turn is already A: a `RequestEvent` envelope the worker
-  dispatches itself (4a). `/retry` is still refused mid-turn.
+- `/compact` mid-turn REVERTED to refused (mid_turn_safe? = false): the
+  deferred `RequestEvent` made `/compact` announce "applied at the model's
+  next request" and then possibly never run. It is a request of its own - it
+  submits a :compact round and the loop drains it (issue #286). The request-event
+  MECHANISM still ships and is still exercised in main_loop_spec; `/retry` is
+  still refused mid-turn.
 - The ONLY block crossing the boundary today is the worker's queue item
   (`Task::WORK` in the naming of the time)
   (`submit_work { commands.run_prompt(t, text) }`): a closure capturing main-

@@ -13,9 +13,12 @@ require 'commands/retry_command'
 # harness double rides on a real registry's main job.
 RSpec.describe Commands::RetryCommand do
   let(:session_manager) { double('session_manager', retry: nil) }
+  # The command reads session.pending? itself: nothing to replay is its own
+  # report line, not a round that raises.
+  let(:session) { double('session', pending?: true) }
   let(:harness) do
     double('harness', session_manager: session_manager,
-                     aborted_turn_stats_line: nil)
+                     session: session, aborted_turn_stats_line: nil)
   end
   let(:io) { StringIO.new }
   let(:ui) { UI::Console.new(stdout: io) }
@@ -66,6 +69,22 @@ RSpec.describe Commands::RetryCommand do
 
     expect(block).to be_a(Proc)
     expect(session_manager).to have_received(:retry)
+  end
+
+  # Nothing to replay is the ANSWER to the request, so the command says it on
+  # the spot: no round, no spinner, no [task error].
+  it 'reports a session with nothing to replay instead of starting a round' do
+    allow(session).to receive(:pending?) { false }
+    main_loop = loop_double
+    cmd = command(main_loop)
+
+    cmd.handle('')
+
+    expect(io.string).to include(
+      'nothing to retry - the session ends on an answered reply'
+    )
+    expect(main_loop).not_to have_received(:begin_turn)
+    expect(session_manager).not_to have_received(:retry)
   end
 
   # The [task error] line is the LOOP's report (its drain state hands the error

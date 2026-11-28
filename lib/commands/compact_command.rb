@@ -20,20 +20,14 @@ module Commands
       group: :session,
       see_also: %w[ctx session conversation])
 
-    # Mid-turn it posts a :compact block event to the live turn instead of
-    # starting a nested round; the job's own thread compacts at its next
-    # request boundary (Worker#service_pending_requests).
-    def self.mid_turn_safe? = true
+    # /compact IS a request of its own: it submits a :compact round and the loop
+    # drains it, so the spinner starts and the summary runs now. It is not
+    # mid-turn_safe? - a live turn owns its worker, and deferring the work to
+    # "the model's next request" meant a /compact could sit unserviced for the
+    # rest of a turn and never show its own wait (issue #286).
+    def self.mid_turn_safe? = false
 
     def handle(_args)
-      if turn_live?
-        send_block_event(
-          kind: :compact,
-          block: -> { foreground_harness.session_manager.compact_session })
-        emit_line "  [compaction requested - applied at the model's next request]"
-        return
-      end
-
       harness = foreground_harness
       submit_turn(
         kind: :compact,

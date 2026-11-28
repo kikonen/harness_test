@@ -27,6 +27,18 @@ module Commands
 
     def handle(_args)
       harness = foreground_harness
+      # Nothing to replay is not a turn error: it is the answer to the request,
+      # so the command states it as its own note. Starting a round only
+      # to have it raise made a plain "/retry" read as a crash, and announced a
+      # "Re-sending the message chain" spinner for a round that replays nothing
+      # (issue #286).
+      unless harness.session.pending?
+        return emit_role(
+          :note,
+          "nothing to retry - the session ends on an answered reply " \
+            "(send a prompt first)")
+      end
+
       submit_turn(
         kind: :retry,
         job_id: registry.foreground_job.id,
