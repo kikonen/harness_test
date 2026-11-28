@@ -49,7 +49,7 @@ Main thread (drain loop):   poll outbox, dispatch by type
 ## The always-running worker (issue #286 increments 2-4)
 
 A worker runs for its JOB's whole life: `#start` spawns ONE thread per job, and that
-thread loops over its own `EventQueue` - `:prompt` runs a turn (`service_turn`),
+thread loops over its own `EventQueue` - `:prompt` runs a turn (`run_round`),
 `:note` fills the mailbox, `:compact`/`:retry` run as mini-turns inside a live turn,
 `:stop` unwinds a live round and the loop CONTINUES, `:shutdown` ends the loop. An
 IDLE worker is simply a thread pending in the pop: there is no park state, no revive
@@ -73,7 +73,7 @@ and the registry's retain rule only ever drops a job nobody is driving.
 ## Request events: a mini-turn inside the live turn
 
 A `RequestEvent` (issue #286 increment 4, `lib/request_event.rb`) is a command's
-ask delivered on `@await_work` while a turn is live. `service_turn` drains the
+ask delivered on `@await_work` while a turn is live. `run_round` drains the
 request items already queued and runs each as a mini-turn (`service_request`)
 BEFORE pushing the turn's `:done`: the `:done` finishes the JOB, so servicing
 after it - or pushing a `:done` from the mini-turn - would finish the job
@@ -148,12 +148,24 @@ detail the last wait left behind, i.e. the LLM request that already finished, so
 a long tool run reads as "Sending (model)..." (issue #362). A tool round therefore
 announces itself: `Harness#announce_tool_call` names the TOOL before the call
 runs, and `CommandRunner#announce_run` replaces that with the run's own handle
-while the child process runs. The suffix of a tool wait is the context estimate
-and NO rate segment - no request is in flight, so there is no speed to show.
+while the child process runs. (The tool-call announce is `ToolCallRunner#announce`;
+`Harness#announce_tool_call` was the pre-#286 name of the same step.) The suffix
+of a tool wait is the context estimate and NO rate segment - no request is in
+flight, so there is no speed to show.
 
 The LLM-request wait is announced by `SessionManager#request_spinner_detail`,
-which `Harness#call_llm` calls before EACH request of the tool loop (the only
-caller of it) - see issue #283.
+which `TurnContext#announce_request` calls before EACH request of the tool loop
+(the only caller of it) - see issue #283.
+
+A ROUND announces itself the same way: `Worker#run_round` emits one
+`:spinner_detail` naming the round kind before its block runs (`:compact` ->
+"Compacting session", `:retry` -> "Re-sending the message chain", `:prompt` ->
+the loop's default). Without it a round whose work emits no re-point of its own
+(an idle `/retry`) runs with NO spinner at all: the loop's bare default only
+ever shows on a tick whose inbox is already empty, and a submitted round's
+first tick always has its own round still in the queue. The block's own
+re-point (a `/compact` names the message count and the live context suffix)
+lands after it and overwrites it, as every wait's re-point does.
 
 The spinner's own segments (elapsed turn time, posture badge) come from
 the runner too, always as callables: the drain loop rebuilds the spinner

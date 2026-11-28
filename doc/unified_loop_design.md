@@ -171,7 +171,7 @@ must not have two mains. Order:
    turn, before that turn's `:done`. A mini-turn pushes NO `:done` of its own:
    the `:done` finishes the JOB (`Job#finish` is once-only), so a mini-turn
    `:done` would finish the job mid-turn and drop the real turn result. Live-
-   ness lives on the JOB: `Worker#service_turn` marks the job running, and
+   ness lives on the JOB: `Worker#run_round` marks the job running, and
    `Command#turn_live?` reads `main_loop.shown_job.running?` - the loop holds no
    live-ness flag. `/retry` is NOT yet converted; `/jobs add` last.
 
