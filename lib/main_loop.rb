@@ -335,7 +335,10 @@ class MainLoop
 
   # Main thread only.
   def commit_note(note)
-    worker.harness.user_note_text = note
+    # The mailbox write belongs to the WORKER: routing the note delivered it to
+    # the worker's EventQueue, whose :note dispatch sets the mailbox. Writing it
+    # here too is a second writer of the same note (measured: the note landed
+    # twice on a harness that counts its writes).
     line = worker.renderer.line(
       type: :ack_note,
       content: note,

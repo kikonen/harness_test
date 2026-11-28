@@ -12,7 +12,7 @@ require 'stringio'
 # The MainLoop is the run's ONE main loop (issue #286 increment 3): the idle
 # prompt read and a turn's event drain are two modes of it. These specs drive
 # those methods the way the loop calls them: the instance methods through a
-# MainLoop built around a parked worker, the posture-badge helper as a class
+# MainLoop built around a live worker, the posture-badge helper as a class
 # method.
 RSpec.describe MainLoop do
   # The loop holds no worker (#286): it acts on the shown job's own worker, so
@@ -28,7 +28,7 @@ RSpec.describe MainLoop do
                         input_path: input_path || InputPath.new(ui:), **kwargs)
   end
 
-  # A loop over a registry whose foreground job ALREADY has a live parked worker
+  # A loop over a registry whose foreground job ALREADY has a live worker
   # (the CLI's shape): the loop acts on that worker instead of building one.
   def worker_loop(ui:, registry: nil, job: nil, input_path: nil, commands: Object.new)
     registry ||= JobRegistry.new
@@ -302,10 +302,16 @@ RSpec.describe MainLoop do
     # Drive poll_for_note for one submitted block. The loop shares one input
     # path (the read poll_for_note uses); poll_for_note feeds its result to
     # MainLoop#commit_read, where a "/command" diverges from a bare note.
+    # The editor consumes its one submitted block and then reports EOF, the way
+    # a real one-shot read does: a drain tick's own poll_for_note must not read
+    # the SAME block a second time (it would commit the note twice).
     def loop_for_submit(text, commands: fake_handler)
       editor = instance_double(UI::Editor)
-      allow(editor).to receive(:read_multiline)
-        .and_return(UI::Editor::EDITOR_RESULT.new(text, :submitted, nil))
+      reads = [UI::Editor::EDITOR_RESULT.new(text, :submitted, nil),
+               UI::Editor::EDITOR_RESULT.new(nil, :eof)]
+      allow(editor).to receive(:read_multiline) do
+        reads.shift || UI::Editor::EDITOR_RESULT.new(nil, :eof)
+      end
       stdin = StringIO.new
       def stdin.input_pending?
         true
@@ -330,8 +336,13 @@ RSpec.describe MainLoop do
       loop_ = loop_for_submit('please run it with yolo off')
 
       loop_.poll_for_note
-
       expect(loop_.commands.seen).to be_empty
+      # The note reaches the harness through the WORKER: Job#deliver routes it
+      # onto the worker's EventQueue and the :note dispatch writes the mailbox,
+      # so a drain tick has to run for it to land. commit_note acks and stores
+      # the line but is NOT a second mailbox writer.
+      deadline = Time.now + 2.0
+      loop_.drain_tick(loop_.shown_job) while loop_.worker.harness.notes.empty? && Time.now < deadline
       expect(loop_.worker.harness.notes).to eq(['please run it with yolo off'])
     end
 
@@ -607,8 +618,8 @@ RSpec.describe MainLoop do
     end
 
     # The worker belongs to its JOB: a foreground switch repoints which job the
-    # loop shows and NEVER stops a worker - each job keeps its own parked Task
-    # alive across the switch.
+    # loop shows and NEVER stops a worker - each job keeps its own Task alive
+    # across the switch.
     it "a foreground switch never stops a job's worker" do
       registry, main, other = two_jobs
       ui = UI::Console.new(stdout: StringIO.new, stdin: StringIO.new)
@@ -657,8 +668,8 @@ RSpec.describe MainLoop do
   end
 
   # The drain is a STATE of the run loop, not a modal turn mode (issue #286
-  # increment 4c): #begin_turn posts a QueuedEvent on the parked worker's
-  # EventQueue and the loop's drain ticks (#drain_tick / #drain_finished?)
+  # increment 4c): #begin_turn posts a QueuedEvent on the worker's EventQueue
+  # and the loop's drain ticks (#drain_tick / #drain_finished?)
   # render the queue until the shown job's :done. #drain_to mirrors what one
   # run of #run does.
   describe 'MainLoop drain state (issue #286 steps 3-4)' do
@@ -860,7 +871,9 @@ RSpec.describe MainLoop do
 
       # The worker's own rescue ends the turn with :error_ctrl + :done, so the
       # JOB finishes, the drain ends, and the loop re-prompts - no main-thread
-      # Interrupt, no abort_turn. The run's ensure stopped the parked worker.
+      # Interrupt, no abort_turn. The worker SURVIVES the abort and is still
+      # alive mid-run; it is the run's ensure (stop_all_workers) that ends it
+      # when the Ctrl-D read quits.
       job = registry.foreground_job
       expect(job.worker).not_to be_nil
       expect(job.worker.alive?).to be false

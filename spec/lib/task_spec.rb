@@ -18,36 +18,30 @@ RSpec.describe Task do
     events
   end
 
-  def spec_harness
-    Class.new do
-      def initialize
-        @output_log = OutputBuffer.new
-        @settings   = SystemSettings.from_options({ output_palette: 'none' })
-      end
-
-      attr_reader :output_log
-      attr_reader :settings
-
-      # #286: a non-nil harness answers the whole interface Task#prepare reads
-      # off it; the palette and markdown knobs live under #settings (none = plain).
-      def logger = nil
-    end.new
-  end
-
   # A Task always runs on a registry + job (#286): the run's registry is its
   # executor and the home of the run record. These stand-ins build the smallest
   # real one (a single main job) so every Task here is a genuine registry task.
-  def new_task(input_path: nil, &block)
+  def new_task(input_path: nil)
     registry = JobRegistry.new
     job = registry.add_job(kind: :main)
-    described_class.new(registry:, job:, input_path:, &block)
+    described_class.new(registry:, job:, input_path:)
+  end
+
+  # A worker has no turn block of its own (#286 step 4): a round is a QUEUED
+  # EVENT. The block rides inside a :compact event - the sender-owned block
+  # kind - so a spec round runs exactly what it states instead of reaching
+  # through a harness session_manager.
+  def round(task, kind: :compact, &block)
+    task.submit_block(kind:, block:)
+    task
   end
 
   describe 'push_event (single event queue)' do
     it 'delivers messages to the outbox in order' do
-      task = new_task do |t|
-        t.push_event(type: :output, origin: :harness, content: 'hello')
-        t.push_event(type: :stats, origin: :harness, content: '3 iterations')
+      task = new_task
+      round(task) do
+        Task.current.push_event(type: :output, origin: :harness, content: 'hello')
+        Task.current.push_event(type: :stats, origin: :harness, content: '3 iterations')
       end
       task.start
 
@@ -60,7 +54,7 @@ RSpec.describe Task do
     end
 
     it 'delivers a :done message when the block completes' do
-      task = new_task { |_t| }
+      task = round(new_task) { |_t| }
       task.start
 
       msg = nil
@@ -74,10 +68,11 @@ RSpec.describe Task do
 
   describe 'request / respond' do
     it 'blocks the task thread until the main thread responds' do
-      task = new_task do |t|
-        reply = t.request(:test_request, key: 'value')
+      task = new_task
+      round(task) do
+        reply = Task.current.request(:test_request, key: 'value')
         # After unblock, push the received value for verification
-        t.push_event(type: :result, origin: :task, content: reply)
+        Task.current.push_event(type: :result, origin: :task, content: reply)
       end
       task.start
 
@@ -110,8 +105,9 @@ RSpec.describe Task do
     end
 
     it 'captures the error when task is stopped while waiting' do
-      task = new_task do |t|
-        t.request(:forever) # will never be responded to
+      task = new_task
+      round(task) do
+        Task.current.request(:forever) # will never be responded to
       end
       task.start
 
@@ -150,8 +146,9 @@ RSpec.describe Task do
       # The note lands in the inbox BEFORE the request is posted.
       main.deliver(note)
 
-      task = described_class.new(registry:, job: main) do |t|
-        t.push_event(type: :result, origin: :task, content: t.request(:dialog))
+      task = described_class.new(registry:, job: main)
+      round(task) do
+        Task.current.push_event(type: :result, origin: :task, content: Task.current.request(:dialog))
       end
       task.start
 
@@ -177,7 +174,8 @@ RSpec.describe Task do
 
   describe 'stop' do
     it 'joins the thread and sets @thread to nil' do
-      task = new_task do |t|
+      task = new_task
+      round(task) do |t|
         t.request(:forever) # blocks forever
       end
       task.start
@@ -203,7 +201,7 @@ RSpec.describe Task do
       registry = JobRegistry.new
       main = registry.add_job(kind: :main)
       background = registry.add_job(kind: :command, requested_by: main)
-      task = described_class.new(registry:, job: main) { }
+      task = described_class.new(registry:, job: main)
       background.mark_awaiting
 
       task.stop(0.1)
@@ -219,7 +217,7 @@ RSpec.describe Task do
     it 'delivers the interrupted answer to its own inbox once' do
       registry = JobRegistry.new
       main = registry.add_job(kind: :main)
-      task = described_class.new(registry:, job: main) { }
+      task = described_class.new(registry:, job: main)
       main.mark_awaiting
 
       task.stop(0.1)
@@ -258,7 +256,7 @@ RSpec.describe Task do
     end
 
     it 'posts :stop, not :shutdown, on its own queue' do
-      task = new_task { }
+      task = round(new_task) { }
       task.start
       task.abort(0.1)
 
@@ -268,9 +266,7 @@ RSpec.describe Task do
     end
 
     it 'unwinds the live turn and pushes :error_ctrl + :done' do
-      task = new_task do
-        sleep 5
-      end
+      task = round(new_task) { sleep 5 }
       task.start
       wait_for_turn(task)
       task.abort(2)
@@ -283,7 +279,7 @@ RSpec.describe Task do
     # leaves the worker polling. The :stop it takes from its own pop discards
     # the work staged before it and the loop continues.
     it 'is safe on an idle worker (nothing to unwind)' do
-      task = new_task { }
+      task = round(new_task) { }
       task.start
       drain_types(task) # the first round's :done
       task.abort(0.1)
@@ -300,11 +296,10 @@ RSpec.describe Task do
     it 'leaves the same worker running the next turn' do
       registry = JobRegistry.new
       main = registry.add_job(kind: :main)
-      task = described_class.new(registry:, job: main) do
-        sleep 5
-      end
+      task = described_class.new(registry:, job: main)
       task.prepare(ui: UI::Console.new(stdout: StringIO.new, stdin: nil))
       task.start
+      round(task) { sleep 5 }
       thread = task.thread
       wait_for_turn(task)
       task.abort(2)
@@ -313,11 +308,12 @@ RSpec.describe Task do
       expect(main.worker).to equal(task)
       expect(drain_types(task)).to eq(%i[error_ctrl done])
 
-      task.submit_prompt('next turn')
-      # The harness has no session here, so the round raises where a real
-      # session_manager.run_prompt would have answered: the shape under test is
-      # that the SAME worker ran a second round.
-      expect(drain_types(task)).to eq(%i[error_ctrl done])
+      round(task) { :second }
+      # The drain above never records, so the job still reads :running - the
+      # dispatch rule parks a round onto a worker whose own round is live, and
+      # this worker is idle (its round ended, its :done unread). The shape under
+      # test is that the SAME worker runs a second round.
+      expect(drain_types(task)).to eq([:done])
     end
 
     # An aborted turn answers what it owes, exactly like #stop does.
@@ -325,7 +321,7 @@ RSpec.describe Task do
       registry = JobRegistry.new
       main = registry.add_job(kind: :main)
       background = registry.add_job(kind: :command, requested_by: main)
-      task = described_class.new(registry:, job: main) { }
+      task = described_class.new(registry:, job: main)
       background.mark_awaiting
 
       task.abort(0.1)
@@ -336,7 +332,7 @@ RSpec.describe Task do
 
   describe 'Task.puts (single event queue)' do
     it 'pushes :text events onto the active task outbox' do
-      task = new_task { }
+      task = new_task
       old_current = Thread.current[:harness_task]
       Thread.current[:harness_task] = task
 
@@ -362,7 +358,7 @@ RSpec.describe Task do
   # bracket label, and UI::Renderer builds the line from them.
   describe 'Tool#status (tools push a verdict event onto the active task outbox)' do
     it 'pushes the verdict type with the tool name as origin' do
-      task = new_task { }
+      task = new_task
       old_current = Thread.current[:harness_task]
       Thread.current[:harness_task] = task
       tool = Class.new(Tool) do
@@ -393,7 +389,7 @@ RSpec.describe Task do
 
   describe 'Task.emit (structured events on the outbox)' do
     it 'pushes a typed event onto the active task outbox' do
-      task = new_task { }
+      task = new_task
       old_current = Thread.current[:harness_task]
       Thread.current[:harness_task] = task
 
@@ -414,7 +410,7 @@ RSpec.describe Task do
     end
 
     it 'stores non-string payloads (e.g. spinner_detail Hashes) intact' do
-      task = new_task { }
+      task = new_task
       old_current = Thread.current[:harness_task]
       Thread.current[:harness_task] = task
 
@@ -433,7 +429,7 @@ RSpec.describe Task do
   end
 
   describe 'the ONE spinner (owned by the drain loop)' do
-    let(:task) { new_task { |_t| } }
+    let(:task) { new_task }
 
     def make_spinner(running: true)
       sp = UI::Spinner.new('Working', ui: UI::Console.new(stdout: StringIO.new))
@@ -484,7 +480,7 @@ RSpec.describe Task do
   # head (never the tail), and the rebuild reads the most recently updated
   # spinner head cell - so the live state and the replay are the same object.
   describe 'spinner head memory (issue #286)' do
-    let(:task) { new_task { |_t| } }
+    let(:task) { new_task }
 
     it 'the spinner head cell is nil until a re-point lands in the head' do
       expect(task.buffer.latest_head(:spinner_detail)).to be_nil
@@ -515,14 +511,14 @@ RSpec.describe Task do
 
   describe 'Task#elapsed_label (issue #277)' do
     it 'counts whole seconds below a minute' do
-      task = new_task { |_t| }
+      task = new_task
       task.instance_variable_set(:@started_at, Time.now - 12.7)
 
       expect(task.elapsed_label).to eq('12s')
     end
 
     it 'switches to minutes past a minute, zero-padded seconds' do
-      task = new_task { |_t| }
+      task = new_task
       task.instance_variable_set(:@started_at, Time.now - 123)
 
       expect(task.elapsed_label).to eq('2m 03s')
@@ -534,8 +530,8 @@ RSpec.describe Task do
   # queue instead of its own outbox, its inbox IS the job's inbox, and the
   # block's value becomes the result the caller awaits on :done.
   describe 'a task built for a job (the registry is the executor)' do
-    def registry_task(registry, job, &)
-      task = described_class.new(registry:, job:, &)
+    def registry_task(registry, job)
+      task = described_class.new(registry:, job:)
       task.ui = UI::Console.new(stdout: StringIO.new, stdin: StringIO.new)
       task
     end
@@ -543,7 +539,7 @@ RSpec.describe Task do
     it 'its inbox IS the job inbox, so the registry answer reaches it' do
       registry = JobRegistry.new
       job = registry.add_job(kind: :main)
-      task = registry_task(registry, job) { }
+      task = registry_task(registry, job)
       task.respond('answer')
 
       # Same queue seen from both sides - the registry routes answers to it.
@@ -553,7 +549,7 @@ RSpec.describe Task do
     it 'its buffer IS the job buffer' do
       registry = JobRegistry.new
       job = registry.add_job(kind: :main)
-      task = registry_task(registry, job) { }
+      task = registry_task(registry, job)
 
       expect(task.buffer).to equal(job.buffer)
     end
@@ -565,7 +561,7 @@ RSpec.describe Task do
       registry = JobRegistry.new
       main = registry.add_job(kind: :main)
       other = registry.add_job(kind: :command, requested_by: main)
-      task = registry_task(registry, main) { }
+      task = registry_task(registry, main)
       other.push_event(type: :text, origin: :task, content: 'from job 1')
 
       event = task.poll(0)
@@ -577,7 +573,7 @@ RSpec.describe Task do
     it 'outbox_empty? reads the ONE registry queue' do
       registry = JobRegistry.new
       job = registry.add_job(kind: :main)
-      task = registry_task(registry, job) { }
+      task = registry_task(registry, job)
 
       expect(task.outbox_empty?).to be true
       job.push_event(type: :text, content: 'waiting')

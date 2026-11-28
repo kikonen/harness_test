@@ -44,12 +44,11 @@ class Task
   attr_accessor :note_editor
   attr_accessor :harness
 
-  attr_accessor :block
-
   # A task built for a job reads the registry's ONE outbox queue; its own
   # EventQueue is the worker's inbox (see #start).
-  def initialize(registry:, job:, input_path: nil, &block)
-    @block   = block
+  def initialize(registry:, job:, input_path: nil)
+    # A worker has NO turn block of its own: every round arrives as a QueuedEvent
+    # and #dispatch builds that round's block (see #start).
 
     # #request answers come back on the SEPARATE @pending_reply, so a steering
     # note (which the registry routes into the job's inbox) can never be mistaken
@@ -128,11 +127,6 @@ class Task
   def start
     raise HarnessError, "task for job #{@job.id} already has a worker" if @thread&.alive?
 
-    # A worker built WITH a block has its turn in hand NOW, so the turn clock
-    # starts here (synchronously) - the caller may read elapsed_label before the
-    # worker thread reaches service_turn. A worker woken by a :prompt event
-    # starts its clock in service_turn, per turn.
-    @started_at = Time.now if @block
     @job.worker = self
     @thread = Thread.new do
       Thread.current[:harness_task] = self
@@ -140,11 +134,6 @@ class Task
       # A worker killed or StopSignal-raised out of its loop is the designed
       # end of a force-stop, not a bug to print.
       Thread.current.report_on_exception = false
-      begin
-        service_turn(@block) if @block
-      rescue StopSignal
-        @pending_signal = nil
-      end
       loop do
         # The pop IS the idle state: an empty inbox blocks here, so a round
         # posted while the worker idled is admitted by THIS step and dispatched.
@@ -213,7 +202,9 @@ class Task
     end
   end
 
-  def service_turn(turn_block = @block)
+  # One round. The block is a PARAMETER, never state: #dispatch builds it from the
+  # event it is running, so a worker can never re-run a previous round's block.
+  def service_turn(turn_block)
     @job.mark_running
     @started_at = Time.now
     @turn_live = true
