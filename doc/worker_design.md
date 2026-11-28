@@ -173,6 +173,11 @@ event such a round ever emits, and the wait after it is silent. The block's own
 re-point (a `/compact` names the message count and the live context suffix)
 lands after it and overwrites it, as every wait's re-point does.
 
+A round that is announced but never RENDERED is a drain problem, not a spinner
+problem: the announce only reaches the console if `MainLoop#run` is draining that
+job at all. A submitted round the loop never drained showed no spinner no matter how
+many `:spinner_detail` events it emitted (see `doc/unified_loop_design.md`).
+
 The spinner's own segments (elapsed turn time, posture badge) come from
 the runner too, always as callables: the drain loop rebuilds the spinner
 whenever a wait goes quiet again, so anything the spinner computed itself

@@ -1048,4 +1048,56 @@ RSpec.describe MainLoop do
       expect(loop_.ui.stdout.string).not_to include('-' * 40)
     end
   end
+
+  # A command that submits a turn (an idle /compact or /retry) posts its round
+  # and returns NOTHING - live-ness is the JOB's status. Deciding the drain on
+  # handle's return value meant the loop went straight back to the prompt with
+  # the round running and nobody reading its events: the round rendered nothing
+  # at all, spinner included (issue #286).
+  describe 'MainLoop#run drains a turn a command submitted (#286)' do
+    def submit_loop
+      registry = JobRegistry.new
+      registry.add_job(kind: :main)
+      ui = UI::Console.new(stdout: StringIO.new, stdin: StringIO.new)
+      commands = Object.new
+      def commands.exiting? = false
+      def commands.report_turn_error(_job, _error); end
+      loop_ = described_class.new(registry:, ui:, commands:,
+                                  input_path: InputPath.new(ui:), modeline: nil)
+      commands.define_singleton_method(:handle) do |_text|
+        # The command's own route: post the round through the loop, return nil.
+        loop_.begin_turn(
+          QueuedEvent.build(kind: :compact, job_id: 0, block: -> {
+            Worker.current.push_event(type: :text, origin: :task,
+                                      content: 'compaction report')
+          }))
+        nil
+      end
+      loop_
+    end
+
+    it 'drains the round to its output instead of re-prompting past it' do
+      loop_ = submit_loop
+      reads = 0
+      allow(loop_).to receive(:read_prompt) do
+        reads += 1
+        reads > 1 ? nil : '/compact'
+      end
+
+      loop_.run(trap_int: false)
+
+      expect(loop_.ui.stdout.string).to include('compaction report')
+      # One submit, and the drain ended before the read that found no more input.
+      expect(reads).to eq(2)
+    end
+
+    it 'marks the job live the moment the round is posted' do
+      loop_ = submit_loop
+      job = loop_.shown_job
+      loop_.begin_turn(QueuedEvent.build(kind: :compact, job_id: 0, block: -> { sleep 0.2 }))
+
+      expect(job.running?).to be true
+      loop_.worker.stop
+    end
+  end
 end

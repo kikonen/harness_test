@@ -77,7 +77,9 @@ class Command
   end
 
   # issue #286 increment 4c: post this command's LLM round to the run loop's
-  # worker as a QueuedEvent and return the JOB whose :done the loop drains.
+  # worker as a QueuedEvent. The loop drains it by reading the JOB's status, so
+  # this returns nothing a caller could misuse: a round that is posted is a round
+  # the loop will drain.
   # A bare prompt is a :prompt payload event; a command's own round is a
   # block-kind event the worker runs as a mini-turn. Non-blocking: a command
   # never waits on a turn - MainLoop#run's drain state renders it. Legal only

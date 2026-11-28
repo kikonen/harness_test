@@ -135,8 +135,10 @@ class CommandHandler
   # one that needs an LLM round posts its own :prompt event (#submit_turn);
   # "!" runs
   # a shell command locally (issue #129). The return value is the JOB whose
-  # :done the loop must drain - nil when the line ran inline and nothing is
-  # live. No command blocks the main thread on a turn.
+  # :done the loop must drain. A command that submits its own round returns
+  # whatever its handle returns (nil for the idle /compact and /retry): the loop
+  # reads live-ness back off the JOB instead, so no submit can be posted without
+  # a drainer. No command blocks the main thread on a turn.
   def handle(input)
     input = input.strip
     return if input.empty?
@@ -161,7 +163,7 @@ class CommandHandler
     cmd_class = COMMANDS[name]
     if cmd_class
       cmd = build_command(cmd_class)
-      cmd.handle(args) # a turn-starting command returns its job (Command#submit_turn)
+      cmd.handle(args)
       @exiting = true if cmd.respond_to?(:exited?) && cmd.exited?
     else
       unknown_command(name)
