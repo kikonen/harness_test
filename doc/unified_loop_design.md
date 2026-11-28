@@ -235,3 +235,19 @@ so JOB status remains the single liveness source and a drain can never hang).
 Do NOT park a worker before the loop owns the queue: a parked loop and a
 per-turn loop reading the same queue steal each other's events (measured - the
 suite hangs). Increment 3 removed the per-turn loop, so one reader remains.
+
+## Step 4 (owner design, 2026-11-27): the worker is ALWAYS RUNNING, not parked
+
+The increment-2/2a "parked worker" is REPLACED. A worker thread runs for its job's
+whole life: `#start` spawns it once and its loop pops its own `EventQueue` forever;
+an IDLE worker is a thread pending in that pop. `:stop` unwinds a live round and the
+loop CONTINUES; `:shutdown` is the only event that ends the thread. There is no park
+state, no `parked?`, no revive and no kill-and-respawn - the park had no safe point
+(the flag said "parked" before the pop that was supposed to hold the thread there,
+so a revival resurrected a worker still inside its old turn's `ensure`), and a thread
+blocked in a pop costs nothing worth saving at 1-5 threads per run.
+
+A job a live worker drives is never `:finished`: `Job#mark_running` re-opens it, so a
+turn's `:done` ends the TURN and `Job#finish`'s retain rule only ever drops a job
+nobody is driving. `MainLoop#worker` builds the worker on first use and never
+replaces it.

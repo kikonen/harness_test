@@ -42,28 +42,29 @@ Main thread -> Task thread: task.respond(value)                  [reply channel]
 Main thread (drain loop):   poll outbox, dispatch by type
 ```
 
-## The parked worker (issue #286 increment 2)
+## The always-running worker (issue #286 increments 2-4)
 
-A worker is PARKED, not per-turn: `#start` spawns ONE thread per job that takes a
-`WORK` item, runs it as a turn (`service_turn`), and waits for the next. A turn ends
-with a `:done` event; the THREAD ends only on a `STOP`. `JobRegistry#await_turn`
-submits a turn's block and awaits its `:done` while the caller's own loop drains the
-queue - this is what removes `TaskRunner#run_on_task`'s nested drain loop.
+A worker runs for its JOB's whole life: `#start` spawns ONE thread per job, and that
+thread loops over its own `EventQueue` - `:prompt` runs a turn (`service_turn`),
+`:note` fills the mailbox, `:compact`/`:retry` run as mini-turns inside a live turn,
+`:stop` unwinds a live round and the loop CONTINUES, `:shutdown` ends the loop. An
+IDLE worker is simply a thread pending in the pop: there is no park state, no revive
+and no kill-and-respawn (the increment-2/3 "parked worker" was replaced by this in
+step 4 - the park had no safe point, and a parked thread costs nothing worth saving).
+A turn ends with a `:done` event; the THREAD ends only on `:shutdown`.
 
 Two queues, one reader each: the job **inbox** is the drain loop's (steering notes
-land there and stay there), and the worker's own **`@await_work`** is the worker's.
-`Job#deliver` routes to `@await_work` while a parked worker lives (`job.worker` names
-it), else to the inbox. `submit_work` delivers a `WORK` item through the job, so a
-caller never touches the thread.
+land there and stay there), and the worker's own **EventQueue** is the worker's.
+`Job#deliver` routes a note to the worker's EventQueue while a live worker runs
+(`job.worker` names it), else to the inbox. A caller never touches the thread.
 
 Increment 3 deleted the per-turn `Task.run` form: the run's ONE `MainLoop` drains
-the queue (`MainLoop#run_turn`), and the worker stays parked between turns. The CLI
-no longer builds a worker at all: the loop acts on `shown_job.worker` and builds
-it lazily on first use. A worker belongs to its JOB - `#start` sets `job.worker`,
-and a `#stop` KEEPS the (stopped) Task on the job so the loop can REVIVE the same
-Task by re-`start`ing it on its own queue (a STOP left in the queue belongs to
-the thread that died for it, so a revived worker skips it and keeps parking).
-A second `#start` on a LIVE worker would spawn a second thread and is refused.
+the queue. The CLI no longer builds a worker at all: the loop acts on
+`shown_job.worker` and builds it lazily on first use. A worker belongs to its JOB -
+`#start` sets `job.worker` and is called ONCE per job; a second `#start` on a live
+worker would spawn a second thread and is refused. A job a live worker drives is
+never `:finished`: `Job#mark_running` re-opens it, so a turn's `:done` ends the TURN
+and the registry's retain rule only ever drops a job nobody is driving.
 
 ## Request events: a mini-turn inside the live turn
 
@@ -169,11 +170,16 @@ I/O call.
 
 While `MainLoop#run` runs, SIGINT is trapped so an interrupt targets the loop,
 not a random thread. Ctrl+C during a LIVE turn is a TURN abort: the worker is
-force-stopped (no background work survives the turn), the loop prints
-`[interrupted]`, and the shown job's SAME Task is revived (re-`start`ed on its
-own queue) so the run re-prompts instead of exiting. Ctrl+C AT the idle read
-(no live turn) is the quit gesture: it re-raises for the CLI's cleanup path,
-like Ctrl-D.
+`Task#abort`ed (no background work survives the turn), the loop prints
+`[interrupted]` and re-prompts - the SAME worker thread is still running, so
+there is nothing to revive. Ctrl+C AT the idle read (no live turn) is the quit
+gesture: it re-raises for the CLI's cleanup path, like Ctrl-D.
+
+`abort` posts `:stop` on the worker's OWN EventQueue and raises `StopSignal` into
+the thread ONLY when a round is live: an idle worker takes the `:stop` from its own
+pop, discards the work staged before it, and keeps polling. `Task#stop` (the run's
+shutdown) posts `:shutdown` - the only event that ends the loop - and kills a thread
+that outlived the grace.
 
 `Task#stop` answers what the turn OWES before stopping it. STOP is not an answer,
 so a blocked requester that got STOP instead of a value raises "task was stopped
@@ -186,10 +192,9 @@ while waiting for response". An interrupted turn therefore delivers
   job from the owed set so the same answer is not also queued into its inbox.
 - A request owned by ANOTHER awaiting job blocks on that job's inbox; `stop`
   delivers the interrupted answer via `Job#respond` (the single answer primitive).
-- STOP lands on the worker's own queue (`@await_work`), never the job inbox: the
-  parked worker pops `@await_work`, and `@await_work << STOP` unblocks a pending
-  pop and ends the worker loop. The job inbox stays the drain loop's reader-side
-  queue, so a steering note resident there is never mistaken for a wake-up.
+- STOP lands on the worker's own EventQueue, never the job inbox. The job inbox
+  stays the drain loop's reader-side queue, so a steering note resident there is
+  never mistaken for a wake-up.
 
 The join grace is short (`DEFAULT_STOP_JOIN_TIMEOUT`, 0.5s): a task thread blocked
 in a long call (the LLM read) never reads the STOP, so the old 5s join was why

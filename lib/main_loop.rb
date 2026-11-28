@@ -39,9 +39,11 @@ class MainLoop
   def worker
     job = shown_job
     return nil if job.nil?
-    return job.worker if job.worker&.alive?
 
-    job.worker&.start || registry.worker_for(job, ui:, input_path:)
+    # A job's worker runs for the job's whole life: the loop builds one the
+    # first time it needs the job and never replaces it. An idle worker is a
+    # live thread pending in its pop, so this returns it unchanged.
+    job.worker || registry.worker_for(job, ui:, input_path:)
   end
 
   def shown_event?(event)
