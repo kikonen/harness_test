@@ -12,7 +12,7 @@ end
 def variant(label, &body)
   registry = JobRegistry.new
   main = registry.add_job(kind: :main)
-  task = Task.new(registry: registry, job: main) { sleep 5 }
+  task = Worker.new(registry: registry, job: main) { sleep 5 }
   task.start
   200.times do
     break if task.event_queue.staged_empty?
@@ -26,12 +26,12 @@ end
 
 variant("A post + helper raise") do |task, t|
   task.event_queue.post(QueuedEvent.build(kind: :stop, job_id: task.job.id))
-  Thread.new { t.raise(Task::StopSignal) rescue Task::StopSignal }
+  Thread.new { t.raise(Worker::StopSignal) rescue Worker::StopSignal }
 end
 
 variant("B post + helper raise + deadline wait") do |task, t|
   task.event_queue.post(QueuedEvent.build(kind: :stop, job_id: task.job.id))
-  Thread.new { t.raise(Task::StopSignal) rescue Task::StopSignal }
+  Thread.new { t.raise(Worker::StopSignal) rescue Worker::StopSignal }
   deadline = Time.now + 2
   until task.instance_variable_get(:@turn_done) || !t.alive?
     break if Time.now >= deadline
@@ -41,7 +41,7 @@ end
 
 variant("C post + helper raise + wait + kill") do |task, t|
   task.event_queue.post(QueuedEvent.build(kind: :stop, job_id: task.job.id))
-  Thread.new { t.raise(Task::StopSignal) rescue Task::StopSignal }
+  Thread.new { t.raise(Worker::StopSignal) rescue Worker::StopSignal }
   deadline = Time.now + 2
   until task.instance_variable_get(:@turn_done) || !t.alive?
     break if Time.now >= deadline

@@ -15,8 +15,8 @@ loop_ = MainLoop.new(registry:, ui:, commands:, input_path: InputPath.new(ui:))
 
 job = loop_.begin_turn(
   QueuedEvent.build(kind: :compact, job_id: 0, block: -> {
-    Task.current.push_event(type: :text, origin: :task, content: "late")
-    Task.current.push_event(type: :text, origin: :task, content: "done-side")
+    Worker.current.push_event(type: :text, origin: :task, content: "late")
+    Worker.current.push_event(type: :text, origin: :task, content: "done-side")
   }))
 
 slot = []
