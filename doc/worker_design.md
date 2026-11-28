@@ -160,7 +160,9 @@ which `TurnContext#announce_request` calls before EACH request of the tool loop
 A ROUND announces itself the same way: `Worker#run_round` emits one
 `:spinner_detail` naming the round kind before its block runs (`:compact` ->
 "Compacting session", `:retry` -> "Re-sending the message chain", `:prompt` ->
-the loop's default). Without it a round whose work emits no re-point of its own
+the loop's default). A round that will NOT run announces nothing: `/retry` with
+nothing to replay reports it as the command's own note and submits no round, so
+no spinner is started for work that never happens. Without it a round whose work emits no re-point of its own
 (an idle `/retry`) runs with NO spinner at all: the loop's bare default only
 ever shows on a tick whose inbox is already empty, and a submitted round's
 first tick always has its own round still in the queue. The block's own
