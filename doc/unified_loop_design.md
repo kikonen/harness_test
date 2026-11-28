@@ -260,6 +260,20 @@ turn's `:done` ends the TURN and `Job#finish`'s retain rule only ever drops a jo
 nobody is driving. `MainLoop#worker` builds the worker on first use and never
 replaces it.
 
+## A submitted turn is drained by reading the JOB, not handle's return value
+
+`MainLoop#run` decides whether to drain by asking the registry's shown job
+(`shown_job&.running?`), not by looking at what `CommandHandler#handle` returned.
+A command that submits a turn (an idle `/compact` or `/retry`) posts its round and
+returns `nil` - live-ness is the JOB's status, never a return value - so keying the
+drain on the return value sent the loop straight back to the prompt with the round
+running and nobody reading its events: the round ran on the worker and rendered
+nothing, spinner included. `MainLoop#begin_turn` therefore marks the job running
+when it posts the round, so the loop can read the state back without racing the
+worker for it. The lesson this cost: a probe that drives `drain_tick` directly
+passes on broken code because it bypasses the very decision that was wrong - only a
+probe through `MainLoop#run` reproduced it.
+
 ## Spinner visibility is the JOB's state (owner rule, 2026-12)
 
 The spinner is visible while the SHOWN JOB is working - a job whose worker is in a

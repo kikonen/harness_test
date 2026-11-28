@@ -91,14 +91,17 @@ class MainLoop
           break if commands.exiting? # a previous submit asked to leave
 
           # A submit that starts a turn (bare text, or a command that needs an
-          # LLM round) posts a :prompt event to the worker; the rest of the
-          # commands return nil and ran inline on the main thread.
-          job = commands.handle(text)
+          # LLM round) posts its round on the worker. Live-ness is the JOB's
+          # status and NOT handle's return value: an idle /compact or /retry
+          # submits its own round and returns nothing, so reading the return
+          # value sent the loop back to the prompt with the round running and
+          # nobody draining it - the round rendered nothing, spinner included.
+          commands.handle(text)
+          job = shown_job if shown_job&.running?
           # A command that ENDS the run (/exit) is decided by its own effect,
           # not by a re-read: checking the flag before the dispatch made /exit
           # need a second submit to take effect.
           break if commands.exiting?
-          next if job
 
           ui.puts
           ui.puts "-" * 40
@@ -172,6 +175,10 @@ class MainLoop
         block:)
     end
     worker.event_queue.post(event)
+    # Live-ness is marked HERE, on the JOB, the moment the round is posted - the
+    # loop reads it back to decide to drain, and a worker that has not admitted
+    # the round yet cannot race that read.
+    shown_job.mark_running
     shown_job
   end
 
