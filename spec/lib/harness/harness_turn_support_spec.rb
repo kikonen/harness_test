@@ -559,7 +559,7 @@ RSpec.describe Harness, 'turn support: waits, stores, web.fetch, MCP wiring' do
       tool = h.tool_registry.get('web.fetch')
 
       # A literal IP: the guard decides it without DNS, so it is refused before
-      # any consent (a dialog would raise here - no Task - and none is needed).
+      # any consent (a dialog would raise here - no worker - and none is needed).
       out = tool.execute('url' => 'http://127.0.0.1:9/x')
 
       expect(out).to include('127.0.0.1 is a blocked address')

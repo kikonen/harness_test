@@ -39,7 +39,7 @@ end
 
 RSpec.describe Tools::WebFetchTool do
   # Drive the consent dialog without real I/O: intercept Dialog#show (the tool
-  # calls it with ui: nil because tools run on the Task thread) and perform the
+  # calls it with ui: nil because tools run on the worker thread) and perform the
   # interaction directly on a StringIO. Returns the rendered output so a spec can
   # assert what the user was actually shown.
   def drive_dialog(*lines)
@@ -105,7 +105,7 @@ RSpec.describe Tools::WebFetchTool do
 
   describe 'URL rules (refused before the user is asked anything)' do
     # No dialog stub here on purpose: if the tool tried to ask, the dialog would
-    # raise (no Task, no console), so a returned error string also proves the
+    # raise (no worker, no console), so a returned error string also proves the
     # refusal happened BEFORE any consent round-trip.
     it 'refuses a missing or malformed url without a dialog' do
       Dir.mktmpdir do |dir|
@@ -136,7 +136,7 @@ RSpec.describe Tools::WebFetchTool do
 
   describe 'the address guard (not grantable, not model-settable)' do
     # The literal case needs no DNS, so it is refused BEFORE any consent round-trip.
-    # No dialog is stubbed here on purpose: a dialog would raise (no Task), so a
+    # No dialog is stubbed here on purpose: a dialog would raise (no worker), so a
     # returned refusal also proves the user was never asked.
     it 'refuses a blocked IP literal without asking the user first' do
       Dir.mktmpdir do |dir|

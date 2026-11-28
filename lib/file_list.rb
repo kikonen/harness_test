@@ -403,8 +403,9 @@ class FileList
     # selection drives the grant.
     note_text = choice.is_a?(Array) ? choice[1] : nil
     choice    = choice[0] if choice.is_a?(Array)
-    # Feedback line. grant_access runs on the task thread, so this goes through the task's event
-    # queue, never a bare puts onto $stdout from the wrong thread. "access" is the bracket label.
+    # Feedback line. grant_access runs on the worker thread, so this goes through the
+    # worker's event queue, never a bare puts onto $stdout from the wrong thread.
+    # "access" is the bracket label.
     report = lambda do |verdict, message|
       Tool.push_status(label: "access", verdict:, message:)
     end

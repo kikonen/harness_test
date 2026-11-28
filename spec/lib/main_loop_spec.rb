@@ -2,7 +2,7 @@
 
 require 'logger'
 require 'main_loop'
-require 'task'
+require 'worker'
 require 'harness'
 require 'input_path'
 require 'job_registry'
@@ -618,7 +618,7 @@ RSpec.describe MainLoop do
     end
 
     # The worker belongs to its JOB: a foreground switch repoints which job the
-    # loop shows and NEVER stops a worker - each job keeps its own Task alive
+    # loop shows and NEVER stops a worker - each job keeps its own Worker alive
     # across the switch.
     it "a foreground switch never stops a job's worker" do
       registry, main, other = two_jobs
@@ -697,7 +697,7 @@ RSpec.describe MainLoop do
       seen = nil
       drain_to(loop_, loop_.begin_turn(
         QueuedEvent.build(kind: :compact, job_id: 0,
-                          block: -> { Task.current.push_event(
+                          block: -> { Worker.current.push_event(
                             type: :text, origin: :task, content: 'working')
                                      seen = Thread.current.name })
       ))
@@ -729,8 +729,8 @@ RSpec.describe MainLoop do
       loop_ = turn_loop
       drain_to(loop_, loop_.begin_turn(
         QueuedEvent.build(kind: :compact, job_id: 0, block: -> {
-          Task.current.push_event(type: :text, origin: :task, content: 'late')
-          Task.current.push_event(type: :text, origin: :task, content: 'done-side')
+          Worker.current.push_event(type: :text, origin: :task, content: 'late')
+          Worker.current.push_event(type: :text, origin: :task, content: 'done-side')
         })))
 
       expect(loop_.ui.stdout.string).to include('late')

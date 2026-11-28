@@ -2,7 +2,7 @@
 
 Design of `lib/ui/dialog.rb`: how a dialog renders, what the choice line
 accepts, how free text rides along with a selection, and how the dialog is
-served when called from a Task thread. Note colour kinds live in
+served when called from a worker thread. Note colour kinds live in
 `doc/dialog_colors_design.md`; the shared Reline editor mechanics (Enter,
 Esc, Ctrl-D, paste guard) live in `doc/reline_cursor_and_enter_handling.md`.
 
@@ -57,14 +57,14 @@ gates this on the stdin being the process's real terminal stdin, so a fake
 
 ## Single-thread I/O rule
 
-When called from within a Task thread, `show` routes the entire interaction
-through the task's request/response protocol so stdin/stdout are used only on
+When called from within a worker thread, `show` routes the entire interaction
+through the worker's request/response protocol so stdin/stdout are used only on
 the main thread; the caller MUST pass `ui: nil` (naming `$stdout`/`$stdin` from
-a task thread would be global stream access from the wrong thread). When no Task
+a worker thread would be global stream access from the wrong thread). When no worker
 is active (tests, direct CLI commands), an explicit `ui:` (a `UI::Console`) is
 REQUIRED and used directly - deliberately no defaults and no global lookup, so
 a dialog never silently talks to a stream nobody passed in. `perform_direct` is
-the shared body, reached both by `show` (no Task) and by the main thread when
+the shared body, reached both by `show` (no worker) and by the main thread when
 servicing a `:dialog` request.
 
 ## Grant dialogs

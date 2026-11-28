@@ -151,8 +151,8 @@ module Tools
         free_text: true,
         free_text_prompt: args["free_text_prompt"],
         multi_select: args["multi_select"] == true
-        # ui: nil - tools run on the Task thread, so the dialog is routed
-        # through the task and the MAIN THREAD services the I/O (issue #40).
+        # ui: nil - tools run on the worker thread, so the dialog is routed
+        # through the worker and the MAIN THREAD services the I/O (issue #40).
       ).show(ui: nil)
 
       format_choice(choice)

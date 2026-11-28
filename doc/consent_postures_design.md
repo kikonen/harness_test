@@ -13,9 +13,9 @@ Adjacent topics live in their own docs and are not repeated here:
 
 `CommandRunner` serves both shell-execution callers:
 
-- `Tools::RunCommandTool` - model-driven, runs on a Task thread. The consent
+- `Tools::RunCommandTool` - model-driven, runs on a worker thread. The consent
   dialog is routed to the main thread (`ui: nil`), status lines go over the
-  task's event queue, and the formatted result string returns to the model.
+  worker's event queue, and the formatted result string returns to the model.
 - `CommandHandler` bang syntax (`! cmd`) - user-typed, runs on the main thread;
   the dialog is served in place on the console.
 

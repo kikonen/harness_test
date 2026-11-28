@@ -8,7 +8,7 @@ require 'tools/file_read_tool'
 
 RSpec.describe Tools::FileReadTool do
   # Drive the grant dialog without any real I/O: intercept Dialog#show (the
-  # tool calls it with ui: nil because tools run on the Task
+  # tool calls it with ui: nil because tools run on the worker
   # thread) and perform the interaction directly on a StringIO.
   def drive_dialog(*lines)
     stdin  = StringIO.new(lines.join("\n"))

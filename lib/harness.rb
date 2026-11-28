@@ -13,7 +13,7 @@ require_relative "file_list"
 require_relative "session"
 require_relative "session_file_cache"
 require_relative "session_locator"
-require_relative "task"
+require_relative "worker"
 require_relative "llm/stream_preview"
 require_relative "tool_manifest"
 require_relative "llm/usage_stats"
@@ -309,7 +309,7 @@ class Harness
     line = stats_line(stats)
     return nil if line.nil?
 
-    Task.emit(:stats, origin: :harness, content: line)
+    Worker.emit(:stats, origin: :harness, content: line)
   end
 
   # An aborted turn reports answered-over-sent iterations only: token and

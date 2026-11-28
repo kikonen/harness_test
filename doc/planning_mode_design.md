@@ -110,7 +110,7 @@ persisted with the session:
   (a harness posture, NOT conversation state, so `Session#restore` never sees
   it).
 - `Commands::PlanCommand` (`/plan [on|off|status]`) toggles it and reports.
-- `Task.mode_badge` renders one bracket per NON-default posture, and - since
+- `MainLoop.mode_badge` renders one bracket per NON-default posture, and - since
   issue #387 - the SAME builder feeds both the spinner badge and the idle prompt
   line. A `[PLAN]` tag is added there with no new plumbing.
 - The startup banner names the mode (it is a fact about the run, like consent /
@@ -349,7 +349,7 @@ independent.
   by name or by its listing number.
 - `plan.list` / `plan.read` / `plan.add` / `plan.write` / `plan.delete` /
   `plan.search` - the model's side of the store.
-- `[PLAN]` tag in the prompt line and spinner badge (via `Task.mode_badge`, the
+- `[PLAN]` tag in the prompt line and spinner badge (via `MainLoop.mode_badge`, the
   shared builder from #387), shown only while the mode is on (a tag names a
   non-default posture).
 - The startup banner line (the mode is a fact about the run).

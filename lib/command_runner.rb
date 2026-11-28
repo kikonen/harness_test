@@ -4,6 +4,7 @@ require "bundler"
 
 require_relative "tool"
 require_relative "command_allowlist"
+require_relative "worker"
 require_relative "ui/dialog"
 require_relative "safety_check"
 require_relative "text_normalizer"
@@ -179,7 +180,7 @@ class CommandRunner
       note: notes,
       multi_select: !prefixes.empty?
     )
-    # In a Task thread, show(ui: nil) routes the dialog to the drain loop's main
+    # In a worker thread, show(ui: nil) routes the dialog to the drain loop's main
     # thread; on the main thread (bang) serve it in place.
     choice = @ui ? dialog.perform_direct(ui: @ui) : dialog.show(ui: nil)
 
@@ -202,10 +203,10 @@ class CommandRunner
     !command.empty? && CommandAllowlist.split_segments(command).empty?
   end
 
-  # In a Task thread it goes onto the event queue; on the main thread the runner
+  # In a worker thread it goes onto the event queue; on the main thread the runner
   # renders the same pattern, so a bang command looks like a tool one.
   def status(verdict, msg)
-    if defined?(Task) && Task.current
+    if Worker.current
       Tool.push_status(label: @label, verdict:, message: msg)
     elsif @ui
       type = Tool.status_type(verdict)
@@ -309,8 +310,8 @@ class CommandRunner
   # Returns {command => verdict-or-nil}; nil on any error - a failed check must
   # never break the consent flow.
   def run_safety_check(commands)
-    Task.emit(:spinner_detail, origin: :command_runner,
-              content: { message: "Model safety check (1 command)" }) if Task.current
+    Worker.emit(:spinner_detail, origin: :command_runner,
+              content: { message: "Model safety check (1 command)" }) if Worker.current
     results  = SafetyCheck.run(safety_client, session_chain, commands,
                                tools: harness_tools, logger: @harness&.logger)
     verdicts = results.values.compact
@@ -387,12 +388,12 @@ class CommandRunner
   # the finished LLM request - a long run reads as if the model were still
   # generating. Only the handle (no "...", the spinner adds its own) reaches it.
   def announce_run(command)
-    task = defined?(Task) ? Task.current : nil
-    return nil unless task
+    worker = Worker.current
+    return nil unless worker
 
     handle = command_handle(command).sub(/ \.\.\.\z/, "")
     suffix = @harness&.tool_wait_suffix
-    task.push_event(type: :spinner_detail, origin: @label,
+    worker.push_event(type: :spinner_detail, origin: @label,
                     content: { message: "#{@label}: #{handle}", suffix: })
   end
 

@@ -1,13 +1,13 @@
 # frozen_string_literal: true
 
 require 'logger'
-require 'task'
+require 'worker'
 require 'harness'
 require 'job_registry'
 require 'ui/spinner'
 require 'stringio'
 
-RSpec.describe Task do
+RSpec.describe Worker do
   def drain_outbox(task)
     events = []
     loop do
@@ -18,9 +18,9 @@ RSpec.describe Task do
     events
   end
 
-  # A Task always runs on a registry + job (#286): the run's registry is its
+  # A worker always runs on a registry + job (#286): the run's registry is its
   # executor and the home of the run record. These stand-ins build the smallest
-  # real one (a single main job) so every Task here is a genuine registry task.
+  # real one (a single main job) so every Worker here is a genuine registry task.
   def new_task
     registry = JobRegistry.new
     job = registry.add_job(kind: :main)
@@ -40,8 +40,8 @@ RSpec.describe Task do
     it 'delivers messages to the outbox in order' do
       task = new_task
       round(task) do
-        Task.current.push_event(type: :output, origin: :harness, content: 'hello')
-        Task.current.push_event(type: :stats, origin: :harness, content: '3 iterations')
+        Worker.current.push_event(type: :output, origin: :harness, content: 'hello')
+        Worker.current.push_event(type: :stats, origin: :harness, content: '3 iterations')
       end
       task.start
 
@@ -70,9 +70,9 @@ RSpec.describe Task do
     it 'blocks the task thread until the main thread responds' do
       task = new_task
       round(task) do
-        reply = Task.current.request(:test_request, key: 'value')
+        reply = Worker.current.request(:test_request, key: 'value')
         # After unblock, push the received value for verification
-        Task.current.push_event(type: :result, origin: :task, content: reply)
+        Worker.current.push_event(type: :result, origin: :task, content: reply)
       end
       task.start
 
@@ -107,7 +107,7 @@ RSpec.describe Task do
     it 'captures the error when task is stopped while waiting' do
       task = new_task
       round(task) do
-        Task.current.request(:forever) # will never be responded to
+        Worker.current.request(:forever) # will never be responded to
       end
       task.start
 
@@ -148,7 +148,7 @@ RSpec.describe Task do
 
       task = described_class.new(registry:, job: main)
       round(task) do
-        Task.current.push_event(type: :result, origin: :task, content: Task.current.request(:dialog))
+        Worker.current.push_event(type: :result, origin: :task, content: Worker.current.request(:dialog))
       end
       task.start
 
@@ -329,17 +329,17 @@ RSpec.describe Task do
     end
   end
 
-  describe 'Task.puts (single event queue)' do
+  describe 'Worker.puts (single event queue)' do
     it 'pushes :text events onto the active task outbox' do
       task = new_task
-      old_current = Thread.current[:harness_task]
-      Thread.current[:harness_task] = task
+      old_current = Thread.current[:harness_worker]
+      Thread.current[:harness_worker] = task
 
       begin
-        Task.puts 'hello from task'
-        Task.puts 'second line'
+        Worker.puts 'hello from task'
+        Worker.puts 'second line'
       ensure
-        Thread.current[:harness_task] = old_current
+        Thread.current[:harness_worker] = old_current
       end
 
       events = drain_outbox(task)
@@ -349,7 +349,7 @@ RSpec.describe Task do
     end
 
     it 'is a no-op when no task is active (CLI owns main-thread output)' do
-      expect { Task.puts 'no task around' }.not_to raise_error
+      expect { Worker.puts 'no task around' }.not_to raise_error
     end
   end
 
@@ -358,8 +358,8 @@ RSpec.describe Task do
   describe 'Tool#status (tools push a verdict event onto the active task outbox)' do
     it 'pushes the verdict type with the tool name as origin' do
       task = new_task
-      old_current = Thread.current[:harness_task]
-      Thread.current[:harness_task] = task
+      old_current = Thread.current[:harness_worker]
+      Thread.current[:harness_worker] = task
       tool = Class.new(Tool) do
         def initialize
           super(name: 'test.tool', description: 'spec tool', parameters: {})
@@ -369,7 +369,7 @@ RSpec.describe Task do
       begin
         tool.status(:ok, 'ok')
       ensure
-        Thread.current[:harness_task] = old_current
+        Thread.current[:harness_worker] = old_current
       end
 
       events = drain_outbox(task)
@@ -386,16 +386,16 @@ RSpec.describe Task do
     end
   end
 
-  describe 'Task.emit (structured events on the outbox)' do
+  describe 'Worker.emit (structured events on the outbox)' do
     it 'pushes a typed event onto the active task outbox' do
       task = new_task
-      old_current = Thread.current[:harness_task]
-      Thread.current[:harness_task] = task
+      old_current = Thread.current[:harness_worker]
+      Thread.current[:harness_worker] = task
 
       begin
-        Task.emit(:plan, origin: :harness, content: 'read the tool first')
+        Worker.emit(:plan, origin: :harness, content: 'read the tool first')
       ensure
-        Thread.current[:harness_task] = old_current
+        Thread.current[:harness_worker] = old_current
       end
 
       events = drain_outbox(task)
@@ -405,19 +405,19 @@ RSpec.describe Task do
     end
 
     it 'is a no-op when no task is active (nothing to drain for)' do
-      expect { Task.emit(:stats, origin: :harness, content: '3 iterations') }.not_to raise_error
+      expect { Worker.emit(:stats, origin: :harness, content: '3 iterations') }.not_to raise_error
     end
 
     it 'stores non-string payloads (e.g. spinner_detail Hashes) intact' do
       task = new_task
-      old_current = Thread.current[:harness_task]
-      Thread.current[:harness_task] = task
+      old_current = Thread.current[:harness_worker]
+      Thread.current[:harness_worker] = task
 
       begin
         payload = { message: 'Sending', suffix: 'ctx 99%' }
-        Task.emit(:spinner_detail, origin: :session_manager, content: payload)
+        Worker.emit(:spinner_detail, origin: :session_manager, content: payload)
       ensure
-        Thread.current[:harness_task] = old_current
+        Thread.current[:harness_worker] = old_current
       end
 
       events = drain_outbox(task)
@@ -437,33 +437,33 @@ RSpec.describe Task do
     let(:task) { new_task }
 
     it 'the spinner head cell is nil until a re-point lands in the head' do
-      expect(task.buffer.latest_head(:spinner_detail)).to be_nil
+      expect(task.job.buffer.latest_head(:spinner_detail)).to be_nil
     end
 
     it 'a re-point lands as a head cell, never a tail entry' do
-      task.buffer.put(type: :spinner_detail, origin: :session_manager,
+      task.job.buffer.put(type: :spinner_detail, origin: :session_manager,
                       content: { message: 'Sending', suffix: 'ctx 12%' })
 
-      expect(task.buffer.head.size).to eq(1)
-      expect(task.buffer.tail).to be_empty
-      expect(task.buffer.latest_head(:spinner_detail).content)
+      expect(task.job.buffer.head.size).to eq(1)
+      expect(task.job.buffer.tail).to be_empty
+      expect(task.job.buffer.latest_head(:spinner_detail).content)
         .to eq(message: 'Sending', suffix: 'ctx 12%')
     end
 
     # A new wait must re-play its OWN re-point, not one from a finished wait:
     # the head cell for a spinner is replaced, so it holds the newest state.
     it 'the head holds the newest re-point, not one from an earlier wait' do
-      task.buffer.put(type: :spinner_detail, origin: :session_manager,
+      task.job.buffer.put(type: :spinner_detail, origin: :session_manager,
                       content: { message: 'Compacting session mid-task' })
-      task.buffer.put(type: :spinner_detail, origin: :session_manager,
+      task.job.buffer.put(type: :spinner_detail, origin: :session_manager,
                       content: { message: 'Sending to model' })
 
-      expect(task.buffer.latest_head(:spinner_detail).content).to eq(message: 'Sending to model')
+      expect(task.job.buffer.latest_head(:spinner_detail).content).to eq(message: 'Sending to model')
     end
 
   end
 
-  describe 'Task#elapsed_label (issue #277)' do
+  describe 'Worker#elapsed_label (issue #277)' do
     it 'counts whole seconds below a minute' do
       task = new_task
       task.instance_variable_set(:@started_at, Time.now - 12.7)
@@ -480,16 +480,16 @@ RSpec.describe Task do
   end
 
 
-  # issue #286 increment 2: a task built for a job reads the registry's ONE
-  # queue instead of its own outbox, its inbox IS the job's inbox, and the
-  # block's value becomes the result the caller awaits on :done.
-  describe 'a task built for a job (the registry is the executor)' do
+  # issue #286 increment 2: a worker built for a job reads the registry's ONE
+  # queue instead of its own outbox, and the block's value becomes the result
+  # the caller awaits on :done.
+  describe 'a worker built for a job (the registry is the executor)' do
     def registry_task(registry, job)
       task = described_class.new(registry:, job:)
       task
     end
 
-    it 'its inbox IS the job inbox, so the registry answer reaches it' do
+    it 'a response with no live request is delivered to its job' do
       registry = JobRegistry.new
       job = registry.add_job(kind: :main)
       task = registry_task(registry, job)
@@ -499,15 +499,7 @@ RSpec.describe Task do
       expect(job.poll(0)).to eq('answer')
     end
 
-    it 'its buffer IS the job buffer' do
-      registry = JobRegistry.new
-      job = registry.add_job(kind: :main)
-      task = registry_task(registry, job)
-
-      expect(task.buffer).to equal(job.buffer)
-    end
-
-    # A Task is a job's RUNNER, not the queue's reader: #poll hands back the next
+    # A Worker is a job's RUNNER, not the queue's reader: #poll hands back the next
     # event whatever job it names. Deciding which job's events to show - and
     # recording the rest - is the drain loop's (main_loop_spec).
     it 'poll returns a foreign-job event without recording it' do

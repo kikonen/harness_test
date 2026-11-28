@@ -8,7 +8,7 @@ require_relative "image_delivery"
 require_relative "llm_client"
 require_relative "output_budget"
 require_relative "safety_check"
-require_relative "task"
+require_relative "worker"
 require_relative "command_allowlist"
 require_relative "text_normalizer"
 require_relative "tool"
@@ -139,13 +139,13 @@ class ToolCallRunner
     # The log gets the same percentage the console shows, so "when was context
     # burned" is answerable from the session log after the run (issue #586).
     ports.logger.info "step #{@step_number} ctx #{context ? "#{context[:pct]}%" : "n/a"}"
-    Task.emit(
+    Worker.emit(
       :step_label,
       origin: :harness,
       content: { number: @step_number, calls: tools.size, context: })
-    Task.emit(:plan, origin: :harness, content: reason) if reason
-    Task.emit(:interstitial, origin: :harness, content:) if content
-    Task.emit(:tool_plan, origin: :harness, content: tools.join(", "))
+    Worker.emit(:plan, origin: :harness, content: reason) if reason
+    Worker.emit(:interstitial, origin: :harness, content:) if content
+    Worker.emit(:tool_plan, origin: :harness, content: tools.join(", "))
   end
 
   def step_number
@@ -165,7 +165,7 @@ class ToolCallRunner
         "finish reason '#{reason}' (iteration #{iteration})"
       end
     ports.logger.warn message
-    Task.emit(:warn, origin: :harness, content: message)
+    Worker.emit(:warn, origin: :harness, content: message)
     reason == "length"
   end
 
@@ -209,7 +209,7 @@ class ToolCallRunner
       verdict: :info,
       message: "checking #{unapproved.size} commands before the consent dialog...")
 
-    Task.emit(
+    Worker.emit(
       :spinner_detail,
       origin: :harness,
       content: { message: "Model safety check (#{unapproved.size} commands)" })
@@ -239,7 +239,7 @@ class ToolCallRunner
     ports.logger.warn "text-shaped tool call in response (issue #461) - NOT executed\n" \
       "-----text_tool_call-----\n#{content}\n----------------"
 
-    Task.emit(:warn, origin: :harness, content: msg)
+    Worker.emit(:warn, origin: :harness, content: msg)
     true
   end
 
@@ -265,7 +265,7 @@ class ToolCallRunner
   end
 
   def announce(name, ports)
-    Task.emit(
+    Worker.emit(
       :spinner_detail,
       origin: :harness,
       content: { message: name, suffix: ports.tool_wait_suffix })

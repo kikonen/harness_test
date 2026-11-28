@@ -141,6 +141,6 @@ class Compactor
   end
 
   def emit(content)
-    Task.emit(:compact, origin: :compactor, content:)
+    Worker.emit(:compact, origin: :compactor, content:)
   end
 end

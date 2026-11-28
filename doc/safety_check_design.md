@@ -29,7 +29,7 @@ exists to inform.
 ## Purity contract (critical)
 
 `SafetyCheck` is a free function over a plain chain array and a client. It NEVER
-touches Session, Harness state or the Task, so it cannot trigger in-loop
+touches Session, Harness state or the worker, so it cannot trigger in-loop
 compaction, prompt-token anchoring (the spinner ctx estimate), auto-save or any
 session mutation. Do not route it through `Harness#call_llm` - that loop owns all
 of those. The only sink it may write to is a logger the CALLER injects, and only
@@ -136,7 +136,7 @@ per CHECK (all the drop reasons joined) - measured output for the preamble
 answer: `safety check: line "Here are my verdicts:" carries no safe:/dangerous:
 shape; 2 unnumbered verdict line(s) cannot be placed`. Both consumers pass their
 harness logger in. The purity contract (above) forbids SafetyCheck from touching
-Session, Harness or the Task - an injected logger is the only sink it may write
+Session, Harness or the worker - an injected logger is the only sink it may write
 to, and it is inert without one. Without this line, "AUTO-APPROVE silently
 stopped approving" would be the symptom and harness.log would have nothing to
 say about it.

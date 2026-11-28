@@ -166,7 +166,7 @@ partial answer   -> LLM::StreamError (an LLMError) - the turn fails, loudly
 ```
 
 `StreamError` is an `LLMError` subclass, so every existing handler of a lost turn
-(`Task`'s error path, `/retry`) works unchanged; the distinct class exists so the
+(`Worker`'s error path, `/retry`) works unchanged; the distinct class exists so the
 log and the message can say WHY it was not retried.
 
 A non-2xx on the streamed path arrives before any answer, so it is reported as
@@ -180,7 +180,7 @@ built once and re-sent byte-identically.
 ## Where the live text goes: the spinner suffix, not stdout
 
 The task thread never writes to an IO stream (the single-thread I/O rule,
-`doc/task_design.md`). So a delta is not printed - it is published as state:
+`doc/worker_design.md`). So a delta is not printed - it is published as state:
 
 ```
 task thread (on_delta)  -> StreamPreview#record  -> one frozen [tail, dropped?, rate]

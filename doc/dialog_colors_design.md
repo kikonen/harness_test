@@ -58,7 +58,7 @@ cyan, not `Allow`.
 ## Where the palette lives: on the console, not in the call
 
 The first wiring attempt passed the palette into the dialog
-(`palette: task.renderer&.palette`, from when a Task still held a renderer).
+(`palette: task.renderer&.palette`, from when a worker still held a renderer).
 That is the leak this issue is about: a caller of a dialog has no reason to know
 which renderer a turn chose, and every call site that learned it would have to
 keep learning it.

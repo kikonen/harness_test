@@ -13,8 +13,8 @@ Verified against reline 0.7.0 / Ruby 4.0 as of 2026-11-03.
 `UI::Editor` is the shared keyboard reader (issue #36 / #198). Its callers
 share one code path so no two can race for the keyboard:
 
-- **Mid-turn steering** - the Task drain loop peeks `stdin.input_pending?` on
-  every tick (cross-platform, no reader thread - see `doc/task_design.md`); on a
+- **Mid-turn steering** - the drain loop peeks `stdin.input_pending?` on
+  every tick (cross-platform, no reader thread - see `doc/worker_design.md`); on a
   hit it opens the editor ON THE MAIN THREAD with prompt `> `
   (`MainLoop::NOTE_PROMPT`). Because the main thread owns the keyboard for the
   whole read, the #198 stuck-dialog / lost-line bug class dies by construction.

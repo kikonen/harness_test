@@ -1,4 +1,4 @@
-# Task model: the registry layer (issue #286 phase 0)
+# The task model: the registry layer (issue #286 phase 0)
 
 Design notes for the flat task list and the layer that owns it. Verified against
 master `97e7d94` (2026-11-14). Increment 1 built the shape in code: `lib/job.rb`
@@ -12,24 +12,33 @@ run builds a JobRegistry for a job other than #0 yet.
 
 Cross-refs: #286 (this), #324, #146, #414, #181, #40, #238, #248, #300.
 Buffer parts and keying rules live in `doc/output_buffer_design.md`; the single
-turn loop in `doc/task_design.md`.
+turn loop in `doc/worker_design.md`.
 
 ---
 
 ## Naming (owner decision, 2026-11-14)
 
-`Task` is taken and load-bearing: `lib/task.rb` `Task` is the foreground
-executor - the main-thread drain loop that owns ALL console I/O for one turn.
-The graph node is a different thing from the executor, so the split is:
+Superseded by the owner's 2026-11-28 decision recorded below; kept because the
+rest of this doc uses the names it chose.
 
 - **Job** - the node in the flat list. Has an id, a kind, a status, dependencies,
   its own buffer and its own inbox. Its events go to the registry's ONE queue.
-- **Task** - keeps the name. The executor that runs a Job in the foreground and
-  renders to the console.
+- **Task** - kept the name then. The executor that runs a Job in the foreground
+  and renders to the console.
 
 `Thread.current[:harness_task]`, `Task.current` and the dialog
-routing all resolve to the executor, so nothing has to be renamed. The registry
+routing all resolve to the executor, so nothing had to be renamed. The registry
 holds Jobs.
+
+## Naming, renamed (owner decision, 2026-11-28)
+
+The class is now `Worker` (`lib/worker.rb`), and the ambient protocol follows it:
+`Worker.current`, `Thread.current[:harness_worker]`, `Worker.emit`, `Worker#poll`.
+"Worker" names the thread that runs a Job's rounds, which is what the name is
+for - it is async, "Task" does not say so. The event origin label `:task` and the
+historical `TaskRunner` mixin name are NOT renamed. The renderer,
+spinner, console and input path left the class for MainLoop in the same step, so
+the 2026-11-14 wording "the executor ... renders to the console" no longer holds.
 
 ## The registry (owner, 2026-11-14)
 
@@ -116,7 +125,7 @@ events onto the registry's ONE queue, and each event carries the job id. The reg
 the only reader of that queue and the only place that turns an event into a record entry
 in the job's buffer.
 
-Why fan-in rather than one queue per job: the single-queue rule in `doc/task_design.md`
+Why fan-in rather than one queue per job: the single-queue rule in `doc/worker_design.md`
 is what guarantees total ordering. One queue means the order of events across jobs is the
 order they were pushed - defined. With one queue per job there is no shared clock, so
 cross-job order is undefined, and the registry would need a select/poll or a sleep/wake
@@ -127,7 +136,7 @@ every event and records each into its own job's buffer, so cross-job order is th
 order and no job's event is ever dropped. Which events are RENDERED is the loop's
 decision, not a runner's: only the SHOWN job's events reach the console, and a
 background job's output is read through `/jobs` rather than interleaved with a live
-turn. `Task#poll` is the raw queue read with no filter - a Task is a job's runner, not
+turn. `Worker#poll` is the raw queue read with no filter - a worker is a job's runner, not
 the queue's reader. A foreign `:done` is recorded and its result delivered by the
 registry; it does not end the loop, because the shown job's turn is still running.
 

@@ -36,7 +36,7 @@ class Command
   # (doc/unified_loop_design.md). A command opts OUT when it cannot run safely
   # while a turn is live: one that drives an LLM round (#submit_turn) would hand
   # a second turn to the same worker the live turn owns - refused until it
-  # becomes a block-kind event to the live task - and one that rebuilds or ends
+  # becomes a block-kind event to the live worker - and one that rebuilds or ends
   # the whole run (exit) has no live loop to act in.
   def self.mid_turn_safe?
     true

@@ -11,7 +11,7 @@ require 'harness_config'
 RSpec.describe JobRegistry do
   let(:registry) { JobRegistry.new }
 
-  # The minimum harness Task.run reads: a non-nil harness answers the whole
+  # The minimum harness Worker.run reads: a non-nil harness answers the whole
   # interface it reads off one (#286: full-or-nil), so plain defaults apply.
   def spec_harness
     h = Object.new

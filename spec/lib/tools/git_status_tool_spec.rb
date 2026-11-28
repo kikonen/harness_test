@@ -107,7 +107,7 @@ RSpec.describe Tools::GitStatusTool do
   end
 
   # The status line is routed over the task's event queue (issue #40): with no
-  # Task active it is a no-op, never a write from the tool thread.
+  # Worker active it is a no-op, never a write from the tool thread.
   it 'never writes to $stdout' do
     Dir.mktmpdir do |dir|
       expect { tool_for(dir).execute({}) }.not_to output.to_stdout

@@ -174,14 +174,14 @@ RSpec.describe TurnRunner do
       h.session.add_user('do the thing')
 
       task = emit_task
-      old = Thread.current[:harness_task]
-      Thread.current[:harness_task] = task
+      old = Thread.current[:harness_worker]
+      Thread.current[:harness_worker] = task
       events = []
       begin
         expect(h.call_llm[:content]).to eq('final')
         loop { e = task.poll(0); break unless e; events << e[:content].to_s }
       ensure
-        Thread.current[:harness_task] = old
+        Thread.current[:harness_worker] = old
       end
 
       expect(events.join("\n"))
@@ -283,11 +283,11 @@ RSpec.describe TurnRunner do
   describe '#call_llm spinner announcements (issue #283)' do
     let(:task) { emit_task }
     around do |example|
-      @old_current = Thread.current[:harness_task]
-      Thread.current[:harness_task] = task
+      @old_current = Thread.current[:harness_worker]
+      Thread.current[:harness_worker] = task
       example.run
     ensure
-      Thread.current[:harness_task] = @old_current
+      Thread.current[:harness_worker] = @old_current
     end
 
     def spinner_details
@@ -416,12 +416,12 @@ RSpec.describe TurnRunner do
       stats = harness_with({ prompt_tokens: 1000, completion_tokens: 50, total_tokens: 1050,
                              cached_tokens: 768, prompt_eval_ms: 1160.0, eval_ms: 1310.2 })
       task = emit_task
-      old_current = Thread.current[:harness_task]
-      Thread.current[:harness_task] = task
+      old_current = Thread.current[:harness_worker]
+      Thread.current[:harness_worker] = task
       begin
         build_harness.emit_stats(stats)
       ensure
-        Thread.current[:harness_task] = old_current
+        Thread.current[:harness_worker] = old_current
       end
 
       line = drained_lines(task).grep(/tokens \(/).first.to_s
@@ -437,11 +437,11 @@ RSpec.describe TurnRunner do
   describe '#call_llm finish_reason (issue #345)' do
     let(:task) { emit_task }
     around do |example|
-      @old_current = Thread.current[:harness_task]
-      Thread.current[:harness_task] = task
+      @old_current = Thread.current[:harness_worker]
+      Thread.current[:harness_worker] = task
       example.run
     ensure
-      Thread.current[:harness_task] = @old_current
+      Thread.current[:harness_worker] = @old_current
     end
 
     def event_lines(t)
@@ -578,12 +578,12 @@ RSpec.describe TurnRunner do
 
     def with_task
       task = emit_task
-      old = Thread.current[:harness_task]
-      Thread.current[:harness_task] = task
+      old = Thread.current[:harness_worker]
+      Thread.current[:harness_worker] = task
       begin
         yield task
       ensure
-        Thread.current[:harness_task] = old
+        Thread.current[:harness_worker] = old
       end
       task
     end

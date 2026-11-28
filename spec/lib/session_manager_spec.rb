@@ -28,21 +28,21 @@ RSpec.describe SessionManager do
   let(:file_list) { FileList.new([], workdir: Dir.pwd) }
   let(:logger) { Logger.new(File::NULL) }
 
-  # A Task always runs on a registry + job (#286); an un-started one is
-  # enough to capture Task.emit events. Build the smallest real registry.
+  # A worker always runs on a registry + job (#286); an un-started one is
+  # enough to capture Worker.emit events. Build the smallest real registry.
   def emit_task
     registry = JobRegistry.new
     job = registry.add_job(kind: :main)
-    Task.new(registry:, job:)
+    Worker.new(registry:, job:)
   end
 
   # A minimal stand-in for Harness providing only what SessionManager uses.
   # NOTE: in the post-refactor design the harness no longer owns a spinner
-  # or an output buffer - both are owned by the running Task (see
-  # lib/task.rb). SessionManager emits typed events onto the Task's outbox
-  # (the single event queue) via `Task.emit`. Specs that assert on emitted
-  # entries set `Thread.current[:harness_task]` to a Task instance and drain
-  # its outbox; specs that drive the real drain loop go through `Task.run`.
+  # or an output buffer - the buffer belongs to the JOB (lib/job.rb) and the
+  # spinner to MainLoop (lib/main_loop.rb). SessionManager emits typed events onto the worker's outbox
+  # (the single event queue) via `Worker.emit`. Specs that assert on emitted
+  # entries set `Thread.current[:harness_worker]` to a worker instance and drain
+  # its outbox; specs that drive the real drain loop go through MainLoop.
   let(:harness) do
     Class.new do
       attr_accessor :session, :locator, :client, :history, :file_list, :session_manager
@@ -189,8 +189,8 @@ RSpec.describe SessionManager do
   describe '#request_spinner_detail (issue #283)' do
     def emitted_details
       task = emit_task
-      old_current = Thread.current[:harness_task]
-      Thread.current[:harness_task] = task
+      old_current = Thread.current[:harness_worker]
+      Thread.current[:harness_worker] = task
       begin
         manager.request_spinner_detail
         events = []
@@ -201,7 +201,7 @@ RSpec.describe SessionManager do
         end
         events
       ensure
-        Thread.current[:harness_task] = old_current
+        Thread.current[:harness_worker] = old_current
       end
     end
 
@@ -835,7 +835,7 @@ RSpec.describe SessionManager, 'in-loop compaction (issue #108)' do
   def emit_task
     registry = JobRegistry.new
     job = registry.add_job(kind: :main)
-    Task.new(registry:, job:)
+    Worker.new(registry:, job:)
   end
 
   let(:harness) do
@@ -1044,10 +1044,10 @@ RSpec.describe SessionManager, 'in-loop compaction (issue #108)' do
       allow_summary_response
       messages = inloop_messages
 
-      # A Task instance (not started) provides the outbox for event capture.
+      # A worker instance (not started) provides the outbox for event capture.
       task = emit_task
-      old_current = Thread.current[:harness_task]
-      Thread.current[:harness_task] = task
+      old_current = Thread.current[:harness_worker]
+      Thread.current[:harness_worker] = task
 
       begin
         result = manager.check_inloop_compaction(messages, 1000)
@@ -1059,7 +1059,7 @@ RSpec.describe SessionManager, 'in-loop compaction (issue #108)' do
         # only re-points what it displays.
         expect(types).to eq(%i[compact spinner_detail])
       ensure
-        Thread.current[:harness_task] = old_current
+        Thread.current[:harness_worker] = old_current
       end
     end
 
@@ -1068,8 +1068,8 @@ RSpec.describe SessionManager, 'in-loop compaction (issue #108)' do
       messages = inloop_messages
 
       task = emit_task
-      old_current = Thread.current[:harness_task]
-      Thread.current[:harness_task] = task
+      old_current = Thread.current[:harness_worker]
+      Thread.current[:harness_worker] = task
       begin
         result = manager.check_inloop_compaction(messages, 1000)
         types = drain_outbox(task).map { |m| m[:type] }
@@ -1077,7 +1077,7 @@ RSpec.describe SessionManager, 'in-loop compaction (issue #108)' do
         expect(result).to be(true)
         expect(types).to eq(%i[compact spinner_detail])
       ensure
-        Thread.current[:harness_task] = old_current
+        Thread.current[:harness_worker] = old_current
       end
     end
   end

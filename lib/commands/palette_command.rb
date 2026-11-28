@@ -7,9 +7,10 @@ require_relative "../ui/dialog"
 
 module Commands
   # /palette [name|status] - show or switch the rendered-output palette for this
-  # session. The switch lands on the NEXT turn (a Task builds its renderer once
-  # at Task#run); the choice is saved with the session. Validation is not here -
-  # it is SystemSettings#output_palette=. Rules: doc/output_rendering_design.md.
+  # session. The switch lands on the NEXT line: the loop resolves its renderer
+  # per render, so a line already printed keeps the old palette. The choice is
+  # saved with the session. Validation is not here - it is
+  # SystemSettings#output_palette=. Rules: doc/output_rendering_design.md.
   class PaletteCommand < Command
     HELP = CommandHelp.new(
       usage: "palette [name|status]",
@@ -64,7 +65,9 @@ module Commands
       changed = current.name != previous
       label   = changed ? "(was #{previous || 'none'})" : "(unchanged)"
       emit_role(:kind, label, origin: "palette: #{current.name}")
-      emit_role(:note, "Effective from the next turn (this turn's Task already chose).")
+      emit_role(
+        :note,
+        "Effective from the next line (a line already printed keeps the old palette).")
       emit_roles(current)
       print_sample(current)
       # Contiguous prose -> ONE note call, two paragraphs (not one fused line).

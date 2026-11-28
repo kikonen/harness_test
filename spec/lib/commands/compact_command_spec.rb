@@ -9,7 +9,7 @@ require 'commands/compact_command'
 # issue #70: /compact must report the resulting context size so the user can
 # verify that compaction freed space without burning tokens on a follow-up.
 #
-# issue #253: the summary is an LLM round, so it must run on a Task thread
+# issue #253: the summary is an LLM round, so it must run on a worker thread
 # (the single-thread I/O rule, issue #40). Output lines are emitted through
 # the task event queue (Reporting#emit_line), not written to a stream from
 # the task thread. The command reaches the Harness through the foreground
@@ -36,10 +36,10 @@ RSpec.xdescribe Commands::CompactCommand do
     Class.new do
       attr_accessor :session, :session_manager
 
-      # Task#record_task_error logs a raising turn through the harness logger.
+      # Worker#record_task_error logs a raising turn through the harness logger.
       def logger = @logger ||= Logger.new(File::NULL)
 
-      # Task#prepare reads the renderer settings off the harness.
+      # Worker#prepare reads the renderer settings off the harness.
       def settings
         @settings ||= Class.new do
           def output_palette = nil
@@ -107,7 +107,7 @@ RSpec.xdescribe Commands::CompactCommand do
                         main_loop: loop_double(registry, worker))
   end
 
-  it 'runs the compaction inside a Task (I/O routed through the drain loop)' do
+  it 'runs the compaction inside a worker (I/O routed through the drain loop)' do
     command.handle('')
 
     expect(manager).to have_received(:compact_session)

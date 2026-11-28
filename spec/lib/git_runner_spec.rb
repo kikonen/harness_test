@@ -208,7 +208,7 @@ RSpec.describe GitRunner do
       end
     end
 
-    # Issue #40: the fail line goes over the task's event queue, and with no Task
+    # Issue #40: the fail line goes over the task's event queue, and with no worker
     # active it is a no-op - never a write from the tool thread.
     it 'routes the status line and never writes to $stdout' do
       Dir.mktmpdir do |dir|

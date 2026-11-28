@@ -1,5 +1,7 @@
 # frozen_string_literal: true
 
+require_relative "worker"
+
 # -- Tool system ----------------------------------------------------------
 
 class Tool
@@ -65,14 +67,15 @@ class Tool
     end
   end
 
-  # Single-thread I/O rule (issue #40): never a stream write, no task active =
+  # Single-thread I/O rule (issue #40): never a stream write, no worker active =
   # no-op. The label travels as the event's ORIGIN so the buffer entry alone is
   # enough to re-render the line.
   def self.push_status(label:, verdict:, message:)
-    task = defined?(Task) ? Task.current : nil
-    return nil unless task
+    worker = Worker.current
+    return nil unless worker
 
-    task.push_event(type: status_type(verdict), origin: label.to_s, content: message.to_s)
+    type = status_type(verdict)
+    worker.push_event(type:, origin: label.to_s, content: message.to_s)
   end
 
   # Status line of THIS tool: the label is the tool's own name.

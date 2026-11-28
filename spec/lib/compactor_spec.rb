@@ -7,11 +7,11 @@ require 'compactor'
 require 'job_registry'
 require 'system_settings'
 
-# A Task always runs on a registry + job (#286); an un-started one is enough to
-# capture Task.emit events. Build the smallest real registry.
+# A worker always runs on a registry + job (#286); an un-started one is enough to
+# capture Worker.emit events. Build the smallest real registry.
 def compactor_emit_task
   registry = JobRegistry.new
-  Task.new(registry:, job: registry.add_job(kind: :main))
+  Worker.new(registry:, job: registry.add_job(kind: :main))
 end
 
 RSpec.describe Compactor do
@@ -30,11 +30,11 @@ RSpec.describe Compactor do
                         max_words: max_words, logger: logger)
   end
 
-  # Drains the events one summarize call pushed onto a Task's outbox.
+  # Drains the events one summarize call pushed onto a worker's outbox.
   def with_task
     task = compactor_emit_task
-    old = Thread.current[:harness_task]
-    Thread.current[:harness_task] = task
+    old = Thread.current[:harness_worker]
+    Thread.current[:harness_worker] = task
     begin
       value = yield
       events = []
@@ -45,7 +45,7 @@ RSpec.describe Compactor do
       end
       [value, events]
     ensure
-      Thread.current[:harness_task] = old
+      Thread.current[:harness_worker] = old
     end
   end
 

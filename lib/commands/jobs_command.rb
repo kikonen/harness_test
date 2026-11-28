@@ -26,7 +26,7 @@ module Commands
 
     # Mid-turn submits would reach the new agent's first prompt on the main
     # thread, so it is refused like every LLM-driving command until input
-    # becomes an event to the live task (doc/unified_loop_design.md).
+    # becomes an event to the live worker (doc/unified_loop_design.md).
     def self.mid_turn_safe? = false
 
     def handle(args)
@@ -89,7 +89,7 @@ module Commands
     # the same call the CLI used for the main turn, with only `kind` changed -
     # and never assembles a Harness itself. Making the new job foreground is
     # what makes it drivable: #run_direct_prompt sends the next prompt to
-    # `registry.foreground_job`, so its agent runs the prompt on a task thread
+    # `registry.foreground_job`, so its agent runs the prompt on a worker thread
     # with the drain loop rendering it.
     def add(args)
       prompt = args.to_s.strip
@@ -119,7 +119,7 @@ module Commands
     end
 
     # A running job is refused: a command dispatched while idle has no handle
-    # on a live task's thread to stop it.
+    # on a live worker's thread to stop it.
     def delete(raw_id)
       shown = raw_id.to_s.strip
       return render_usage if shown.empty?

@@ -3,7 +3,7 @@
 Target design for the task/job/registry division of work (issue #286). Verified
 against the Poller (now MainLoop) extraction baseline `3739f17` (2026-11). Cross-refs:
 #286, #36/#198 (steering notes), #221 (the /yolo gesture hack), #267 (its tech
-debt, #424. Read `doc/task_model_design.md` and `doc/task_design.md` first.
+debt, #424. Read `doc/task_model_design.md` and `doc/worker_design.md` first.
 
 ---
 
@@ -92,16 +92,19 @@ logic for various commands" the owner wants):
 (The `/resume` slash command has since been REMOVED: resuming a saved session is
 a startup option only - `--resume <id>` / `--continue`.)
 
-## Task-thread lifecycle (both open, undecided)
+## Worker-thread lifecycle (both open, undecided)
 
-The task stays a **separate thread** (owner). Two workable lifecycles, both
+The worker stays a **separate thread** (owner). Two workable lifecycles, both
 acceptable; pick when the first slice needs an answer:
 
 - **Start/stop on demand** (current model): a submit that finds no live worker
   starts the thread; `:done` ends it. Smallest change to `TaskRunner`.
 - **Always-running worker**: one foreground worker parked on its inbox, woken by
   each input event; the loop never starts/stops it. Cleaner "one loop" story,
-  bigger change to Task/Job.
+  bigger change to Worker/Job.
+
+ANSWERED (owner, 2026-11-27, step 4 below): the always-running worker. The
+section is kept as the record of what was weighed.
 
 ## What already exists (so this is unification, not a new subsystem)
 
@@ -117,7 +120,7 @@ identity) now owns the registry it polls and reads the ONE queue for EVERY job:
 until an event for the SHOWN job arrives. Only the shown job's events are rendered;
 a background job's output is read through `/jobs` rather than interleaved with a live
 turn (owner decision). A foreign `:done` is recorded and its result delivered but does
-not end the loop. `Task#poll` lost its job-id filter: a Task is a job's runner, not the
+not end the loop. `Worker#poll` lost its job-id filter: a worker is a job's runner, not the
 queue's reader.
 
 This is the prerequisite for the rest of the plan: a loop that filters the queue by one
@@ -168,7 +171,7 @@ must not have two mains. Order:
    turn, before that turn's `:done`. A mini-turn pushes NO `:done` of its own:
    the `:done` finishes the JOB (`Job#finish` is once-only), so a mini-turn
    `:done` would finish the job mid-turn and drop the real turn result. Live-
-   ness lives on the JOB: `Task#service_turn` marks the job running, and
+   ness lives on the JOB: `Worker#service_turn` marks the job running, and
    `Command#turn_live?` reads `main_loop.shown_job.running?` - the loop holds no
    live-ness flag. `/retry` is NOT yet converted; `/jobs add` last.
 
@@ -177,9 +180,9 @@ must not have two mains. Order:
    shows the FOREGROUND job, so the worker it acts on is always
    `shown_job.worker` (built lazily on first use; `CLI#run` builds none). A
    `/jobs` foreground switch repoints only `registry.foreground` - it NEVER
-   stops a worker; every job keeps its own parked Task alive (`repoint_worker`
+   stops a worker; every job keeps its own parked worker alive (`repoint_worker`
    deleted). An interrupt stops the shown job's worker and the next `#worker`
-   call REVIVES the same Task (a `#stop` keeps the stopped Task on the job; a
+   call REVIVES the same worker (a `#stop` keeps the stopped worker on the job; a
    STOP left in the queue belongs to the thread that died for it).
 
 ## 4d. Open decision (owner, 2026-11-25): what crosses the thread boundary
@@ -206,7 +209,8 @@ Where the code already stands (measured against `refactor/286-unified-loop`):
   at the request boundary; a worker never receives a note "block".
 - `/compact` mid-turn is already A: a `RequestEvent` envelope the worker
   dispatches itself (4a). `/retry` is still refused mid-turn.
-- The ONLY block crossing the boundary today is `Task::WORK`
+- The ONLY block crossing the boundary today is the worker's queue item
+  (`Task::WORK` in the naming of the time)
   (`submit_work { commands.run_prompt(t, text) }`): a closure capturing main-
   thread state (the text, the handler). This is what an A-model must replace -
   with what? The text is data, but "run the prompt pipeline" is behaviour the

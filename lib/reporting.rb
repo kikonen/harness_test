@@ -1,13 +1,13 @@
 # frozen_string_literal: true
 
-require_relative "task"
+require_relative "worker"
 require_relative "tool"
 
 # Shared console-reporting mixin for the run's LLM-round hosts (issue #235):
 # CommandHandler (direct prompts) and the Command subclasses that drive a round
 # (/retry issue #235, /compact issue #253). The includer must expose #ui and
 # #settings; a host that starts a round submits it to the run loop's worker
-# (Command#submit_turn / CommandHandler#submit_turn). Without this, Task.emit
+# (Command#submit_turn / CommandHandler#submit_turn). Without this, Worker.emit
 # events (spinner, response lines) are silently dropped and any dialog blocks
 # the console - the log moves but the
 # console looks stuck. A task error is the :kind role, so the bracket shape
@@ -22,20 +22,20 @@ module Reporting
   # whole layered system, passed down from the run owner like the registry.
   attr_accessor :system_saver
 
-  # Console line emitted from INSIDE a task block. A task thread must never
+  # Console line emitted from INSIDE a round. A worker thread must never
   # write to a stream (single-thread I/O rule, issue #40), so the line goes
   # as the :text role through the one router, #status_event - the only place that
-  # asks for the active Task.
+  # asks for the active worker.
   def emit_line(text)
     status_event(:text, text, "command")
   end
 
   # Main-thread counterpart to Tool.push_status. A command runs on the main
-  # thread with no active Task, so there is no outbox to carry a typed event:
+  # thread with no active worker, so there is no outbox to carry a typed event:
   # the role is rendered to the console directly through the SAME UI::Renderer
   # the drain loop and CommandRunner use, painted with the palette the SINK owns
   # (#466 - the emitter states the role, never the label or a color). Inside a
-  # task it defers to Tool.push_status so the line lands on the outbox and the
+  # worker it defers to Tool.push_status so the line lands on the outbox and the
   # OutputBuffer record stays pattern-free (issue #146).
   def emit_status(label:, verdict:, message:)
     status_event(Tool.status_type(verdict), message, label)
@@ -53,7 +53,7 @@ module Reporting
   # The before/after report a /compact round produces (issue #70 / #93: message
   # AND context size before/after - message count alone is misleading). Shared
   # by CompactCommand and the worker's :compact mini-turn (issue #286 step 3)
-  # so both emit the same lines from inside a task.
+  # so both emit the same lines from inside a round.
   def emit_compaction(result)
     emit_line(
       "Session compacted: #{result[:before]} messages -> " \
@@ -71,7 +71,7 @@ module Reporting
   # DATA - title, kind, columns and per-item field values - never a fused row
   # string, so the durable record and a future remote sink carry the fields
   # themselves (#146). UI::Renderer owns the row shape. Main-thread only (a
-  # slash command runs with no active Task); the payload is recorded so resume
+  # slash command runs with no active worker); the payload is recorded so resume
   # replay redraws the structure, not a pre-rendered string.
   def emit_list(title:, items:, columns: nil, kind: :bullet,
                 footer: nil, gap: false, origin: nil)
@@ -91,15 +91,15 @@ module Reporting
 
   private
 
-  # Route a typed role to the right sink: a live Task carries it as an event
+  # Route a typed role to the right sink: a live worker carries it as an event
   # (rendered by the drain loop with the harness palette), the main thread
   # renders it with the SINK palette so a non-terminal sink stays plain.
   def status_event(role, content, origin)
     type = role.to_sym
     text = content.is_a?(Array) ? content.join("\n") : content.to_s
-    task = defined?(Task) ? Task.current : nil
-    if task
-      task.push_event(type:, origin: origin&.to_s, content: text)
+    worker = Worker.current
+    if worker
+      worker.push_event(type:, origin: origin&.to_s, content: text)
     else
       line = main_thread_renderer.line(type:, content: text, origin:)
       ui.puts(line)

@@ -1,9 +1,9 @@
 # frozen_string_literal: true
 
 # Shared formatting for reporting an exception. The console/outbox carry the
-# one-line label; the session log carries the label plus the backtrace. A task
+# one-line label; the session log carries the label plus the backtrace. A worker
 # thread owns no console (single-thread I/O rule), so why it logs the raise to
-# the session log instead: doc/task_design.md.
+# the session log instead: doc/worker_design.md.
 module ErrorText
   # "Class: message" - the single line safe to interleave with turn output.
   def self.label(error)

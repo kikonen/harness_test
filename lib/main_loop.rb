@@ -2,8 +2,9 @@
 
 require "io/console"
 require_relative "input_path"
-require_relative "task"
+require_relative "worker"
 require_relative "queued_event"
+require_relative "ui/renderer"
 require_relative "ui/spinner"
 
 # MainLoop: the run's ONE main loop on the MAIN thread (issue #286 increment 3).
@@ -13,7 +14,7 @@ require_relative "ui/spinner"
 # its JOB, and the loop shows the FOREGROUND job, so it acts on shown_job.worker.
 # A prompt submits a WORK item to that worker and drains its events; a submit
 # while a turn is live is a note or a mid-turn command. There is no second reader of
-# the queue and no second main. Design: doc/unified_loop_design.md, doc/task_design.md.
+# the queue and no second main. Design: doc/unified_loop_design.md, doc/worker_design.md.
 class MainLoop
   NOTE_PROMPT = "> "
   IDLE_PROMPT = "  "
@@ -26,7 +27,7 @@ class MainLoop
     # The loop is the run's ONLY writer of console output, so the renderer it
     # paints with belongs here and not on a worker.
     @settings    = settings
-    @renderer    = renderer || build_renderer
+    @injected_renderer = renderer
     @ui          = ui
     @commands    = commands
     @input_path  = input_path
@@ -36,7 +37,7 @@ class MainLoop
     @draft       = nil
   end
 
-  attr_reader :registry, :ui, :commands, :input_path, :modeline, :logger, :renderer
+  attr_reader :registry, :ui, :commands, :input_path, :modeline, :logger
 
   def shown_job
     registry.foreground_job
@@ -65,7 +66,7 @@ class MainLoop
     registry.jobs.each { |job| job.worker&.stop }
   end
 
-  def next_shown_event(timeout = Task::DEFAULT_POLL_TIMEOUT)
+  def next_shown_event(timeout = Worker::DEFAULT_POLL_TIMEOUT)
     loop do
       event = registry.poll(timeout)
       return nil if event.nil?
@@ -210,7 +211,7 @@ class MainLoop
           # Re-points the spinner (keeps it alive for the next tick).
         end
 
-        store_and_render(msg) unless Task::CONTROL_EVENTS.include?(msg[:type])
+        store_and_render(msg) unless Worker::CONTROL_EVENTS.include?(msg[:type])
         msg = next_shown_event(0)
       end
     end
@@ -414,12 +415,18 @@ class MainLoop
 
   private
 
-  # The palette comes from the SINK (so a mid-session /palette switch keeps
-  # working); the markdown knobs are the run's settings.
-  def build_renderer
+  # Resolved PER RENDER, not once per run: the palette is the SINK's live reader,
+  # so a mid-session /palette switch reaches the loop's own lines - the same
+  # reason Reporting#main_thread_renderer rebuilds. A Renderer needs a resolved
+  # UI::Palette, not the callable. The markdown posture is read live too, so a
+  # mid-session /markdown switch reaches the next answer.
+  def renderer
+    return @injected_renderer if @injected_renderer
+
     UI::Renderer.new(
       palette: UI::Renderer.palette_for(ui:, settings: @settings),
       ui:,
+      markdown: @settings&.markdown?,
       markdown_max_width: @settings&.markdown_max_width)
   end
 end

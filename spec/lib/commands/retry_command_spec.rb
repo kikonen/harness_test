@@ -5,7 +5,7 @@ require 'stringio'
 require 'job_registry'
 require 'commands/retry_command'
 
-# issue #235: /retry must re-send the session chain on a Task thread (the
+# issue #235: /retry must re-send the session chain on a worker thread (the
 # single-thread I/O rule, issue #40). The bug: it ran synchronously on the
 # main thread, so the LLM round had no spinner and any dialog blocked the
 # console - the log moved but the console looked totally stuck. The command
@@ -61,7 +61,7 @@ RSpec.describe Commands::RetryCommand do
     block
   end
 
-  it 'runs the re-send inside a Task (I/O routed through the drain loop)' do
+  it 'runs the re-send inside a worker (I/O routed through the drain loop)' do
     block = run_with_captured_block
 
     expect(block).to be_a(Proc)

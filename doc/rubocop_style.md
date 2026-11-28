@@ -68,7 +68,7 @@ their own headers says to type.
 `harness.md` says continuation lines get 2 spaces from the line that opened the
 call, never aligned under the opening parenthesis. Disabling the six alignment
 cops (the first attempt) left that rule unenforced. Instead the shape was pinned
-from a probe the owner wrote - two versions of the same `Task.emit` call, one
+from a probe the owner wrote - two versions of the same `Worker.emit` call, one
 produced by a model (`not_this`) and one by hand (`want_this`) - by running each
 candidate style against ONLY that file and seeing which setting accepts
 `want_this` and which flags `not_this`:
@@ -77,7 +77,7 @@ candidate style against ONLY that file and seeing which setting accepts
 # not_this - arguments hang under the opening call, hash values table-padded,
 # closing brace on its own line.
 def not_this
-  Task.emit(:spinner_detail, origin: :session_manager,
+  Worker.emit(:spinner_detail, origin: :session_manager,
             content: { message: "Compacting session (#{before} messages to summary)",
                        suffix: -> { @harness.context_indicator_live } })
 end
@@ -85,7 +85,7 @@ end
 # want_this - short lines, fixed continuation indent, the closing brackets end
 # the last argument's line.
 def want_this
-  Task.emit(
+  Worker.emit(
     :spinner_detail,
     origin: :session_manager,
     content: {

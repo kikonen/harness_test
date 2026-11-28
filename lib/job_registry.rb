@@ -2,7 +2,7 @@
 
 require_relative "output_buffer"
 require_relative "job"
-require_relative "task"
+require_relative "worker"
 
 # The flat job list, the ONE fan-in queue that orders events across jobs, and
 # the executor: a turn is AWAITED here rather than run in place by a caller.
@@ -74,11 +74,11 @@ class JobRegistry
   end
 
   def worker_for(job)
-    task = Task.new(registry: self, job:)
+    worker = Worker.new(registry: self, job:)
     # A worker needs its harness and nothing else: the console, the renderer,
     # the spinner and the note editor belong to the MainLoop.
-    task.prepare(harness: job.harness)
-    task.start
+    worker.prepare(harness: job.harness)
+    worker.start
   end
 
   # -- Input events -----------------------------------------------------------

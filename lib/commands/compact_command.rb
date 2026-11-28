@@ -5,7 +5,7 @@ require_relative "../command"
 module Commands
   # /compact - compact the session (summarize conversation to free context).
   #
-  # issue #253: the summary is an LLM round, so it MUST run on a Task thread
+  # issue #253: the summary is an LLM round, so it MUST run on a worker thread
   # like any other prompt (same bug class as issue #235). Running it
   # synchronously on the main thread broke the single-thread I/O rule
   # (issue #40): the compaction spinner was never driven and any dialog
@@ -22,7 +22,7 @@ module Commands
 
     # Mid-turn it posts a :compact block event to the live turn instead of
     # starting a nested round; the job's own thread compacts at its next
-    # request boundary (Task#service_pending_requests).
+    # request boundary (Worker#service_pending_requests).
     def self.mid_turn_safe? = true
 
     def handle(_args)

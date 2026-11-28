@@ -41,7 +41,7 @@ class SessionManager
     @harness.discard_pending_user_note(:leftover)
 
     if check_rules_reload
-      Task.emit(
+      Worker.emit(
         :system,
         origin: :session_manager,
         content: "  [harness.md reloaded - project rules updated]")
@@ -82,19 +82,19 @@ class SessionManager
       @harness.settings.compact_auto_threshold,
       reserved_tokens: @harness.settings.compact_reserved_tokens)
 
-      Task.emit(
+      Worker.emit(
         :compact,
         origin: :session_manager,
         content: "  [context over threshold - compacting before retry...]")
       result = compact_session
 
-      Task.emit(
+      Worker.emit(
         :compact,
         origin: :session_manager,
         content: "  [compact done: #{result[:before]} -> #{result[:after]} messages]")
 
       if result[:context_before] && result[:context_line]
-        Task.emit(
+        Worker.emit(
           :compact,
           origin: :session_manager,
           content: "  #{result[:context_before]} -> #{result[:context_line]}")
@@ -119,7 +119,7 @@ class SessionManager
       save_session
       @harness.logger.info "auto-save (#{tag})"
     rescue StandardError => e
-      Task.emit(
+      Worker.emit(
         :warn,
         origin: :session_manager,
         content: "auto-save failed: #{ErrorText.label(e)}")
@@ -151,7 +151,7 @@ class SessionManager
     chain = @harness.session.messages
 
     # A callable suffix re-evaluates the CURRENT chain every frame.
-    Task.emit(
+    Worker.emit(
       :spinner_detail,
       origin: :session_manager,
       content: {
@@ -198,13 +198,13 @@ class SessionManager
     # Guard an absurdly small window against a huge system prompt.
     return false if messages.size - 1 < 4
 
-    Task.emit(
+    Worker.emit(
       :compact,
       origin: :session_manager,
       content: "  [context at #{last_prompt_tokens}/#{window} tokens (trigger #{trigger}) - in-loop compaction...]")
 
     # Re-points the already-running spinner with one :spinner_detail.
-    Task.emit(
+    Worker.emit(
       :spinner_detail,
       origin: :session_manager,
       content: {
@@ -251,7 +251,7 @@ class SessionManager
   rescue StandardError => e
     # A failed compaction must not abort a healthy turn: the next request
     # hits the server-side limit and the context-exceeded path recovers.
-    Task.emit(
+    Worker.emit(
       :warn,
       origin: :session_manager,
       content: "in-loop compaction failed: #{ErrorText.label(e)} - keeping the existing chain")
@@ -262,7 +262,7 @@ class SessionManager
   # startup banner and printed by /model, and was the longest part of the line.
   def request_spinner_detail
     who = [@harness.model_config.active_profile_name.to_s.strip, api_type_label].reject(&:empty?)
-    Task.emit(
+    Worker.emit(
       :spinner_detail,
       origin: :session_manager,
       content: {
@@ -281,20 +281,20 @@ class SessionManager
       raise unless Compactor.context_exceeded?(e.message) &&
         @harness.session.conversation_size >= 4
 
-      Task.emit(
+      Worker.emit(
         :compact,
         origin: :session_manager,
         content: "  [context window exceeded - compacting and re-sending...]")
 
       result = compact_session
 
-      Task.emit(
+      Worker.emit(
         :compact,
         origin: :session_manager,
         content: "  [compact done: #{result[:before]} -> #{result[:after]} messages, retrying...]")
 
       if result[:context_before] && result[:context_line]
-        Task.emit(
+        Worker.emit(
           :compact,
           origin: :session_manager,
           content: "  #{result[:context_before]} -> #{result[:context_line]}")
@@ -307,9 +307,9 @@ class SessionManager
     log_response(reasoning: response[:reasoning], content: response[:content])
 
     reason = [response[:reasoning]].map { |m| m.to_s.strip }.reject(&:empty?).first
-    Task.emit(:plan, origin: :session_manager, content: reason) if reason
+    Worker.emit(:plan, origin: :session_manager, content: reason) if reason
 
-    Task.emit(:response, origin: :session_manager, content: response[:content].to_s)
+    Worker.emit(:response, origin: :session_manager, content: response[:content].to_s)
 
     @harness.emit_stats(response[:stats])
 
@@ -325,26 +325,26 @@ class SessionManager
       reserved_tokens: @harness.settings.compact_reserved_tokens)
 
     trigger = compact_trigger_tokens
-    Task.emit(
+    Worker.emit(
       :compact,
       origin: :session_manager,
       content: "  [context over #{trigger} tokens (trigger) - auto-compacting session...]")
 
     result = compact_session
 
-    Task.emit(
+    Worker.emit(
       :compact,
       origin: :session_manager,
       content: "  [auto-compact done: #{result[:before]} -> #{result[:after]} messages]")
 
     if result[:context_before] && result[:context_line]
-      Task.emit(
+      Worker.emit(
         :compact,
         origin: :session_manager,
         content: "  #{result[:context_before]} -> #{result[:context_line]}")
     end
   rescue => e
-    Task.emit(
+    Worker.emit(
       :warn,
       origin: :session_manager,
       content: "auto-compact failed: #{ErrorText.label(e)} - try /compact manually")
@@ -519,7 +519,7 @@ class SessionManager
   def restore_session_profile(id)
     restore_active_profile(id)
   rescue HarnessError => e
-    Task.emit(:error, origin: :session_manager, content: e.message)
+    Worker.emit(:error, origin: :session_manager, content: e.message)
 
     profile = @harness.settings.active_profile
     apply_profile(profile) if profile

@@ -25,7 +25,7 @@ RSpec.describe CommandRunner do
   end
 
   # Tool-path mode (no ui:): the dialog is routed via show(ui: nil), which
-  # needs a Task - intercept it and serve perform_direct on StringIOS, like
+  # needs a worker - intercept it and serve perform_direct on StringIOS, like
   # run_command_tool_spec does. Returns the captured console output.
   # palette: the console's palette (nil = paint nothing, issue #388).
   def drive_dialog(lines, palette: nil)
@@ -439,7 +439,7 @@ RSpec.describe CommandRunner do
         expect(result).to start_with('exit code: 0')
 
         expect(out.string).to include('MODEL VERDICT (advisory): safe: read-only syntax check')
-        # The status line goes over the Task outbox in production
+        # The status line goes over the worker outbox in production
         # (no task in this spec); the dialog note is the user-facing artifact.
       end
     end
@@ -1333,14 +1333,14 @@ RSpec.describe CommandRunner do
   describe 'spinner re-point while a command runs (issue #362)' do
     let(:task) do
       registry = JobRegistry.new
-      Task.new(registry:, job: registry.add_job(kind: :main))
+      Worker.new(registry:, job: registry.add_job(kind: :main))
     end
     around do |example|
-      @old_current = Thread.current[:harness_task]
-      Thread.current[:harness_task] = task
+      @old_current = Thread.current[:harness_worker]
+      Thread.current[:harness_worker] = task
       example.run
     ensure
-      Thread.current[:harness_task] = @old_current
+      Thread.current[:harness_worker] = @old_current
     end
 
     def spinner_events

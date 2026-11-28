@@ -3,7 +3,7 @@
 require_relative "queued_event"
 require_relative "harness"
 require_relative "file_list"
-require_relative "task"
+require_relative "worker"
 require_relative "reporting"
 require_relative "command_runner"
 require_relative "command"
@@ -230,7 +230,7 @@ class CommandHandler
   # prefix is in the local shell allowlist (shell_commands.yml - separate
   # from the run.command list). The command and its output never enter the
   # session. Runs on the main thread - the dialog is served in place on the
-  # console, no Task involved.
+  # console, no worker involved.
   def run_bang_command(command)
     if command.empty?
       ui.puts "  usage: ! <command> (runs locally, never sent to the model)"

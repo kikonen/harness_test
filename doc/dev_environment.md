@@ -68,7 +68,7 @@ no global config touched).
 | command | what runs |
 |---|---|
 | `bin/rspec` | whole suite, one process per core (`parallel_tests`) |
-| `bin/rspec spec/lib/task_spec.rb -e "name"` | plain `bundle exec rspec`, exactly as typed |
+| `bin/rspec spec/lib/worker_spec.rb -e "name"` | plain `bundle exec rspec`, exactly as typed |
 | `PARALLEL=false bin/rspec` | whole suite, serially |
 | `PARALLEL_TEST_PROCESSORS=4 bin/rspec` | whole suite, in 4 processes |
 

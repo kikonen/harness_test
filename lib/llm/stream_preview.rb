@@ -5,7 +5,7 @@ require_relative "usage_stats"
 module LLM
   # The live state of a streamed answer, for the spinner: its newest text and
   # the rate that text arrived at (issue #285).
-  # Invariant: the writer is the task thread and the reader the main thread, so
+  # Invariant: the writer is the worker thread and the reader the main thread, so
   # #record publishes ONE frozen group into one slot rather than appending to a
   # shared String - a reader can never pair a newer truncation decision with an
   # older tail. Threading, tail and rate rules: doc/streaming_design.md.
@@ -53,7 +53,7 @@ module LLM
       @tool_call  = nil
     end
 
-    # Task thread: consume one delta ({ content:, reasoning:, tool_call_names: }).
+    # Worker thread: consume one delta ({ content:, reasoning:, tool_call_names: }).
     def record(delta)
       return self unless delta.is_a?(Hash)
 
