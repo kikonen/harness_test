@@ -883,4 +883,42 @@ RSpec.describe MainLoop do
       expect(input_path).to have_received(:read).exactly(3).times
     end
   end
+
+  # /exit is decided by the command's OWN effect. Reading the exiting? flag only
+  # BEFORE the dispatch meant the flag was set too late: the loop printed its
+  # separator, re-prompted, and needed a SECOND submit to actually leave.
+  describe 'MainLoop#run exit dispatch (#286)' do
+    def exit_loop(exiting_after: nil)
+      registry = JobRegistry.new
+      registry.add_job(kind: :main)
+      ui = UI::Console.new(stdout: StringIO.new, stdin: StringIO.new)
+      commands = Object.new
+      commands.instance_variable_set(:@exiting, false)
+      def commands.exiting? = instance_variable_get(:@exiting)
+      commands.define_singleton_method(:report_turn_error) { |job, error| [job, error] }
+      reads = 0
+      loop_ = described_class.new(registry:, ui:, commands:,
+                                  input_path: InputPath.new(ui:), modeline: nil)
+      commands.define_singleton_method(:handle) do |_text|
+        reads += 1
+        if exiting_after.nil? || reads >= exiting_after
+          instance_variable_set(:@exiting, true)
+        end
+        nil
+      end
+      [loop_, registry, commands]
+    end
+
+    it 'leaves on the first /exit submit, without a second read' do
+      loop_, _registry, _commands = exit_loop
+
+      allow(loop_).to receive(:read_prompt).and_return('/exit', '/exit')
+
+      loop_.run(trap_int: false)
+
+      expect(loop_).to have_received(:read_prompt).once
+      # The quit path skips the separator the inline-command branch prints.
+      expect(loop_.ui.stdout.string).not_to include('-' * 40)
+    end
+  end
 end
