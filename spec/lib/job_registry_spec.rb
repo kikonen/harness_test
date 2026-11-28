@@ -154,17 +154,17 @@ RSpec.describe JobRegistry do
     end
   end
 
-  # The spinner check reads the ONE queue, so a job with no waiting event is
+  # The spinner check reads the ONE inbox, so a job with no waiting event is
   # the quiet case everywhere.
-  describe '#queue_empty?' do
-    it 'is true on a quiet queue' do
+  describe '#inbox_empty?' do
+    it 'is true on a quiet inbox' do
       registry.add_job(kind: :main)
-      expect(registry.queue_empty?).to be true
+      expect(registry.inbox_empty?).to be true
     end
 
     it 'is false while an event waits' do
       registry.add_job(kind: :main).push_event(type: :text, content: 'line')
-      expect(registry.queue_empty?).to be false
+      expect(registry.inbox_empty?).to be false
     end
   end
 

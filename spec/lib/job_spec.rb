@@ -178,7 +178,7 @@ RSpec.describe Job do
   end
 
   describe '#push_event (fan-in)' do
-    it 'pushes onto the registry queue with the job id on the event' do
+    it 'pushes onto the registry inbox with the job id on the event' do
       job = add(:main)
       event = job.push_event(type: :text, origin: :task, content: 'from job 0')
 

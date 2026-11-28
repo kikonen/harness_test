@@ -302,9 +302,9 @@ class MainLoop
     tags.empty? ? nil : tags.join(" ")
   end
 
-  # Spinner frame for this tick: visible only while waiting on an EMPTY queue.
+  # Spinner frame for this tick: visible only while the registry inbox is EMPTY.
   def show_spinner_if_waiting
-    return unless registry.queue_empty?
+    return unless registry.inbox_empty?
 
     ensure_spinner_running
     visible_spinner&.render!
