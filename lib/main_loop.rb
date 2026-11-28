@@ -198,7 +198,12 @@ class MainLoop
         return
       end
 
-      clear_spinner if visible_spinner
+      # The line is cleared for output that is about to be PRINTED, never for a
+      # :spinner_detail: that event is the wait's live view, and clearing it here
+      # meant a wait announced behind a rendered line (an auto-compact that
+      # reports first, then summarises) erased its own spinner line and never got
+      # another frame - the inbox only empties once that wait is over.
+      clear_spinner if visible_spinner && msg[:type] != :spinner_detail
       while msg
         case msg[:type]
         when :done
@@ -302,9 +307,15 @@ class MainLoop
     tags.empty? ? nil : tags.join(" ")
   end
 
-  # Spinner frame for this tick: visible only while the registry inbox is EMPTY.
+  # The rule is the SHOWN JOB's state, not the queue's: a shown job whose worker
+  # is in a round is working, so its spinner must be visible even while its own
+  # queued work still fills a queue (issue #286: gating this on an empty inbox
+  # left a submitted /compact or /retry with no spinner at all, because the
+  # round's own work leaves the queue only when the wait is over). The registry
+  # inbox is never consulted: a BACKGROUND job's events fill it constantly, which
+  # would make an IDLE shown job's spinner flash on and off.
   def show_spinner_if_waiting
-    return unless registry.inbox_empty?
+    return unless shown_job.running?
 
     ensure_spinner_running
     visible_spinner&.render!

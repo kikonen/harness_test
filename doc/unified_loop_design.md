@@ -259,3 +259,15 @@ A job a live worker drives is never `:finished`: `Job#mark_running` re-opens it,
 turn's `:done` ends the TURN and `Job#finish`'s retain rule only ever drops a job
 nobody is driving. `MainLoop#worker` builds the worker on first use and never
 replaces it.
+
+## Spinner visibility is the JOB's state (owner rule, 2026-12)
+
+The spinner is visible while the SHOWN JOB is working - a job whose worker is in a
+round - and never because of what an event queue happens to hold. The first version
+gated the frame on an empty registry inbox, which failed twice: a submitted
+`/compact` or `/retry` spends its whole wait with its own round still queued, so it
+got no spinner; and a BACKGROUND job's events fill that inbox constantly, so an idle
+shown job got a spinner flashing on and off. `MainLoop#show_spinner_if_waiting`
+reads `shown_job.running?` and nothing else. `MainLoop#drain_tick` clears the line
+only for output about to be PRINTED: a `:spinner_detail` is the wait's live view and
+must not erase the line it is drawing. See `doc/worker_design.md`.
