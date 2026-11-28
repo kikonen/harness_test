@@ -5,7 +5,7 @@ require "job_registry"
 
 TRACE = []
 
-class Task
+class Worker
   alias_method :orig_park_worker, :park_worker
   def park_worker
     TRACE << "park_worker(live=#{@turn_live}) tid=#{Thread.current.name.inspect}"
@@ -26,7 +26,7 @@ def scenario(label, &blk)
   TRACE.clear
   registry = JobRegistry.new
   main = registry.add_job(kind: :main)
-  task = Task.new(registry: registry, job: main) { sleep 5 }
+  task = Worker.new(registry: registry, job: main) { sleep 5 }
   task.start
   blk.call(task)
   sleep 0.4

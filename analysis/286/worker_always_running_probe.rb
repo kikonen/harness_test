@@ -11,7 +11,7 @@ require "ui/console"
 def build(&block)
   registry = JobRegistry.new
   main = registry.add_job(kind: :main)
-  task = Task.new(registry: registry, job: main, &block)
+  task = Worker.new(registry: registry, job: main, &block)
   task.prepare(ui: UI::Console.new(stdout: StringIO.new, stdin: nil))
   task.start
   task
