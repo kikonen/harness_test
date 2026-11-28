@@ -8,7 +8,7 @@ require 'session'
 
 RSpec.describe Tools::FileWriteTool do
   # Drive the grant dialog without any real I/O (the tool calls it with ui: nil
-  # because tools run on the Task thread).
+  # because tools run on the worker thread).
   def drive_dialog(*lines)
     stdin  = StringIO.new(lines.join("\n"))
     stdout = StringIO.new

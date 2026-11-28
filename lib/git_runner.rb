@@ -106,7 +106,7 @@ class GitRunner < Tool
     detail = result[:stderr].strip.empty? ? result[:stdout].strip : result[:stderr].strip
     msg = "error: git #{tag} failed (exit #{result[:status]}): #{detail.lines.first&.strip || 'no error message'}"
     msg += ". #{hint}" if hint
-    # issue #40 single-thread I/O rule: tools run on the task thread, so
+    # issue #40 single-thread I/O rule: tools run on the worker thread, so
     # route through the event queue, never bare puts / stdout. "tag" is the git
     # subcommand the bracket shows.
     self.class.push_status(label: tag, verdict: :fail, message: msg)

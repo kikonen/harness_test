@@ -1,5 +1,6 @@
 # frozen_string_literal: true
 
+require_relative "../worker"
 require_relative "editor"
 require_relative "text_wrap"
 require "tins"
@@ -129,23 +130,21 @@ module UI
     # one pick, an array for several), [FREE_TEXT, text] when only "Additional
     # details" was picked, or CANCEL_VALUE / [:cancelled, reason].
     #
-    # From a Task thread this routes through the task protocol and the MAIN thread
-    # serves the I/O - pass nil there (naming $stdout/$stdin from a task thread is
-    # wrong-thread global stream access). With no Task, ui: must be an explicit
-    # console used directly: no defaults, no global lookup.
+    # From a worker thread this routes through the request protocol and the MAIN
+    # thread serves the I/O - pass nil there (naming $stdout/$stdin from a worker
+    # thread is wrong-thread global stream access). With no worker, ui: must be
+    # an explicit console used directly: no defaults, no global lookup.
     def show(ui: nil)
-      # Guard keeps load order independent: dialog can load before task; they only
-      # meet at runtime on the main thread.
-      task = defined?(Task) ? Task.current : nil
+      worker = Worker.current
 
-      if task
-        raise ArgumentError, "dialog routed through a Task: pass ui: nil" \
+      if worker
+        raise ArgumentError, "dialog routed through a worker: pass ui: nil" \
           unless ui.nil?
 
         # Post a request and block until the main thread services the dialog.
-        task.request(:dialog, dialog: self)
+        worker.request(:dialog, dialog: self)
       else
-        raise ArgumentError, "no Task active: show requires an explicit ui: console" \
+        raise ArgumentError, "no worker active: show requires an explicit ui: console" \
           if ui.nil?
 
         perform_direct(ui:)
@@ -153,8 +152,8 @@ module UI
     end
 
     # Perform the dialog I/O directly on the given console - reached by show when no
-    # Task is active, and by the main thread when servicing a :dialog request (on the
-    # task's injected console, so output lands on the same stream the drain loop uses).
+    # worker is active, and by the main thread when servicing a :dialog request (on the
+    # worker's injected console, so output lands on the same stream the drain loop uses).
     def perform_direct(ui:)
       title_lines = @title.split("\n")
       ui.puts

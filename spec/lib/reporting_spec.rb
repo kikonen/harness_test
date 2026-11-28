@@ -6,7 +6,7 @@ require 'reporting'
 require 'job_registry'
 require 'input_path'
 
-# The console-reporting mixin (issue #235): without it, Task.emit events are
+# The console-reporting mixin (issue #235): without it, Worker.emit events are
 # dropped and dialogs block the console. The turn route (submit_turn) lives on
 # MainLoop/Command/CommandHandler, so these specs drive the roles directly.
 RSpec.describe Reporting do
@@ -41,7 +41,7 @@ RSpec.describe Reporting do
     host
   end
 
-  # A stand-in active Task: a task thread must never write to a stream, so the
+  # A stand-in active Worker: a task thread must never write to a stream, so the
   # roles travel as events instead (single-thread I/O rule, issue #40).
   def fake_task(events)
     Class.new do
@@ -53,7 +53,7 @@ RSpec.describe Reporting do
 
   it 'writes emit_line to the console when no task is active' do
     setup_host
-    allow(Task).to receive(:current).and_return(nil)
+    allow(Worker).to receive(:current).and_return(nil)
     host.emit_line 'hello'
 
     expect(io.string).to include("hello\n")
@@ -62,7 +62,7 @@ RSpec.describe Reporting do
   it 'emits emit_line as a :text event on the active task' do
     setup_host
     events = []
-    allow(Task).to receive(:current).and_return(fake_task(events))
+    allow(Worker).to receive(:current).and_return(fake_task(events))
     host.emit_line 'hello'
 
     # A task thread writes nothing to a stream: the line reaches the console
@@ -79,7 +79,7 @@ RSpec.describe Reporting do
   # paragraph of the joined content (each wrapped and indented), on one line.
   it 'renders a :note array as ONE wrapped note block on the main thread' do
     setup_host
-    allow(Task).to receive(:current).and_return(nil)
+    allow(Worker).to receive(:current).and_return(nil)
     host.emit_role(:note, ['first paragraph here', 'second paragraph here'])
 
     lines = io.string.split("\n")
@@ -89,7 +89,7 @@ RSpec.describe Reporting do
   it 'carries a :note array as ONE event whose content is the joined paragraphs' do
     setup_host
     events = []
-    allow(Task).to receive(:current).and_return(fake_task(events))
+    allow(Worker).to receive(:current).and_return(fake_task(events))
 
     host.emit_role(:note, ['first paragraph', 'second paragraph'], origin: 'report')
 
@@ -98,7 +98,7 @@ RSpec.describe Reporting do
 
   it 'leaves a single :note string as one paragraph (array support is additive)' do
     setup_host
-    allow(Task).to receive(:current).and_return(nil)
+    allow(Worker).to receive(:current).and_return(nil)
     host.emit_role(:note, 'just one paragraph')
 
     expect(io.string).to eq("  just one paragraph\n")
@@ -118,7 +118,7 @@ RSpec.describe Reporting do
       end
       host.registry = reg
       host.ui = ui
-      allow(Task).to receive(:current).and_return(nil)
+      allow(Worker).to receive(:current).and_return(nil)
       host.emit_list(title: 'Hosts:', items: [{ value: 'a' }, { value: 'b' }],
                      columns: [:value], origin: 'grant')
       # Console: byte-identical to the old @ui.puts output.
@@ -135,7 +135,7 @@ RSpec.describe Reporting do
     it 'renders without a record path when the host has no registry' do
       host.foreground_harness = Object.new
       host.ui = ui
-      allow(Task).to receive(:current).and_return(nil)
+      allow(Worker).to receive(:current).and_return(nil)
       host.emit_list(title: 'L:', items: [{ value: 'x' }], columns: [:value])
       # Console output unchanged.
       expect(io.string).to eq("L:\n  - x\n")
@@ -160,7 +160,7 @@ RSpec.describe Reporting do
       host.foreground_harness = Object.new
       host.registry = registry
       host.ui = UI::Console.new(stdout: io, palette: UI::Palette.fetch('default'))
-      allow(Task).to receive(:current).and_return(nil)
+      allow(Worker).to receive(:current).and_return(nil)
       host.emit_role(:body, '# Title' + "\n\nRun **bin/rspec** first.", origin: 'plans')
 
       expect(recorded.size).to eq(1)
@@ -179,7 +179,7 @@ RSpec.describe Reporting do
       host.foreground_harness = Object.new
       host.registry = nil
       host.ui = ui
-      allow(Task).to receive(:current).and_return(nil)
+      allow(Worker).to receive(:current).and_return(nil)
       host.emit_role(:body, '# Title', origin: 'plans')
 
       expect(io.string).to eq("# Title\n")

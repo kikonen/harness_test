@@ -13,7 +13,7 @@ require 'tools/dir_delete_tool'
 # the command string and never the paths removed.
 RSpec.describe Tools::DirDeleteTool do
   # Grant dialog driven without real I/O: intercept Dialog#show (tools run on
-  # the Task thread and call it with ui: nil) and interact directly.
+  # the worker thread and call it with ui: nil) and interact directly.
   def drive_dialog(*lines)
     stdin  = StringIO.new(lines.join("\n"))
     stdout = StringIO.new

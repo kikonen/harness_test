@@ -77,10 +77,10 @@ RSpec.describe Tool do
   end
 
   describe '.push_status' do
-    # No Task is active in this example, and the single-thread I/O rule (issue
+    # No Worker is active in this example, and the single-thread I/O rule (issue
     # #40) says a status line with nowhere to drain is a no-op rather than a
     # write to a global stream.
-    it 'is a no-op when no Task is active' do
+    it 'is a no-op when no worker is active' do
       expect(Tool.push_status(label: 'probe', verdict: :ok, message: 'x')).to be_nil
     end
 

@@ -49,7 +49,7 @@ RSpec.describe OutputBuffer do
 
       entry = buffer.put(type: :text, origin: nil)
 
-      # Nil stays nil (callers like Task.emit use it for progress events that
+      # Nil stays nil (callers like Worker.emit use it for progress events that
       # carry no text payload); renderers must handle both nil and "".
       expect(entry.content).to be_nil
       expect(entry.origin).to eq(:unknown)

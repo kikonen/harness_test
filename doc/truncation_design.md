@@ -71,7 +71,7 @@ Omitting the key when the server sent nothing is deliberate (the same rule as
 
 1. **`truncated_by_finish_reason?(data, iteration, ports)`**, called once per request in
    `call_llm`. A reason outside `FINISH_EXPECTED` gets `logger.warn` (so it is
-   in the session's `harness.log`) AND a `Task.emit(:warn, ...)` line (so it is
+   in the session's `harness.log`) AND a `Worker.emit(:warn, ...)` line (so it is
    on the console - `:warn` is the existing "the turn survived, but" role in
    `UI::Renderer`, see `doc/output_rendering_design.md`). It returns true only
    for `length`.

@@ -69,11 +69,11 @@ RSpec.describe Commands::MarkdownCommand do
     expect(io.string).to include('[markdown: ON]')
   end
 
-  it 'states the palette seeding and the next-turn effect' do
+  it 'states the palette seeding and the next-answer effect' do
     command(build_settings(markdown: true)).handle('status')
 
     expect(io.string).to include('seeded from the output palette')
-    expect(io.string).to include('Effective from the next turn')
+    expect(io.string).to include('Effective from the next answer')
     expect(io.string).to include('Saved with the session')
   end
 

@@ -1,14 +1,14 @@
-# Task: async turn design
+# Worker: async round design
 
-Design notes for `lib/task.rb` (a job's runner) and `lib/main_loop.rb` (the run's
-main loop): how a turn runs on a background thread while all console I/O stays on
-the main thread.
+Design notes for `lib/worker.rb` (a job's async runner) and `lib/main_loop.rb`
+(the run's main loop): how a round runs on a background thread while all console
+I/O stays on the main thread.
 
 ---
 
 ## Single-thread I/O rule
 
-The Task runs a round on a background thread and writes NOTHING to a stream.
+The worker runs a round on a background thread and writes NOTHING to a stream.
 Rendering, the spinner, the console and the note editor belong to the drain loop
 (MainLoop), never to a worker: a worker holds its job, its registry, its event
 queue, its harness and its turn clock, and nothing else. It pushes typed events
@@ -19,28 +19,28 @@ guarantees total ordering.
 
 ## Single event queue
 
-The outbox (`Thread::Queue`) is the ONLY task-to-main channel. Both output
+The outbox (`Thread::Queue`) is the ONLY worker-to-main channel. Both output
 events (`:text`, `:spinner_detail`, ...) AND control events (`:done`,
 `:error_ctrl`, `:__request__`) travel on it. The drain loop pops one message at
 a time and dispatches by type. Total ordering of all visible output follows
 because every event flows through exactly one FIFO.
 
 Under the registry design (issue #286 phase 0, `doc/task_model_design.md`) the queue
-belongs to the registry, not to one task: every job pushes onto that ONE queue and each
+belongs to the registry, not to one worker: every job pushes onto that ONE queue and each
 event carries the job id. Fan-in keeps this guarantee across jobs - one queue per job
 would leave cross-job order undefined.
 
 The loop that reads it is `MainLoop` (renamed from `Poller`: polling is one step of
 the loop, not its identity). The loop owns the registry it polls and records EVERY
-job's event; it renders only the job it shows. A Task hands the loop nothing but its
-own runner state - `Task#poll` is the unfiltered queue read.
+job's event; it renders only the job it shows. A worker hands the loop nothing but its
+own runner state - `Worker#poll` is the unfiltered queue read.
 
 Protocol:
 
 ```
-Task thread -> Main thread: push_event(type:, origin:, content:) [outbox]
-Task thread -> Main thread: request(type, **payload)             [outbox, blocking]
-Main thread -> Task thread: task.respond(value)                  [reply channel]
+Worker thread -> Main thread: push_event(type:, origin:, content:) [outbox]
+Worker thread -> Main thread: request(type, **payload)             [outbox, blocking]
+Main thread -> Worker thread: worker.respond(value)                [reply channel]
 Main thread (drain loop):   poll outbox, dispatch by type
 ```
 
@@ -60,7 +60,7 @@ land there and stay there), and the worker's own **EventQueue** is the worker's.
 `Job#deliver` routes a note to the worker's EventQueue while a live worker runs
 (`job.worker` names it), else to the inbox. A caller never touches the thread.
 
-Increment 3 deleted the per-turn `Task.run` form: the run's ONE `MainLoop` drains
+Increment 3 deleted the per-turn `Worker.run` form: the run's ONE `MainLoop` drains
 the queue. The CLI no longer builds a worker at all: the loop acts on
 `shown_job.worker` and builds it lazily on first use. A worker belongs to its JOB -
 `#start` sets `job.worker` and is called ONCE per job; a second `#start` on a live
@@ -77,11 +77,11 @@ BEFORE pushing the turn's `:done`: the `:done` finishes the JOB, so servicing
 after it - or pushing a `:done` from the mini-turn - would finish the job
 mid-turn and drop the turn's result.
 
-## A task error: one line out, the frames into harness.log
+## A worker error: one line out, the frames into harness.log
 
-A task thread owns no console (single-thread I/O rule), so an exception raised
-inside the turn block cannot be printed where it happened. It travels as one
-`:error_ctrl` event carrying `"Class: message"`; `MainLoop#run_turn` collects it
+A worker thread owns no console (single-thread I/O rule), so an exception raised
+inside a round cannot be printed where it happened. It travels as one
+`:error_ctrl` event carrying `"Class: message"`; `MainLoop#drain_tick` collects it
 and `CommandHandler#report_turn_error` states it as the `:kind` role with origin `task error`
 (issue #474, increment 22), so `UI::Renderer` draws the bracket - the emitter holds
 the message alone, which is what lets a replay redraw the line from the record rather
@@ -91,30 +91,31 @@ That line is the whole story on the CONSOLE by design: a multi-line backtrace
 there would be interleaved with the turn's own output. It is NOT the whole
 story anywhere else, which was the bug - the frames died with the thread, so a
 crash reported as `[task error] NoMethodError: undefined method 'record' for
-nil` left nothing to trace it back from. `Task#record_task_error` logs the
+nil` left nothing to trace it back from. `Worker#record_worker_error` logs the
 exception WITH ITS BACKTRACE via the harness logger (the session's
 `harness.log`) from inside the rescue, so the trace exists where the failure
 occurred. The event is pushed FIRST: a logger that cannot write must not swallow
-the error line the user is owed. A harness with no logger (a spec double, a Task
+the error line the user is owed. A harness with no logger (a spec double, a worker
 run with `harness: nil`) still yields the one-line error - logging is additive,
 never load-bearing on the error path.
 
 ## Structured log
 
-There is ONE OutputBuffer per run (issue #286). `Task#prepare` hands the task the
-harness' single buffer, so every put the drain loop makes lands in the same record
-a save reads - no harvest step, no second store. At the registry layer (issue #286)
-each job gets its OWN buffer, so this becomes the buffer of the foreground job.
-A task with no buffer to use builds none: `buffer:` is required, so a caller (the
-harness, the future registry, or a spec double) must supply one. The drain loop is
-the single main-thread writer; the task thread never touches the buffer
+There is ONE OutputBuffer per run (issue #286). A worker is built ON a job, and the
+job owns the buffer (`Worker#initialize` reads `job.buffer`), so every put the drain
+loop makes lands in the same record a save reads - no harvest step, no second store.
+At the registry layer (issue #286) each job gets its OWN buffer, so this becomes the
+buffer of the foreground job. A worker with no buffer to use builds none: `buffer:`
+is required, so a caller (the harness, the registry, or a spec double) must supply
+one. The drain loop is the single main-thread writer; the worker thread never
+touches the buffer
 (single-thread I/O rule). The single writer enforces the
 buffer's own saved window right after a tail put (`OutputBuffer#keep_window`).
 See `doc/output_buffer_design.md`.
 
 ## Spinner ownership - the runner decides, trivially
 
-The drain loop shows the spinner while the outbox is EMPTY (the task is
+The drain loop shows the spinner while the outbox is EMPTY (the worker is
 silently working - i.e. while waiting for a slow operation such as an LLM
 request). A `:spinner_detail` event re-points what the current wait looks like
 (message + optional suffix) and keeps the spinner alive after that batch. Any
@@ -129,7 +130,7 @@ emits its own `:spinner_detail` when it starts - whoever finishes a wait does
 not have to clear anything, because whoever starts the next one overwrites it.
 
 The re-point is the spinner's live state, and the head cell holds it (issue
-#286). The ORDER in `Task.store_and_render` is the point: the raw event content
+#286). The ORDER in `MainLoop#store_and_render` is the point: the raw event content
 lands in the buffer HEAD first, and the spinner content is then built FROM that
 head cell - not from the event. The head is the single source of the live state,
 so the spinner and any refreshed remote sink read the same object. The rebuild
@@ -165,8 +166,10 @@ posture cannot read differently in the spinner and the prompt (issue #387).
 The run's `UI::Console` (an explicit stdout/stdin pair) is handed to the
 MainLoop, which is the only writer: spinner frames, text output and dialog
 prompts all go through it, so a test captures everything through one
-StringIO-backed console. A worker never receives it - `Task#prepare` takes the
-harness and nothing else. The loop's renderer is built from the SINK's palette
+StringIO-backed console. A worker never receives it - `Worker#prepare` takes the
+harness and nothing else. The loop's renderer is resolved per render from the
+SINK's palette (so a mid-session /palette switch reaches the next line) plus the
+run settings' markdown knobs.
 (so a mid-session /palette switch keeps working) plus the run settings'
 markdown knobs.
 
@@ -174,23 +177,23 @@ markdown knobs.
 
 While `MainLoop#run` runs, SIGINT is trapped so an interrupt targets the loop,
 not a random thread. Ctrl+C during a LIVE turn is a TURN abort: the worker is
-`Task#abort`ed (no background work survives the turn), the loop prints
+`Worker#abort`ed (no background work survives the turn), the loop prints
 `[interrupted]` and re-prompts - the SAME worker thread is still running, so
 there is nothing to revive. Ctrl+C AT the idle read (no live turn) is the quit
 gesture: it re-raises for the CLI's cleanup path, like Ctrl-D.
 
 `abort` posts `:stop` on the worker's OWN EventQueue and raises `StopSignal` into
 the thread ONLY when a round is live: an idle worker takes the `:stop` from its own
-pop, discards the work staged before it, and keeps polling. `Task#stop` (the run's
+pop, discards the work staged before it, and keeps polling. `Worker#stop` (the run's
 shutdown) posts `:shutdown` - the only event that ends the loop - and kills a thread
 that outlived the grace.
 
-`Task#stop` answers what the turn OWES before stopping it. STOP is not an answer,
-so a blocked requester that got STOP instead of a value raises "task was stopped
+`Worker#stop` answers what the turn OWES before stopping it. STOP is not an answer,
+so a blocked requester that got STOP instead of a value raises "the turn was stopped
 while waiting for response". An interrupted turn therefore delivers
 `Job::INTERRUPTED_ANSWER` to every request it left owed:
 
-- A request this task issued (`#request` posted, no answer yet) blocks on its
+- A request this worker issued (`#request` posted, no answer yet) blocks on its
   **reply channel** (`@pending_reply`, see issue #424 below), not the inbox. So
   `stop` pushes the interrupted answer onto that channel and clears the owning
   job from the owed set so the same answer is not also queued into its inbox.
@@ -200,13 +203,13 @@ while waiting for response". An interrupted turn therefore delivers
   stays the drain loop's reader-side queue, so a steering note resident there is
   never mistaken for a wake-up.
 
-The join grace is short (`DEFAULT_STOP_JOIN_TIMEOUT`, 0.5s): a task thread blocked
+The join grace is short (`DEFAULT_STOP_JOIN_TIMEOUT`, 0.5s): a worker thread blocked
 in a long call (the LLM read) never reads the STOP, so the old 5s join was why
 Ctrl+C stalled ~5s before killing it.
 
 ## Request replies - a dedicated channel (issue #424)
 
-A `#request` blocks until the main thread answers it. It used to `pop` the task's
+A `#request` blocks until the main thread answers it. It used to `pop` the worker's
 inbox, which assumed the front item WAS the answer - the strict-sync assumption
 that broke when steering notes share that inbox (issue #424). With the registry
 path (production), a steering note typed earlier in the turn is routed into the
@@ -214,12 +217,12 @@ foreground job's inbox (`route_input`/`Job#deliver`); if that note is at the fro
 when a dialog request pops, the dialog receives the note-hash as its "choice" and
 the real answer leaks to the next request.
 
-The fix: a task issues at most one request at a time (it is single-threaded), so
+The fix: a worker issues at most one request at a time (it is single-threaded), so
 `#request` opens a private `@pending_reply` queue and blocks on THAT. Only
 `#respond` and `#stop` ever write it, so a note (which stays in `@inbox`) can
 never be mistaken for the answer. `@inbox` keeps carrying steering notes (the
-drain loop reads them); a parked worker's deliveries arrive on its own
-`@await_work` via `Job#deliver`. Multiple tasks asking the user a question
+drain loop reads them); a worker's deliveries arrive on its own
+`@await_work` via `Job#deliver`. Multiple workers asking the user a question
 do not conflict: each has its own reply channel. (Async answers from sub-agent
 jobs are a separate future concern; on master `requested_by` is never set, so no
 inbox value is legitimately delivered to a live `#request`.)

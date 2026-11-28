@@ -128,7 +128,7 @@ mistake a hand-off for an answer:
 
 - `MainLoop#read_prompt` - the text becomes `@draft`, prefilled at the next
   prompt; a "(<note> - draft kept; press the submit key to send)" line prints.
-- `Task.poll_for_note` - the text becomes `@note_draft`, prefilled the next time
+- `MainLoop#poll_for_note` - the text becomes the worker's `note_draft`, prefilled the next time
   the note editor opens. It shares the branch with `:cancelled` (Esc): an editor
   round-trip is the same kind of "keep, do not send" as a cancel, and is NOT
   committed as a note - a note that reached the model merely because an editor

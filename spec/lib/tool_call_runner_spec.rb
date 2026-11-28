@@ -63,12 +63,12 @@ RSpec.describe ToolCallRunner do
   let(:ports)   { pair[1] }
   let(:runner)  { described_class.new }
 
-  # A Task always runs on a registry + job (#286); an un-started one is enough
-  # to capture Task.emit events.
+  # A worker always runs on a registry + job (#286); an un-started one is enough
+  # to capture Worker.emit events.
   def emit_task
     registry = JobRegistry.new
     job = registry.add_job(kind: :main)
-    Task.new(registry:, job:)
+    Worker.new(registry:, job:)
   end
 
   def drain_outbox(task)
@@ -86,11 +86,11 @@ RSpec.describe ToolCallRunner do
     let(:step_roles) { %i[step_label plan interstitial tool_plan] }
     let(:task) { emit_task }
     around do |example|
-      @old_current = Thread.current[:harness_task]
-      Thread.current[:harness_task] = task
+      @old_current = Thread.current[:harness_worker]
+      Thread.current[:harness_worker] = task
       example.run
     ensure
-      Thread.current[:harness_task] = @old_current
+      Thread.current[:harness_worker] = @old_current
     end
     let(:drained_lines) { drain_outbox(task).map { |m| m[:content] } }
 
@@ -223,11 +223,11 @@ RSpec.describe ToolCallRunner do
   describe '#execute spinner_detail (issue #40)' do
     let(:task) { emit_task }
     around do |example|
-      @old_current = Thread.current[:harness_task]
-      Thread.current[:harness_task] = task
+      @old_current = Thread.current[:harness_worker]
+      Thread.current[:harness_worker] = task
       example.run
     ensure
-      Thread.current[:harness_task] = @old_current
+      Thread.current[:harness_worker] = @old_current
     end
 
     let(:fake_tool) do

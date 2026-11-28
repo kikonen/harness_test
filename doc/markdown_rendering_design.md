@@ -52,7 +52,7 @@ keeps the gem default rather than a wrong color.
 
 The `none` palette (`--no-color`) has no hues: the render still runs (structure
 matters without color) but the escape codes are stripped afterwards, so the
-output stays byte-clean. A nil palette (a bare console, a Task with no harness)
+output stays byte-clean. A nil palette (a bare console)
 returns the text unchanged - there is nothing to seed from.
 
 ## Opt-in, default OFF
@@ -69,8 +69,8 @@ opted-in run renders, so a markdown-off run is byte-for-byte the old output.
 
 Like `/palette`, markdown is an OUTPUT posture: it changes how a line is drawn,
 not what the model is asked or allowed to do, so it carries no spinner badge and
-never touches the conversation chain. A mid-run toggle lands on the NEXT turn
-(a Task builds its renderer once at `Task#prepare`), exactly as a palette switch does.
+never touches the conversation chain. A mid-run toggle lands on the NEXT answer
+(the drain loop resolves its renderer per render), exactly as a palette switch does.
 
 ## What renders, and what stays byte-exact
 
@@ -128,8 +128,8 @@ The RAW form is kept as data (`#max_width`): a percentage is the only form a sin
 with no column count of its own (an HTML page, a variable-width font) can lay out
 from. So on a 160-column terminal the default basis is 120 (80%, capped), and a
 table can use the extra width instead of the old fixed 80. The basis is
-config-derived for the whole run (read when a Task builds its renderer, like the
-palette) - NOT a live toggle like the markdown on/off posture itself.
+config-derived for the whole run (read when the drain loop builds its renderer,
+like the palette) - NOT a live toggle like the markdown on/off posture itself.
 
 The basis is not a guarantee that a table is exactly that wide: the gem sizes a
 table at 90% of the basis plus border overhead, so a table lands a little under

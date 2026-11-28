@@ -59,7 +59,7 @@ Layout/EmptyLineAfterGuardClause:
     - 'lib/param_overrides.rb'
     - 'lib/session.rb'
     - 'lib/shell_tokenizer.rb'
-    - 'lib/task.rb'
+    - 'lib/worker.rb'
     - 'lib/tools/file_info_tool.rb'
     - 'lib/ui/dialog.rb'
 
@@ -83,7 +83,7 @@ Layout/EmptyLineBetweenDefs:
 # AllowedMethods: alias_method, public, protected, private
 Layout/EmptyLinesAroundAttributeAccessor:
   Exclude:
-    - 'lib/task.rb'
+    - 'lib/worker.rb'
 
 # Offense count: 25
 # This cop supports safe autocorrection (--autocorrect).
@@ -132,7 +132,7 @@ Layout/ExtraSpacing:
     - 'lib/cli.rb'
     - 'lib/file_list.rb'
     - 'lib/harness.rb'
-    - 'lib/task.rb'
+    - 'lib/worker.rb'
     - 'lib/turn_runner.rb'
 
 # Offense count: 5
@@ -354,7 +354,7 @@ Layout/SpaceAroundOperators:
   Exclude:
     - 'lib/cli.rb'
     - 'lib/llm/base_backend.rb'
-    - 'lib/task.rb'
+    - 'lib/worker.rb'
     - 'lib/tools/file_patch_tool.rb'
     - 'lib/tools/git_grep_tool.rb'
     - 'lib/turn_runner.rb'
@@ -390,7 +390,7 @@ Lint/ConstantDefinitionInBlock:
     - 'spec/lib/llm/base_backend_spec.rb'
     - 'spec/lib/safety_check_spec.rb'
     - 'spec/lib/session_file_cache_spec.rb'
-    - 'spec/lib/task_spec.rb'
+    - 'spec/lib/worker_spec.rb'
     - 'spec/lib/turn_runner_spec.rb'
 
 # Offense count: 1
@@ -403,7 +403,7 @@ Lint/DuplicateBranch:
 # Configuration parameters: AllowComments, AllowEmptyLambdas.
 Lint/EmptyBlock:
   Exclude:
-    - 'spec/lib/task_spec.rb'
+    - 'spec/lib/worker_spec.rb'
 
 # Offense count: 4
 Lint/IneffectiveAccessModifier:
@@ -478,7 +478,7 @@ Naming/BlockForwarding:
 Naming/MethodParameterName:
   Exclude:
     - 'lib/commands/yolo_command.rb'
-    - 'lib/task.rb'
+    - 'lib/worker.rb'
     - 'lib/ui/spinner.rb'
     - 'spec/lib/harness/harness_emit_spec.rb'
     - 'spec/lib/harness/harness_turn_support_spec.rb'

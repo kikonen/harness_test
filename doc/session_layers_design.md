@@ -610,8 +610,8 @@ the foreground for the same reason.
 **Interrupting is foreground-only, and that is the honest limit.** The drain loop is
 the main thread: while a **foreground** job's turn is live, the main thread is inside
 that turn's `MainLoop#run` loop and a `/jobs delete` cannot dispatch - the only
-main-thread interrupt for a live turn is Ctrl+C (`MainLoop` -> `task.stop`). A job's
-live `Task` is built by `JobRegistry#worker_for`; only the JOB names it (`job.worker`),
+main-thread interrupt for a live turn is Ctrl+C (`MainLoop` -> `worker.stop`). A job's
+live `Worker` is built by `JobRegistry#worker_for`; only the JOB names it (`job.worker`),
 never the registry, so there is no handle to stop a running job from an idle command
 either: delete refuses a running job rather than abandoning its thread. A job merely
 *awaiting* a dialog answer owes its thread a value, so `Job#interrupt` delivers
@@ -698,8 +698,8 @@ its own directory. Four results constrain the implementation:
 - **Whatever channel carries the stamp must be propagated explicitly at every
   `Thread.new`.** `Logger#formatter` runs on the calling thread, so it *can* read
   thread-local state, but `Thread.current.name` is `nil` inside a nested thread - as is
-  the channel the tree already uses (`Task` publishes `Thread.current[:harness_task]`,
-  `lib/task.rb:107`; `Task.emit` reads it at `:252`). `Logger#progname` does reach the
+  the channel the tree already uses (`Worker` publishes `Thread.current[:harness_worker]`,
+  `Worker.current`; `Worker.emit` reads it). `Logger#progname` does reach the
   formatter as its third argument, and so does the block form `logger.info("tag") { ... }`;
   both are viable per-call carriers.
 - **A payload containing a line-start delimiter is parsed as a new event** (tested with a

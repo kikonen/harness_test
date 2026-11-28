@@ -154,7 +154,7 @@ module Tools
       end
 
       dialog = UI::Dialog.new(title: format(TITLE, uri.to_s, host), options:)
-      # Single-thread I/O rule (issue #40): inside a Task the dialog is served on
+      # Single-thread I/O rule (issue #40): inside a worker the dialog is served on
       # the MAIN thread; there is no main-thread (bang-style) fetch path.
       dialog.show(ui: nil)
     end

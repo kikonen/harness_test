@@ -292,7 +292,7 @@ RSpec.describe Harness, 'settings, postures and mode labels' do
   end
 
   # issue #106: the table-width basis. Config-derived for the whole run (read
-  # when a Task builds its renderer, like the palette) - NOT a live toggle like
+  # when a worker builds its renderer, like the palette) - NOT a live toggle like
   # the markdown on/off posture. nil = the renderer's default (80% of terminal).
   describe '#markdown_max_width (issue #106)' do
     it 'is nil when the option is absent (the renderer picks 80% of the terminal)' do

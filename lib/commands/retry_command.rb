@@ -6,7 +6,7 @@ module Commands
   # /retry - re-send the session message chain (after a failed request).
   #
   # issue #235: the re-send is an LLM round (spinner, tool loop, dialogs),
-  # so it MUST run on a Task thread like any other prompt - the shared
+  # so it MUST run on a worker thread like any other prompt - the shared
   # #submit_turn route puts the round on the run loop's worker, where the
   # loop's drain state renders its console I/O (issue #40). Running it
   # synchronously on the main thread broke that rule: no spinner was driven
@@ -21,8 +21,8 @@ module Commands
       see_also: %w[conversation session saving])
 
     # Drives an LLM round: #submit_turn is only legal from the idle state.
-    # While a turn is live it is refused until it becomes a :retry block
-    # event to the live task (issue #286 increment 4).
+    # While a turn is live it is refused until it becomes a :retry block event
+    # to the live worker (issue #286 increment 4).
     def self.mid_turn_safe? = false
 
     def handle(_args)

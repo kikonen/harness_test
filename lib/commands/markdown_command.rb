@@ -6,8 +6,8 @@ module Commands
   # /markdown - toggle markdown rendering of the assistant's answer (issue #106).
   # An OUTPUT posture (like the palette, not like stream/plan): it decides how the
   # answer is rendered, not how the model behaves, so it carries no spinner badge.
-  # The switch lands on the NEXT turn (a Task builds its renderer once at
-  # Task#run); the choice is saved with the session.
+  # The switch lands on the NEXT answer: the loop resolves its renderer per
+  # render, so the answer already being streamed keeps the old posture.
   class MarkdownCommand < Command
     HELP = CommandHelp.new(
       usage: "markdown [on|off|status]",
@@ -62,7 +62,8 @@ module Commands
         "Colors are seeded from the output palette; palette " \
           "'none' (--no-color) renders plain text with no ANSI.",
         width_basis_line,
-        "Effective from the next turn (this turn's Task already chose).",
+        "Effective from the next answer (one already being streamed keeps " \
+          "the old posture).",
         "Saved with the session (resume keeps it).",
         "Startup choice: --markdown or 'markdown:' in the config."
       ]

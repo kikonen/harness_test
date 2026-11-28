@@ -401,9 +401,9 @@ context), `test.echo` (test-only)
   before you type anything: the startup banner ("Command consent: MANUAL -
   ..."), the prompt line ("[model (effort)] [MANUAL] [STREAM] [job 0 main] >")
   and the spinner line. The prompt and the spinner build those tags from ONE
-  builder (`Task.mode_badge`), so a posture cannot read differently in the two
+  builder (`MainLoop.mode_badge`), so a posture cannot read differently in the two
   places (issue #387). The JOB you are talking to is tagged too, on both lines,
-  from one builder (`Poller.job_tag`) - `[job <id> <kind>]`, the main turn
+  from one builder (`MainLoop.job_tag`) - `[job <id> <kind>]`, the main turn
   included, so a run with several jobs never leaves you guessing which one a
   wait line belongs to (issue #548). The spinner line also carries the turn's
   elapsed time after

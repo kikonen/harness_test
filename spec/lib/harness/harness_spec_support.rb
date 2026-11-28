@@ -11,13 +11,13 @@ require 'job_registry'
 # stub are RSpec hooks, so they live in the module body.
 module HarnessSpecSupport
   extend RSpec::SharedContext
-  # An un-started Task is enough to capture Task.emit events: a Task now always
+  # An un-started Worker is enough to capture Worker.emit events: a worker now always
   # runs on a registry + job (#286), so build the smallest real one (one main job)
   # and drain its queue like the real drain loop does.
   def emit_task
     registry = JobRegistry.new
     job = registry.add_job(kind: :main)
-    Task.new(registry:, job:)
+    Worker.new(registry:, job:)
   end
 
   let(:workdir) { Dir.mktmpdir('harness-spec') }

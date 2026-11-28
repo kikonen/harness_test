@@ -13,7 +13,7 @@ RSpec.describe Tools::RunCommandTool do
 
   # Drive the confirmation dialog without any real I/O: intercept
   # Dialog#show (the tool calls it with ui: nil because
-  # tools run on the Task thread) and perform the interaction directly on a
+  # tools run on the worker thread) and perform the interaction directly on a
   # StringIO. Returns the dialog's rendered output for assertions.
   def drive_dialog(*lines)
     stdin  = StringIO.new(lines.join("\n"))

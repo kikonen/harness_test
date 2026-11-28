@@ -1,7 +1,7 @@
 # frozen_string_literal: true
 
 require 'spec_helper'
-require 'task'
+require 'worker'
 require 'job_registry'
 require 'ui/console'
 require 'stringio'
@@ -16,11 +16,11 @@ require 'stringio'
 # block (blank line finishes, Ctrl-D cancels), riding along as
 # [FREE_TEXT, text]; out-of-range numbers re-prompt (issue #73).
 RSpec.describe UI::Dialog do
-  # An un-started Task captures a task-thread request (#286: a Task always
+  # An un-started Worker captures a task-thread request (#286: a worker always
   # runs on a registry + job). Build the smallest real registry.
   def emit_task
     registry = JobRegistry.new
-    Task.new(registry:, job: registry.add_job(kind: :main))
+    Worker.new(registry:, job: registry.add_job(kind: :main))
   end
 
   let(:options) do
@@ -60,17 +60,17 @@ RSpec.describe UI::Dialog do
   describe 'stream contract (issue #40: no global stream access)' do
     let(:dialog) { described_class.new(title: 't', options: options) }
 
-    it 'raises when no Task is active and the ui console is nil' do
+    it 'raises when no worker is active and the ui console is nil' do
       expect { dialog.show }.to raise_error(ArgumentError, /explicit ui: console/)
     end
 
-    context 'on a task thread (Thread.current[:harness_task] set)' do
+    context 'on a task thread (Thread.current[:harness_worker] set)' do
       around do |example|
-        old = Thread.current[:harness_task]
-        Thread.current[:harness_task] = emit_task
+        old = Thread.current[:harness_worker]
+        Thread.current[:harness_worker] = emit_task
         example.run
       ensure
-        Thread.current[:harness_task] = old
+        Thread.current[:harness_worker] = old
       end
 
       it 'routes through the task and rejects a named console' do
@@ -79,7 +79,7 @@ RSpec.describe UI::Dialog do
       end
 
       it 'passes ui: nil straight to the task request protocol' do
-        task = Task.current
+        task = Worker.current
         expect(task).to receive(:request).with(:dialog, dialog: dialog).and_return(:yes)
         expect(dialog.show(ui: nil)).to eq(:yes)
       end

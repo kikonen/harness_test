@@ -127,13 +127,13 @@ RSpec.describe Harness, 'emit and tool-execution display (issues #131, #40, #138
     it 'says on the console that the late note was NOT applied (issue #430)' do
       harness, = late_note_harness
       task = emit_task
-      old_current = Thread.current[:harness_task]
-      Thread.current[:harness_task] = task
+      old_current = Thread.current[:harness_worker]
+      Thread.current[:harness_worker] = task
       begin
         harness.session.add_user('original prompt')
         harness.call_llm
       ensure
-        Thread.current[:harness_task] = old_current
+        Thread.current[:harness_worker] = old_current
       end
 
       events = drained_status_events(task)
@@ -152,14 +152,14 @@ RSpec.describe Harness, 'emit and tool-execution display (issues #131, #40, #138
 
     it 'leaves the "sent to model" ack when the note WAS injected' do
       task = emit_task
-      old_current = Thread.current[:harness_task]
-      Thread.current[:harness_task] = task
+      old_current = Thread.current[:harness_worker]
+      Thread.current[:harness_worker] = task
       begin
         harness.session.add_user('original prompt')
         harness.user_note_text = 'steer left'
         harness.call_llm
       ensure
-        Thread.current[:harness_task] = old_current
+        Thread.current[:harness_worker] = old_current
       end
 
       expect(drained_status_events(task).map { |m| m[:content] })
@@ -168,13 +168,13 @@ RSpec.describe Harness, 'emit and tool-execution display (issues #131, #40, #138
 
     it 'says nothing when no note is pending at the final answer' do
       task = emit_task
-      old_current = Thread.current[:harness_task]
-      Thread.current[:harness_task] = task
+      old_current = Thread.current[:harness_worker]
+      Thread.current[:harness_worker] = task
       begin
         harness.session.add_user('original prompt')
         harness.call_llm
       ensure
-        Thread.current[:harness_task] = old_current
+        Thread.current[:harness_worker] = old_current
       end
 
       expect(drained_status_events(task).select { |m| m[:origin] == 'note' }).to be_empty
@@ -183,12 +183,12 @@ RSpec.describe Harness, 'emit and tool-execution display (issues #131, #40, #138
     describe '#discard_pending_user_note (issue #430)' do
       it 'returns nil and emits nothing when nothing is pending' do
         task = emit_task
-        old_current = Thread.current[:harness_task]
-        Thread.current[:harness_task] = task
+        old_current = Thread.current[:harness_worker]
+        Thread.current[:harness_worker] = task
         begin
           expect(harness.discard_pending_user_note(:leftover)).to be_nil
         ensure
-          Thread.current[:harness_task] = old_current
+          Thread.current[:harness_worker] = old_current
         end
 
         expect(drained_status_events(task)).to be_empty
@@ -207,13 +207,13 @@ RSpec.describe Harness, 'emit and tool-execution display (issues #131, #40, #138
 
       it 'names the leftover case differently from the late one' do
         task = emit_task
-        old_current = Thread.current[:harness_task]
-        Thread.current[:harness_task] = task
+        old_current = Thread.current[:harness_worker]
+        Thread.current[:harness_worker] = task
         begin
           harness.user_note_text = 'stale steering'
           harness.discard_pending_user_note(:leftover)
         ensure
-          Thread.current[:harness_task] = old_current
+          Thread.current[:harness_worker] = old_current
         end
 
         line = drained_status_events(task).first[:content]
@@ -227,14 +227,14 @@ RSpec.describe Harness, 'emit and tool-execution display (issues #131, #40, #138
 
     it 'shows a console ack that the note was sent to the model (issue #198)' do
       task = emit_task
-      old_current = Thread.current[:harness_task]
-      Thread.current[:harness_task] = task
+      old_current = Thread.current[:harness_worker]
+      Thread.current[:harness_worker] = task
       begin
         harness.session.add_user('original prompt')
         harness.user_note_text = 'steer left'
         harness.call_llm
       ensure
-        Thread.current[:harness_task] = old_current
+        Thread.current[:harness_worker] = old_current
       end
 
       # The ack is a STATUS event: content is the message, the bracket label
@@ -244,13 +244,13 @@ RSpec.describe Harness, 'emit and tool-execution display (issues #131, #40, #138
 
     it 'shows no "sent to model" ack when there is no note' do
       task = emit_task
-      old_current = Thread.current[:harness_task]
-      Thread.current[:harness_task] = task
+      old_current = Thread.current[:harness_worker]
+      Thread.current[:harness_worker] = task
       begin
         harness.session.add_user('original prompt')
         harness.call_llm
       ensure
-        Thread.current[:harness_task] = old_current
+        Thread.current[:harness_worker] = old_current
       end
 
       expect(drained_lines(task)).not_to include('sent to model')

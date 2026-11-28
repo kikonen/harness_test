@@ -6,17 +6,19 @@ require_relative "harness_error"
 require_relative "event_queue"
 require_relative "queued_event"
 
-# Task: one job's worker thread. It runs a round and turns everything it produces
-# into typed events on the ONE queue; the drain loop (MainLoop) is the run's only
-# writer of console output (single-thread I/O rule). Design: doc/task_design.md
-class Task
+# Worker: one job's ASYNC runner - a thread that runs for the job's whole life,
+# takes rounds off its own queue, and turns everything it produces into typed
+# events on the ONE queue. It never touches a stream: the drain loop (MainLoop)
+# is the run's only writer of console output (single-thread I/O rule).
+# Design: doc/worker_design.md
+class Worker
   # Raised INTO the worker thread to unwind a live round (the :stop rule);
   # service_turn rescues it like an Interrupt.
   StopSignal = Class.new(Interrupt)
 
   DEFAULT_POLL_TIMEOUT = 0.1
 
-  # Grace #stop gives the task thread before killing it.
+  # Grace #stop gives the worker thread before killing it.
   DEFAULT_STOP_JOIN_TIMEOUT = 0.5
 
   # Raised by the drain loop when the note editor saw EOF (Ctrl-D inside it
@@ -26,13 +28,13 @@ class Task
   # Event types the drain loop treats as control flow (never stored or rendered).
   CONTROL_EVENTS = %i[error_ctrl __request__].freeze
 
-  attr_reader :thread, :buffer, :job, :registry
+  attr_reader :thread, :job, :registry
   # The job's event queue (QueuedEvent items); see #start.
   attr_reader :event_queue
 
   attr_accessor :harness
 
-  # A task built for a job reads the registry's ONE outbox queue; its own
+  # A worker built for a job reads the registry's ONE outbox queue; its own
   # EventQueue is the worker's inbox (see #start).
   def initialize(registry:, job:)
     # A worker has NO turn block of its own: every round arrives as a QueuedEvent
@@ -46,10 +48,6 @@ class Task
     @pending_reply = nil
     @registry = registry
     @job = job
-
-    # The task uses the job's buffer: the run record belongs to the job's
-    # registry. The drain loop is the single writer; the task thread never touches it.
-    @buffer = job.buffer
 
     @thread  = nil
 
@@ -79,9 +77,9 @@ class Task
   # Spawn this job's worker thread and keep it running for the job's whole life
   # (owner design, issue #286 step 4). An idle worker is simply a thread pending
   # in the pop, polling its EventQueue - there is no park state, no revive and
-  # no kill-and-respawn. The task reference is published on Thread.current so
-  # nested code finds it via `Task.current`. No buffer reference is exposed to
-  # task code - the buffer is runner-side only.
+  # no kill-and-respawn. The worker reference is published on Thread.current so
+  # nested code finds it via `Worker.current`. No buffer reference is exposed to
+  # worker code - the buffer is runner-side only.
   #
   # The loop admits QueuedEvents and dispatches them by kind: :prompt runs a
   # turn, :note fills the mailbox (the live turn folds it at its request
@@ -89,11 +87,12 @@ class Task
   # unwinds a live turn and the loop CONTINUES, :shutdown ends the loop. A turn
   # ends with a :done event; the thread ends only on :shutdown.
   def start
-    raise HarnessError, "task for job #{@job.id} already has a worker" if @thread&.alive?
+    raise HarnessError,
+      "worker for job #{@job.id} already has a worker" if @thread&.alive?
 
     @job.worker = self
     @thread = Thread.new do
-      Thread.current[:harness_task] = self
+      Thread.current[:harness_worker] = self
       Thread.current.name = "job-#{@job.id}"
       # A worker killed or StopSignal-raised out of its loop is the designed
       # end of a force-stop, not a bug to print.
@@ -140,14 +139,14 @@ class Task
       event_queue.discard_up_to(:stop)
       :park
     when :prompt
-      turn_block = ->(_task) { harness.session_manager.run_prompt(event.payload) }
+      turn_block = ->(_worker) { harness.session_manager.run_prompt(event.payload) }
       service_turn(turn_block)
       :park
     when :note
       harness.user_note_text = event.payload
       :park
     when :compact, :retry
-      turn_block = ->(_task) { event.block.call }
+      turn_block = ->(_worker) { event.block.call }
       service_turn(turn_block)
       :park
     end
@@ -161,7 +160,7 @@ class Task
         event.block.call
       rescue StandardError, Interrupt => e
         push_event(type: :error_ctrl, content: ErrorText.label(e))
-        record_task_error(e)
+        record_worker_error(e)
       end
     end
   end
@@ -179,7 +178,7 @@ class Task
       service_pending_requests
     rescue StandardError, Interrupt => e
       push_event(type: :error_ctrl, content: ErrorText.label(e))
-      record_task_error(e)
+      record_worker_error(e)
     ensure
       @turn_live = false
       @turn_done = true
@@ -208,7 +207,7 @@ class Task
     if @pending_reply
       @pending_reply << value
     else
-      # No live request on this task: the value is a delivery for the job,
+      # No live request on this worker: the value is a delivery for the job,
       # routed by Job#deliver (to the live worker if one runs).
       @job.deliver(value)
     end
@@ -279,7 +278,7 @@ class Task
     owed = @registry.jobs.select(&:awaiting?)
     had_live = !@pending_reply.nil?
     if had_live
-      # A live request on THIS task blocks on the reply channel, not the queue.
+      # A live request on THIS worker blocks on the reply channel, not the queue.
       # Answer it so #request returns normally and the thread runs its
       # ensure/exit. The owning job was already counted in `owed`; drop it so
       # it is not ALSO answered into its queue.
@@ -306,13 +305,13 @@ class Task
     @pending_signal = nil
   end
 
-  # -- Task-thread side (called from inside the block) -----------------------
+  # -- Worker-thread side (called from inside the block) -----------------------
 
-  def record_task_error(error)
+  def record_worker_error(error)
     logger = @harness&.logger
     return unless logger
 
-    logger.error ErrorText.detailed(error, "task thread raised")
+    logger.error ErrorText.detailed(error, "worker thread raised")
   end
 
   def push_event(type:, origin: nil, content: nil, **extra)
@@ -330,30 +329,30 @@ class Task
     reply = @pending_reply.pop
     @pending_reply = nil
     if reply.equal?(Job::INTERRUPTED_ANSWER)
-      raise "task was stopped while waiting for response to '#{type}'"
+      raise "the turn was stopped while waiting for response to '#{type}'"
     end
     reply
   end
 
-  # -- Task-thread output helpers --------------------------------------------
+  # -- Worker-thread output helpers --------------------------------------------
 
   def self.current
-    Thread.current[:harness_task]
+    Thread.current[:harness_worker]
   end
 
   def self.emit(type, origin:, content: nil)
-    task = current
-    return nil unless task
+    worker = current
+    return nil unless worker
 
-    task.push_event(type:, origin:, content:)
+    worker.push_event(type:, origin:, content:)
   end
 
   def self.puts(*args)
-    task = current
-    return unless task
+    worker = current
+    return unless worker
 
     args = [""] if args.empty?
-    args.each { |part| task.push_event(type: :text, origin: :task, content: part.to_s) }
+    args.each { |part| worker.push_event(type: :text, origin: :task, content: part.to_s) }
     nil
   end
 

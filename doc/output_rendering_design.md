@@ -20,10 +20,10 @@ record does not contain this week's label wording.
 `Harness#emit_step` emitted ONE type (`:step`) for four different
 things, and baked the pattern into every string:
 
-    Task.emit(:step, content: "[step #{iteration}]")
-    Task.emit(:step, content: ">>> #{reason} <<<")
-    Task.emit(:step, content: "||| #{content} |||")
-    Task.emit(:step, content: "    -> #{tools.join(', ')}")
+    Worker.emit(:step, content: "[step #{iteration}]")
+    Worker.emit(:step, content: ">>> #{reason} <<<")
+    Worker.emit(:step, content: "||| #{content} |||")
+    Worker.emit(:step, content: "    -> #{tools.join(', ')}")
 
 A renderer given those entries has one way to tell them apart: **regex the
 markers back out**. That was measured while prototyping the color layer for
@@ -93,13 +93,13 @@ thing for the emitters that are NOT tools - the shell runner (`run.command` /
 bang `shell`), the grant reports (`access`), the safety pre-check (`safety`)
 and the harness's own note ack. A slash command states a verdict through
 `Reporting#emit_status(label:, verdict:, message:)`, which is the same event on
-a live task and the same rendered line on the main thread; the store commands
+a live worker and the same rendered line on the main thread; the store commands
 (`memory`, `plans`, `skills`) name the store as the origin for a refused name or
 a missing entry. `:info` deliberately has no glyph: a count or
 a progress line is not a verdict about an operation.
 
-`Reporting#emit_line` (a console line from inside a task block) states the `:text`
-role and hands it to the SAME router, so one place asks for the active Task - it no
+`Reporting#emit_line` (a console line from inside a round) states the `:text`
+role and hands it to the SAME router, so one place asks for the active worker - it no
 longer writes to the stream itself on the main thread. The task-error line went the
 same way: the emitter states the `:kind` role with origin `task error` (increment 22)
 and the renderer draws the bracket.
@@ -108,7 +108,7 @@ and the renderer draws the bracket.
 role (increment 23) instead of writing them to the sink. A blank line is the shape of
 the spacing around a report, so it belongs with the other shapes the renderer owns: a
 `ui.puts` call was never in the record at all, so a replay or a sink that spaces
-differently had nothing to lay out. On a task thread the gap now enters the record as
+differently had nothing to lay out. On a worker thread the gap now enters the record as
 an event through the one router; on the main thread it renders directly, like every
 role except `:body`. The console bytes are unchanged (`"\n\n"`).
 
@@ -299,7 +299,7 @@ machinery). The browser/SSE side is the deliberately-deferred half of #474.
 The `OutputBuffer` stores the RAW paragraph, not the wrapped lines - so a browser
 can re-wrap it in CSS (issue #146 / the #324 remote client) instead of inheriting
 this terminal's column choice. `spec/lib/ui/renderer_spec.rb` pins the wrap width
-and the unpainted-ness; `spec/lib/task_runner_spec.rb` pins that an array is ONE
+and the unpainted-ness; `spec/lib/reporting_spec.rb` pins that an array is ONE
 joined note block.
 
 ## A store body: the render is the renderer's job too
@@ -335,10 +335,10 @@ inside `status_line` / `boundary_line`. The store-command headers (`/memory`,
 `/plans`, `/skills`) and the `/reasoning` rules now go through it, so they paint
 with the same role as every other rule; plain and no-palette output is unchanged.
 
-Task's own main-thread acks (`  [note] got it - ...`, `  [YOLO ON]`,
-`  [mode is now ...]`) are still hand-written to ui + buffer as `:text`, so
+The loop's own main-thread acks (`  [note] got it - ...`, `  [YOLO ON]`,
+`  [mode is now ...]`) are still hand-written to ui + buffer, so
 they are not colorable by type and the buffer content is not the printed line
-(`commit_note` stores `"note received: ..."`). They sit in the note plumbing the
+(`MainLoop#commit_note` stores the note alone under the `:note` role). They sit in the note plumbing the
 gesture-dispatch refactor (issue #267) already marks as a HACK.
 
 ## Unknown types are loud
@@ -362,7 +362,7 @@ are individually wrapped and reset, so the two-tone line cannot bleed either.
 for the line it prints and puts the ROLE CONTENT (no escape bytes, no label)
 into the `OutputBuffer`. That is load-bearing for #146: the buffer is the
 durable, re-renderable record, and a color baked into it is permanent.
-`spec/lib/task_spec.rb` asserts exactly this (console colored, buffer plain).
+`spec/lib/worker_spec.rb` asserts exactly this (console colored, buffer plain).
 
 Three named palettes, `default` in use unless told otherwise:
 
@@ -386,8 +386,8 @@ switches it for the rest of the session. The name is validated in
 key, `/palette`, resume) goes through the same check, and `options` keeps the
 name so a mid-run Harness rebuild reproduces it.
 
-The switch takes effect FROM THE NEXT TURN: a Task builds its `UI::Renderer`
-once at `Task#prepare`, so a turn already draining keeps the palette it started
+The switch takes effect FROM THE NEXT LINE: the drain loop resolves its
+`UI::Renderer` per render, so a line already printed keeps the palette it started
 with. The command prints a sample line through the same renderer to make the
 change visible at once.
 
