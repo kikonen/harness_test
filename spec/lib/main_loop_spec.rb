@@ -370,7 +370,7 @@ RSpec.describe MainLoop do
     end
   end
 
-  describe 'MainLoop#poll_for_note with no harness (the guard, at unit level)' do
+  describe 'MainLoop#read_pending_note? with no harness (the guard, at unit level)' do
     # The CLI always builds the worker with the job's harness, so the
     # harness-less loop is not a production path any more. The guard itself is
     # still real and is pinned at unit level: a worker with no harness never
@@ -387,10 +387,10 @@ RSpec.describe MainLoop do
 
       ui = UI::Console.new(stdout: StringIO.new, stdin: fake_in)
       # The job has no harness, so the loop's lazy worker has none either:
-      # poll_for_note must not touch stdin.
+      # read_pending_note? must not touch stdin.
       loop_ = spec_loop(input_path: InputPath.new(ui:), ui:)
 
-      expect { loop_.poll_for_note }.not_to raise_error
+      expect { loop_.read_pending_note? }.not_to raise_error
     end
   end
 
@@ -426,11 +426,11 @@ RSpec.describe MainLoop do
       end.new
     end
 
-    # Drive poll_for_note for one submitted block. The loop shares one input
-    # path (the read poll_for_note uses), and poll_for_note commits the result
+    # Drive read_pending_note? for one submitted block. The loop shares one input
+    # path (the read read_pending_note? uses), and read_pending_note? commits the result
     # itself, where a "/command" diverges from a bare note.
     # The editor consumes its one submitted block and then reports EOF, the way
-    # a real one-shot read does: a drain tick's own poll_for_note must not read
+    # a real one-shot read does: a drain tick's own read_pending_note? must not read
     # the SAME block a second time (it would commit the note twice).
     def loop_for_submit(text, commands: fake_handler)
       editor = instance_double(UI::Editor)
@@ -453,7 +453,7 @@ RSpec.describe MainLoop do
     it "sends a '/command' submit to the handler, not the note path" do
       loop_ = loop_for_submit('/yolo')
 
-      loop_.poll_for_note
+      loop_.read_pending_note?
 
       expect(loop_.commands.seen).to eq(['/yolo'])
       expect(loop_.worker.harness.notes).to be_empty # never injected as a steering note
@@ -462,7 +462,7 @@ RSpec.describe MainLoop do
     it 'sends a bare submit down the note path, never to the handler' do
       loop_ = loop_for_submit('please run it with yolo off')
 
-      loop_.poll_for_note
+      loop_.read_pending_note?
       expect(loop_.commands.seen).to be_empty
       # The note reaches the harness through the WORKER: Job#deliver routes it
       # onto the worker's EventQueue and the :note dispatch writes the mailbox,
@@ -476,7 +476,7 @@ RSpec.describe MainLoop do
     it 'routes /yolo on to the handler as a command, not a loop gesture' do
       loop_ = loop_for_submit('/yolo on')
 
-      loop_.poll_for_note
+      loop_.read_pending_note?
 
       expect(loop_.commands.seen).to eq(['/yolo on'])
       expect(loop_.worker.harness.notes).to be_empty
@@ -488,7 +488,7 @@ RSpec.describe MainLoop do
     it 'routes a /command to the commands object even in a unit-test loop' do
       loop_ = loop_for_submit('/stream')
 
-      loop_.poll_for_note
+      loop_.read_pending_note?
 
       expect(loop_.commands.seen).to eq(['/stream'])
       expect(loop_.worker.harness.notes).to be_empty
@@ -501,7 +501,7 @@ RSpec.describe MainLoop do
   # the note editor opens - and NOT committed as a note: an editor round-trip
   # is not a submission, and a note that reaches the model just because an
   # editor was closed would inject text the user never sent.
-  describe 'MainLoop#poll_for_note and the Ctrl+G hand-off (issue #298)' do
+  describe 'MainLoop#read_pending_note? and the Ctrl+G hand-off (issue #298)' do
     let(:note_harness) do
       Class.new do
         attr_reader :notes
@@ -524,7 +524,7 @@ RSpec.describe MainLoop do
       io
     end
 
-    # A worker with its note editor stubbed: poll_for_note is driven directly,
+    # A worker with its note editor stubbed: read_pending_note? is driven directly,
     # so no turn and no real terminal are needed.
     def loop_with_note_editor(result)
       editor = instance_double(UI::Editor)
@@ -546,7 +546,7 @@ RSpec.describe MainLoop do
     it 'labels the mid-turn read so an opened editor is visible' do
       loop_, editor = loop_with_note_editor(text: 'a note', status: :submitted)
 
-      loop_.poll_for_note
+      loop_.read_pending_note?
 
       expect(editor).to have_received(:read_multiline)
         .with(prompt: MainLoop::NOTE_PROMPT, prefill: nil)
@@ -558,7 +558,7 @@ RSpec.describe MainLoop do
         text: 'draft from vim', status: :edited, note: 'edited with vim'
       )
 
-      loop_.poll_for_note
+      loop_.read_pending_note?
 
       expect(loop_.worker.note_draft).to eq('draft from vim')
       expect(note_harness.notes).to be_empty
@@ -573,8 +573,8 @@ RSpec.describe MainLoop do
         UI::Editor::EDITOR_RESULT.new('draft from vim', :empty, nil)
       )
 
-      loop_.poll_for_note
-      loop_.poll_for_note
+      loop_.read_pending_note?
+      loop_.read_pending_note?
 
       expect(editor).to have_received(:read_multiline).with(
         prefill: 'draft from vim', prompt: MainLoop::NOTE_PROMPT
@@ -1015,7 +1015,7 @@ RSpec.describe MainLoop do
     # answered EOF like the idle read does. drain_tick no longer polls stdin:
     # a drain tick's poll used to re-read the submitted line on a busy worker
     # and hot-spin the loop, so the EOF was never seen. The live tick's one
-    # poll_for_note reads the pending Ctrl+D, aborts the turn, reports it, and
+    # read_pending_note? reads the pending Ctrl+D, aborts the turn, reports it, and
     # the run keeps looping.
     it 'Ctrl+D during a live turn aborts the turn and keeps the run looping' do
       registry = JobRegistry.new
@@ -1027,7 +1027,7 @@ RSpec.describe MainLoop do
       commands.define_singleton_method(:report_turn_error) { |_job, error| errors << error }
       input_path = InputPath.new(ui:)
       loop_ = described_class.new(registry:, ui:, commands:, input_path:)
-      # poll_for_note only reads for a worker that HAS a harness; the real CLI
+      # read_pending_note? only reads for a worker that HAS a harness; the real CLI
       # always builds one, so give the unit loop one too.
       loop_.worker.harness = Object.new
       commands.define_singleton_method(:handle) do |_text|
@@ -1066,6 +1066,65 @@ RSpec.describe MainLoop do
       expect(loop_.ui.stdout.string).to include('[interrupted]')
       # read #1 submit -> read #2 note EOF aborts the turn; the run then ends.
       expect(reads).to eq(2)
+      loop_.worker&.stop
+    end
+  end
+
+  # A round that asks for a dialog blocks in the WORKER's reply queue. The loop
+  # serves the request on the main thread, and the answer must go back on THAT
+  # channel: answering through Job#respond delivered it into the job inbox, the
+  # worker never woke, and the run sat on the spinner forever with the turn
+  # unfinished (the owner's stuck-dialog report).
+  describe "MainLoop#handle_request and a live turn's dialog (#286)" do
+    def loop_dialog
+      Class.new do
+        def grant? = true
+        def perform_direct(_ui) = 'allow'
+      end.new
+    end
+
+    def dialog_loop
+      registry = JobRegistry.new
+      registry.add_job(kind: :main)
+      ui = UI::Console.new(stdout: StringIO.new, stdin: StringIO.new)
+      commands = Object.new
+      def commands.exiting? = false
+      commands.define_singleton_method(:report_turn_error) { |_job, _error| nil }
+      input_path = InputPath.new(ui:)
+      loop_ = described_class.new(registry:, ui:, commands:, input_path:)
+      loop_.worker.harness = Object.new
+      [loop_, registry, input_path]
+    end
+
+    it "answers a live round's request on the worker and the turn resumes" do
+      loop_, registry, input_path = dialog_loop
+      dialog = loop_dialog
+      answer = :unset
+      commands = loop_.commands
+      commands.define_singleton_method(:handle) do |_text|
+        loop_.begin_turn(
+          QueuedEvent.build(kind: :compact, job_id: 0,
+                            block: -> do
+                              answer = Worker.current.request(:dialog, dialog: dialog)
+                              Worker.current.push_event(type: :text, origin: :task,
+                                                        content: 'after dialog')
+                            end))
+        nil
+      end
+      reads = 0
+      allow(input_path).to receive(:read) do
+        reads += 1
+        reads == 1 ? UI::Editor::EDITOR_RESULT.new('go', :submitted) :
+                     UI::Editor::EDITOR_RESULT.new(nil, :eof)
+      end
+      allow(input_path).to receive(:pending?) { reads.zero? }
+
+      loop_.run(trap_int: false)
+
+      job = registry.foreground_job
+      expect(answer).to eq('allow')
+      expect(job.finished?).to be true
+      expect(loop_.ui.stdout.string).to include('after dialog')
       loop_.worker&.stop
     end
   end

@@ -19,7 +19,7 @@ share one code path so no two can race for the keyboard:
   (`MainLoop::NOTE_PROMPT`). Because the main thread owns the keyboard for the
   whole read, the #198 stuck-dialog / lost-line bug class dies by construction.
   Steering reads through the run's SHARED path, so that label is per-read
-  (issue #561): `MainLoop#poll_for_note` reuses the loop's own `input_path` -
+  (issue #561): `MainLoop#read_pending_note?` reuses the loop's own `input_path` -
   the same object the idle prompt reads through - because `MainLoop#commit_read`
   needs its `command_handler` (dropping it would kill mid-turn `/commands`).
   The idle label, `MainLoop::IDLE_PROMPT = "  "`, is a continuation marker that reads

@@ -156,15 +156,15 @@ class MainLoop
     # job's request is serviced between ticks; elsewhere it stays modal (see
     # #idle_read_peek_gated?).
     if live
-      # A note read that hit Ctrl+D ends the TURN HERE (poll_for_note aborts the
+      # A note read that hit Ctrl+D ends the TURN HERE (read_pending_note? aborts the
       # worker). The old throw(:turn_aborted) was caught by drain_tick's own
       # catch on the NEXT tick: the tick never saw the abort, the loop read the
       # swallowed EOF as "stdin ended", and Ctrl+D mid-turn exited the whole run.
       # The peek gate is trusted HERE even on a cooked tty: a whole line can sit
       # unread while the loop drains, and a Ctrl+D is exactly such a line - a
-      # drain tick's poll_for_note used to re-read that line on a busy worker and
+      # drain tick's read_pending_note? used to re-read that line on a busy worker and
       # hot-spun the loop instead of ending the turn.
-      eof = poll_for_note
+      eof = read_pending_note?
       error[0] = "stdin closed (Ctrl+D)" if eof
     else
       eof = idle_read_eof?
@@ -489,7 +489,7 @@ class MainLoop
   # tick that gets true reports the turn and keeps looping. The old
   # throw(:turn_aborted) was caught by drain_tick's own catch on the NEXT tick,
   # where the loop read the swallowed EOF as "stdin ended" and the run exited.
-  def poll_for_note
+  def read_pending_note?
     return false unless worker&.harness
 
     return false unless input_path.pending?
@@ -541,17 +541,25 @@ class MainLoop
     target = registry.job(msg[:job])
     return unless target
 
-    return target.respond(nil) unless msg[:kind] == :dialog
+    return answer_request(target, nil) unless msg[:kind] == :dialog
 
     dialog = msg[:dialog]
     if registry.denied?(target, dialog)
-      target.respond(Job::DENIED_ANSWER)
+      answer_request(target, Job::DENIED_ANSWER)
       return
     end
 
     # Served on the MAIN thread (the loop owns stdin); the answer goes to the
     # job the request NAMED.
-    target.respond(dialog.perform_direct(ui:))
+    answer_request(target, dialog.perform_direct(ui:))
+  end
+
+  # A request is answered on the CHANNEL the requester waits on: a live worker
+  # blocks in its own reply queue, so its worker answers that; a job with no live
+  # worker is answered into its inbox.
+  def answer_request(job, value)
+    worker = job.worker
+    worker&.alive? ? worker.respond(value) : job.respond(value)
   end
 
   def store_and_render(msg)

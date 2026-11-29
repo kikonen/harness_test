@@ -277,7 +277,7 @@ guarded to a stream answering `#raw`, a true `#tty?`, AND `#input_pending?`, on 
 host that supports the hold (see the host gate below).
 
 The host gate is the load-bearing part (issue #473 follow-up). The first fix
-(c65d59d) gated on `#input_pending?`, the capability `poll_for_note` consumes,
+(c65d59d) gated on `#input_pending?`, the capability `read_pending_note?` consumes,
 on the theory that raw mode is a pure cost wherever the peek never runs - but
 that mis-read Windows: msys2 (the owner's box) DOES answer `#input_pending?` and
 opens the editor there. On a Windows console `raw!(intr:true)` cannot make

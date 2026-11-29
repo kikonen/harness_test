@@ -113,9 +113,14 @@ class Job
     @awaiting = value
   end
 
+  # Answer this job's outstanding request. A job whose worker is LIVE blocks in
+  # that worker's own reply queue, so the answer belongs there - delivering it to
+  # the inbox instead leaves the worker blocked forever and the turn never
+  # resumes. With no live worker the value is a delivery for the job itself.
   def respond(value)
     mark_awaiting(false)
-    deliver(value)
+    worker = @worker
+    worker&.alive? ? worker.respond(value) : deliver(value)
   end
 
   def push_event(type:, origin: nil, content: nil, **extra)
