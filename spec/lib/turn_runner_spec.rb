@@ -55,6 +55,37 @@ RSpec.describe TurnRunner do
     end
   end
 
+  # A note typed while the turn was busy (a tool wait, a blocked request) is
+  # HELD for the job (Job#deliver) instead of written to the mailbox. The
+  # turn's own request boundary claims it (SessionManager#take_held_notes) and
+  # injects it as a mid-turn note, so it rides the NEXT request instead of
+  # surviving as a mailbox slot the next prompt discards (:leftover) - the
+  # owner's "clearly not sent" case.
+  describe 'a note held for the job is injected at the turn request boundary' do
+    def echo_round
+      { content: nil,
+        tool_calls: [{ id: 'call_1', function: { name: 'test.echo', arguments: '{"text":"hi"}' } }] }
+    end
+
+    it 'injects the held note into the request after the tool round' do
+      registry = JobRegistry.new
+      job = registry.add_job(kind: :main)
+      harness = build_harness_with_responses([echo_round, { content: 'done' }])
+      job.attach_harness(harness)
+      harness.session.add_user('ping')
+
+      # The loop holds the note while the turn's tool round is running.
+      job.deliver(registry.note_event('whale'))
+
+      harness.call_llm
+
+      request_two = harness.instance_variable_get(:@client).calls[1]
+      mid = request_two.select { |m| m[:content].to_s.include?('whale') }
+      expect(mid.map { |m| m[:role] }).to eq(['user'])
+      expect(mid.first[:content]).to eq('User note (mid-turn): whale')
+    end
+  end
+
   # issue #567: a turn that dies mid-loop still reports what it did.
   describe '#aborted_turn_stats_line (issue #567)' do
     def echo_round

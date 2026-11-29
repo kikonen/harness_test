@@ -241,24 +241,27 @@ RSpec.describe Worker do
   # of the request the worker was blocked on - so the turn's NEXT request
   # carries it. A finished round never claims it: that is what smuggled a
   # steering note into an unrelated later prompt (issue #286).
-  describe 'a note held during a request is claimed at the reply' do
-    def note_harness
-      box = TurnMailbox.new(Logger.new(File::NULL))
-      Class.new do
-        attr_reader :notes
-        def initialize(box)
-          @notes   = []
-          @logger  = Class.new { def info(_); end }.new
-          @mailbox = box
-        end
+  # A harness double that records every mailbox write and exposes the real
+  # mailbox, so a spec can prove a note was NOT written.
+  def note_harness
+    box = TurnMailbox.new(Logger.new(File::NULL))
+    Class.new do
+      attr_reader :notes
+      def initialize(box)
+        @notes   = []
+        @logger  = Class.new { def info(_); end }.new
+        @mailbox = box
+      end
 
-        attr_reader :mailbox
-        def logger = @logger
-        def user_note_text=(text)
-          @notes << text
-        end
-      end.new(box)
-    end
+      attr_reader :mailbox
+      def logger = @logger
+      def user_note_text=(text)
+        @notes << text
+      end
+    end.new(box)
+  end
+
+  describe 'a note held during a request is claimed at the reply' do
 
     it 'claims the held note the moment the request is answered' do
       harness = note_harness
@@ -292,6 +295,41 @@ RSpec.describe Worker do
       expect(answer).to eq('allow')
       expect(main.inbox_empty?).to be true
       expect(harness.notes).to eq(['steer this turn'])
+    end
+  end
+
+  # A note with NO live turn to fold it is reported, never written to the
+  # mailbox: a slot nobody injects is discarded by the next prompt (:leftover)
+  # and the user is told to resend a note they can no longer see. The report
+  # rides the outbox as a status event so the drain prints it (single-thread
+  # I/O rule, issue #40).
+  describe 'a note dispatched on an idle worker is reported, not written' do
+    it 'states the note on the outbox and leaves the mailbox empty' do
+      harness = note_harness
+      registry = JobRegistry.new
+      main = registry.add_job(kind: :main)
+      task = described_class.new(registry:, job: main)
+      task.prepare(harness:)
+      task.start
+
+      # An idle worker takes the note off its own queue and reports it.
+      main.deliver(registry.note_event('steer nothing'))
+
+      line = nil
+      mailbox = nil
+      20.times do
+        event = task.poll(0.5)
+        next if event.nil?
+
+        line = event if event[:type] == :status_warn
+        mailbox = harness.mailbox.take_user_note
+        break if line
+      end
+      expect(line[:origin]).to eq('note')
+      expect(line[:content]).to eq(Worker::NOTE_NO_TURN_MESSAGE)
+      expect(mailbox).to be_nil
+      expect(harness.notes).to be_empty
+      task.stop
     end
   end
 

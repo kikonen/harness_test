@@ -65,6 +65,11 @@ class Job
   def attach_harness(harness)
     raise HarnessError, "job #{@id} already has a harness" if @harness
 
+    # The harness reaches this job through its session manager: the turn on
+    # this harness claims the steering notes held for THIS job (TurnRunner).
+    # A stand-in harness (specs) has no session manager: no turn, no claim.
+    manager = harness.respond_to?(:session_manager) ? harness.session_manager : nil
+    manager&.owner_job = self
     @harness = harness
     harness
   end
@@ -124,19 +129,33 @@ class Job
     awaiting? && !@worker.nil? && @worker.alive?
   end
 
+  # A live turn is running on this job's worker: a note typed now belongs in
+  # the inbox so the round's live request boundary can claim it (see #deliver).
+  def turn_live?
+    @status == :running && !@worker.nil? && @worker.turn_live?
+  end
+
   def mark_awaiting(value = true)
     @awaiting = value
   end
 
-  # Take the steering notes held in the inbox (see #deliver): the worker that
-  # was blocked on a request consumes them at its request boundary. Notes are
-  # a channel of their own - a note never displaces another value, so the
-  # inbox is drained and the non-note deliveries are put back in order.
+  # Take the steering notes held for this job (see #deliver): a live round's
+  # request boundary consumes them. Notes are a channel of their own - a note
+  # never displaces another value, so the inbox is drained and the non-note
+  # deliveries are put back in order. A note the loop posted on the worker's
+  # queue (a job marked running before its round was admitted) is taken from
+  # the staged array too: it must not sit there until the round ends and be
+  # dispatched as a note with no live turn.
   def take_held_notes
     notes = []
     held = []
     while (value = @inbox.pop(false, timeout: 0))
       note?(value) ? notes << value : held << value
+    end
+    if @worker&.turn_live?
+      @worker.event_queue.staged_notes.each do |event|
+        notes << registry.note_event(event.payload)
+      end
     end
     held.each { |value| @inbox << value }
     notes
@@ -184,11 +203,12 @@ class Job
   end
 
   def deliver(value)
-    # A note needs a worker that can DISPATCH it. While a request is outstanding
-    # the worker is blocked in its reply pop and runs nothing, so posting the
-    # note on its queue buries it there: no drain ever takes it and the line is
-    # silently lost. Those notes wait in the inbox (see #request_pending?).
-    if note?(value) && !request_pending? && @worker&.alive?
+    # A note needs a LIVE TURN to fold it. During a turn (or while a request is
+    # outstanding) the note waits in the inbox, where the round's live request
+    # boundary claims it (Worker#take_held_notes). With no live turn there is no
+    # boundary to wait for: the note goes on the worker's queue, where the :note
+    # dispatch reports it as left over instead of writing a slot nobody injects.
+    if note?(value) && !request_pending? && !turn_live? && @worker&.alive?
       @worker.event_queue.post(
         QueuedEvent.build(kind: :note, job_id: id, payload: value[:content]))
       return value

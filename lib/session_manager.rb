@@ -34,6 +34,21 @@ class SessionManager
   # The run's owner sets it; the main turn is job 0 (the default).
   attr_accessor :job_id
 
+  # The Job that owns this harness (set by Job#attach_harness). A turn claims
+  # the steering notes held for its own job through it; a harness with no job
+  # behind it (a unit-test harness) has none.
+  attr_accessor :owner_job
+
+  # The steering notes the loop held for the job this turn runs on (a tool
+  # wait, a blocked request - Job#deliver parks them). The turn's own request
+  # boundary claims them (TurnRunner#run).
+  def take_held_notes
+    job = owner_job
+    return [] if job.nil?
+
+    job.take_held_notes.map { |held| held[:content] }
+  end
+
   # A failed request leaves the prompt pending so #retry can re-send it.
   def run_prompt(instruction)
     # A new prompt is a new turn: a note left by an aborted turn must not ride

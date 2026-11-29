@@ -463,18 +463,47 @@ RSpec.describe MainLoop do
       expect(loop_.worker.harness.notes).to be_empty # never injected as a steering note
     end
 
-    it 'sends a bare submit down the note path, never to the handler' do
+    # A bare mid-turn submit is a note. With NO live turn it cannot steer
+    # anything: Job#deliver hands it to the idle worker, whose :note dispatch
+    # reports it instead of writing a mailbox slot nobody injects (the slot
+    # would be discarded as :leftover by the next prompt).
+    it 'routes a bare submit on an idle worker to the note report, never to the handler' do
       loop_ = loop_for_submit('please run it with yolo off')
 
       loop_.read_pending_note?
       expect(loop_.commands.seen).to be_empty
-      # The note reaches the harness through the WORKER: Job#deliver routes it
-      # onto the worker's EventQueue and the :note dispatch writes the mailbox,
-      # so a drain tick has to run for it to land. commit_note acks and stores
-      # the line but is NOT a second mailbox writer.
+      expect(loop_.worker.harness.notes).to be_empty
+      # commit_note acked the line on the console; the worker's report rides
+      # the outbox and the drain renders it.
+      expect(loop_.ui.stdout.string).to include('please run it with yolo off')
+      out = loop_.ui.stdout
       deadline = Time.now + 2.0
-      loop_.drain_tick(loop_.shown_job) while loop_.worker.harness.notes.empty? && Time.now < deadline
-      expect(loop_.worker.harness.notes).to eq(['please run it with yolo off'])
+      loop_.drain_tick(loop_.shown_job) while
+        !out.string.include?(Worker::NOTE_NO_TURN_MESSAGE) && Time.now < deadline
+      expect(loop_.ui.stdout.string).to include(Worker::NOTE_NO_TURN_MESSAGE)
+    end
+
+    # While a turn IS live the note waits in the job inbox: the round's live
+    # request boundary (Worker#take_held_notes) claims it there and the
+    # turn's next request carries it to the model.
+    it 'holds a bare submit in the job inbox while a turn is live' do
+      loop_ = loop_for_submit('please run it with yolo off')
+      worker = loop_.worker
+      loop_.begin_turn(
+        QueuedEvent.build(kind: :compact, job_id: 0, block: -> { sleep 0.2 }))
+      200.times do
+        break if worker.turn_live?
+
+        sleep 0.01
+      end
+
+      loop_.read_pending_note?
+      expect(loop_.commands.seen).to be_empty
+      expect(loop_.shown_job.inbox.size).to eq(1)
+      expect(loop_.shown_job.poll(0))
+        .to eq(loop_.registry.note_event('please run it with yolo off'))
+      expect(loop_.worker.harness.notes).to be_empty
+      worker.stop
     end
 
     it 'routes /yolo on to the handler as a command, not a loop gesture' do

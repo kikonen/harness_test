@@ -5,6 +5,7 @@ require_relative "error_text"
 require_relative "harness_error"
 require_relative "event_queue"
 require_relative "queued_event"
+require_relative "tool"
 
 # Worker: one job's ASYNC runner - a thread that runs for the job's whole life,
 # takes rounds off its own queue, and turns everything it produces into typed
@@ -38,6 +39,11 @@ class Worker
     compact: "Compacting session",
     retry: "Re-sending the message chain"
   }.freeze
+
+  # A note submitted with no live turn to fold it: reported, never written to
+  # the mailbox (see #dispatch).
+  NOTE_NO_TURN_MESSAGE = "no turn is running to receive this note - " \
+    "send it again with your next prompt".freeze
 
   attr_reader :thread, :job, :registry
   # The job's event queue (QueuedEvent items); see #start.
@@ -154,7 +160,13 @@ class Worker
       run_round(:prompt) { harness.session_manager.run_prompt(event.payload) }
       :park
     when :note
-      harness.user_note_text = event.payload
+      # A note dispatched on an IDLE worker has no live turn to fold it, so it
+      # is not written to the mailbox: a slot nobody injects gets discarded by
+      # the next prompt (:leftover) and the user is told to resend. A note that
+      # arrives DURING a turn is held in the job inbox instead (Job#deliver)
+      # and claimed at the turn's live request boundary. The line rides the
+      # outbox so the drain prints it (single-thread I/O rule, issue #40).
+      Tool.push_status(label: "note", verdict: :warn, message: NOTE_NO_TURN_MESSAGE)
       :park
     when :compact, :retry
       run_round(event.kind, &event.block)
@@ -270,6 +282,12 @@ class Worker
   # pop) is alive: it is the loop's reader, and nothing revives it.
   def alive?
     !@thread.nil? && @thread.alive?
+  end
+
+  # True while THIS worker has a round running: the window where a note can
+  # still reach the model (Job#turn_live? reads it to route a note to the inbox).
+  def turn_live?
+    @turn_live
   end
 
   # Mid-run Ctrl+C: abort the TURN, not the worker. Answer what the turn owes,
