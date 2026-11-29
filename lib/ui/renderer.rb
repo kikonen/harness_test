@@ -68,7 +68,16 @@ module UI
     # drain loop animates it - it must never produce a line. :rule is listed because the
     # content IS the rule the emitter drew: the type exists only to carry the palette's
     # rule colour, which no other type named.
-    VERBATIM = %i[system text stats compact spinner_detail rule].freeze
+    VERBATIM = %i[text spinner_detail rule].freeze
+
+    # A harness note whose LABEL and MESSAGE the emitter states as data, never as a
+    # pre-bracketed string: the bracket shape and the leading indent are pattern this
+    # class owns (the same pattern #status_line and #ack_line already own). A hand-written
+    # "  [label] message" is a pattern baked into the string: a sink that is not a
+    # fixed-width terminal (a browser, a variable-width font) cannot recover the label or
+    # the indent from it, so the field form is the only one that survives re-layout (#146,
+    # the #324 remote client). Painted with the TYPE's palette role, as before.
+    NOTE_BRACKET_TYPES = %i[system stats compact].freeze
 
     INDENT      = "  "
     GUTTER      = "#{INDENT}|"
@@ -169,7 +178,7 @@ module UI
 
     # origin: for a status type, the bracket label ("file.read", "access"). Ignored otherwise.
     # ack: the badge word an :ack_note puts before its body. Ignored otherwise.
-    def line(type:, content:, origin: nil, ack: nil)
+    def line(type:, content: nil, origin: nil, ack: nil)
       type = type.to_sym
       text = content.to_s
 
@@ -177,6 +186,8 @@ module UI
       return list_line(content) if type == LIST
 
       return status_line(type, text, origin) if STATUS_GLYPHS.key?(type)
+      return note_bracket_line(type, content, origin) if NOTE_BRACKET_TYPES.include?(type)
+      return rule_line(content) if type == :rule
       return ack_note_line(text, origin, ack) if type == ACK_NOTE
       return ack_line(type, text, origin) if ACK_TYPES.include?(type)
       return boundary_line(type, content) if BOUNDARY_ROLES.include?(type)
@@ -197,6 +208,7 @@ module UI
       return true if type == LIST
       return true if type == BODY
       return true if type == GAP
+      return true if NOTE_BRACKET_TYPES.include?(type)
 
       !VERBATIM.include?(type) && LABELS.key?(type)
     end
@@ -230,6 +242,39 @@ module UI
         wrapped.each { |seg| out << (seg.empty? ? INDENT : INDENT + seg) }
       end
       out.join("\n")
+    end
+
+    # A harness note stated as data: the bracket and the indent are built here. The content
+    # is either the MESSAGE alone (its label is then the event's origin) or a Hash stating
+    # both parts ({ label:, message: }) - the form an emitter uses when its label is not the
+    # event's origin. A note with no message renders nothing: a bracket with an empty body
+    # says nothing a sink could lay out.
+    def note_bracket_line(type, content, origin)
+      label, message = note_bracket_parts(content, origin)
+      return "" if message.empty?
+
+      paint(type, "#{INDENT}[#{label}] #{message}")
+    end
+
+    # A turn's own separator, drawn HERE because a client cannot be expected to
+    # know the pattern. An emitter that has already laid its own rule passes it
+    # as content and gets it painted with the rule role.
+    def rule_line(content)
+      return paint(:rule, content.to_s) unless content.nil? || content.to_s.empty?
+
+      paint(:rule, "-" * RULE_WIDTH)
+    end
+
+    def note_bracket_parts(content, origin)
+      if content.is_a?(Hash)
+        label   = content[:label] || origin
+        message = content[:message].to_s
+      else
+        label   = origin
+        message = content.to_s
+      end
+
+      [label.nil? ? "harness" : label.to_s, message]
     end
 
     # Layout a structured list/table. Unpainted. A kind reads its item fields BY NAME; the

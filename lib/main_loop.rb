@@ -47,6 +47,14 @@ class MainLoop
     registry.foreground_job
   end
 
+  # A turn is busy when the shown job is live AND owns a worker. A resumed job
+  # carries its SAVED status and comes back :running with no worker at all, so
+  # the status alone is not enough to call it busy - nothing could ever end it.
+  def turn_busy?
+    job = shown_job
+    !job.nil? && job.running? && !job.worker.nil?
+  end
+
   def worker
     job = shown_job
     return nil if job.nil?
@@ -96,9 +104,17 @@ class MainLoop
       end
     rescue Interrupt
       # Ctrl+C lands on the MAIN thread, which is only ever inside a tick here.
-      # A live turn gets a TURN abort; an interrupt while the foreground is idle
-      # is the quit gesture (like Ctrl-D) and re-raises so history and the session save.
-      abort_turn(shown_job) if shown_job&.running?
+      # A BUSY worker gets a TURN abort and the loop keeps looping: the abort is
+      # recorded on the turn's error slot so the next tick's drain reports it and
+      # ends the turn. Re-raising here used to end the whole run - the turn was
+      # aborted but the loop never saw it, so Ctrl+C during a live turn exited the
+      # app. Only an interrupt with nothing busy is the quit gesture (like Ctrl-D)
+      # and re-raises so history and the session save.
+      if turn_busy?
+        abort_turn(shown_job)
+        error[0] = "interrupted (Ctrl+C)"
+        retry
+      end
       raise
     ensure
       stop_all_workers
@@ -113,20 +129,23 @@ class MainLoop
   # does while the shown job is live, and reading is what it does when the user
   # has typed. Returns true when stdin ended.
   def run_tick(error)
-    live = shown_job&.running?
+    # Live-ness is the JOB's status, EXCEPT for a resumed run: a restored job
+    # carries its SAVED status, and a job saved mid-round comes back :running
+    # with no round and no worker at all. Nothing can ever end that pseudo-turn,
+    # so the first tick used to install the turn spinner and freeze the line at
+    # "Working..." forever. A job with no worker of its own has nothing running.
+    live = turn_busy?
     if live
       # A submit (the previous tick's read, or a command) can start a turn while
       # the idle prompt line is still on the console: the turn's own line replaces
       # it, so erase first.
       clear_spinner if visible_spinner&.bare
       drain_tick(shown_job, error)
+      # Every turn that ENDS gets a report and a separator; a round whose :done
+      # has been drained is the normal end.
       if drain_finished?(shown_job)
-        drain_remaining
-        report_and_reset_turn(shown_job, error[0])
+        report_finished_turn(shown_job, error[0])
         error.clear
-        ui.puts
-        ui.puts "-" * 40
-        ui.puts
         live = false
       end
     end
@@ -136,8 +155,23 @@ class MainLoop
     # read is PEEK-GATED so the loop never blocks on stdin and a background
     # job's request is serviced between ticks; elsewhere it stays modal (see
     # #idle_read_peek_gated?).
-    eof = live ? poll_for_note : idle_read_eof?
+    if live
+      # A note read that hit Ctrl+D ends the TURN HERE (poll_for_note aborts the
+      # worker). The old throw(:turn_aborted) was caught by drain_tick's own
+      # catch on the NEXT tick: the tick never saw the abort, the loop read the
+      # swallowed EOF as "stdin ended", and Ctrl+D mid-turn exited the whole run.
+      # The peek gate is trusted HERE even on a cooked tty: a whole line can sit
+      # unread while the loop drains, and a Ctrl+D is exactly such a line - a
+      # drain tick's poll_for_note used to re-read that line on a busy worker and
+      # hot-spun the loop instead of ending the turn.
+      eof = poll_for_note
+      error[0] = "stdin closed (Ctrl+D)" if eof
+    else
+      eof = idle_read_eof?
+    end
 
+    report_finished_turn(shown_job, error[0]) if live && eof
+    error.clear if live
     render_status_line(live)
     eof
   end
@@ -230,8 +264,6 @@ class MainLoop
 
   def drain_tick(_job, error = [])
     catch(:turn_aborted) do
-      poll_for_note
-
       msg = next_shown_event
       if msg.nil?
         show_spinner_if_waiting
@@ -268,9 +300,16 @@ class MainLoop
     logger&.info("Turn interrupted (job #{job&.id})") if logger
   end
 
-  def report_and_reset_turn(job, error)
+  # The turn's end, whoever saw it end: drain what the round still owes, hand
+  # the error to the commands object, and print the separator the renderer owns
+  # (issue #286 formatter sweep - a client cannot be expected to know a pattern
+  # baked into the loop).
+  def report_finished_turn(job, error_value)
     drain_remaining
-    commands.report_turn_error(job, error)
+    commands.report_turn_error(job, error_value)
+    ui.puts
+    ui.puts(renderer.line(type: :rule))
+    ui.puts
   end
 
   def hold_raw_stdin
@@ -418,7 +457,10 @@ class MainLoop
   # inbox is never consulted: a BACKGROUND job's events fill it constantly, which
   # would make an IDLE shown job's spinner flash on and off.
   def show_spinner_if_waiting
-    return unless shown_job.running?
+    # The rule is the SHOWN JOB's state - but a job a tick found live with no
+    # worker of its own is a resumed pseudo-turn, not work: rendering a spinner
+    # for it is what froze the line at "Working..." on a resumed run.
+    return unless shown_job.running? && !shown_job.worker.nil?
 
     ensure_spinner_running
     visible_spinner&.render!
@@ -441,33 +483,36 @@ class MainLoop
     visible_spinner&.render!
   end
 
+  # The live half of the one input path: one pending note read, committed here.
+  # Answers whether the read ENDED the live turn (Ctrl+D on an empty buffer):
+  # a live read never quits the run - it aborts the TURN, like Ctrl+C, and the
+  # tick that gets true reports the turn and keeps looping. The old
+  # throw(:turn_aborted) was caught by drain_tick's own catch on the NEXT tick,
+  # where the loop read the swallowed EOF as "stdin ended" and the run exited.
   def poll_for_note
-    return unless worker&.harness
+    return false unless worker&.harness
 
-    return unless input_path.pending?
+    return false unless input_path.pending?
 
     clear_spinner
-    commit_read(input_path.read(prefill: worker.note_draft, prompt: NOTE_PROMPT))
-  end
-
-  # A submitted block commits as one input event; EOF aborts the running turn.
-  def commit_read(result)
+    result = input_path.read(prefill: worker.note_draft, prompt: NOTE_PROMPT)
     case result.status
     when :submitted
       worker.note_draft = nil
       text = result.text.to_s
       if text.strip.start_with?("/")
         commands.run_mid_turn(text)
-        return
+        return false
       end
       commit_input(registry.note_event(result.text))
     when *InputPath::ROUND_TRIP
       worker.note_draft = result.text
     when :eof
       # Like Ctrl+C: the worker must not keep working in the background.
-      worker.abort
-      throw(:turn_aborted)
+      abort_turn(shown_job)
+      return true
     end
+    false
   end
 
   def commit_input(event)

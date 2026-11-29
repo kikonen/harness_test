@@ -374,7 +374,16 @@ class CLI
     @system_saver.save_run
   rescue StandardError => e
     foreground_harness.logger.error ErrorText.detailed(e, "auto-save failed")
-    ui.puts "  [warning] could not auto-save session: #{e.message}"
+    cli_report(:warn, "could not auto-save session: #{e.message}", origin: "session")
     nil
+  end
+
+  # A main-thread console note stated as DATA: the indent and the bracket are
+  # UI::Renderer's pattern (issue #286 formatter sweep). CLI has no worker, so
+  # the line is rendered and printed here directly.
+  def cli_report(role, message, origin:)
+    renderer = UI::Renderer.new(
+      palette: UI::Renderer.palette_for(ui:, settings: @settings), ui:)
+    ui.puts(renderer.line(type: role, content: { message: }, origin:))
   end
 end

@@ -281,7 +281,11 @@ class CommandHandler
   def report_turn_error(job, error)
     emit_role(:kind, error, origin: "task error") if error
     summary = job&.harness&.aborted_turn_stats_line(job.id)
-    ui.puts(summary) unless summary.nil?
+    return if summary.nil?
+
+    # The summary is note DATA, so it goes through the renderer like every other
+    # role line rather than being printed as a pre-formatted string.
+    emit_role(:stats, summary, origin: "turn")
   end
 
   private

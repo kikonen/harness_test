@@ -298,6 +298,8 @@ class Harness
     )
   end
 
+  # A turn that died mid-loop still reports what it did. The report is the DATA of a
+  # :stats note ({ label:, message: }); rendering it is the sink's job.
   def aborted_turn_stats_line(job_id)
     snapshot = aborted_turn_stats
     return nil if snapshot.nil? || snapshot[:job_id] != job_id
@@ -314,6 +316,9 @@ class Harness
 
   # An aborted turn reports answered-over-sent iterations only: token and
   # performance figures would describe requests that never returned.
+  # The note is stated as DATA ({ label:, message: }): the bracket and the leading
+  # indent are UI::Renderer's pattern, not this string's (issue #146 - a sink that is
+  # not a fixed-width terminal cannot recover them from a baked "  [..]").
   def stats_line(stats)
     return nil if stats.nil?
 
@@ -338,7 +343,7 @@ class Harness
     ctx = context_indicator
     parts << ctx if ctx
 
-    "  [#{parts.join(' | ')}]"
+    { label: "turn", message: parts.join(" | ") }
   end
 
   def format_elapsed(seconds)

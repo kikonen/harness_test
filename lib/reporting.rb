@@ -96,7 +96,10 @@ module Reporting
   # renders it with the SINK palette so a non-terminal sink stays plain.
   def status_event(role, content, origin)
     type = role.to_sym
-    text = content.is_a?(Array) ? content.join("\n") : content.to_s
+    # A note stated as DATA (a Hash { label:, message: }) rides to the renderer intact;
+    # only an Array of paragraphs is joined here.
+    text = content.is_a?(Array) ? content.join("\n") : content
+    text = text.to_s unless text.is_a?(Hash)
     worker = Worker.current
     if worker
       worker.push_event(type:, origin: origin&.to_s, content: text)

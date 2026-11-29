@@ -44,7 +44,7 @@ class SessionManager
       Worker.emit(
         :system,
         origin: :session_manager,
-        content: "  [harness.md reloaded - project rules updated]")
+        content: { message: "harness.md reloaded - project rules updated" })
     end
 
     # Auto-compact BEFORE sending: a post-response compaction would race a
@@ -85,19 +85,19 @@ class SessionManager
       Worker.emit(
         :compact,
         origin: :session_manager,
-        content: "  [context over threshold - compacting before retry...]")
+        content: { message: "context over threshold - compacting before retry..." })
       result = compact_session
 
       Worker.emit(
         :compact,
         origin: :session_manager,
-        content: "  [compact done: #{result[:before]} -> #{result[:after]} messages]")
+        content: { message: "compact done: #{result[:before]} -> #{result[:after]} messages" })
 
       if result[:context_before] && result[:context_line]
         Worker.emit(
           :compact,
           origin: :session_manager,
-          content: "  #{result[:context_before]} -> #{result[:context_line]}")
+          content: { label: "context", message: "#{result[:context_before]} -> #{result[:context_line]}" })
       end
     end
 
@@ -201,7 +201,7 @@ class SessionManager
     Worker.emit(
       :compact,
       origin: :session_manager,
-      content: "  [context at #{last_prompt_tokens}/#{window} tokens (trigger #{trigger}) - in-loop compaction...]")
+      content: { message: "context at #{last_prompt_tokens}/#{window} tokens (trigger #{trigger}) - in-loop compaction..." })
 
     # Re-points the already-running spinner with one :spinner_detail.
     Worker.emit(
@@ -284,20 +284,20 @@ class SessionManager
       Worker.emit(
         :compact,
         origin: :session_manager,
-        content: "  [context window exceeded - compacting and re-sending...]")
+        content: { message: "context window exceeded - compacting and re-sending..." })
 
       result = compact_session
 
       Worker.emit(
         :compact,
         origin: :session_manager,
-        content: "  [compact done: #{result[:before]} -> #{result[:after]} messages, retrying...]")
+        content: { message: "compact done: #{result[:before]} -> #{result[:after]} messages, retrying..." })
 
       if result[:context_before] && result[:context_line]
         Worker.emit(
           :compact,
           origin: :session_manager,
-          content: "  #{result[:context_before]} -> #{result[:context_line]}")
+          content: { label: "context", message: "#{result[:context_before]} -> #{result[:context_line]}" })
       end
 
       response = @harness.call_llm
@@ -328,20 +328,20 @@ class SessionManager
     Worker.emit(
       :compact,
       origin: :session_manager,
-      content: "  [context over #{trigger} tokens (trigger) - auto-compacting session...]")
+      content: { message: "context over #{trigger} tokens (trigger) - auto-compacting session..." })
 
     result = compact_session
 
     Worker.emit(
       :compact,
       origin: :session_manager,
-      content: "  [auto-compact done: #{result[:before]} -> #{result[:after]} messages]")
+      content: { message: "auto-compact done: #{result[:before]} -> #{result[:after]} messages" })
 
     if result[:context_before] && result[:context_line]
       Worker.emit(
         :compact,
         origin: :session_manager,
-        content: "  #{result[:context_before]} -> #{result[:context_line]}")
+        content: { label: "context", message: "#{result[:context_before]} -> #{result[:context_line]}" })
     end
   rescue => e
     Worker.emit(
