@@ -199,11 +199,6 @@ class TurnRunner
         next
       end
 
-      # The answer this request produced is already written, so the note can no
-      # longer steer it. It is NOT lost: the turn's end hands it to
-      # SessionManager, which sends it as a follow-up prompt.
-      ctx.mailbox.mark_pending_user_note
-
       # An unresolved text call is fed back ONCE (the model would otherwise never
       # learn its call failed); the second occurrence falls through to warn +
       # commit, so quoted prose cannot spin the loop.

@@ -6,8 +6,8 @@ require_relative "tool"
 # Harness so the turn, SessionManager and the worker all talk to this object
 # instead of reaching into the harness. WORKER-OWNED state (issue #286): every
 # write is a worker dispatch (:note), every read is worker code (the turn loop,
-# Worker#follow_up_late_note), every discard is a worker round (SessionManager
-# #answer_prompt runs inside a worker round). The main thread reaches a mailbox
+# Worker#request's reply boundary), every discard is a worker round (SessionManager
+# #run_prompt runs inside a worker round). The main thread reaches a mailbox
 # only through a queued event, so there is no cross-thread touch and no mutex:
 # a lock here would be evidence of a design the loop is meant to make impossible.
 class TurnMailbox
@@ -25,7 +25,6 @@ class TurnMailbox
     @logger         = logger
     @user_note      = nil
     @save_requested = false
-    @late_notes     = []
   end
 
   def request_save
@@ -55,25 +54,6 @@ class TurnMailbox
   def user_note_text=(text)
     note = text.to_s.strip
     @user_note = note.empty? ? nil : note
-  end
-
-  # A note that arrived while the request that produced the final answer was
-  # already in flight cannot steer that answer. It is NOT consumed and NOT
-  # lost: it is flagged so the round's end can hand it to
-  # Worker#follow_up_late_note, which sends it as a follow-up prompt. Returns
-  # the note, nil when none is in flight.
-  def mark_pending_user_note
-    return nil if @user_note.nil?
-
-    @late_notes << @user_note
-    @user_note
-  end
-
-  # The notes flagged during this turn, oldest first (consumed once).
-  def take_late_notes
-    notes = @late_notes
-    @late_notes = []
-    notes
   end
 
   # A note still pending when a turn ends is dropped here, not injected into
