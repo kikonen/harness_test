@@ -427,8 +427,8 @@ RSpec.describe MainLoop do
     end
 
     # Drive poll_for_note for one submitted block. The loop shares one input
-    # path (the read poll_for_note uses); poll_for_note feeds its result to
-    # MainLoop#commit_read, where a "/command" diverges from a bare note.
+    # path (the read poll_for_note uses), and poll_for_note commits the result
+    # itself, where a "/command" diverges from a bare note.
     # The editor consumes its one submitted block and then reports EOF, the way
     # a real one-shot read does: a drain tick's own poll_for_note must not read
     # the SAME block a second time (it would commit the note twice).
@@ -703,7 +703,7 @@ RSpec.describe MainLoop do
     def drain_to(loop_, job = loop_.shown_job)
       slot = []
       loop_.drain_tick(job, slot) until loop_.drain_finished?(job)
-      loop_.report_and_reset_turn(job, slot[0])
+      loop_.report_finished_turn(job, slot[0])
     end
 
     it 'next_shown_event records a foreign event and keeps pulling to the shown one' do
@@ -816,7 +816,7 @@ RSpec.describe MainLoop do
     def drain_to(loop_, job)
       slot = []
       loop_.drain_tick(job, slot) until loop_.drain_finished?(job)
-      loop_.report_and_reset_turn(job, slot[0])
+      loop_.report_finished_turn(job, slot[0])
     end
 
     it 'runs the block on the worker and drains its events to :done' do
@@ -1008,6 +1008,65 @@ RSpec.describe MainLoop do
       expect(errors).to eq(['Interrupt: Interrupt', 'Interrupt: Interrupt'])
       # read #1 -> turn #1 aborted -> read #2 -> turn #2 aborted -> read #3 Ctrl-D quits.
       expect(input_path).to have_received(:read).exactly(3).times
+    end
+
+    # Ctrl+D during a live turn aborts the TURN and the run keeps looping - the
+    # same gesture as at the idle read, seen from the turn's side. The note read
+    # answered EOF like the idle read does. drain_tick no longer polls stdin:
+    # a drain tick's poll used to re-read the submitted line on a busy worker
+    # and hot-spin the loop, so the EOF was never seen. The live tick's one
+    # poll_for_note reads the pending Ctrl+D, aborts the turn, reports it, and
+    # the run keeps looping.
+    it 'Ctrl+D during a live turn aborts the turn and keeps the run looping' do
+      registry = JobRegistry.new
+      registry.add_job(kind: :main)
+      ui = UI::Console.new(stdout: StringIO.new, stdin: StringIO.new)
+      errors = []
+      commands = Object.new
+      def commands.exiting? = false
+      commands.define_singleton_method(:report_turn_error) { |_job, error| errors << error }
+      input_path = InputPath.new(ui:)
+      loop_ = described_class.new(registry:, ui:, commands:, input_path:)
+      # poll_for_note only reads for a worker that HAS a harness; the real CLI
+      # always builds one, so give the unit loop one too.
+      loop_.worker.harness = Object.new
+      commands.define_singleton_method(:handle) do |_text|
+        loop_.begin_turn(QueuedEvent.build(kind: :compact, job_id: 0, block: -> { sleep 10 }))
+        nil
+      end
+      reads = 0
+      allow(input_path).to receive(:read) do
+        reads += 1
+        # Read #1 submits the turn; read #2 is the live tick's note read, whose
+        # stdin holds the Ctrl+D line. The turn is aborted but the job stays
+        # live (the unwound round never posts its :done), so the run keeps
+        # looping until the run's own exiting? flag ends it.
+        reads == 2 ? UI::Editor::EDITOR_RESULT.new(nil, :eof) :
+                     UI::Editor::EDITOR_RESULT.new('go', :submitted)
+      end
+      # The peek says input is waiting while the turn is live: the Ctrl+D line
+      # is already typed, and the live tick reads what is pending. The run ends
+      # on the commands object's exiting? flag (what /exit sets) so the abort
+      # tick does not re-read a stdin that has nothing left.
+      allow(input_path).to receive(:pending?) { loop_.turn_busy? }
+      allow(commands).to receive(:exiting?) { reads >= 2 }
+
+      expect { loop_.run(trap_int: false) }.not_to raise_error
+
+      job = registry.foreground_job
+      # The abort ends the turn: the unwound round never posts its :done, so the
+      # JOB stays live and the run loops on - it is the run's ensure
+      # (stop_all_workers) that ends the worker.
+      expect(job.running?).to be true
+      # The abort is REPORTED on the tick that saw it instead of being swallowed
+      # by the next drain_tick's catch, and the console says why. The unwound
+      # round's own StopSignal :error_ctrl is a control event the drain discards,
+      # so the read's reason is the report this path carries.
+      expect(errors).to eq(['stdin closed (Ctrl+D)'])
+      expect(loop_.ui.stdout.string).to include('[interrupted]')
+      # read #1 submit -> read #2 note EOF aborts the turn; the run then ends.
+      expect(reads).to eq(2)
+      loop_.worker&.stop
     end
   end
 

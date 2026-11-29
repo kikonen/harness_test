@@ -67,9 +67,28 @@ RSpec.describe UI::Renderer do
 
     it 'renders verbatim types exactly as the emitter wrote them' do
       expect(renderer.line(type: :text, content: 'plain command output')).to eq('plain command output')
-      expect(renderer.line(type: :stats, content: '  [3 iterations]')).to eq('  [3 iterations]')
-      expect(renderer.line(type: :compact, content: '  [compacting...]')).to eq('  [compacting...]')
-      expect(renderer.line(type: :system, content: '  [rules reloaded]')).to eq('  [rules reloaded]')
+      expect(renderer.line(type: :rule, content: 'a rule the emitter drew')).to eq('a rule the emitter drew')
+    end
+
+    # The harness note types state LABEL + MESSAGE as data; the bracket and the indent are
+    # this class's pattern (issue #146: a baked "  [..]" is unreadable to a sink that is not
+    # a fixed-width terminal). A bare message takes its label from the event's origin.
+    it 'builds the harness note bracket from label and message data' do
+      expect(renderer.line(type: :stats, content: { message: '3 iterations' }, origin: 'turn')).to eq(
+        '  [turn] 3 iterations'
+      )
+      expect(renderer.line(type: :compact, content: { message: 'compacting...' }, origin: 'compactor')).to eq(
+        '  [compactor] compacting...'
+      )
+      expect(renderer.line(type: :system, content: { label: 'rules', message: 'reloaded' })).to eq(
+        '  [rules] reloaded'
+      )
+    end
+
+    # A note with no message has nothing a sink could lay out, so it renders nothing.
+    it 'renders no line for a harness note with an empty message' do
+      expect(renderer.line(type: :compact, content: { message: '' }, origin: 'compactor')).to eq('')
+      expect(renderer.line(type: :system, content: '', origin: 'session_manager')).to eq('')
     end
 
     it 'renders a rule line verbatim and colors it with the palette rule role' do
@@ -858,8 +877,10 @@ RSpec.describe UI::Renderer do
     end
 
     it 'colors verbatim roles the palette names (stats and system notes)' do
-      expect(painted.line(type: :stats, content: '  [3 iterations]')).to eq(
-        "\e[38;5;240m  [3 iterations]\e[0m"
+      # The note types are painted with the TYPE's role, bracket included, exactly as
+      # they were while they were VERBATIM - only the bracket's origin moved here.
+      expect(painted.line(type: :stats, content: { message: '3 iterations' }, origin: 'turn')).to eq(
+        "\e[38;5;240m  [turn] 3 iterations\e[0m"
       )
     end
 

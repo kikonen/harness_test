@@ -171,7 +171,7 @@ RSpec.describe Compactor do
         expect(last.size).to eq(chain.size + 1 - (2 * Compactor::DROP_ROUND))
         expect(events.map { |e| e[:type] }).to eq(%i[compact compact compact])
         expect(events.map { |e| e[:origin] }).to eq(%i[compactor] * 3)
-        expect(events.last[:content]).to include('succeeded after dropping 2 oldest-entry round')
+        expect(events.last[:content][:message]).to include('succeeded after dropping 2 oldest-entry round')
       end
     end
 
@@ -197,7 +197,7 @@ RSpec.describe Compactor do
         # 4 assistant/tool rounds survive out of the 9, plus the instruction.
         expect(last.map { |m| m[:role] }).to eq(%w[system] + (%w[assistant tool] * 4) + %w[user])
 
-        expect(events.first[:content]).to include('retrying with the')
+        expect(events.first[:content][:message]).to include('retrying with the')
       end
     end
 

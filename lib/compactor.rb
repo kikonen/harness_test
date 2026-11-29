@@ -76,8 +76,8 @@ class Compactor
 
         chain = dropped
         emit(
-          "  [compact summary over the context window - retrying with the " \
-            "#{chain.size} newest messages...]")
+          message: "compact summary over the context window - retrying with " \
+            "the #{chain.size} newest messages...")
       end
     end
   end
@@ -136,11 +136,12 @@ class Compactor
     return if rounds.zero?
 
     emit(
-      "  [compact summary succeeded after dropping #{rounds} " \
-        "oldest-entry round(s) - the full chain did not fit]")
+      message: "compact summary succeeded after dropping #{rounds} " \
+        "oldest-entry round(s) - the full chain did not fit")
   end
 
-  def emit(content)
-    Worker.emit(:compact, origin: :compactor, content:)
+  # The note is stated as DATA: the bracket and the indent are UI::Renderer's pattern.
+  def emit(message:)
+    Worker.emit(:compact, origin: :compactor, content: { message: })
   end
 end

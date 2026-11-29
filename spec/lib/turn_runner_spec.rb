@@ -73,8 +73,9 @@ RSpec.describe TurnRunner do
 
       line = h.aborted_turn_stats_line(0)
 
-      expect(line).to include('1 of 2 iterations answered')
-      expect(line).to include('⏱')
+      # The report is DATA ({ label:, message: }); the bracket is the renderer's.
+      expect(line[:message]).to include('1 of 2 iterations answered')
+      expect(line[:message]).to include('⏱')
     end
 
     it 'reports nothing when no request of the turn ever answered' do
@@ -96,7 +97,7 @@ RSpec.describe TurnRunner do
       h = build_harness_with_responses([echo_round, :fail], num_ctx: 65_536)
       turn_on_job(h, 0)
       expect { h.session_manager.run_prompt('first') }.to raise_error(LLMError)
-      expect(h.aborted_turn_stats_line(0)).to include('1 of 2 iterations answered')
+      expect(h.aborted_turn_stats_line(0)[:message]).to include('1 of 2 iterations answered')
 
       h.session_manager.run_prompt('second')
 
@@ -109,7 +110,7 @@ RSpec.describe TurnRunner do
       expect { h.session_manager.run_prompt('go') }.to raise_error(LLMError)
 
       expect(h.aborted_turn_stats_line(0)).to be_nil
-      expect(h.aborted_turn_stats_line(1)).to include('1 of 2 iterations answered')
+      expect(h.aborted_turn_stats_line(1)[:message]).to include('1 of 2 iterations answered')
     end
   end
 
@@ -415,7 +416,10 @@ RSpec.describe TurnRunner do
     it 'shows the performance on the stats line' do
       stats = harness_with({ prompt_tokens: 1000, completion_tokens: 50, total_tokens: 1050,
                              cached_tokens: 768, prompt_eval_ms: 1160.0, eval_ms: 1310.2 })
-      task = emit_task
+      # A PRIVATE registry: emit_task's job shares the process-wide inbox, and a
+      # parallel worker's events drained into this example and filled the line.
+      registry = JobRegistry.new
+      task = Worker.new(registry:, job: registry.add_job(kind: :main))
       old_current = Thread.current[:harness_worker]
       Thread.current[:harness_worker] = task
       begin
@@ -424,10 +428,11 @@ RSpec.describe TurnRunner do
         Thread.current[:harness_worker] = old_current
       end
 
-      line = drained_lines(task).grep(/tokens \(/).first.to_s
-      expect(line).to include('768 cached')
-      expect(line).to include('prompt 200 tok/s')
-      expect(line).to include('gen 38.2 tok/s')
+      # The :stats event carries the note as DATA ({ label:, message: }).
+      message = drained_lines(task).map { |c| c.to_h[:message] }.grep(/tokens \(/).first.to_s
+      expect(message).to include('768 cached')
+      expect(message).to include('prompt 200 tok/s')
+      expect(message).to include('gen 38.2 tok/s')
     end
   end
 
