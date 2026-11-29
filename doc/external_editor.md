@@ -129,7 +129,7 @@ mistake a hand-off for an answer:
 - `MainLoop#idle_read_eof?` (the idle half of the one input path) - the text
   becomes `@draft`, prefilled at the next prompt; a "(<note> - draft kept; press
   the submit key to send)" line prints.
-- `MainLoop#poll_for_note` - the text becomes the worker's `note_draft`, prefilled the next time
+- `MainLoop#read_pending_note?` - the text becomes the worker's `note_draft`, prefilled the next time
   the note editor opens. It shares the branch with `:cancelled` (Esc): an editor
   round-trip is the same kind of "keep, do not send" as a cancel, and is NOT
   committed as a note - a note that reached the model merely because an editor

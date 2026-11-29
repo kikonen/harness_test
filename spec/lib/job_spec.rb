@@ -80,6 +80,24 @@ RSpec.describe Job do
       expect(job.awaiting?).to be false
       expect(job.inbox.pop(true)).to eq('allow')
     end
+
+    # A job whose worker is LIVE blocks in that worker's own reply queue (the
+    # request protocol), so the answer belongs there. Delivering it to the inbox
+    # instead left the worker blocked forever: the spinner froze on the dialog
+    # and the round never resumed.
+    it 'answers a live worker through the worker, not the inbox' do
+      job = add(:main)
+      worker = double('worker', alive?: true)
+      job.worker = worker
+      job.mark_awaiting
+
+      expect(worker).to receive(:respond).with('allow')
+      job.respond('allow')
+
+      expect(job.awaiting?).to be false
+      expect(job.inbox).to be_empty
+    end
+
   end
 
   # The value the caller awaits: the block's value lands as the :done event's
