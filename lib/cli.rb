@@ -219,7 +219,6 @@ class CLI
         input_path:,
         # The loop renders what it drains, so the run's settings belong to it.
         settings: @settings,
-        modeline: -> { render_modeline },
         logger: @harness_factory.logger)
       @main_loop = @commands.main_loop
       @main_loop.run
@@ -249,31 +248,6 @@ class CLI
   end
 
   private
-
-  # The idle modeline (moved off PromptReader, issue #286 increment 3): a
-  # bracketed model name (effort inside it) then the posture tags, then the
-  # context indicator on the SAME line. The posture tags come from the SAME
-  # builder the spinner badge uses (MainLoop.mode_badge), so consent and streaming
-  # cannot read differently in the two places.
-  def render_modeline
-    harness = foreground_harness
-    profile = harness.session_manager.active_profile_name
-    effort  = harness.session_manager.param_overrides.reasoning_effort_display
-    tags    = ["[#{profile ? "#{profile} (#{effort})" : effort}]"]
-    badge   = MainLoop.mode_badge(harness)
-    tags   << badge if badge
-    prefix  = "#{tags.join(' ')}#{job_tag} > "
-    ctx     = harness.context_indicator
-    ui.puts ctx ? "#{ctx} #{prefix}" : prefix
-    ui.flush
-  end
-
-  # Which job the next prompt goes to (#548): the SAME builder the spinner uses,
-  # so the idle line and a live turn cannot name different things.
-  def job_tag
-    tag = MainLoop.job_tag(@registry.foreground_job)
-    tag ? " #{tag}" : ""
-  end
 
   # The run's startup display object, built after #setup so the foreground Harness
   # it reads exists. The replay-before-banner ordering lives in StartupBanner.

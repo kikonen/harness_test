@@ -963,7 +963,7 @@ RSpec.describe MainLoop do
       commands.define_singleton_method(:report_turn_error) { |_job, error| errors << error }
       input_path = InputPath.new(ui:)
       reads = 0
-      loop_ = described_class.new(registry:, ui:, commands:, input_path:, modeline: nil)
+      loop_ = described_class.new(registry:, ui:, commands:, input_path:)
       commands.define_singleton_method(:handle) do |_text|
         # The loop builds the shown job's worker lazily; give it a real turn
         # whose block raises Interrupt, the way a SIGINT landing on the worker
@@ -1025,7 +1025,7 @@ RSpec.describe MainLoop do
       commands.define_singleton_method(:report_turn_error) { |job, error| [job, error] }
       reads = 0
       loop_ = described_class.new(registry:, ui:, commands:,
-                                  input_path: InputPath.new(ui:), modeline: nil)
+                                  input_path: InputPath.new(ui:))
       commands.define_singleton_method(:handle) do |_text|
         reads += 1
         if exiting_after.nil? || reads >= exiting_after
@@ -1038,12 +1038,15 @@ RSpec.describe MainLoop do
 
     it 'leaves on the first /exit submit, without a second read' do
       loop_, _registry, _commands = exit_loop
-
-      allow(loop_).to receive(:read_prompt).and_return('/exit', '/exit')
+      input_path = loop_.input_path
+      allow(input_path).to receive(:read).and_return(
+        UI::Editor::EDITOR_RESULT.new('/exit', :submitted))
 
       loop_.run(trap_int: false)
 
-      expect(loop_).to have_received(:read_prompt).once
+      # The exiting? flag is checked after the submit's dispatch, so the tick
+      # that dispatched /exit ends the run - no second read.
+      expect(input_path).to have_received(:read).once
       # The quit path skips the separator the inline-command branch prints.
       expect(loop_.ui.stdout.string).not_to include('-' * 40)
     end
@@ -1063,7 +1066,7 @@ RSpec.describe MainLoop do
       def commands.exiting? = false
       def commands.report_turn_error(_job, _error); end
       loop_ = described_class.new(registry:, ui:, commands:,
-                                  input_path: InputPath.new(ui:), modeline: nil)
+                                  input_path: InputPath.new(ui:))
       commands.define_singleton_method(:handle) do |_text|
         # The command's own route: post the round through the loop, return nil.
         loop_.begin_turn(
@@ -1078,10 +1081,12 @@ RSpec.describe MainLoop do
 
     it 'drains the round to its output instead of re-prompting past it' do
       loop_ = submit_loop
+      input_path = loop_.input_path
       reads = 0
-      allow(loop_).to receive(:read_prompt) do
+      allow(input_path).to receive(:read) do
         reads += 1
-        reads > 1 ? nil : '/compact'
+        reads > 1 ? UI::Editor::EDITOR_RESULT.new(nil, :eof) :
+                    UI::Editor::EDITOR_RESULT.new('/compact', :submitted)
       end
 
       loop_.run(trap_int: false)
@@ -1098,6 +1103,119 @@ RSpec.describe MainLoop do
 
       expect(job.running?).to be true
       loop_.worker.stop
+    end
+  end
+
+  # The run is ALWAYS in spinner mode and has ONE input path (owner rule, issue
+  # #286): #run is a tick (drain, input, status line) with no idle branch, and
+  # the idle read is peek-gated wherever the peek is trustworthy so the loop
+  # never blocks on stdin.
+  describe 'MainLoop#run is one tick in always-spinner mode (#286)' do
+    def tick_sink
+      Class.new(StringIO) do
+        def winsize
+          [24, 80]
+        end
+        def tty?
+          true
+        end
+      end.new
+    end
+
+    def tick_frames(stdout)
+      stdout.string.scan(/\r\e\[2K/).size
+    end
+
+    def tick_loop(stdin)
+      registry = JobRegistry.new
+      registry.add_job(kind: :main)
+      ui = UI::Console.new(stdout: tick_sink, stdin: stdin)
+      commands = Object.new
+      def commands.exiting? = false
+      def commands.report_turn_error(_job, _error); end
+      described_class.new(registry:, ui:, commands:,
+                          input_path: InputPath.new(ui:))
+    end
+
+    # A stdin that answers the peek (a raw-held tty, or a test double): the tick
+    # must NOT read it while nothing is pending, so run_tick returns without
+    # touching the editor. A modal read here would hang the tick forever.
+    it 'an idle tick with nothing pending takes no input and draws the idle line' do
+      stdin = StringIO.new
+      def stdin.input_pending?
+        false
+      end
+      loop_ = tick_loop(stdin)
+      allow(loop_.input_path).to receive(:read).and_call_original
+
+      eof = loop_.run_tick([])
+
+      expect(eof).to be false
+      expect(loop_.input_path).not_to have_received(:read)
+      # Always spinner mode: an idle foreground still gets a frame, and it says so.
+      expect(tick_frames(loop_.ui.stdout)).to eq(1)
+      line = loop_.visible_spinner&.frame_line
+      # The idle frame IS the prompt line: the modeline text, no "..." decoration,
+      # no animation glyph and no turn clock.
+      expect(line).to start_with(MainLoop::IDLE_SPINNER_GLYPH)
+      expect(line).to include(loop_.modeline_text.rstrip)
+      expect(line).not_to include('...')
+      expect(line).not_to match(/\d+s/)
+      expect(line).to include('[job 0 main]')
+      loop_.worker&.stop
+    end
+
+    # On a host whose stdin cannot answer the peek (a cooked console, where the
+    # raw hold is refused) the idle read stays modal: the prompt must still arrive.
+    it 'an idle tick reads when the stdin cannot answer the peek' do
+      loop_ = tick_loop(StringIO.new("hello\n"))
+      handled = []
+      loop_.commands.define_singleton_method(:handle) { |text| handled << text }
+
+      expect(loop_.idle_read_peek_gated?).to be false
+      eof = loop_.run_tick([])
+
+      expect(eof).to be false
+      # The line was READ and dispatched, not left in the buffer.
+      expect(handled).to eq(['hello'])
+      # The prompt line the user types into is printed before the read.
+      expect(loop_.ui.stdout.string).to include("#{loop_.modeline_text}\n")
+      loop_.worker&.stop
+    end
+
+
+    # The status line is the tick's LAST act: printed output of a finished turn
+    # is never followed by a spinner frame overwriting it.
+    it 'the status line is drawn after the turn output, one frame per tick' do
+      loop_ = tick_loop(StringIO.new)
+      loop_.begin_turn(QueuedEvent.build(kind: :compact, job_id: 0, block: -> {
+        Worker.current.push_event(type: :text, origin: :task, content: 'report line')
+      }))
+
+      error = []
+      loop_.run_tick(error) while loop_.shown_job.running? || !loop_.drain_finished?(loop_.shown_job)
+
+      out = loop_.ui.stdout.string
+      expect(out).to include('report line')
+      expect(out.index('report line')).to be < out.rindex("\r\e[2K")
+      loop_.worker&.stop
+    end
+
+    # The idle line names the background work, which is the point of an always-on
+    # line: the user sees a job they are not watching.
+    it 'the idle line reports the jobs working in the background' do
+      stdin = StringIO.new
+      def stdin.input_pending?
+        false
+      end
+      loop_ = tick_loop(stdin)
+      background = loop_.registry.add_job(kind: :command, requested_by: loop_.shown_job)
+      background.mark_running
+
+      loop_.run_tick([])
+
+      expect(loop_.visible_spinner&.frame_line).to include('1 background job(s) working')
+      loop_.worker&.stop
     end
   end
 end

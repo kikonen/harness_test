@@ -33,6 +33,13 @@ share one code path so no two can race for the keyboard:
   inserts a newline (typed or pasted); the submit key submits the whole buffer;
   an Esc'd draft is NOT discarded, it is prefilled on the next prompt.
 
+**The idle prompt is the same peek-gated read as steering** (issue #286, "one input
+path"): `MainLoop#idle_read_eof?` is the idle half of that path and `read_prompt` is
+gone. The peek gates it only where the peek is trustworthy (`#idle_read_peek_gated?` -
+a stdin that answers `input_pending?`, or one the loop holds raw); on a cooked console
+where the raw hold is refused the idle read stays modal, because there the peek cannot
+report a keypress until a whole line has arrived. See `doc/unified_loop_design.md`.
+
 ## Two read paths, chosen at read time
 
 - **tty** - Reline reads (`#read` single-line, `#read_multiline` multiline). Esc

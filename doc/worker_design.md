@@ -130,6 +130,14 @@ re-pointing. Data that is about to be PRINTED clears the line first (output
 lines must never land under a stale spin frame), and the frame returns on the
 next tick while the job is still working.
 
+**An IDLE job draws a line too** (issue #286, "always spinner mode"): the run's tick
+renders a status line every time, so an idle foreground is not a blank console. That
+idle frame is the PROMPT line re-drawn (`MainLoop#modeline_text` as a bare frame: fixed
+glyph, no elapsed clock, no badge, no "...") rather than a separate "Idle" message - two
+different lines would have to be kept in sync by hand, and the turn's spinner is a
+different object built fresh when a turn starts. A line drawn IN PLACE is erased before
+the read that replaces it. See `doc/unified_loop_design.md`.
+
 A re-point describes ONE wait. The runner remembers it only so a spinner
 rebuilt inside that same wait keeps its message instead of falling back to the
 bare default; it is NOT a turn-wide state to be cleaned up. So every wait
