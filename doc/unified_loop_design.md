@@ -44,7 +44,7 @@ unnecessary: a bare word is a note-event, a `/x` is a command, both in one path.
 ## Shipped: mid-turn dispatch (state-only inline)
 
 The first routing step is in. A submitted block in the poll loop
-(`MainLoop#commit_read`) classifies itself:
+(`MainLoop#read_pending_note?`) classifies itself:
 
 - a `"/"`-prefixed submit (edit mode) goes to the run's `CommandHandler` through
   the shared `InputPath#command_handler` (a callable wired by the CLI like
@@ -282,7 +282,9 @@ gated the frame on an empty registry inbox, which failed twice: a submitted
 `/compact` or `/retry` spends its whole wait with its own round still queued, so it
 got no spinner; and a BACKGROUND job's events fill that inbox constantly, so an idle
 shown job got a spinner flashing on and off. `MainLoop#show_spinner_if_waiting`
-reads `shown_job.running?` and nothing else. `MainLoop#drain_tick` clears the line
+reads the SHOWN JOB and nothing else - but `running?` alone is not enough: a resumed
+job carries its SAVED status and comes back `:running` with no worker at all, so the
+rule is `MainLoop#turn_busy?` (status AND a worker the job owns). `MainLoop#drain_tick` clears the line
 only for output about to be PRINTED: a `:spinner_detail` is the wait's live view and
 must not erase the line it is drawing. See `doc/worker_design.md`.
 ## One tick, always spinner mode (owner rule, 2026-12)
@@ -329,8 +331,28 @@ read could not, because it blocked the only thread that drains.
 **Interrupt semantics moved with the read.** The tick never blocks, so a SIGINT lands
 either on the worker thread (the worker's own rescue ends the turn with `:error_ctrl`
 + `:done`) or on the main thread inside a tick. `#run` therefore has ONE Interrupt
-rescue: a live shown job gets a TURN abort, an idle one is the quit gesture (like
-Ctrl+D) and re-raises so history and the session save.
+rescue: a BUSY worker gets a TURN abort and the loop KEEPS LOOPING (the abort is
+written on the turn's error slot so the next tick's drain reports it), and only an
+interrupt with nothing busy is the quit gesture that re-raises so history and the
+session save. Re-raising for a busy turn used to end the whole run: the turn was
+aborted but the loop never saw it.
+
+## One note read per live tick, and requests answered where the waiter blocks
+
+A live tick reads stdin ONCE, through `#read_pending_note?`. `#drain_tick` used to
+poll stdin on every drain step: on a peek-trustworthy host a whole line can sit
+unread while the loop drains, and each drain step re-read that SAME line, so the
+EOF of a Ctrl+D was never seen and the loop hot-spun (measured: 147 ticks and 292
+reads in 20s with the job still live). A note read that hits Ctrl+D aborts the TURN
+on the tick that saw it and the run keeps looping - the old `throw(:turn_aborted)`
+was caught by the NEXT drain tick's own `catch`, which read the swallowed EOF as
+"stdin ended" and exited the run.
+
+A request is answered on the CHANNEL its requester waits on. `Worker#request` blocks
+on the worker's own reply queue, so `MainLoop#handle_request` answers the job's LIVE
+worker (`#answer_request`); `Job#respond` makes the same choice for every other
+caller. Answering through the job INBOX instead left the worker blocked forever: the
+spinner froze on the answered dialog and the round never resumed.
 
 Verified against `refactor/286-unified-loop` at the commit that removed `read_prompt`
 (2026-12): `spec/lib/main_loop_spec.rb` "MainLoop#run is one tick in always-spinner

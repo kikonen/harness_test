@@ -20,7 +20,7 @@ share one code path so no two can race for the keyboard:
   whole read, the #198 stuck-dialog / lost-line bug class dies by construction.
   Steering reads through the run's SHARED path, so that label is per-read
   (issue #561): `MainLoop#read_pending_note?` reuses the loop's own `input_path` -
-  the same object the idle prompt reads through - because `MainLoop#commit_read`
+  the same object the idle prompt reads through - because the note read
   needs its `command_handler` (dropping it would kill mid-turn `/commands`).
   The idle label, `MainLoop::IDLE_PROMPT = "  "`, is a continuation marker that reads
   correctly only under a modeline ending ` > `; a mid-turn read has no modeline

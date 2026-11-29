@@ -52,7 +52,8 @@ decoration that a renderer can produce itself.
 | `:note` | ONE or MORE unwrapped paragraphs | each re-wrapped to the resolved width, indented (harness prose, unpainted; #470) |
 | `:body` | the RAW markdown of a stored file (a plan, a memory, a skill) | the render of that markdown (markers consumed); as stored when there is no palette; unpainted (the gem colors it); #474 |
 | `:list` | a structured payload `{ title:, kind:, columns:, items:, footer:, gap: }` | rows laid out from the FIELDS (bullet `  - v`, kv `  n - d`, table rendered as a markdown table via kramdown); footer indents from its LEVEL; unpainted; #474 |
-| `:system`, `:text`, `:stats`, `:compact` | unchanged | verbatim (see below) |
+| `:system`, `:stats`, `:compact` | the note as DATA: `{ label:, message: }`, or the message alone (its label is then the event's origin) | `  [label] message` - the indent and the bracket are built here; painted with the type's role; an empty message renders nothing (see below) |
+| `:text` | unchanged | verbatim (see below) |
 | `:rule` | the rule line the emitter drew | content verbatim, painted with the palette `rule` role (see below) |
 | `:gap` | nothing | an empty line (the spacing between entries; unpainted; #474) |
 | `:spinner_detail` | the spinner payload | no line at all (animated) |
@@ -322,10 +323,15 @@ renderer - the same #146 rule `:list` follows, and the reason `#status_event` re
 
 ## What is deliberately NOT moved yet
 
-`:text` (command output, `/compact` report lines) and the bracketed `:system` /
-`:stats` / `:compact` notes are rendered VERBATIM: their emitters still own the
-indentation and the `[...]` wrapper. `VERBATIM` in `UI::Renderer` is the exact
-list of what is still emitter-shaped.
+`:text` (command output, `/compact` report lines) is rendered VERBATIM: its emitter
+still owns the line. `VERBATIM` in `UI::Renderer` is the exact list of what is still
+emitter-shaped.
+
+The bracketed `:system` / `:stats` / `:compact` notes are NO LONGER in that list: they
+are `NOTE_BRACKET_TYPES`, stated as DATA (`{ label:, message: }`, or the message alone
+with the label taken from the event's origin) and laid out by `#note_bracket_line`.
+A hand-written `"  [label] message"` is a pattern baked into the string, and a sink
+that is not a fixed-width terminal cannot recover the label or the indent from it.
 
 A `:rule` joins that list for one reason: the content IS the dashes the emitter drew,
 so the emitter still owns the shape. The type exists to make the rule COLORABLE -
