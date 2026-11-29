@@ -124,6 +124,33 @@ RSpec.describe EventQueue do
     end
   end
 
+  # A live round's request boundary (Job#take_held_notes) claims the parked
+  # :note events out of the staged window so they cannot wait for the round to
+  # end and be dispatched as a note with no live turn.
+  describe 'staged_notes (a live round claims parked notes)' do
+    it 'takes every staged note in arrival order and leaves the rest staged' do
+      queue = described_class.new
+      queue.post(prompt('run'))
+      queue.post(note('first'))
+      queue.post(note('second'))
+      queue.admit_arrived
+
+      taken = queue.staged_notes
+
+      expect(taken.map(&:payload)).to eq(%w[first second])
+      expect(queue.pending_kinds).to eq([:prompt])
+    end
+
+    it 'takes nothing when no note is staged' do
+      queue = described_class.new
+      queue.post(prompt('run'))
+      queue.admit_arrived
+
+      expect(queue.staged_notes).to be_empty
+      expect(queue.pending_kinds).to eq([:prompt])
+    end
+  end
+
   describe 'pending_kinds (the posting snapshot the main thread reads)' do
     it 'is a fresh array in arrival order, duplicates kept, inbox excluded' do
       queue = described_class.new

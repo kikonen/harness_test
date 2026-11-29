@@ -50,7 +50,8 @@ Main thread (drain loop):   poll outbox, dispatch by type
 
 A worker runs for its JOB's whole life: `#start` spawns ONE thread per job, and that
 thread loops over its own `EventQueue` - `:prompt` runs a turn (`run_round`),
-`:note` fills the mailbox, `:compact`/`:retry` run as mini-turns inside a live turn,
+`:note` on an idle worker REPORTS the note (no live turn can fold it),
+`:compact`/`:retry` run as mini-turns inside a live turn,
 `:stop` unwinds a live round and the loop CONTINUES, `:shutdown` ends the loop. An
 IDLE worker is simply a thread pending in the pop: there is no park state, no revive
 and no kill-and-respawn (the increment-2/3 "parked worker" was replaced by this in
@@ -59,8 +60,10 @@ A turn ends with a `:done` event; the THREAD ends only on `:shutdown`.
 
 Two queues, one reader each: the job **inbox** is the drain loop's (steering notes
 land there and stay there), and the worker's own **EventQueue** is the worker's.
-`Job#deliver` routes a note to the worker's EventQueue while a live worker runs
-(`job.worker` names it), else to the inbox. A caller never touches the thread.
+`Job#deliver` routes a note to the worker's EventQueue only when NO turn is live
+and no request is outstanding; during a live turn or an outstanding request the
+note is HELD in the job inbox, where a live request boundary claims it (see the
+mailbox section). A caller never touches the thread.
 
 Increment 3 deleted the per-turn `Worker.run` form: the run's ONE `MainLoop` drains
 the queue. The CLI no longer builds a worker at all: the loop acts on
@@ -293,9 +296,10 @@ pipe, plain Object) still fail the `#raw`/`#tty?` guards.
 
 `TurnMailbox` (issue #582) holds the in-flight steering note and the
 save-request flag. It carries NO mutex, on purpose: every touch
-of it is worker-thread code. A write is a worker dispatch (`:note`), a read is
-worker code (the turn loop's injection point, `Worker#take_held_notes`,
-`Worker#request`'s reply point), and a discard is a worker round
+of it is worker-thread code. A write is a claim at a live request boundary
+(`Worker#take_held_notes`, `Worker#request`'s reply point, or the turn loop's
+own claim via `SessionManager#take_held_notes`), a read is worker code (the
+turn loop's injection point), and a discard is a worker round
 (`SessionManager#run_prompt` runs inside a round). The main thread reaches
 the mailbox only by posting a queued event, and a queued event is executed by
 the worker's own thread. A mutex here would be evidence of a cross-thread
@@ -308,12 +312,13 @@ thread without that thread's chain ever being read cross-thread. A flip is a
 single assignment, not a shared structure.
 
 The commit-time ack cannot know whether the note will still be in time. A note
-typed while a request is outstanding is HELD in the job inbox (`Job#deliver`,
-`Job#request_pending?`) and claimed only at a live request boundary: the reply
-point of `Worker#request` (the answer to the request the worker was blocked
-on) or `#service_pending_requests` while the turn is still live. The turn's
-NEXT request then carries it - `TurnRunner` injects it and prints the "sent to
-model" ack. A finished round NEVER claims a held note: doing so is what
+typed while a turn is live (a tool wait, a blocked request) is HELD for the job
+(`Job#deliver`, `Job#request_pending?`, `Job#turn_live?`) and claimed only at a
+live request boundary: the turn loop's own boundary (`TurnRunner` claims via
+`SessionManager#take_held_notes` and injects the note into the request about to
+leave - the note rides THAT request), the reply point of `Worker#request` (the
+answer to the request the worker was blocked on), or `#service_pending_requests`
+while the turn is still live. A finished round NEVER claims a held note: doing so is what
 smuggled a steering note into an unrelated later prompt as a phantom mid-turn
 note. A note that lands while the FINAL request is in flight cannot steer that
 answer and is discarded by the NEXT `SessionManager#run_prompt` (kind
@@ -321,6 +326,12 @@ answer and is discarded by the NEXT `SessionManager#run_prompt` (kind
 naming the case AND the note text, so the user knows WHICH steering line to
 resend (issue #430; #450). `/retry` deliberately keeps a pending note - it
 continues the same turn.
+
+A note submitted with NO live turn cannot steer anything: `Job#deliver` hands it
+to the idle worker, whose `:note` dispatch reports it on the outbox
+(`Worker::NOTE_NO_TURN_MESSAGE`) instead of writing a mailbox slot nobody
+injects - such a slot was discarded as `:leftover` by the next prompt, after the
+console had already acked "[note] got it".
 
 Because nothing else is ever parked on stdin, dialogs served by this same loop
 route their tty choice line through the SAME `UI::Editor`: one code path,

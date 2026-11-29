@@ -82,6 +82,16 @@ class EventQueue
     @staged.slice!(0..index)
   end
 
+  # Take EVERY staged :note event out of the window and hand the events back
+  # (arrival order). A live round's request boundary claims them this way: a
+  # parked note would otherwise wait until the round ends and be dispatched as
+  # a note with no live turn.
+  def staged_notes
+    notes = @staged.select { |event| event.kind == :note }
+    notes.each { |event| @staged.delete(event) }
+    notes
+  end
+
   # Kinds currently staged (duplicates kept, arrival order): the main thread's
   # posting-rule snapshot. A fresh array, so the caller cannot touch the queue.
   def pending_kinds

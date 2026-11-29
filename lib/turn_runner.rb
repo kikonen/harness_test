@@ -70,6 +70,18 @@ class TurnRunner
         logger.info "save request consumed (job ##{session_manager.job_id})"
       end
 
+      # A steering note held while the turn was busy (a tool wait, a blocked
+      # request - Job#deliver parks it) is claimed HERE, the turn's own last
+      # safe point: the note rides THIS request. Claiming it only after the
+      # final answer instead leaves the mailbox slot to the next prompt, which
+      # discards it as :leftover - the note was acked "[note] got it" and
+      # never reached the model.
+      session_manager.take_held_notes.each do |note|
+        notes << note
+        logger.info "user mid-turn note held for this request: #{note}"
+        messages << { role: "user", content: "User note (mid-turn): #{note}" }
+      end
+
       # The one injection point, and it is the LAST safe point: right before a
       # request leaves. A note that lands while a request is already in flight
       # (the usual case - the user types during a dialog that request waits on)
