@@ -84,8 +84,6 @@ class Worker
     @event_queue  = EventQueue.new
   end
 
-  attr_accessor :note_draft
-
   # -- Lifecycle ---------------------------------------------------------------
 
   # Spawn this job's worker thread and keep it running for the job's whole life
@@ -153,7 +151,7 @@ class Worker
       event_queue.discard_up_to(:stop)
       :park
     when :prompt
-      run_round(:prompt) { harness.session_manager.run_prompt(event.payload) }
+      run_round(:prompt) { harness.session_manager.answer_prompt(event.payload) }
       :park
     when :note
       harness.user_note_text = event.payload
@@ -166,6 +164,7 @@ class Worker
 
   def service_pending_requests
     event_queue.admit_arrived
+    take_held_notes
     while (event = event_queue.peek_processable(accepted_kinds: QueuedEvent::BLOCK_KINDS))
       event_queue.dispatch(event)
       begin
@@ -174,6 +173,22 @@ class Worker
         push_event(type: :error_ctrl, content: ErrorText.label(e))
         record_worker_error(e)
       end
+    end
+  end
+
+  # A note the loop held in the job's inbox while this worker's request was
+  # outstanding (Job#deliver) has no dispatcher of its own: the worker was
+  # blocked in the reply pop. The request boundary is where it belongs - write
+  # the mailbox and log the hold. A round that has already produced its answer
+  # hands the slot to #follow_up_late_note instead, so the hold is not always
+  # the next request's. The console line that says "sent to model" belongs to
+  # TurnRunner, at the one moment the note actually goes into a request;
+  # claiming it here would be a lie.
+  def take_held_notes
+    while (held = @job.take_held_note)
+      harness&.user_note_text = held[:content]
+      held_text = held[:content]
+      harness&.logger&.info("user mid-turn note held: #{held_text}")
     end
   end
 
@@ -192,7 +207,7 @@ class Worker
 
     begin
       value = block.arity.zero? ? block.call : block.call(self)
-      service_pending_requests
+      follow_up_late_note || service_pending_requests
     rescue StandardError, Interrupt => e
       push_event(type: :error_ctrl, content: ErrorText.label(e))
       record_worker_error(e)
@@ -203,6 +218,49 @@ class Worker
       push_event(type: :done, result: value)
     end
     self
+  end
+
+  # A steering note that arrived while this round's FINAL request was in flight
+  # could not steer that answer, and it is not thrown away: the answer is
+  # committed by now, so the note goes to the model as its own follow-up round
+  # on this job. Only a PROMPT round gets one: a /compact or /retry mini-round
+  # that ends with a note still in the slot leaves it to the next round's drain.
+  # The note arrives two ways: a request the turn itself waited on hands it over
+  # flagged (TurnMailbox#mark_pending_user_note), and a note held in the job
+  # inbox lands in the mailbox slot AFTER that turn's last injection point -
+  # claiming the slot here is what keeps it from riding along into the NEXT
+  # prompt as a phantom mid-turn note. The round boundary is the worker's own
+  # thread, so no blocked worker is ever touched.
+  def follow_up_late_note
+    return nil if @following_up
+    return nil if @round_kind != :prompt
+
+    box = harness.respond_to?(:mailbox) ? harness.mailbox : nil
+    return nil if box.nil?
+
+    take_held_notes
+    late = box.take_late_notes
+    if late.empty?
+      late = [box.take_user_note].compact
+    end
+    return nil if late.empty?
+
+    # The follow-up round ends in this same tail: without the guard a note that
+    # lands during the follow-up's own request would re-enter and chain the model.
+    @following_up = true
+    begin
+      late.each do |note|
+        harness.logger.info "user mid-turn note sent as a follow-up prompt: #{note}"
+        Tool.push_status(
+          label: "note",
+          verdict: :info,
+          message: "arrived too late for that answer - sending it as a follow-up prompt")
+        run_round(:prompt) { harness.session_manager.answer_prompt(note) }
+      end
+    ensure
+      @following_up = false
+    end
+    true
   end
 
   def elapsed_label
@@ -232,6 +290,9 @@ class Worker
   def respond(value)
     @job.mark_awaiting(false)
     if @pending_reply
+      # The answer goes to the blocked reply channel; the held notes are taken
+      # by #request on the worker thread (the answerer cannot touch a worker
+      # blocked in the reply pop).
       @pending_reply << value
     else
       # No live request on this worker: the value is a delivery for the job,

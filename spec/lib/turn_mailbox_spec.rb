@@ -37,5 +37,34 @@ RSpec.describe TurnMailbox do
 
       expect(box.take_user_note).to be_nil
     end
+
+    # A note that lands while the final answer's request is in flight cannot
+    # steer it; the turn flags it and the round's end sends it as a follow-up.
+    it 'flags a pending note and hands it to the follow-up once' do
+      box = mailbox
+      box.user_note_text = 'use ruby instead'
+
+      expect(box.mark_pending_user_note).to eq('use ruby instead')
+      expect(box.take_late_notes).to eq(['use ruby instead'])
+      expect(box.take_late_notes).to be_empty
+    end
+
+    it 'flags nothing when no note is in flight' do
+      box = mailbox
+
+      expect(box.mark_pending_user_note).to be_nil
+      expect(box.take_late_notes).to be_empty
+    end
+
+    it 'a flagged note is no longer the pending note' do
+      box = mailbox
+      box.user_note_text = 'use ruby instead'
+      box.mark_pending_user_note
+
+      # Flagging is not consuming: the slot keeps the note until a discard or a
+      # new turn clears it, and the follow-up list holds it meanwhile.
+      expect(box.take_late_notes).to eq(['use ruby instead'])
+      expect(box.take_user_note).to eq('use ruby instead')
+    end
   end
 end

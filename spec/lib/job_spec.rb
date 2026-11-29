@@ -98,6 +98,24 @@ RSpec.describe Job do
       expect(job.inbox).to be_empty
     end
 
+    # A blocked worker dispatches NOTHING until its answer arrives, so a submit
+    # in that window is not "queued behind the answer" on the worker's own
+    # queue - it waits in the inbox. Without this distinction a steering note
+    # typed while a dialog was open was routed nowhere and lost.
+    it 'is request_pending only while a live worker owes an answer' do
+      job = add(:main)
+      expect(job.request_pending?).to be false
+
+      job.mark_awaiting
+      expect(job.request_pending?).to be false # awaiting, but nobody drives it
+
+      job.worker = double('worker', alive?: true)
+      expect(job.request_pending?).to be true
+
+      job.worker = double('worker', alive?: false)
+      expect(job.request_pending?).to be false
+    end
+
   end
 
   # The value the caller awaits: the block's value lands as the :done event's
@@ -333,6 +351,23 @@ RSpec.describe Job do
       answer = job.poll(0)
       expect(answer).to eq(described_class::INTERRUPTED_ANSWER)
       expect(answer).not_to eq(:cancel)
+    end
+
+    # A note with no live worker to dispatch it (a job whose worker has ended)
+    # must stay in the inbox: dropping it there left the user's line with no
+    # mailbox write and no discard report - silently lost. Two notes in flight
+    # keep the mailbox rule (the latest line wins).
+    it 'keeps a note in the inbox when no live worker can dispatch it' do
+      job = add(:main)
+      note = { type: :note, content: 'steer me' }
+      job.deliver(note)
+
+      expect(job.poll(0)).to eq(note)
+
+      job.deliver({ type: :note, content: 'first' })
+      job.deliver({ type: :note, content: 'latest' })
+      expect(job.inbox.size).to eq(1)
+      expect(job.poll(0)).to eq({ type: :note, content: 'latest' })
     end
 
     it 'poll returns nil when nothing is waiting' do

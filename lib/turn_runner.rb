@@ -63,18 +63,24 @@ class TurnRunner
         loop_warning_injected = false
       end
 
-      if (note = ctx.mailbox.take_user_note)
-        notes << note
-        logger.info "user mid-turn note injected: #{note}"
-        messages << { role: "user", content: "User note (mid-turn): #{note}" }
-        Tool.push_status(label: "note", verdict: :info, message: "sent to model")
-      end
-
       # Consumed on the JOB's own thread at the same safe point a note lands, so
       # the agent saves its own chain with no cross-thread read.
       if ctx.mailbox.take_save_request
         session_manager.save_job_session
         logger.info "save request consumed (job ##{session_manager.job_id})"
+      end
+
+      # The one injection point, and it is the LAST safe point: right before a
+      # request leaves. A note that lands while a request is already in flight
+      # (the usual case - the user types during a dialog that request waits on)
+      # cannot make that request, so reading the mailbox here rather than at
+      # the top of the iteration is what lets it reach the model on the NEXT
+      # request instead of being discarded as "late".
+      if (note = ctx.mailbox.take_user_note)
+        notes << note
+        logger.info "user mid-turn note injected: #{note}"
+        messages << { role: "user", content: "User note (mid-turn): #{note}" }
+        Tool.push_status(label: "note", verdict: :info, message: "sent to model")
       end
 
       ctx.announce_request
@@ -193,7 +199,10 @@ class TurnRunner
         next
       end
 
-      ctx.mailbox.discard_pending_user_note(:late)
+      # The answer this request produced is already written, so the note can no
+      # longer steer it. It is NOT lost: the turn's end hands it to
+      # SessionManager, which sends it as a follow-up prompt.
+      ctx.mailbox.mark_pending_user_note
 
       # An unresolved text call is fed back ONCE (the model would otherwise never
       # learn its call failed); the second occurrence falls through to warn +

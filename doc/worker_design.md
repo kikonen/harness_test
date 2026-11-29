@@ -289,16 +289,39 @@ stays cooked and Ctrl+C aborts as it did before #473, while the Linux/KDE raw
 hold stays where it helps. A redirected stdin and every spec stdin (StringIO,
 pipe, plain Object) still fail the `#raw`/`#tty?` guards.
 
+## The turn mailbox is worker-owned state
+
+`TurnMailbox` (issue #582) holds the in-flight steering note, the flagged late
+notes and the save-request flag. It carries NO mutex, on purpose: every touch
+of it is worker-thread code. A write is a worker dispatch (`:note`), a read is
+worker code (the turn loop's injection point, `Worker#take_held_notes`,
+`Worker#follow_up_late_note`), and a discard is a worker round
+(`SessionManager#answer_prompt` runs inside a round). The main thread reaches
+the mailbox only by posting a queued event, and a queued event is executed by
+the worker's own thread. A mutex here would be evidence of a cross-thread
+touch the loop is meant to make impossible - if one ever seems needed, the
+design is wrong, not the mailbox.
+
+`Job#request_save` is the one exception the flag exists for (issue #548): the
+main thread flips a boolean so a save request can reach a RUNNING job's own
+thread without that thread's chain ever being read cross-thread. A flip is a
+single assignment, not a shared structure.
+
 The commit-time ack cannot know whether the note will still be in time, so a
-note still pending when a turn ENDS is dropped, not carried: `call_llm` discards
-it at the final-answer return (it could no longer steer that answer, kind
-`:late`) and `SessionManager#run_prompt` discards anything left over from a turn
-that died mid-loop before a NEW prompt starts (kind `:leftover`), each via
-`Harness#discard_pending_user_note` with a `#note` warn line naming the case
-AND the note text, so the user knows WHICH steering line to resend (issue
+note still pending when a round ENDS is never carried into an unrelated turn.
+A note that landed while the round's FINAL request was in flight could not
+steer that answer: `call_llm` flags it at the final-answer return
+(`TurnMailbox#mark_pending_user_note`) and the round's end hands it to
+`Worker#follow_up_late_note`, which runs it as its OWN prompt round on the same
+job with a `#note` info line - the note reaches the model on a request of its
+own instead of being dropped or smuggled into a later chain as a phantom
+mid-turn note. Anything still in the slot when a NEW prompt starts (a turn that
+died mid-loop) is discarded by `SessionManager#run_prompt` (kind `:leftover`)
+via `Harness#discard_pending_user_note` with a `#note` warn line naming the
+case AND the note text, so the user knows WHICH steering line to resend (issue
 #430; #450). `/retry` deliberately keeps a pending note - it continues the
-same turn. A note is therefore scoped to its own turn: the
-user re-sends it with the next prompt if they still mean it.
+same turn. A note is therefore scoped to its own turn: it is either answered
+by that turn or sent as its own follow-up prompt.
 
 Because nothing else is ever parked on stdin, dialogs served by this same loop
 route their tty choice line through the SAME `UI::Editor`: one code path,

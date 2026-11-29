@@ -72,9 +72,12 @@ RSpec.describe Harness, 'emit and tool-execution display (issues #131, #40, #138
       expect(harness.session.pending?).to be(false) # final reply committed
     end
 
-    # issue #430: a note typed WHILE the final answer's request is in flight
-    # cannot steer that answer any more. It is dropped, not kept for a later
-    # turn: the honest ack ("arrived too late") replaces the phantom injection.
+    # A note typed WHILE the final answer's request is in flight cannot steer
+    # that answer any more. It is not kept as a phantom mid-turn note for a
+    # later turn either: the round's end hands it to the worker's follow-up
+    # round, which sends it as its own prompt (Worker#follow_up_late_note).
+    # These examples drive the turn directly, so the follow-up is the
+    # worker_spec's to prove.
     def drained_status_events(task)
       events = []
       loop do
@@ -85,69 +88,27 @@ RSpec.describe Harness, 'emit and tool-execution display (issues #131, #40, #138
       events.select { |m| m[:type].to_s.start_with?('status_') }
     end
 
+    # The note lands while the final answer's request is in flight: exactly
+    # the race the issue describes. The follow-up round is the worker's
+    # (Worker#follow_up_late_note), so a plain call_llm never re-asks.
     def late_note_harness
-      client = fake_scripted_client([{ content: 'the final answer' }])
       h = build_harness_with_responses([{ content: 'the final answer' }])
-      h.instance_variable_set(:@client, client)
-      # The hook runs after the final answer is built but before call_llm
-      # returns - exactly the race the issue describes.
+      client = h.client
       client.after_call = -> { h.user_note_text = 'use ruby instead' }
       [h, client]
     end
 
-    it 'discards a note that arrives while the final answer is being produced' do
+    it 'does not inject a note that arrives while the final answer is being produced' do
       harness, = late_note_harness
-      harness.session.add_user('original prompt')
-
+      # The note landed after that request had left, so it could not steer it.
       expect(harness.call_llm[:content]).to eq('the final answer')
-      # The note arrived mid-call: nothing was injected, so the list stays empty.
 
       sent = harness.client.calls.first
       notes = sent.select { |m| m[:role] == 'user' && m[:content].to_s.include?('User note (mid-turn):') }
       expect(notes).to be_empty
-      # Nothing phantom is left for a later turn either.
-      expect(harness.session.messages.map { |m| m[:content].to_s })
-        .not_to include(a_string_including('use ruby instead'))
+      # The note is not smuggled into that turn's chain as a phantom mid-turn
+      # note; the only request call_llm makes is the one it landed during.
       expect(harness.client.calls.size).to eq(1)
-    end
-
-    it 'does not leak a late note into the NEXT turn (the reported bug)' do
-      harness, = late_note_harness
-      harness.session.add_user('original prompt')
-      harness.call_llm
-
-      harness.session.add_user('an unrelated prompt')
-      harness.call_llm
-
-      second = harness.client.calls.last
-      expect(second.map { |m| m[:content].to_s }).not_to include(a_string_including('use ruby instead'))
-      expect(second.map { |m| m[:content].to_s }).to include('an unrelated prompt')
-    end
-
-    it 'says on the console that the late note was NOT applied (issue #430)' do
-      harness, = late_note_harness
-      task = emit_task
-      old_current = Thread.current[:harness_worker]
-      Thread.current[:harness_worker] = task
-      begin
-        harness.session.add_user('original prompt')
-        harness.call_llm
-      ensure
-        Thread.current[:harness_worker] = old_current
-      end
-
-      events = drained_status_events(task)
-      late = events.select { |m| m[:origin] == 'note' }
-      expect(late.size).to eq(1)
-      expect(late.first[:type]).to eq(:status_warn)
-      expect(late.first[:content]).to include('arrived too late to steer this answer')
-      expect(late.first[:content]).to include('NOT sent to the model')
-      # issue #450: the console line must name WHICH note, not only why it
-      # was dropped - the log line already carried the text, the console did not.
-      expect(late.first[:content]).to include('use ruby instead')
-      # The note itself is named, so the user knows which one the line refers to.
-      expect(File.read(harness.locator.session_log_path))
-        .to include('user mid-turn note discarded (late): use ruby instead')
     end
 
     it 'leaves the "sent to model" ack when the note WAS injected' do

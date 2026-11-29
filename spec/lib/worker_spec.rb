@@ -191,16 +191,24 @@ RSpec.describe Worker do
     # issue #424: a steering note that already sits in the shared inbox (typed
     # earlier in the turn, before the dialog opened) must NOT be mistaken for
     # the request's answer. A dedicated per-request reply channel keeps the
-    # answer apart from inbox-resident notes, so the request gets the real
-    # answer and the note stays queued for steering.
-    it 'does not consume a queued steering note as the request answer' do
+    # answer apart from inbox-resident notes, so the request gets the real answer.
+    # The note is then CONSUMED at the request boundary (Worker#service_pending_requests)
+    # and written to the mailbox for the turn's next iteration - it is not left
+    # sitting in the inbox, where nothing would ever take it.
+    it 'does not consume a queued steering note as the answer, and applies it after' do
       registry = JobRegistry.new
       main     = registry.add_job(kind: :main)
       note     = { type: :note, content: 'a steering note' }
       # The note lands in the inbox BEFORE the request is posted.
       main.deliver(note)
 
+      harness = Class.new do
+        attr_reader :notes
+        def initialize; @notes = []; end
+        def user_note_text=(text); @notes << text; end
+      end.new
       task = described_class.new(registry:, job: main)
+      task.prepare(harness:)
       round(task) do
         Worker.current.push_event(type: :result, origin: :task, content: Worker.current.request(:dialog))
       end
@@ -221,8 +229,88 @@ RSpec.describe Worker do
         break if m[:type] == :done
       end
       expect(answer).to eq(:allow)
-      # The note was NOT swallowed as the answer - it stays for steering.
-      expect(main.poll(0)).to eq(note)
+      # The note was NOT swallowed as the answer, and the worker took it for
+      # steering at the request boundary.
+      expect(main.inbox_empty?).to be true
+      expect(harness.notes).to eq(['a steering note'])
+    end
+  end
+
+  # A note that lands while the round's FINAL request is in flight cannot steer
+  # that answer any more. It is not dropped: the worker sends it as its own
+  # follow-up round on the same job (issue #286).
+  describe 'a late steering note becomes a follow-up round' do
+    # The real mailbox, so the flag-and-take protocol is the one the turn uses.
+    def follow_up_harness
+      box = TurnMailbox.new(Logger.new(File::NULL))
+      Class.new do
+        attr_reader :prompts
+        def initialize(box)
+          @prompts = []
+          @logger  = Class.new { def info(_); end }.new
+          @mailbox = box
+        end
+
+        attr_reader :mailbox
+        def logger  = @logger
+        def session_manager
+          prompts = @prompts
+          Class.new do
+            define_method(:answer_prompt) { |text| prompts << text }
+          end.new
+        end
+      end.new(box)
+    end
+
+    def flag_late_note(harness, note)
+      harness.mailbox.user_note_text = note
+      harness.mailbox.mark_pending_user_note
+    end
+
+    it 'runs a follow-up round for a note flagged at the turn end' do
+      harness = follow_up_harness
+      flag_late_note(harness, 'use ruby instead')
+      task    = new_task
+      task.prepare(harness:)
+      task.submit_prompt('go')
+      task.start
+
+      20.times do
+        m = task.poll(0.5)
+        next if m.nil?
+
+        break if m[:type] == :done
+      end
+
+      # The prompt round ran, then the flagged note ran as its own follow-up.
+      expect(harness.prompts).to eq(['go', 'use ruby instead'])
+    end
+
+    # A follow-up answers a PROMPT round. A /compact mini-round that ends with
+    # a note still in the slot must not answer the note as its own prompt.
+    it 'runs no follow-up round for a mini-round' do
+      harness = follow_up_harness
+      flag_late_note(harness, 'use ruby instead')
+      task    = new_task
+      task.prepare(harness:)
+      round(task) { nil }
+      task.start
+
+      20.times { m = task.poll(0.5); break if m && m[:type] == :done }
+
+      expect(harness.prompts).to be_empty
+    end
+
+    it 'runs no follow-up round when nothing was flagged' do
+      harness = follow_up_harness
+      task    = new_task
+      task.prepare(harness:)
+      round(task) { nil }
+      task.start
+
+      20.times { m = task.poll(0.5); break if m && m[:type] == :done }
+
+      expect(harness.prompts).to be_empty
     end
   end
 

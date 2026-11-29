@@ -33,6 +33,12 @@ class Job
 
   attr_accessor :worker
 
+  # The half-typed mid-turn note the editor hands back for the NEXT read. It is
+  # the UI's state about this job, so it lives on the job: the worker is the
+  # async side and is re-built per job, while the loop that runs the editor reads
+  # and writes it on the main thread.
+  attr_accessor :note_draft
+
   def initialize(
     id:,
     kind:,
@@ -109,8 +115,29 @@ class Job
     @awaiting
   end
 
+  # A request is outstanding AND this job's own worker is live: the worker is
+  # blocked in its reply pop and dispatches NOTHING until the answer arrives.
+  # A submit in that window belongs in the inbox (Job#deliver), where the round
+  # can take it at its next safe point; posting it on the blocked worker's
+  # EventQueue would bury it under the round's remaining queue.
+  def request_pending?
+    awaiting? && !@worker.nil? && @worker.alive?
+  end
+
   def mark_awaiting(value = true)
     @awaiting = value
+  end
+
+  # Take the next steering note held in the inbox (see #deliver): the worker
+  # that was blocked on a request consumes it at its request boundary. A value
+  # that is not a note is put back - the inbox is not a note-only channel.
+  def take_held_note
+    value = @inbox.pop(false, timeout: 0)
+    return nil if value.nil?
+    return value if note?(value)
+
+    @inbox << value
+    nil
   end
 
   # Answer this job's outstanding request. A job whose worker is LIVE blocks in
@@ -120,7 +147,11 @@ class Job
   def respond(value)
     mark_awaiting(false)
     worker = @worker
-    worker&.alive? ? worker.respond(value) : deliver(value)
+    return deliver(value) unless worker&.alive?
+
+    # The answer goes to the blocked reply channel FIRST: until the worker is
+    # unblocked it cannot dispatch anything, notes included.
+    worker.respond(value)
   end
 
   def push_event(type:, origin: nil, content: nil, **extra)
@@ -151,11 +182,19 @@ class Job
   end
 
   def deliver(value)
-    if @worker&.alive? && note?(value)
+    # A note needs a worker that can DISPATCH it. While a request is outstanding
+    # the worker is blocked in its reply pop and runs nothing, so posting the
+    # note on its queue buries it there: no drain ever takes it and the line is
+    # silently lost. Those notes wait in the inbox (see #request_pending?).
+    if note?(value) && !request_pending? && @worker&.alive?
       @worker.event_queue.post(
         QueuedEvent.build(kind: :note, job_id: id, payload: value[:content]))
       return value
     end
+    # No dispatcher available (a blocked round, or a job whose worker ended):
+    # the note stays in the inbox so a later round's turn can take it, instead
+    # of vanishing with no mailbox write and no discard report. Two notes in
+    # flight: the latest line wins, as the mailbox rule.
     pending = @inbox.size == 1 ? @inbox.pop(true) : nil
     if pending && !(note?(value) && note?(pending))
       @inbox << pending

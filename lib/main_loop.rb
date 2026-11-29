@@ -495,10 +495,10 @@ class MainLoop
     return false unless input_path.pending?
 
     clear_spinner
-    result = input_path.read(prefill: worker.note_draft, prompt: NOTE_PROMPT)
+    result = input_path.read(prefill: shown_job.note_draft, prompt: NOTE_PROMPT)
     case result.status
     when :submitted
-      worker.note_draft = nil
+      shown_job.note_draft = nil
       text = result.text.to_s
       if text.strip.start_with?("/")
         commands.run_mid_turn(text)
@@ -506,7 +506,7 @@ class MainLoop
       end
       commit_input(registry.note_event(result.text))
     when *InputPath::ROUND_TRIP
-      worker.note_draft = result.text
+      shown_job.note_draft = result.text
     when :eof
       # Like Ctrl+C: the worker must not keep working in the background.
       abort_turn(shown_job)
