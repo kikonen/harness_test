@@ -126,8 +126,9 @@ LF, whatever line endings the editor wrote on disk (`doc/file_editing_design.md`
 `:edited` is a distinct status, never reusing `:submitted`, so no caller can
 mistake a hand-off for an answer:
 
-- `MainLoop#read_prompt` - the text becomes `@draft`, prefilled at the next
-  prompt; a "(<note> - draft kept; press the submit key to send)" line prints.
+- `MainLoop#idle_read_eof?` (the idle half of the one input path) - the text
+  becomes `@draft`, prefilled at the next prompt; a "(<note> - draft kept; press
+  the submit key to send)" line prints.
 - `MainLoop#poll_for_note` - the text becomes the worker's `note_draft`, prefilled the next time
   the note editor opens. It shares the branch with `:cancelled` (Esc): an editor
   round-trip is the same kind of "keep, do not send" as a cancel, and is NOT

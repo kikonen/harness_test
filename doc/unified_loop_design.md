@@ -285,3 +285,62 @@ shown job got a spinner flashing on and off. `MainLoop#show_spinner_if_waiting`
 reads `shown_job.running?` and nothing else. `MainLoop#drain_tick` clears the line
 only for output about to be PRINTED: a `:spinner_detail` is the wait's live view and
 must not erase the line it is drawing. See `doc/worker_design.md`.
+## One tick, always spinner mode (owner rule, 2026-12)
+
+`MainLoop#run` is a loop over ONE tick (`#run_tick`): drain what is available, take
+input, draw the status line. There is no idle branch and no drain branch - draining
+is what the tick does while the shown job is live, and reading is what it does when
+the user has typed. `read_prompt` (the modal idle read) is DELETED; the idle submit
+goes through `#idle_read_eof?` -> `#dispatch_idle_read` -> `CommandHandler#handle`.
+
+**The run is always in spinner mode.** Every tick draws one status line, an idle
+foreground included. While the shown job is in a round the line is that turn's own
+spinner (animation glyph, elapsed clock, `turn_badge`). While it idles the line IS
+the prompt line: `MainLoop#modeline_text` drawn as a bare frame - fixed glyph, no
+elapsed clock, no badge (the modeline text already carries the job and posture tags,
+so a badge would print them twice) and no "..." decoration. The idle line is
+therefore the same text the user then types into, and it can never drift from it.
+
+**The modeline moved into MainLoop** (`#modeline_text`, built with the same
+`mode_badge`/`job_tag` builders the spinner badge uses). CLI no longer owns it and no
+longer passes a `modeline:` callable. The text is RETURNED, never printed by the
+builder: the loop draws it as a frame, and prints it only when the editor takes the
+line over. A line drawn IN PLACE must be erased before the read that replaces it -
+skipping that left the idle frame and the prompt on one row.
+
+**The idle read is PEEK-GATED only where the peek is trustworthy.** `#idle_read_peek_gated?`
+answers true when stdin answers `input_pending?` (a raw-held tty, a pty, a test double)
+or when the loop holds stdin raw. Elsewhere the idle read stays modal, and that is a
+MEASURED decision, not a shortcut: on a cooked Windows console (the owner's box, where
+`raw!` is refused because Ctrl+C must stay a signal) `input_pending?` is `false` with
+nothing typed and stays false until a whole line has arrived, so a peek-only idle read
+would tick forever and never prompt. Measured with `tmp/scratch/286/peek_feasibility_probe.rb`
+under `bundle exec` on that console:
+
+```
+input_pending? with nothing typed: false
+gets read: "test\n"
+```
+
+On a raw-held host the tick never blocks on stdin, which is what lets a BACKGROUND
+job's `:__request__` (a dialog) be serviced while the user is not typing - the modal
+read could not, because it blocked the only thread that drains.
+
+**Interrupt semantics moved with the read.** The tick never blocks, so a SIGINT lands
+either on the worker thread (the worker's own rescue ends the turn with `:error_ctrl`
++ `:done`) or on the main thread inside a tick. `#run` therefore has ONE Interrupt
+rescue: a live shown job gets a TURN abort, an idle one is the quit gesture (like
+Ctrl+D) and re-raises so history and the session save.
+
+Verified against `refactor/286-unified-loop` at the commit that removed `read_prompt`
+(2026-12): `spec/lib/main_loop_spec.rb` "MainLoop#run is one tick in always-spinner
+mode" pins the four rules (no read while nothing is pending; the modal fallback still
+reads; the idle frame carries no glyph animation, no clock and no "..."; the idle
+frame reports the background jobs).
+
+## Remaining work (issue #286)
+
+- Mid-turn `/retry` conversion; `/jobs add` last (it builds an agent).
+- The idle line's peek gating is host-dependent by design; a raw-hold-capable host is
+  where a background job's dialog can be answered while the user is not typing.
+

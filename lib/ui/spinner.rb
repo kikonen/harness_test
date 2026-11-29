@@ -44,6 +44,24 @@ module UI
 
     attr_reader :columns
 
+    # A fixed glyph replacing the animation for a line that reports a STATE instead of a wait (the
+    # idle status line): the line still refreshes every tick, without the working animation's frame
+    # cycle. nil (the default) animates as before.
+    def glyph=(value)
+      @glyph = value
+    end
+
+    attr_reader :glyph
+
+    # A bare frame drops the working line's decoration (the "..." after the message) and the leading
+    # separator space: the idle line is the PROMPT text re-drawn as it is, and an empty message
+    # contributes nothing to it.
+    def bare=(value)
+      @bare = !!value
+    end
+
+    attr_reader :bare
+
     # suffix is optional extra text after the message (e.g. the context-usage estimate): a plain
     # string or a callable re-evaluated every frame so it tracks live state, not the construction-time
     # snapshot. The drain loop re-points these via #update_detail while the wait continues.
@@ -58,6 +76,8 @@ module UI
       @badge     = nil
       @elapsed   = nil
       @columns   = nil
+      @glyph     = nil
+      @bare      = false
       raise ArgumentError, "Spinner requires a ui: console" if ui.nil?
 
       @ui = ui
@@ -122,7 +142,7 @@ module UI
     # One frame as a plain string (no \r, no write, NO fitting). Public so tests assert the exact
     # frame text without capturing stdout, and so the full frame is always available to the log.
     def line(i)
-      "#{frame_glyph(i)}#{render_elapsed} #{@message}..." \
+      "#{frame_glyph(i)}#{render_elapsed}#{message_segment}" \
         "#{render_suffix}#{render_badge}"
     end
 
@@ -194,10 +214,16 @@ module UI
       {
         glyph: frame_glyph(i),
         elapsed: render_elapsed,
-        message: " #{@message}...",
+        message: message_segment,
         suffix: render_suffix,
         badge: render_badge
       }
+    end
+
+    # The working line decorates its message (" Working..."); a bare line draws the message verbatim,
+    # which is what the idle prompt line needs.
+    def message_segment
+      @bare ? @message.to_s : " #{@message}..."
     end
 
     # Terminal columns for this frame. A callable is re-read each frame (a resize lands on the next);
@@ -238,6 +264,8 @@ module UI
     end
 
     def frame_glyph(i)
+      return @glyph unless @glyph.nil?
+
       FRAMES[i % FRAMES.size]
     end
 

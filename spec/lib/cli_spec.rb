@@ -18,8 +18,9 @@ RSpec.describe CLI do
   let(:workdir) { Dir.mktmpdir }
   # #stdin is read by the worker build (Worker#prepare) and the loop's raw-stdin
   # hold; nil keeps both paths out of the way, as a real console with no stdin is.
-  # #flush is called by the idle modeline render.
-  let(:ui) { instance_double(UI::Console, stdin: nil, flush: nil) }
+  # #puts/#print/#flush are called by the idle modeline and by the status line the
+  # run loop draws on every tick (issue #286).
+  let(:ui) { instance_double(UI::Console, stdin: nil, flush: nil, print: nil) }
   let(:options) do
     {
       workdir:   workdir,

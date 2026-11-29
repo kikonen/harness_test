@@ -625,8 +625,9 @@ A run that has several jobs cannot be read from the spinner alone: two jobs can 
 waiting at the same moment and the console says only "Sending (model)". The tag is
 `MainLoop.job_tag(job)` -> `[job <id> <kind>]`, and it is on **every** line that names
 a job - the spinner badge (`MainLoop.turn_badge`) and the modeline
-(CLI#render_modeline via `MainLoop.job_tag`, the same builder) - so a prompt line reads
-`[model] [MANUAL] [job 0 main] > `.
+(MainLoop#modeline_text via `MainLoop.job_tag`, the same builder) - so a prompt line
+reads `[model] [MANUAL] [job 0 main] > `. The idle status line is that SAME text drawn
+as a frame, so it cannot drift from the line the user then types into.
 
 **The main turn is tagged too.** Leaving job 0 untagged while tagging the others reads
 as "no job is active" rather than "job 0 is active", and the whole point of the tag is

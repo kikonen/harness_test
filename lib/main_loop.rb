@@ -19,10 +19,14 @@ class MainLoop
   NOTE_PROMPT = "> "
   IDLE_PROMPT = "  "
   DEFAULT_SPINNER_MESSAGE = "Working"
+  # The idle status line is the PROMPT line re-drawn as a live line: the glyph is
+  # fixed (no animation) and there is no turn clock, because both describe a
+  # round that is not running. The suffix is the run's own modeline.
+  IDLE_SPINNER_GLYPH = "\u2022"
 
   def initialize(registry:, ui:, commands:, input_path:,
                  settings: nil, renderer: nil,
-                 modeline: nil, logger: nil)
+                 logger: nil)
     @registry    = registry
     # The loop is the run's ONLY writer of console output, so the renderer it
     # paints with belongs here and not on a worker.
@@ -31,13 +35,13 @@ class MainLoop
     @ui          = ui
     @commands    = commands
     @input_path  = input_path
-    @modeline    = modeline
     @logger      = logger
     @spinner     = nil
     @draft       = nil
+    @raw_stdin   = nil
   end
 
-  attr_reader :registry, :ui, :commands, :input_path, :modeline, :logger
+  attr_reader :registry, :ui, :commands, :input_path, :logger
 
   def shown_job
     registry.foreground_job
@@ -80,55 +84,21 @@ class MainLoop
   def run(trap_int: true)
     old_trap  = trap_int ? trap("INT") { raise Interrupt } : nil
     raw_stdin = hold_raw_stdin
-    job       = nil     # the job whose :done ends the current drain (nil = idle)
-    error     = []      # the drain's error slot (see #drain_tick)
+    error     = [] # the live turn's error slot (see #drain_tick)
 
     begin
       loop do
-        if job.nil?
-          text = read_prompt
-          break if text.nil?
-          break if commands.exiting? # a previous submit asked to leave
-
-          # A submit that starts a turn (bare text, or a command that needs an
-          # LLM round) posts its round on the worker. Live-ness is the JOB's
-          # status and NOT handle's return value: an idle /compact or /retry
-          # submits its own round and returns nothing, so reading the return
-          # value sent the loop back to the prompt with the round running and
-          # nobody draining it - the round rendered nothing, spinner included.
-          commands.handle(text)
-          job = shown_job if shown_job&.running?
-          # A command that ENDS the run (/exit) is decided by its own effect,
-          # not by a re-read: checking the flag before the dispatch made /exit
-          # need a second submit to take effect.
-          break if commands.exiting?
-
-          ui.puts
-          ui.puts "-" * 40
-          ui.puts
-          next
-        end
-
-        drain_tick(job, error)
-        next unless drain_finished?(job)
-
-        drain_remaining
-        report_and_reset_turn(job, error[0])
-        job    = nil
-        error  = []
-        ui.puts
-        ui.puts "-" * 40
-        ui.puts
-      rescue Interrupt
-        # Ctrl+C while a turn is live (or between ticks): a TURN abort.
-        abort_turn(job)
-        job   = nil
-        error = []
+        eof = run_tick(error)
+        # A command that ENDS the run (/exit) is decided by its own effect, not
+        # by a re-read: checking the flag before the dispatch made /exit need a
+        # second submit to take effect.
+        break if eof || commands.exiting?
       end
     rescue Interrupt
-      # Ctrl+C AT the idle read: treat as a normal exit so history and the
-      # session save.
-      stop_all_workers
+      # Ctrl+C lands on the MAIN thread, which is only ever inside a tick here.
+      # A live turn gets a TURN abort; an interrupt while the foreground is idle
+      # is the quit gesture (like Ctrl-D) and re-raises so history and the session save.
+      abort_turn(shown_job) if shown_job&.running?
       raise
     ensure
       stop_all_workers
@@ -138,24 +108,87 @@ class MainLoop
     end
   end
 
-  def read_prompt
-    loop do
-      modeline&.call
-      result = input_path.read(prefill: @draft)
-      case result.status
-      when :eof
-        @draft = nil
-        return nil
-      when *InputPath::ROUND_TRIP
-        @draft = result.text.to_s
-        note = result.note
-        ui.puts "  (#{note} - draft kept; press the submit key to send)" if note
-        next
+  # ONE tick of the run: drain what is available, take input, draw the status
+  # line. There is no idle branch and no drain branch - draining is what the tick
+  # does while the shown job is live, and reading is what it does when the user
+  # has typed. Returns true when stdin ended.
+  def run_tick(error)
+    live = shown_job&.running?
+    if live
+      # A submit (the previous tick's read, or a command) can start a turn while
+      # the idle prompt line is still on the console: the turn's own line replaces
+      # it, so erase first.
+      clear_spinner if visible_spinner&.bare
+      drain_tick(shown_job, error)
+      if drain_finished?(shown_job)
+        drain_remaining
+        report_and_reset_turn(shown_job, error[0])
+        error.clear
+        ui.puts
+        ui.puts "-" * 40
+        ui.puts
+        live = false
       end
-
-      @draft = nil
-      return result.text.to_s.gsub("\r\n", "\n")
     end
+
+    # The one input path: a live job takes the submit as a note or a mid-turn
+    # command, an idle one as a prompt. On a host that holds stdin raw the idle
+    # read is PEEK-GATED so the loop never blocks on stdin and a background
+    # job's request is serviced between ticks; elsewhere it stays modal (see
+    # #idle_read_peek_gated?).
+    eof = live ? poll_for_note : idle_read_eof?
+
+    render_status_line(live)
+    eof
+  end
+
+  # The idle half of the one input path. The prompt is the idle spinner's BASE:
+  # the modeline line is drawn first, and the status frame is drawn over it, so
+  # the run always shows the same line and typing simply replaces it with the
+  # editor. Where the peek is trustworthy the tick only reads once a keypress is
+  # seen, so a tick with nothing typed returns at once and the loop keeps
+  # draining; elsewhere the read is modal. Answers whether stdin ended (the run's
+  # quit gesture).
+  def idle_read_eof?
+    return false if idle_read_peek_gated? && !input_path.pending?
+
+    # The status frame the loop has been drawing is the same line the editor now
+    # takes over: erase it, then print the prompt line the user types into.
+    clear_spinner
+    ui.puts(modeline_text)
+    idle_read_eof_result?(input_path.read(prefill: @draft))
+  end
+
+  # The peek only reports a lone keypress where stdin is held raw; on a cooked
+  # tty nothing reaches it until a whole line has arrived (issue #473), and the
+  # raw hold itself is refused on a Windows console because Ctrl+C must stay a
+  # signal. A stdin that answers the peek at all (a test double, a pty) is gated
+  # the same way, which is what the note path already relies on.
+  def idle_read_peek_gated?
+    input_path.stdin.respond_to?(:input_pending?) || raw_stdin_held?
+  end
+
+  # An idle submit is dispatched by the command handler: bare text submits a
+  # turn, a "/command" runs inline, "!cmd" runs a shell command. Live-ness is
+  # read back from the JOB, never from handle's return value - an idle /compact
+  # or /retry submits its own round and returns nothing, and keying the drain on
+  # the return value sent the loop back to the prompt with the round running and
+  # nobody draining it. Answers whether the submit was an EOF.
+  def idle_read_eof_result?(result)
+    case result.status
+    when :eof
+      @draft = nil
+      return true
+    when *InputPath::ROUND_TRIP
+      @draft = result.text.to_s
+      note = result.note
+      ui.puts "  (#{note} - draft kept; press the submit key to send)" if note
+      return false
+    end
+
+    @draft = nil
+    commands.handle(result.text.to_s.gsub("\r\n", "\n"))
+    false
   end
 
   # -- Drain state ------------------------------------------------------------
@@ -247,9 +280,15 @@ class MainLoop
       stdin.respond_to?(:tty?) && stdin.respond_to?(:input_pending?) && stdin.tty?
 
     stdin.raw!(intr: true)
+    # Recorded so the idle read knows its peek is real (#idle_read_peek_gated?).
+    @raw_stdin = stdin
     stdin
   rescue StandardError
     nil
+  end
+
+  def raw_stdin_held?
+    !@raw_stdin.nil?
   end
 
   def self.raw_hold_host_supported?
@@ -260,9 +299,42 @@ class MainLoop
     RbConfig::CONFIG.fetch("host_os", "").match?(/mswin|mingw|cygwin/)
   end
 
+  # The idle prompt line (moved out of CLI, issue #286): a bracketed model name
+  # (effort inside it) then the posture tags, then the context indicator on the
+  # SAME line. The posture tags come from the SAME builder the spinner badge uses,
+  # so consent and streaming cannot read differently in the two places. The line
+  # is RETURNED, never printed: the loop draws it as its status line and prints it
+  # only when the editor takes the line over. The job tag is on it whether or not
+  # the job has a harness yet - it names WHICH job the next prompt goes to.
+  def modeline_text
+    harness = shown_job&.harness
+    tags = [self.class.job_tag(shown_job)].compact
+
+    if harness
+      manager = harness.session_manager
+      profile = manager&.active_profile_name
+      effort  = manager&.param_overrides&.reasoning_effort_display
+      tags.unshift("[#{profile ? "#{profile} (#{effort})" : effort}]")
+      badge   = self.class.mode_badge(harness)
+      tags   << badge if badge
+    end
+
+    prefix = "#{tags.join(' ')} > "
+    ctx = harness&.context_indicator
+    ctx ? "#{ctx} #{prefix}" : prefix
+  end
+
   def ensure_spinner_running
     return if visible_spinner
 
+    install_spinner
+  end
+
+  # The TURN's line: the animation glyph, the turn's elapsed clock and a badge
+  # naming the job plus the posture tags. Built fresh rather than re-pointed,
+  # because the idle frame's glyph/clock/badge are not a turn's and a spinner
+  # rebuilt from the buffer replays the recorded :spinner_detail.
+  def install_spinner
     detail  = shown_job.buffer.latest_head(:spinner_detail)&.content || {}
     spinner = UI::Spinner.new(
       detail[:message] || DEFAULT_SPINNER_MESSAGE,
@@ -272,6 +344,30 @@ class MainLoop
     spinner.elapsed = -> { worker.elapsed_label }
     spinner.start
     @spinner = spinner
+  end
+
+  # The idle frame IS the prompt line: the glyph, then the run's modeline text as
+  # the suffix, plus a brief count of the jobs working elsewhere. The modeline is
+  # asked to CAPTURE rather than print, so the frame replaces the line instead of
+  # printing a second one above it.
+  def ensure_idle_spinner_running
+    ensure_spinner_running
+    return unless visible_spinner
+
+    visible_spinner.glyph = IDLE_SPINNER_GLYPH
+    visible_spinner.bare  = true
+    visible_spinner.elapsed = nil
+    visible_spinner.badge = nil
+    visible_spinner.update_detail(
+      message: idle_spinner_message,
+      suffix: modeline_text.rstrip)
+  end
+
+  # The idle line's message: empty when nothing else is running, so the frame is
+  # the prompt line alone; otherwise a brief count of the background work.
+  def idle_spinner_message
+    busy = registry.jobs.count { |job| job != shown_job && job.running? }
+    busy.zero? ? "" : "#{busy} background job(s) working"
   end
 
   # The loop's spinner (nil before first tick); a test or caller may install one.
@@ -325,6 +421,23 @@ class MainLoop
     return unless shown_job.running?
 
     ensure_spinner_running
+    visible_spinner&.render!
+  end
+
+  # The run is ALWAYS in spinner mode (owner rule, issue #286): every tick draws
+  # one status line, an idle foreground included. While the shown job is in a
+  # round the line is that turn's own spinner (message and elapsed clock,
+  # re-pointed by :spinner_detail); while it idles the line names the run's state
+  # and how many jobs work in the background.
+  def render_status_line(live)
+    if live
+      # An idle frame is not a turn's spinner: rebuild rather than re-point it.
+      install_spinner if visible_spinner&.bare
+      show_spinner_if_waiting
+      return
+    end
+
+    ensure_idle_spinner_running
     visible_spinner&.render!
   end
 
