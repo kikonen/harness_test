@@ -3,10 +3,13 @@
 require_relative "tool"
 
 # The mid-turn note and save-request mailbox (issue #582), extracted from
-# Harness so the turn, SessionManager and the main thread all talk to this
-# object instead of reaching into the harness. Written by the main thread and
-# read-and-cleared on the JOB's own thread; every cross-thread touch takes the
-# mutex or the write can be lost.
+# Harness so the turn, SessionManager and the worker all talk to this object
+# instead of reaching into the harness. WORKER-OWNED state (issue #286): every
+# write is a worker dispatch (:note), every read is worker code (the turn loop,
+# Worker#follow_up_late_note), every discard is a worker round (SessionManager
+# #answer_prompt runs inside a worker round). The main thread reaches a mailbox
+# only through a queued event, so there is no cross-thread touch and no mutex:
+# a lock here would be evidence of a design the loop is meant to make impossible.
 class TurnMailbox
   # The console line naming WHY a mid-turn note could not be applied (:late -
   # the answer was already being written; :leftover - the turn that received it
@@ -20,44 +23,57 @@ class TurnMailbox
 
   def initialize(logger)
     @logger         = logger
-    @lock           = Mutex.new
     @user_note      = nil
     @save_requested = false
+    @late_notes     = []
   end
 
   def request_save
-    @lock.synchronize { @save_requested = true }
+    @save_requested = true
   end
 
   def save_requested?
-    @lock.synchronize { @save_requested == true }
+    @save_requested == true
   end
 
-  # Consume a save request set on another thread (nil when there is none).
+  # Consume the save request (nil when there is none).
   def take_save_request
-    @lock.synchronize do
-      next nil unless @save_requested
+    return nil unless @save_requested
 
-      @save_requested = false
-      true
-    end
+    @save_requested = false
+    true
   end
 
   # Consume the in-flight note (the latest line won; nil when there is none).
   def take_user_note
-    @lock.synchronize do
-      note = @user_note
-      @user_note = nil
-      note
-    end
+    note = @user_note
+    @user_note = nil
+    note
   end
 
   # Only one note is in flight: the latest line wins.
   def user_note_text=(text)
     note = text.to_s.strip
-    @lock.synchronize do
-      @user_note = note.empty? ? nil : note
-    end
+    @user_note = note.empty? ? nil : note
+  end
+
+  # A note that arrived while the request that produced the final answer was
+  # already in flight cannot steer that answer. It is NOT consumed and NOT
+  # lost: it is flagged so the round's end can hand it to
+  # Worker#follow_up_late_note, which sends it as a follow-up prompt. Returns
+  # the note, nil when none is in flight.
+  def mark_pending_user_note
+    return nil if @user_note.nil?
+
+    @late_notes << @user_note
+    @user_note
+  end
+
+  # The notes flagged during this turn, oldest first (consumed once).
+  def take_late_notes
+    notes = @late_notes
+    @late_notes = []
+    notes
   end
 
   # A note still pending when a turn ends is dropped here, not injected into

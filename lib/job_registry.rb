@@ -91,7 +91,12 @@ class JobRegistry
   def route_input(job_id, event)
     target = job(job_id)
     return event if target.nil?
-    return event if target.awaiting? # queues behind the pending answer
+    # A submit is never dropped. While a request is outstanding the worker is
+    # blocked in its reply pop and dispatches nothing, so the note waits in the
+    # job's own inbox (Job#deliver) and lands at the round's next safe point -
+    # posting it on the blocked worker's queue would bury it under the round's
+    # remaining items.
+    return target.deliver(event) if target.request_pending?
 
     target.deliver(event)
   end

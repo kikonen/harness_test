@@ -211,8 +211,8 @@ module HelpTopics
         "A note belongs to the turn it was typed in. If it lands while the " \
           "model is already writing its final answer it cannot steer that " \
           "answer any more: the harness says so (\"arrived too late\") and " \
-          "drops it instead of applying it later - a note you still mean is " \
-          "sent again with your next prompt.",
+          "sends it as its own follow-up prompt instead of dropping it or " \
+          "applying it to some later turn.",
         "Text typed mid-turn is ALWAYS a note - a / or ! prefix has no " \
           "special meaning then. While a dialog (grant prompt or ui.dialog) is " \
           "open the keyboard belongs to the dialog: answer it normally, and its " \

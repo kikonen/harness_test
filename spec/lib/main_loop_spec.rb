@@ -35,6 +35,10 @@ RSpec.describe MainLoop do
     registry ||= JobRegistry.new
     job ||= registry.add_job(kind: :main)
     worker = registry.worker_for(job)
+    # A worker is LIVE while its thread runs (idle included), and a request is
+    # only outstanding while a live worker owes an answer - so the helper's
+    # worker has to actually be started, the way registry#worker_for starts it.
+    worker.start unless worker.alive?
     [described_class.new(registry:, ui:, commands:,
                          input_path: input_path || InputPath.new(ui:)), worker]
   end
@@ -560,7 +564,7 @@ RSpec.describe MainLoop do
 
       loop_.read_pending_note?
 
-      expect(loop_.worker.note_draft).to eq('draft from vim')
+      expect(loop_.shown_job.note_draft).to eq('draft from vim')
       expect(note_harness.notes).to be_empty
     end
 
@@ -792,6 +796,28 @@ RSpec.describe MainLoop do
 
       expect(background.poll(0)).to eq(Job::DENIED_ANSWER)
     end
+    # The steering-note case that silently lost a line: while the turn waits on
+    # a dialog its worker is blocked in the reply pop and dispatches NOTHING, so
+    # posting the note on that queue meant no drain ever ran to take it. The
+    # note waits in the job's inbox and the resumed round takes it at its next
+    # safe point (TurnRunner reads the mailbox at the top of every iteration).
+    it 'holds a note submitted during a pending dialog in the job inbox' do
+      registry = JobRegistry.new
+      main = registry.add_job(kind: :main)
+      ui = UI::Console.new(stdout: StringIO.new, stdin: StringIO.new)
+      loop_ = described_class.new(registry:, ui:, commands: Object.new,
+                                  input_path: InputPath.new(ui:))
+      worker = loop_.worker # live, as in a real run
+      main.mark_running
+      main.mark_awaiting
+
+      loop_.commit_input(registry.note_event('steer me'))
+
+      expect(main.inbox.size).to eq(1)
+      expect(main.poll(0)).to eq(registry.note_event('steer me'))
+      worker.stop
+    end
+
   end
 
   # The drain is a STATE of the run loop, not a modal turn mode (issue #286
