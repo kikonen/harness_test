@@ -36,12 +36,6 @@ class SessionManager
 
   # A failed request leaves the prompt pending so #retry can re-send it.
   def run_prompt(instruction)
-    answer_prompt(instruction)
-  end
-
-  # The prompt itself: no follow-up at the end, so a caller that drives the
-  # turn itself (a worker round) keeps its own round boundaries.
-  def answer_prompt(instruction)
     # A new prompt is a new turn: a note left by an aborted turn must not ride
     # along as a phantom mid-turn note. /retry continues the same turn.
     @harness.discard_pending_user_note(:leftover)

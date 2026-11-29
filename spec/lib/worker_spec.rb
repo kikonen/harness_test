@@ -236,81 +236,62 @@ RSpec.describe Worker do
     end
   end
 
-  # A note that lands while the round's FINAL request is in flight cannot steer
-  # that answer any more. It is not dropped: the worker sends it as its own
-  # follow-up round on the same job (issue #286).
-  describe 'a late steering note becomes a follow-up round' do
-    # The real mailbox, so the flag-and-take protocol is the one the turn uses.
-    def follow_up_harness
+  # A note typed while a request is outstanding waits in the job inbox
+  # (Job#deliver). It is claimed ONLY at a live request boundary - the reply
+  # of the request the worker was blocked on - so the turn's NEXT request
+  # carries it. A finished round never claims it: that is what smuggled a
+  # steering note into an unrelated later prompt (issue #286).
+  describe 'a note held during a request is claimed at the reply' do
+    def note_harness
       box = TurnMailbox.new(Logger.new(File::NULL))
       Class.new do
-        attr_reader :prompts
+        attr_reader :notes
         def initialize(box)
-          @prompts = []
+          @notes   = []
           @logger  = Class.new { def info(_); end }.new
           @mailbox = box
         end
 
         attr_reader :mailbox
-        def logger  = @logger
-        def session_manager
-          prompts = @prompts
-          Class.new do
-            define_method(:answer_prompt) { |text| prompts << text }
-          end.new
+        def logger = @logger
+        def user_note_text=(text)
+          @notes << text
         end
       end.new(box)
     end
 
-    def flag_late_note(harness, note)
-      harness.mailbox.user_note_text = note
-      harness.mailbox.mark_pending_user_note
-    end
-
-    it 'runs a follow-up round for a note flagged at the turn end' do
-      harness = follow_up_harness
-      flag_late_note(harness, 'use ruby instead')
-      task    = new_task
+    it 'claims the held note the moment the request is answered' do
+      harness = note_harness
+      registry = JobRegistry.new
+      main     = registry.add_job(kind: :main)
+      task = described_class.new(registry:, job: main)
       task.prepare(harness:)
-      task.submit_prompt('go')
+      round(task) do
+        Worker.current.push_event(type: :result, origin: :task, content: Worker.current.request(:dialog))
+      end
       task.start
 
+      msg = nil
+      20.times { msg = task.poll(0.5); break if msg && msg[:type] == :__request__ }
+      expect(msg[:type]).to eq(:__request__)
+
+      # The loop holds the note in the job inbox while the request is open.
+      main.deliver(registry.note_event('steer this turn'))
+      expect(main.inbox.size).to eq(1)
+
+      task.respond('allow')
+
+      answer = nil
       20.times do
         m = task.poll(0.5)
         next if m.nil?
 
+        answer = m[:content] if m[:type] == :result
         break if m[:type] == :done
       end
-
-      # The prompt round ran, then the flagged note ran as its own follow-up.
-      expect(harness.prompts).to eq(['go', 'use ruby instead'])
-    end
-
-    # A follow-up answers a PROMPT round. A /compact mini-round that ends with
-    # a note still in the slot must not answer the note as its own prompt.
-    it 'runs no follow-up round for a mini-round' do
-      harness = follow_up_harness
-      flag_late_note(harness, 'use ruby instead')
-      task    = new_task
-      task.prepare(harness:)
-      round(task) { nil }
-      task.start
-
-      20.times { m = task.poll(0.5); break if m && m[:type] == :done }
-
-      expect(harness.prompts).to be_empty
-    end
-
-    it 'runs no follow-up round when nothing was flagged' do
-      harness = follow_up_harness
-      task    = new_task
-      task.prepare(harness:)
-      round(task) { nil }
-      task.start
-
-      20.times { m = task.poll(0.5); break if m && m[:type] == :done }
-
-      expect(harness.prompts).to be_empty
+      expect(answer).to eq('allow')
+      expect(main.inbox_empty?).to be true
+      expect(harness.notes).to eq(['steer this turn'])
     end
   end
 

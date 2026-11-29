@@ -128,16 +128,18 @@ class Job
     @awaiting = value
   end
 
-  # Take the next steering note held in the inbox (see #deliver): the worker
-  # that was blocked on a request consumes it at its request boundary. A value
-  # that is not a note is put back - the inbox is not a note-only channel.
-  def take_held_note
-    value = @inbox.pop(false, timeout: 0)
-    return nil if value.nil?
-    return value if note?(value)
-
-    @inbox << value
-    nil
+  # Take the steering notes held in the inbox (see #deliver): the worker that
+  # was blocked on a request consumes them at its request boundary. Notes are
+  # a channel of their own - a note never displaces another value, so the
+  # inbox is drained and the non-note deliveries are put back in order.
+  def take_held_notes
+    notes = []
+    held = []
+    while (value = @inbox.pop(false, timeout: 0))
+      note?(value) ? notes << value : held << value
+    end
+    held.each { |value| @inbox << value }
+    notes
   end
 
   # Answer this job's outstanding request. A job whose worker is LIVE blocks in

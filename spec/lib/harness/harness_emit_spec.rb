@@ -74,10 +74,10 @@ RSpec.describe Harness, 'emit and tool-execution display (issues #131, #40, #138
 
     # A note typed WHILE the final answer's request is in flight cannot steer
     # that answer any more. It is not kept as a phantom mid-turn note for a
-    # later turn either: the round's end hands it to the worker's follow-up
-    # round, which sends it as its own prompt (Worker#follow_up_late_note).
-    # These examples drive the turn directly, so the follow-up is the
-    # worker_spec's to prove.
+    # later turn either: the NEXT prompt discards it with a :leftover warn
+    # (SessionManager#run_prompt), and the user resends it if they still mean
+    # it. These examples drive the turn directly, so the held-note claim at a
+    # request boundary is the worker_spec's to prove.
     def drained_status_events(task)
       events = []
       loop do
@@ -89,8 +89,8 @@ RSpec.describe Harness, 'emit and tool-execution display (issues #131, #40, #138
     end
 
     # The note lands while the final answer's request is in flight: exactly
-    # the race the issue describes. The follow-up round is the worker's
-    # (Worker#follow_up_late_note), so a plain call_llm never re-asks.
+    # the race the issue describes. A plain call_llm never re-asks for a note
+    # it cannot apply to that answer.
     def late_note_harness
       h = build_harness_with_responses([{ content: 'the final answer' }])
       client = h.client
