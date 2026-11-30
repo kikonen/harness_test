@@ -192,7 +192,7 @@ RSpec.describe Worker do
     # earlier in the turn, before the dialog opened) must NOT be mistaken for
     # the request's answer. A dedicated per-request reply channel keeps the
     # answer apart from inbox-resident notes, so the request gets the real answer.
-    # The note is then CONSUMED at the request boundary (Worker#service_pending_requests)
+    # The note is then CONSUMED at the request boundary (Worker#service_held_notes)
     # and written to the mailbox for the turn's next iteration - it is not left
     # sitting in the inbox, where nothing would ever take it.
     it 'does not consume a queued steering note as the answer, and applies it after' do
@@ -236,13 +236,15 @@ RSpec.describe Worker do
     end
   end
 
-  # A note typed while a request is outstanding waits in the job inbox
-  # (Job#deliver). It is claimed ONLY at a live request boundary - the reply
-  # of the request the worker was blocked on - so the turn's NEXT request
-  # carries it. A finished round never claims it: that is what smuggled a
-  # steering note into an unrelated later prompt (issue #286).
+  # A note typed while a request is outstanding waits in the inbox (Job#deliver
+  # posts it there). It is claimed ONLY at a live request boundary - the reply
+  # point of the request the worker was blocked on, which admits the inbox and
+  # takes the notes - so the turn's NEXT request carries it. A finished round
+  # never claims it: that is what smuggled a steering note into an unrelated
+  # later prompt (issue #286).
   # A harness double that records every mailbox write and exposes the real
-  # mailbox, so a spec can prove a note was NOT written.
+  # mailbox, so a spec can prove a note WAS or was NOT written; its session
+  # manager records whether run_prompt discarded a pending note.
   def note_harness
     box = TurnMailbox.new(Logger.new(File::NULL))
     Class.new do
@@ -257,6 +259,17 @@ RSpec.describe Worker do
       def logger = @logger
       def user_note_text=(text)
         @notes << text
+        # Mirror Harness#user_note_text=: the real one writes the mailbox.
+        @mailbox.user_note_text = text
+      end
+
+      def session_manager
+        @session_manager ||= Class.new do
+          attr_accessor :carry_note
+          def run_prompt(_text)
+            @carry_note = false
+          end
+        end.new
       end
     end.new(box)
   end
@@ -280,8 +293,8 @@ RSpec.describe Worker do
 
       # The loop holds the note in the job inbox while the request is open.
       main.deliver(registry.note_event('steer this turn'))
-      expect(main.inbox.size).to eq(1)
-
+      expect(main.event_queue.staged_size).to eq(0)
+      expect(main.event_queue.inbox_empty?).to be false
       task.respond('allow')
 
       answer = nil
@@ -298,13 +311,12 @@ RSpec.describe Worker do
     end
   end
 
-  # A note with NO live turn to fold it is reported, never written to the
-  # mailbox: a slot nobody injects is discarded by the next prompt (:leftover)
-  # and the user is told to resend a note they can no longer see. The report
-  # rides the outbox as a status event so the drain prints it (single-thread
-  # I/O rule, issue #40).
-  describe 'a note dispatched on an idle worker is reported, not written' do
-    it 'states the note on the outbox and leaves the mailbox empty' do
+  # A note with NO live turn to fold it is HELD, not rejected: the idle worker
+  # parks it in the queue (it is a submit like a prompt, and the queue has no
+  # note rule) and the NEXT prompt's turn claims it at its request boundary
+  # (SessionManager#take_held_notes). The user is never asked to resend.
+  describe 'a note submitted on an idle worker is held for the next prompt' do
+    it 'stays held in the queue until the next prompt claims it' do
       harness = note_harness
       registry = JobRegistry.new
       main = registry.add_job(kind: :main)
@@ -312,23 +324,30 @@ RSpec.describe Worker do
       task.prepare(harness:)
       task.start
 
-      # An idle worker takes the note off its own queue and reports it.
+      # An idle worker admits the note and holds it: nothing is written to the
+      # mailbox yet, because no live turn could inject it.
       main.deliver(registry.note_event('steer nothing'))
-
-      line = nil
-      mailbox = nil
+      # Wait on the STAGED window, not on the inbox: polling Thread::Queue#empty?
+      # while the worker is parked in its timed pop keeps that pop from waking
+      # (measured), so the note would never be admitted at all.
       20.times do
-        event = task.poll(0.5)
-        next if event.nil?
+        break unless main.event_queue.staged_size.zero?
 
-        line = event if event[:type] == :status_warn
-        mailbox = harness.mailbox.take_user_note
-        break if line
+        sleep 0.05
       end
-      expect(line[:origin]).to eq('note')
-      expect(line[:content]).to eq(Worker::NOTE_NO_TURN_MESSAGE)
-      expect(mailbox).to be_nil
+      expect(main.event_queue.pending_kinds).to eq([:note])
       expect(harness.notes).to be_empty
+      expect(harness.mailbox.take_user_note).to be_nil
+
+      # The next prompt's round claims the held note at its request boundary
+      # (Worker#service_held_notes) and writes the mailbox for the turn.
+      task.submit_prompt('next')
+      20.times do
+        break if harness.notes.any?
+
+        sleep 0.05
+      end
+      expect(harness.notes).to eq(['steer nothing'])
       task.stop
     end
   end
@@ -367,14 +386,16 @@ RSpec.describe Worker do
 
       task.stop(0.1)
 
-      expect(background.inbox.pop(true)).to eq(Job::INTERRUPTED_ANSWER)
+      expect(background.take_value(0)).to eq(Job::INTERRUPTED_ANSWER)
       kinds = []
       kinds << task.event_queue.admit_next(timeout: 0).kind until task.event_queue.inbox_empty?
       expect(kinds).to eq([:shutdown])
     end
 
     # When the owed request is the stopping job's OWN inbox, the interrupted
-    # answer already lands there once (no second delivery on top of it).
+    # answer already lands there once (no second delivery on top of it). The
+    # stopping worker's own queue is not drained by anyone after the stop, so
+    # the answer is read from the job's queue by its reader (Job#take_value).
     it 'delivers the interrupted answer to its own inbox once' do
       registry = JobRegistry.new
       main = registry.add_job(kind: :main)
@@ -383,10 +404,11 @@ RSpec.describe Worker do
 
       task.stop(0.1)
 
-      answer = main.inbox.pop(true)
+      answer = main.take_value(0.5)
       expect(answer).to eq(Job::INTERRUPTED_ANSWER)
       expect(main.awaiting?).to be false
-      expect(main.inbox).to be_empty
+      expect(main.event_queue.inbox_empty?).to be true
+      expect(main.take_value(0)).to be_nil
     end
   end
 
@@ -486,7 +508,7 @@ RSpec.describe Worker do
 
       task.abort(0.1)
 
-      expect(background.inbox.pop(true)).to eq(Job::INTERRUPTED_ANSWER)
+      expect(background.take_value(0)).to eq(Job::INTERRUPTED_ANSWER)
     end
   end
 
@@ -657,7 +679,7 @@ RSpec.describe Worker do
       task.respond('answer')
 
       # Same queue seen from both sides - the registry routes answers to it.
-      expect(job.poll(0)).to eq('answer')
+      expect(job.take_value(0)).to eq('answer')
     end
 
     # A Worker is a job's RUNNER, not the queue's reader: #poll hands back the next

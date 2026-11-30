@@ -7,23 +7,41 @@
 # why a block rides INSIDE this value instead of being the item itself.
 #
 # Two shapes:
-# - payload kinds are pipeline verbs the worker itself knows how to run
-#   (:prompt text, :note text, :stop, :shutdown);
+# - payload kinds are pipeline verbs whose payload carries the text
+#   (:prompt, :note); the worker decides what a submit becomes from its own
+#   state (idle or running), so the queue has no note rule;
 # - block kinds are sender-owned behaviour (:compact, :retry): the sender
 #   states WHAT to do, the worker decides WHEN it is legal to do it.
 class QueuedEvent
-  # Pipeline verbs: the payload carries the text; :stop/:shutdown carry none.
+  # Pipeline verbs: the payload carries the text.
+  # A :prompt and a :note are the SAME submit - one verb - and what either one
+  # becomes is the worker's decision read from its own state (idle or running).
   PAYLOAD_KINDS = %i[prompt note].freeze
   # Control verbs: end-of-work signals, no payload, no block.
   CONTROL_KINDS = %i[stop shutdown].freeze
   # Sender-owned behaviour: the block carries it.
   BLOCK_KINDS = %i[compact retry].freeze
+  # Delivery verbs: a value delivered to the job (a dialog answer, a finished
+  # dependency's result); the payload carries the value.
+  DELIVER_KINDS = %i[deliver].freeze
 
-  KINDS = (PAYLOAD_KINDS + CONTROL_KINDS + BLOCK_KINDS).freeze
+  # What a worker RUNS rather than holds: a turn, a block, or a control signal.
+  # A held value (:note, :deliver) is not in this list - it waits for its claim
+  # point and never keeps a turn open.
+  ROUND_KINDS = %i[prompt compact retry stop shutdown].freeze
+  # What a worker HOLDS for a claim point: the turn's request boundary, the
+  # reply point, or Job#take_value.
+  VALUE_KINDS = %i[note deliver].freeze
+
+  KINDS = (PAYLOAD_KINDS + CONTROL_KINDS + BLOCK_KINDS + DELIVER_KINDS).freeze
 
   Event = Struct.new(:kind, :job_id, :payload, :block, keyword_init: true) do
     def payload_kind?
       PAYLOAD_KINDS.include?(kind)
+    end
+
+    def deliver_kind?
+      DELIVER_KINDS.include?(kind)
     end
 
     def control_kind?

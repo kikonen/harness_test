@@ -50,9 +50,11 @@ class SessionManager
   end
 
   # A failed request leaves the prompt pending so #retry can re-send it.
+  # A note the mailbox still holds when a NEW prompt starts came from a turn
+  # that died before any request could inject it: it is discarded as
+  # :leftover, not smuggled into this prompt as a phantom mid-turn note.
+  # /retry continues the same turn and never reaches this discard.
   def run_prompt(instruction)
-    # A new prompt is a new turn: a note left by an aborted turn must not ride
-    # along as a phantom mid-turn note. /retry continues the same turn.
     @harness.discard_pending_user_note(:leftover)
 
     if check_rules_reload

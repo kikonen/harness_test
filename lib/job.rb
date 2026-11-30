@@ -1,6 +1,7 @@
 # frozen_string_literal: true
 
 require_relative "queued_event"
+require_relative "event_queue"
 
 # A graph node with its own buffer and inbox, and NO outbox: its events go to the
 # registry's ONE queue tagged with its id. Design: doc/task_model_design.md.
@@ -28,8 +29,10 @@ class Job
   # Same timeout as the drain loop, so a poll costs the same everywhere.
   DEFAULT_POLL_TIMEOUT = 0.1
 
-  attr_reader :id, :kind, :status, :result, :registry, :buffer, :inbox
+  attr_reader :id, :kind, :status, :result, :registry, :buffer
   attr_reader :dependencies, :requested_by, :harness
+  # The ONE queue of this job's incoming events (QueuedEvent items).
+  attr_reader :event_queue
 
   attr_accessor :worker
 
@@ -46,7 +49,8 @@ class Job
     buffer:,
     dependencies: [],
     requested_by: nil,
-    harness: nil
+    harness: nil,
+    worker: nil
   )
     raise ArgumentError, "unknown job kind: #{kind}" unless Job::KINDS.include?(kind)
 
@@ -54,10 +58,11 @@ class Job
     @kind         = kind
     @registry     = registry
     @buffer       = buffer
-    @inbox        = Thread::Queue.new
+    @event_queue  = EventQueue.new
     @dependencies = dependencies
     @requested_by = requested_by
     @harness      = harness
+    @worker       = worker
     @status       = :pending
     @awaiting     = false
   end
@@ -139,26 +144,13 @@ class Job
     @awaiting = value
   end
 
-  # Take the steering notes held for this job (see #deliver): a live round's
-  # request boundary consumes them. Notes are a channel of their own - a note
-  # never displaces another value, so the inbox is drained and the non-note
-  # deliveries are put back in order. A note the loop posted on the worker's
-  # queue (a job marked running before its round was admitted) is taken from
-  # the staged array too: it must not sit there until the round ends and be
-  # dispatched as a note with no live turn.
+  # Take the steering notes held for this job (see #deliver): a claim point
+  # admits what already arrived, then consumes the notes. A held note never
+  # displaces the value queued beside it - the queue keeps arrival order for
+  # both.
   def take_held_notes
-    notes = []
-    held = []
-    while (value = @inbox.pop(false, timeout: 0))
-      note?(value) ? notes << value : held << value
-    end
-    if @worker&.turn_live?
-      @worker.event_queue.staged_notes.each do |event|
-        notes << registry.note_event(event.payload)
-      end
-    end
-    held.each { |value| @inbox << value }
-    notes
+    event_queue.admit_arrived
+    event_queue.take_staged(:note).map { |event| { type: :note, content: event.payload } }
   end
 
   # Answer this job's outstanding request. A job whose worker is LIVE blocks in
@@ -202,39 +194,39 @@ class Job
     respond(Job::INTERRUPTED_ANSWER) if awaiting?
   end
 
+  # The ONE queue holds everything incoming, so the routing rules live in the
+  # worker, not here: a note is a :note QueuedEvent HELD until a claim point
+  # admits and takes it (Job#take_held_notes), every other delivery a :deliver
+  # event a reader pulls with #take_value. A note posted with no worker
+  # running stays in the inbox until a claim point admits it.
   def deliver(value)
-    # A note needs a LIVE TURN to fold it. During a turn (or while a request is
-    # outstanding) the note waits in the inbox, where the round's live request
-    # boundary claims it (Worker#take_held_notes). With no live turn there is no
-    # boundary to wait for: the note goes on the worker's queue, where the :note
-    # dispatch reports it as left over instead of writing a slot nobody injects.
-    if note?(value) && !request_pending? && !turn_live? && @worker&.alive?
-      @worker.event_queue.post(
-        QueuedEvent.build(kind: :note, job_id: id, payload: value[:content]))
-      return value
-    end
-    # No dispatcher available (a blocked round, or a job whose worker ended):
-    # the note stays in the inbox so a later round's turn can take it, instead
-    # of vanishing with no mailbox write and no discard report. Two notes in
-    # flight: the latest line wins, as the mailbox rule.
-    pending = @inbox.size == 1 ? @inbox.pop(true) : nil
-    if pending && !(note?(value) && note?(pending))
-      @inbox << pending
-      @inbox << value
-      return value
-    end
-    @inbox << value
+    event_queue.post(delivery_event(value))
     value
   end
 
-  def inbox_empty?
-    @inbox.empty?
+  def delivery_event(value)
+    note?(value) ? note_event(value) : deliver_event(value)
   end
 
-  def poll(timeout = DEFAULT_POLL_TIMEOUT)
-    @inbox.pop(false, timeout:)
-  rescue ThreadError
-    nil
+  def inbox_empty?
+    event_queue.inbox_empty? && event_queue.staged_size.zero?
+  end
+
+  # The job's own value reader: admit arrivals until one carries a VALUE and
+  # hand that value back. A held note reads as the note event it was delivered
+  # as; a :deliver reads as its payload. A round or control event is NOT a
+  # value - it stays staged for the worker's dispatcher, which owns this
+  # queue's staged window, so the reader moves past it instead of returning it.
+  def take_value(timeout = DEFAULT_POLL_TIMEOUT)
+    loop do
+      event = event_queue.admit_next(timeout:)
+      return nil if event.nil?
+
+      value = value_of(event)
+      return value unless value.nil?
+
+      timeout = 0
+    end
   end
 
   def to_s
@@ -242,6 +234,25 @@ class Job
   end
 
   private
+
+  # The value a queued event carries, or nil when it is not a value at all
+  # (a round or a control signal). A held note reads back as the note hash it
+  # was delivered as.
+  def value_of(event)
+    return event unless event.respond_to?(:kind)
+    return event.payload if event.kind == :deliver
+    return { type: :note, content: event.payload } if event.kind == :note
+
+    nil
+  end
+
+  def note_event(value)
+    QueuedEvent.build(kind: :note, job_id: id, payload: value[:content])
+  end
+
+  def deliver_event(value)
+    QueuedEvent.build(kind: :deliver, job_id: id, payload: value)
+  end
 
   def note?(value)
     value.is_a?(Hash) && value[:type] == :note

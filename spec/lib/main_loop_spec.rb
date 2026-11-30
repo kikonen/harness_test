@@ -351,20 +351,23 @@ RSpec.describe MainLoop do
     it 'a spinner detail keeps the line; printed output clears it first' do
       loop_, main, = frame_loop
       worker = loop_.worker
-      staged = QueuedEvent.build(kind: :compact, job_id: 0, block: -> { sleep 0.4 })
-      worker.event_queue.post(staged)
-      main.mark_running
-      worker.event_queue.admit_next(timeout: 0.3)
-      worker.event_queue.dispatch(staged)
-      loop_.drain_tick(main) # no event: the spinner is now on the line
-      worker.event_queue.post(QueuedEvent.build(kind: :compact, job_id: 0, block: -> {
+      # The round is the worker's own: only its thread admits and dispatches
+      # what is staged on this queue. The round reports a line, re-points the
+      # spinner, and waits - so the loop has a live job to draw.
+      worker.submit_block(kind: :compact, block: proc {
         w = Worker.current
         w.push_event(type: :text, origin: :task, content: 'second report')
         w.push_event(type: :spinner_detail, origin: :session_manager,
                      content: { message: 'Summarising again' })
         sleep 0.4
-      }))
+      })
+      main.mark_running
+      200.times do
+        break if worker.turn_live?
 
+        sleep 0.01
+      end
+      loop_.drain_tick(main) # the report line: one erase, then the line
       loop_.drain_tick(main)
 
       # One erase only: the frame, then the report line. The detail in between
@@ -427,6 +430,10 @@ RSpec.describe MainLoop do
         def user_note_text=(text)
           @notes << text
         end
+
+        def session_manager
+          @session_manager ||= Class.new { def run_prompt(_text) = nil }.new
+        end
       end.new
     end
 
@@ -463,24 +470,29 @@ RSpec.describe MainLoop do
       expect(loop_.worker.harness.notes).to be_empty # never injected as a steering note
     end
 
-    # A bare mid-turn submit is a note. With NO live turn it cannot steer
-    # anything: Job#deliver hands it to the idle worker, whose :note dispatch
-    # reports it instead of writing a mailbox slot nobody injects (the slot
-    # would be discarded as :leftover by the next prompt).
-    it 'routes a bare submit on an idle worker to the note report, never to the handler' do
+    # A bare mid-turn submit is a note. With NO live turn it is CARRIED: the
+    # idle worker's :note dispatch writes the mailbox and flags the next
+    # run_prompt to inject it, so the note reaches the model with the user's
+    # next prompt - no resend gesture.
+    it 'carries a bare submit on an idle worker into the next prompt, never to the handler' do
       loop_ = loop_for_submit('please run it with yolo off')
+      worker = loop_.worker
 
       loop_.read_pending_note?
       expect(loop_.commands.seen).to be_empty
-      expect(loop_.worker.harness.notes).to be_empty
-      # commit_note acked the line on the console; the worker's report rides
-      # the outbox and the drain renders it.
+      # commit_note acked the line on the console, and the note is HELD in the
+      # job queue: nothing is injected while no turn could carry it.
       expect(loop_.ui.stdout.string).to include('please run it with yolo off')
-      out = loop_.ui.stdout
+      expect(loop_.worker.harness.notes).to be_empty
+
+      # The NEXT prompt's round claims the held note at its request boundary.
+      worker.submit_prompt('next')
       deadline = Time.now + 2.0
-      loop_.drain_tick(loop_.shown_job) while
-        !out.string.include?(Worker::NOTE_NO_TURN_MESSAGE) && Time.now < deadline
-      expect(loop_.ui.stdout.string).to include(Worker::NOTE_NO_TURN_MESSAGE)
+      while loop_.worker.harness.notes.empty? && Time.now < deadline
+        loop_.drain_tick(loop_.shown_job)
+      end
+      expect(loop_.worker.harness.notes).to eq(['please run it with yolo off'])
+      worker.stop
     end
 
     # While a turn IS live the note waits in the job inbox: the round's live
@@ -499,9 +511,11 @@ RSpec.describe MainLoop do
 
       loop_.read_pending_note?
       expect(loop_.commands.seen).to be_empty
-      expect(loop_.shown_job.inbox.size).to eq(1)
-      expect(loop_.shown_job.poll(0))
-        .to eq(loop_.registry.note_event('please run it with yolo off'))
+      expect(loop_.shown_job.event_queue.staged_size).to eq(0)
+      # The note sits in the job's INBOX, unstaged: only the live worker may
+      # admit it, so the main thread reads the probes rather than the window.
+      expect(loop_.shown_job.event_queue.inbox_empty?).to be false
+      expect(loop_.shown_job.inbox_empty?).to be false
       expect(loop_.worker.harness.notes).to be_empty
       worker.stop
     end
@@ -823,7 +837,7 @@ RSpec.describe MainLoop do
         { type: :__request__, kind: :dialog, job: background.id, dialog: }
       )
 
-      expect(background.poll(0)).to eq(Job::DENIED_ANSWER)
+      expect(background.take_value(0)).to eq(Job::DENIED_ANSWER)
     end
     # The steering-note case that silently lost a line: while the turn waits on
     # a dialog its worker is blocked in the reply pop and dispatches NOTHING, so
@@ -842,8 +856,10 @@ RSpec.describe MainLoop do
 
       loop_.commit_input(registry.note_event('steer me'))
 
-      expect(main.inbox.size).to eq(1)
-      expect(main.poll(0)).to eq(registry.note_event('steer me'))
+      expect(main.event_queue.inbox_empty?).to be false
+      # Nothing has been staged: the note is the LIVE worker's to admit, and a
+      # blocked worker dispatches nothing, so it stays in the inbox.
+      expect(main.event_queue.staged_size).to eq(0)
       worker.stop
     end
 

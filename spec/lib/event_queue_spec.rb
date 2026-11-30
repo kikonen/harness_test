@@ -124,30 +124,139 @@ RSpec.describe EventQueue do
     end
   end
 
-  # A live round's request boundary (Job#take_held_notes) claims the parked
-  # :note events out of the staged window so they cannot wait for the round to
-  # end and be dispatched as a note with no live turn.
-  describe 'staged_notes (a live round claims parked notes)' do
-    it 'takes every staged note in arrival order and leaves the rest staged' do
+  # A live round's request boundary (Job#take_held_notes) claims the held
+  # :note events out of the queue with take_staged so they cannot wait for the
+  # round to end and reach some unrelated later turn.
+  describe 'take_staged (a claim point takes one kind out of the queue)' do
+    it 'takes every held note in arrival order and leaves the rest queued' do
       queue = described_class.new
       queue.post(prompt('run'))
       queue.post(note('first'))
       queue.post(note('second'))
       queue.admit_arrived
 
-      taken = queue.staged_notes
+      taken = queue.take_staged(:note)
 
-      expect(taken.map(&:payload)).to eq(%w[first second])
+      expect(taken.map(&:payload)).to eq(['first', 'second'])
       expect(queue.pending_kinds).to eq([:prompt])
     end
 
-    it 'takes nothing when no note is staged' do
+    it 'takes nothing when no note is held' do
       queue = described_class.new
       queue.post(prompt('run'))
       queue.admit_arrived
 
-      expect(queue.staged_notes).to be_empty
+      expect(queue.take_staged(:note)).to be_empty
       expect(queue.pending_kinds).to eq([:prompt])
+    end
+
+    # take_staged is a staged-window step only: what is still in the inbox is
+    # not touched, so a claim point drains first (Worker#service_held_notes).
+    it 'takes only what is staged and leaves the inbox untouched' do
+      queue = described_class.new
+      queue.post('a value')
+      queue.post(note('steer'))
+      queue.post('another value')
+
+      expect(queue.take_staged(:note)).to be_empty
+      expect(queue.inbox_empty?).to be false
+      expect(queue.staged_empty?).to be true
+      # Admitting pulls them in arrival order: a raw value reads as :deliver,
+      # so the note is taken once everything has been staged.
+      expect(queue.admit_arrived).to eq(3)
+      expect(queue.take_staged(:note).map(&:payload)).to eq(['steer'])
+      expect(queue.pending_kinds).to eq(%i[deliver deliver])
+    end
+  end
+
+  # Owner rule: the queue has NO note rule of its own. A :prompt and a :note
+  # are the same submit and the queue keeps arrival order for both; what each
+  # one becomes is the worker's decision read from its own state (idle or
+  # running), and latest-wins for two notes is the mailbox's rule
+  # (TurnMailbox#user_note_text=), not the queue's.
+  describe 'no kind is special to the queue (arrival order for every kind)' do
+    it 'holds two notes in arrival order instead of overriding one' do
+      queue = described_class.new
+      queue.post(note('first'))
+      queue.post(note('second'))
+      queue.admit_arrived
+
+      expect(queue.pending_kinds).to eq(%i[note note])
+      expect(queue.take_staged(:note).map(&:payload)).to eq(['first', 'second'])
+    end
+
+    it 'a note queued behind a value does not displace it' do
+      queue = described_class.new
+      queue.post('a value')
+      queue.post(note('steer'))
+      queue.admit_arrived
+
+      expect(queue.pending_kinds).to eq(%i[deliver note])
+      expect(queue.take_staged(:note).map(&:payload)).to eq(['steer'])
+      # The value was already staged by the admit above: the queue reads it in
+      # arrival order, and nothing displaces it.
+      expect(queue.pending_kinds).to eq([:deliver])
+    end
+  end
+
+  # Owner rule: the main thread may only post. Everything that inspects or
+  # reorders the staged window belongs to the ONE thread that first admitted
+  # an event (the worker); a foreign staged step is the race the unified queue
+  # exists to prevent, and the queue raises on it.
+  describe 'staged-window ownership (the queue enforces the thread rule)' do
+    def admit_from_worker(queue)
+      queue.post(prompt)
+      worker = Thread.new { queue.admit_next(timeout: 0.5) }
+      worker.join
+    end
+
+    it 'admission names the staged window owner and a foreign staged step raises' do
+      queue = described_class.new
+      admit_from_worker(queue)
+
+      expect { queue.peek_processable(accepted_kinds: []) }
+        .to raise_error(RuntimeError, /staged window belongs to/)
+      expect { queue.dispatch(queue.pending_kinds.first) }
+        .to raise_error(RuntimeError, /staged window belongs to/)
+      expect { queue.discard_up_to(:stop) }
+        .to raise_error(RuntimeError, /staged window belongs to/)
+      expect { queue.take_staged(:note) }
+        .to raise_error(RuntimeError, /staged window belongs to/)
+    end
+
+    it 'the owner thread keeps its claim for every staged step' do
+      queue = described_class.new
+      result = nil
+      # The admission step claims the window for its thread; every later
+      # staged step must run on THAT thread.
+      owner = Thread.new do
+        queue.post(prompt)
+        admitted = queue.admit_next(timeout: 0.5)
+        queue.post(note('x'))
+        queue.admit_arrived
+        peeked = queue.peek_processable(accepted_kinds: [:note])
+        taken = queue.take_staged(:note)
+        queue.discard_up_to(:stop)
+        result = [admitted, peeked, taken]
+      end
+      owner.join
+
+      expect(result[0]).to have_attributes(kind: :prompt)
+      expect(result[1]).to have_attributes(kind: :note)
+      expect(result[2].map(&:kind)).to eq([:note])
+    end
+
+    # post and the snapshot accessors are probes, not staged steps: legal from
+    # any thread once the worker owns the window.
+    it 'post and the snapshot probes stay legal from another thread' do
+      queue = described_class.new
+      admit_from_worker(queue)
+
+      other = Thread.new do
+        queue.post(note('from elsewhere'))
+        [queue.pending_kinds, queue.staged_size, queue.inbox_empty?, queue.staged_empty?]
+      end
+      expect(other.join.value).to eq([[:prompt], 1, false, false])
     end
   end
 

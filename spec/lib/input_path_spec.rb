@@ -104,8 +104,8 @@ RSpec.describe InputPath do
 
       path.route('steering note')
 
-      expect(other.poll(0)).to eq({ type: :note, content: 'steering note' })
-      expect(main.inbox.empty?).to be true
+      expect(other.take_value(0)).to eq({ type: :note, content: 'steering note' })
+      expect(main.event_queue.inbox_empty?).to be true
     end
 
     # The target is read live, so a foreground switch changes where the next
@@ -119,8 +119,8 @@ RSpec.describe InputPath do
       registry.foreground = other.id
       path.route('to job 1')
 
-      expect(main.poll(0)).to eq({ type: :note, content: 'to job 0' })
-      expect(other.poll(0)).to eq({ type: :note, content: 'to job 1' })
+      expect(main.take_value(0)).to eq({ type: :note, content: 'to job 0' })
+      expect(other.take_value(0)).to eq({ type: :note, content: 'to job 1' })
     end
   end
 end
