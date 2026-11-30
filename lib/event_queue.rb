@@ -9,19 +9,25 @@ require_relative "queued_event"
 #   from any thread; pop blocks with a timeout).
 # - STAGED: a plain Array - the worker-owned working window. Ruby's
 #   Thread::Queue has no peek (measured), so peeking, per-kind processing
-#   windows, the note-overrides-note admission rule and discard-up-to-:stop
-#   all live on the staged array, never on the inbox.
+#   windows and discard-up-to-:stop all live on the staged array, never on
+#   the inbox.
 #
-# Ownership: post is thread-safe; admit/peek/dispatch/discard belong to the
-# worker thread. pending_kinds answers the main thread's posting questions
-# without exposing the staged array itself.
+# No kind is special to the queue (owner rule, issue #286): the queue keeps
+# arrival order and nothing else. A submit is ONE verb; whether it runs a turn
+# or is held for the turn's next safe point is the worker's decision read from
+# its own state (idle or running), never a queue rule.
+#
+# Ownership (owner rule): the MAIN thread may only post. Everything that
+# INSPECTS or reorders what has arrived - admit, peek, dispatch, discard -
+# belongs to the worker thread, and the queue enforces it: the staged window
+# records its thread and a staged step from a foreign thread raises. The main
+# thread reads only post, the emptiness probes and the snapshot accessors.
 class EventQueue
-  # A staged event is processable in the current window when the worker may
-  # run it NOW: control kinds always (they end work), payload and block kinds
-  # only inside the windows the caller declares.
   def initialize
     @inbox  = Thread::Queue.new
     @staged = []
+    # The thread that first admitted an event (the worker); nil until then.
+    @admitter = nil
   end
 
   # Thread-safe arrival. Returns the event so a poster can keep the reference.
@@ -39,28 +45,29 @@ class EventQueue
       event = @inbox.pop(false, timeout:)
       return nil if event.nil?
     end
-    @staged << event
-    event
+    stage(event)
   end
 
   # Drain everything already arrived (non-blocking) and admit it. Returns the
   # count admitted - the worker calls this before deciding what to run.
   def admit_arrived
-    admitted = 0
+    # Pop dry ONCE into a buffer, then stage: staging inside the pop loop lets
+    # a same-thread poster re-fill the inbox and livelock the drain.
+    drained = []
     loop do
-      event = @inbox.pop(true)
-      @staged << event
-      admitted += 1
+      drained << @inbox.pop(true)
     rescue ThreadError
       break
     end
-    admitted
+    drained.each { |event| stage(event) }
+    drained.size
   end
 
   # The next staged event that is processable in the window of kinds the worker
   # currently accepts (control kinds are always processable). nil when nothing
   # staged qualifies - the rest stays staged, in arrival order.
   def peek_processable(accepted_kinds: [])
+    claim_worker_step
     @staged.find do |event|
       event.control_kind? || accepted_kinds.include?(event.kind)
     end
@@ -69,6 +76,7 @@ class EventQueue
   # Remove one staged event from the array (the dispatch step takes it out of
   # the window). Returns the event, or nil when it was not staged.
   def dispatch(event)
+    claim_worker_step
     @staged.delete(event)
   end
 
@@ -76,26 +84,29 @@ class EventQueue
   # :stop rule: work queued before a stop is dead, events after it survive).
   # Returns the discarded events.
   def discard_up_to(kind)
-    index = @staged.index { |event| event.kind == kind }
+    claim_worker_step
+    index = @staged.index { |event| kind_of(event) == kind }
     return [] if index.nil?
 
     @staged.slice!(0..index)
   end
 
-  # Take EVERY staged :note event out of the window and hand the events back
-  # (arrival order). A live round's request boundary claims them this way: a
-  # parked note would otherwise wait until the round ends and be dispatched as
-  # a note with no live turn.
-  def staged_notes
-    notes = @staged.select { |event| event.kind == :note }
-    notes.each { |event| @staged.delete(event) }
-    notes
+  # Take out every staged event of +kind+ (arrival order) and hand the events
+  # back; everything else stays staged. A worker round's safe point claims the
+  # held submits this way, and a held submit never displaces the value queued
+  # beside it.
+  def take_staged(kind)
+    claim_worker_step
+    taken = @staged.select { |event| kind_of(event) == kind }
+    taken.each { |event| @staged.delete(event) }
+    taken
   end
 
-  # Kinds currently staged (duplicates kept, arrival order): the main thread's
-  # posting-rule snapshot. A fresh array, so the caller cannot touch the queue.
+  # Kinds currently staged (duplicates kept, arrival order): a diagnostic
+  # snapshot, readable from any thread. It answers what is staged; it is not
+  # a posting rule, because the main thread never acts on the staged window.
   def pending_kinds
-    @staged.map(&:kind)
+    @staged.map { |event| kind_of(event) }
   end
 
   def staged_size
@@ -108,5 +119,31 @@ class EventQueue
 
   def staged_empty?
     @staged.empty?
+  end
+
+  private
+
+  # A raw value (a bare deliver) may sit in the queue too: Job#take_value admits one
+  # when a reader pulls a delivery. Only a QueuedEvent has a kind; a raw value
+  # reads as a :deliver.
+  def kind_of(event)
+    event.respond_to?(:kind) ? event.kind : QueuedEvent::DELIVER_KINDS.first
+  end
+
+  def stage(event)
+    claim_worker_step
+    @staged << event
+    event
+  end
+
+  # The staged window belongs to ONE thread: the first admit names it (the
+  # worker), and a staged step from any other thread is the threading bug the
+  # unified queue exists to prevent - raised rather than silently raced.
+  def claim_worker_step
+    owner = (@admitter ||= Thread.current)
+    return if owner.equal?(Thread.current)
+
+    raise "EventQueue staged window belongs to #{owner.name.inspect}, " \
+      "not #{Thread.current.name.inspect}"
   end
 end

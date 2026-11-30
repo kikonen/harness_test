@@ -16,14 +16,14 @@ RSpec.describe Job do
   end
 
   describe 'the node shape' do
-    it 'has an id, a kind, a status, its own buffer and its own inbox' do
+    it 'has an id, a kind, a status, its own buffer and its own event queue' do
       job = add(:main)
 
       expect(job.id).to eq(0)
       expect(job.kind).to eq(:main)
       expect(job.status).to eq(:pending)
       expect(job.buffer).to be_a(OutputBuffer)
-      expect(job.inbox).to be_a(Thread::Queue)
+      expect(job.event_queue).to be_a(EventQueue)
     end
 
     # The node has NO outbox: its events go to the registry's ONE queue. This is
@@ -78,14 +78,14 @@ RSpec.describe Job do
       job.respond('allow')
 
       expect(job.awaiting?).to be false
-      expect(job.inbox.pop(true)).to eq('allow')
+      expect(job.take_value(0)).to eq('allow')
     end
 
     # A job whose worker is LIVE blocks in that worker's own reply queue (the
     # request protocol), so the answer belongs there. Delivering it to the inbox
     # instead left the worker blocked forever: the spinner froze on the dialog
     # and the round never resumed.
-    it 'answers a live worker through the worker, not the inbox' do
+    it 'answers a live worker through the worker, not the queue' do
       job = add(:main)
       worker = double('worker', alive?: true)
       job.worker = worker
@@ -95,7 +95,7 @@ RSpec.describe Job do
       job.respond('allow')
 
       expect(job.awaiting?).to be false
-      expect(job.inbox).to be_empty
+      expect(job.inbox_empty?).to be true
     end
 
     # A blocked worker dispatches NOTHING until its answer arrives, so a submit
@@ -308,14 +308,14 @@ RSpec.describe Job do
   end
 
   describe '#finish delivers to the requester' do
-    it 'delivers the result to the requester inbox, not to a shared one' do
+    it 'delivers the result to the requester queue, not to a shared one' do
       requester = add(:main)
       child = add(:command, requested_by: requester)
 
       child.finish('handle pid 4321')
 
       expect(child.finished?).to be true
-      expect(requester.inbox.pop(true)).to eq('handle pid 4321')
+      expect(requester.take_value(0)).to eq('handle pid 4321')
     end
 
     it 'cannot deliver twice (a second finish answers the requester again)' do
@@ -325,7 +325,8 @@ RSpec.describe Job do
       child.finish('findings')
       child.finish('findings again')
 
-      expect(requester.inbox.size).to eq(1)
+      expect(requester.take_value(0)).to eq('findings')
+      expect(requester.take_value(0)).to be_nil
     end
 
     it 'a job with no requester finishes without error' do
@@ -333,13 +334,13 @@ RSpec.describe Job do
     end
   end
 
-  describe 'the inbox' do
+  describe 'the event queue (the ONE incoming queue)' do
     it 'receives a value from the registry side' do
       job = add(:main)
       expect(job.deliver(:cancel)).to eq(:cancel)
 
       expect(job.inbox_empty?).to be false
-      expect(job.poll(0)).to eq(:cancel)
+      expect(job.take_value(0)).to eq(:cancel)
     end
 
     # The interrupted answer is a VALUE, distinct from a cancel token: a
@@ -348,30 +349,31 @@ RSpec.describe Job do
       job = add(:main)
       job.deliver(described_class::INTERRUPTED_ANSWER)
 
-      answer = job.poll(0)
+      answer = job.take_value(0)
       expect(answer).to eq(described_class::INTERRUPTED_ANSWER)
       expect(answer).not_to eq(:cancel)
     end
 
     # A note with no live worker to dispatch it (a job whose worker has ended)
-    # must stay in the inbox: dropping it there left the user's line with no
-    # mailbox write and no discard report - silently lost. Two notes in flight
-    # keep the mailbox rule (the latest line wins).
-    it 'keeps a note in the inbox when no live worker can dispatch it' do
+    # must stay held in the queue: dropping it there left the user's line
+    # silently lost. The queue holds every note in arrival order - latest-wins
+    # is the mailbox's rule (TurnMailbox#user_note_text=), applied where the
+    # worker claims the notes, not the queue's.
+    it 'keeps every note held in arrival order when no live worker can dispatch it' do
       job = add(:main)
       note = { type: :note, content: 'steer me' }
       job.deliver(note)
 
-      expect(job.poll(0)).to eq(note)
+      expect(job.take_held_notes).to eq([{ type: :note, content: 'steer me' }])
 
       job.deliver({ type: :note, content: 'first' })
       job.deliver({ type: :note, content: 'latest' })
-      expect(job.inbox.size).to eq(1)
-      expect(job.poll(0)).to eq({ type: :note, content: 'latest' })
+      expect(job.take_held_notes).to eq([{ type: :note, content: 'first' },
+                                         { type: :note, content: 'latest' }])
     end
 
-    it 'poll returns nil when nothing is waiting' do
-      expect(add(:main).poll(0)).to be_nil
+    it 'take_value returns nil when nothing is waiting' do
+      expect(add(:main).take_value(0)).to be_nil
     end
   end
 

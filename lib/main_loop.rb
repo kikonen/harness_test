@@ -35,6 +35,10 @@ class MainLoop
     @ui          = ui
     @commands    = commands
     @input_path  = input_path
+    # The loop wires the shared input path's routing to the LIVE registry and
+    # the foreground target, so a mid-turn submit always reaches the shown
+    # job's Job#deliver (the CLI leaves these unset; the loop owns them).
+    wire_input_path_routing
     @logger      = logger
     @spinner     = nil
     @draft       = nil
@@ -257,7 +261,10 @@ class MainLoop
 
     queue = worker.event_queue
     return false unless queue.inbox_empty?
-    return false if queue.pending_kinds.any? { |kind| kind != :note }
+    # A held VALUE (a note, a delivery) does not keep a turn open: it waits for
+    # its claim point, not for this turn. Only a round still in the window -
+    # one the worker has admitted but not run - means the job is still working.
+    return false if queue.pending_kinds.any? { |kind| QueuedEvent::ROUND_KINDS.include?(kind) }
 
     !job.running?
   end
@@ -516,7 +523,10 @@ class MainLoop
   end
 
   def commit_input(event)
-    registry.route_input(shown_job.id, event)
+    # Route through the run's ONE input path (the CLI wires it with the live
+    # registry + foreground target): the note reaches the foreground job's
+    # Job#deliver whatever the path's static wiring looks like.
+    input_path.route(event[:content])
     commit_note(event[:content])
   end
 
@@ -598,6 +608,14 @@ class MainLoop
   end
 
   private
+
+  # The one input path is shared by the idle read and a note read; the loop
+  # gives it its LIVE routing so commit_input's route reaches the foreground
+  # job whatever the path's static wiring looks like.
+  def wire_input_path_routing
+    input_path.registry = -> { registry }
+    input_path.target   = -> { shown_job }
+  end
 
   # Resolved PER RENDER, not once per run: the palette is the SINK's live reader,
   # so a mid-session /palette switch reaches the loop's own lines - the same

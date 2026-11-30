@@ -40,11 +40,6 @@ class Worker
     retry: "Re-sending the message chain"
   }.freeze
 
-  # A note submitted with no live turn to fold it: reported, never written to
-  # the mailbox (see #dispatch).
-  NOTE_NO_TURN_MESSAGE = "no turn is running to receive this note - " \
-    "send it again with your next prompt".freeze
-
   attr_reader :thread, :job, :registry
   # The job's event queue (QueuedEvent items); see #start.
   attr_reader :event_queue
@@ -86,8 +81,9 @@ class Worker
     # the kind of the round this worker is running (see #run_round); nil when idle
     @round_kind = nil
 
-    # The job's event queue: the worker loop admits QueuedEvents from it.
-    @event_queue  = EventQueue.new
+    # The ONE queue of this job's incoming events, shared with the job: the
+    # worker loop admits QueuedEvents from it (see #start).
+    @event_queue = job.event_queue
   end
 
   # -- Lifecycle ---------------------------------------------------------------
@@ -100,10 +96,11 @@ class Worker
   # worker code - the buffer is runner-side only.
   #
   # The loop admits QueuedEvents and dispatches them by kind: :prompt runs a
-  # turn, :note fills the mailbox (the live turn folds it at its request
-  # boundary), :compact/:retry run as mini-turns inside a live turn, :stop
-  # unwinds a live turn and the loop CONTINUES, :shutdown ends the loop. A turn
-  # ends with a :done event; the thread ends only on :shutdown.
+  # turn, :note/:deliver are values HELD in the queue for a claim point (the
+  # turn's request boundary, the reply point, Job#take_value), :compact/:retry run as
+  # mini-turns inside a live turn, :stop unwinds a live turn and the loop
+  # CONTINUES, :shutdown ends the loop. A turn ends with a :done event; the
+  # thread ends only on :shutdown.
   def start
     raise HarnessError,
       "worker for job #{@job.id} already has a worker" if @thread&.alive?
@@ -118,7 +115,10 @@ class Worker
       loop do
         # The pop IS the idle state: an empty inbox blocks here, so a round
         # posted while the worker idled is admitted by THIS step and dispatched.
-        event = event_queue.admit_next
+        # The pop is bounded (measured, Ruby 4.0.7): an unbounded timed pop on a
+        # cross-thread queue slept past pushes and never woke - the idle cadence
+        # is DEFAULT_POLL_TIMEOUT, the same as the registry poll.
+        event = event_queue.admit_next(timeout: DEFAULT_POLL_TIMEOUT)
         break if dispatch(event) == :shutdown
       end
       @thread = nil
@@ -139,48 +139,54 @@ class Worker
   def dispatch(event)
     return :park if event.nil?
 
-    event_queue.dispatch(event)
-
     # A round is refused only while THIS worker's own round is live; the live
     # turn's request boundary is where a second round lands. The job can read
     # :running because the drain has not read this round's :done yet - that is
     # an idle worker, not a live turn.
-    return :park if @job.running? && @turn_live
+    if @job.running? && @turn_live
+      # A parked round stays at the head of the staged window: taking it out
+      # here would let the next admit queue the new round BEHIND it.
+      return :park
+    end
 
     case event.kind
+    when *QueuedEvent::VALUE_KINDS
+      # A note or a delivery is a VALUE, not a round: it stays HELD in the
+      # staged window (never executed, never re-posted - a re-post is a
+      # busy-loop) until a claim point takes it. A round is about to run: a
+      # note is taken at its live request boundary (Job#take_held_notes via
+      # #service_held_notes), a value is read with Job#take_value. With no
+      # round to run the value simply waits - the next prompt's turn claims
+      # held notes at its own request boundary.
+      :park
     when :shutdown
+      event_queue.dispatch(event)
       :shutdown
     when :stop
+      event_queue.dispatch(event)
       # An abort's :stop reaches a worker that is not in a live round: nothing
       # to unwind, and the work staged before it is dead (the :stop rule). The
       # loop keeps running.
       event_queue.discard_up_to(:stop)
       :park
     when :prompt
+      event_queue.dispatch(event)
       run_round(:prompt) { harness.session_manager.run_prompt(event.payload) }
       :park
-    when :note
-      # A note dispatched on an IDLE worker has no live turn to fold it, so it
-      # is not written to the mailbox: a slot nobody injects gets discarded by
-      # the next prompt (:leftover) and the user is told to resend. A note that
-      # arrives DURING a turn is held in the job inbox instead (Job#deliver)
-      # and claimed at the turn's live request boundary. The line rides the
-      # outbox so the drain prints it (single-thread I/O rule, issue #40).
-      Tool.push_status(label: "note", verdict: :warn, message: NOTE_NO_TURN_MESSAGE)
-      :park
     when :compact, :retry
+      event_queue.dispatch(event)
       run_round(event.kind, &event.block)
       :park
     end
   end
 
-  def service_pending_requests
-    # The held notes are taken ONLY here: this runs while the round's turn is
-    # still live (run_round calls it before the :done), so a note taken now has
-    # a NEXT request to ride into. Taking them after the final answer instead
-    # is what smuggled a steering note into an unrelated later prompt.
+  # The worker's claim step, legal only while a round is live: admit what
+  # arrived, run the sender-owned block events (:compact/:retry) that queued
+  # beside them, and take the held notes out of the queue for the turn to
+  # inject. A :deliver value is never executed at all - it stays staged for
+  # the job's own reader (Job#take_value).
+  def service_held_notes
     event_queue.admit_arrived
-    take_held_notes
     while (event = event_queue.peek_processable(accepted_kinds: QueuedEvent::BLOCK_KINDS))
       event_queue.dispatch(event)
       begin
@@ -190,25 +196,8 @@ class Worker
         record_worker_error(e)
       end
     end
-  end
-
-  # A note the loop held in the job's inbox while this worker's request was
-  # outstanding (Job#deliver) has no dispatcher of its own: the worker was
-  # blocked in the reply pop. #service_pending_requests (the live turn's
-  # request boundary) and the reply point of #request are the ONLY places
-  # that claim them: a note taken there has the turn's NEXT request to ride
-  # into. The console line that says "sent to model" belongs to TurnRunner,
-  # at the one moment the note actually goes into a request; claiming it here
-  # would be a lie.
-  def take_held_notes
     @job.take_held_notes.each do |held|
-      harness&.user_note_text = held[:content]
-      # respond() can run on the MAIN thread (MainLoop#answer_request), where a
-      # pushed status line would not reach the console - the logger line is the
-      # record there. TurnRunner prints the "sent to model" ack.
-      if harness.respond_to?(:logger)
-        harness.logger&.info("user mid-turn note held: #{held[:content]}")
-      end
+      harness.user_note_text = held[:content]
     end
   end
 
@@ -227,7 +216,10 @@ class Worker
 
     begin
       value = block.arity.zero? ? block.call : block.call(self)
-      service_pending_requests
+      # Claimed HERE while the round is still live, so a note taken now has a
+      # NEXT request to ride into. A finished round claims nothing after this
+      # point: that is what smuggled a note into an unrelated later prompt.
+      service_held_notes
     rescue StandardError, Interrupt => e
       push_event(type: :error_ctrl, content: ErrorText.label(e))
       record_worker_error(e)
@@ -397,14 +389,15 @@ class Worker
     @pending_reply = Thread::Queue.new
     @job.mark_awaiting(true)
     push_event(type: :__request__, kind: type, **payload)
-    # A note the loop held while THIS request was outstanding has no dispatcher
-    # of its own (the worker was blocked in the reply pop). The reply is the
-    # one safe point that can claim it: the turn resumes right after, and its
-    # NEXT request carries the note to the model. A held note is NEVER claimed
-    # at a finished round's end - that is what smuggled a steering note into an
+    # The reply pop blocks the worker, so everything posted while the request
+    # was outstanding - notes AND the values queued behind them - waits in the
+    # inbox. The reply is the one safe point that can take them: a held note
+    # rides the turn's NEXT request to the model, a delivered value stays held
+    # for the job's own reader (Job#take_value). A held note is NEVER claimed at a
+    # finished round's end - that is what smuggled a steering note into an
     # unrelated later prompt.
     reply = @pending_reply.pop
-    take_held_notes
+    service_held_notes
     @pending_reply = nil
     if reply.equal?(Job::INTERRUPTED_ANSWER)
       raise "the turn was stopped while waiting for response to '#{type}'"

@@ -58,12 +58,14 @@ and no kill-and-respawn (the increment-2/3 "parked worker" was replaced by this 
 step 4 - the park had no safe point, and a parked thread costs nothing worth saving).
 A turn ends with a `:done` event; the THREAD ends only on `:shutdown`.
 
-Two queues, one reader each: the job **inbox** is the drain loop's (steering notes
-land there and stay there), and the worker's own **EventQueue** is the worker's.
-`Job#deliver` routes a note to the worker's EventQueue only when NO turn is live
-and no request is outstanding; during a live turn or an outstanding request the
-note is HELD in the job inbox, where a live request boundary claims it (see the
-mailbox section). A caller never touches the thread.
+ONE queue per job, ONE reader: `Job#event_queue` is shared by the job and its
+worker, and the worker thread is its only reader - it admits, peeks, dispatches
+and discards, and the queue ENFORCES that (the staged window records the thread
+that first admitted, and a staged step from another thread raises). The main
+thread may only `post`, plus the emptiness/kind probes. `Job#deliver` posts a
+note as a `:note` event and every other value as a `:deliver` event; both are
+HELD until a claim point takes them (see the mailbox section). A caller never
+touches the thread.
 
 Increment 3 deleted the per-turn `Worker.run` form: the run's ONE `MainLoop` drains
 the queue. The CLI no longer builds a worker at all: the loop acts on
@@ -317,7 +319,7 @@ typed while a turn is live (a tool wait, a blocked request) is HELD for the job
 live request boundary: the turn loop's own boundary (`TurnRunner` claims via
 `SessionManager#take_held_notes` and injects the note into the request about to
 leave - the note rides THAT request), the reply point of `Worker#request` (the
-answer to the request the worker was blocked on), or `#service_pending_requests`
+answer to the request the worker was blocked on), or `Worker#service_held_notes`
 while the turn is still live. A finished round NEVER claims a held note: doing so is what
 smuggled a steering note into an unrelated later prompt as a phantom mid-turn
 note. A note that lands while the FINAL request is in flight cannot steer that
@@ -327,11 +329,14 @@ naming the case AND the note text, so the user knows WHICH steering line to
 resend (issue #430; #450). `/retry` deliberately keeps a pending note - it
 continues the same turn.
 
-A note submitted with NO live turn cannot steer anything: `Job#deliver` hands it
-to the idle worker, whose `:note` dispatch reports it on the outbox
-(`Worker::NOTE_NO_TURN_MESSAGE`) instead of writing a mailbox slot nobody
-injects - such a slot was discarded as `:leftover` by the next prompt, after the
-console had already acked "[note] got it".
+A note submitted with NO live turn is HELD, not rejected and not written to a
+mailbox slot nobody injects: the queue has no note rule, so the idle worker
+admits it and parks it in the staged window, and the NEXT prompt's round claims
+it at its own live request boundary (`Worker#service_held_notes` ->
+`Job#take_held_notes`). A held value is never re-posted (a re-post is a
+busy-loop) and never executed as a round. A value the job wants to read itself
+comes back through `Job#take_value`, which admits arrivals until one carries a
+value and moves past a round or a control event instead of returning it.
 
 Because nothing else is ever parked on stdin, dialogs served by this same loop
 route their tty choice line through the SAME `UI::Editor`: one code path,

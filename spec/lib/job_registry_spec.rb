@@ -277,8 +277,8 @@ RSpec.describe JobRegistry do
       registry.answer(other.id, '3')
       registry.answer(main.id, 'yes')
 
-      expect(other.inbox.pop(true)).to eq('3')
-      expect(main.inbox.pop(true)).to eq('yes')
+      expect(other.take_value(0)).to eq('3')
+      expect(main.take_value(0)).to eq('yes')
     end
 
     # A denied background dialog must come back as a VALUE the tool can return
@@ -291,7 +291,7 @@ RSpec.describe JobRegistry do
       denied = registry.answer(background.id, 'error: dialog denied (background job)')
 
       expect(denied).to be_a(String)
-      expect(background.poll(0)).to eq(denied)
+      expect(background.take_value(0)).to eq(denied)
     end
 
     # Grant dialogs cannot be denied for a background job because denying them
@@ -302,7 +302,7 @@ RSpec.describe JobRegistry do
 
       registry.answer(background.id, 'allow')
 
-      expect(background.poll(0)).to eq('allow')
+      expect(background.take_value(0)).to eq('allow')
     end
 
     # The predicate the drain loop asks when a request lands: only the foreground
@@ -335,23 +335,24 @@ RSpec.describe JobRegistry do
       end
     end
 
-    # A steering input overrides a pending note-event ONLY if that pending event
-    # is itself a note-event; otherwise it queues behind it (owner rule).
-    it 'a note overrides a pending note, and queues behind a non-note event' do
+    # Owner rule: the queue has no override rule - a note queues behind what
+    # already arrived, note or not, and every value comes back in arrival
+    # order (latest-wins is the mailbox's rule, not the queue's).
+    it 'a note queues behind what already arrived, note or not' do
       main = registry.add_job(kind: :main)
 
       note1 = { type: :note, content: 'first note' }
-      note2 = { type: :note, content: 'latest line wins' }
+      note2 = { type: :note, content: 'second note' }
       other = { type: :text, content: 'a non-note event' }
 
       main.deliver(note1)
       main.deliver(note2)
-      expect(main.poll(0)).to eq(note2)
+      expect(main.take_value(0)).to eq(note1)
 
       main.deliver(other)
       main.deliver(note2)
-      expect(main.poll(0)).to eq(other)
-      expect(main.poll(0)).to eq(note2)
+      expect(main.take_value(0)).to eq(note2)
+      expect(main.take_value(0)).to eq(other)
     end
 
     it 'answers nothing for a job it does not retain' do

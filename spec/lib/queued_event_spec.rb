@@ -69,13 +69,28 @@ RSpec.describe QueuedEvent do
         [kind,
          described_class.payload_kind?(kind),
          described_class.block_kind?(kind),
-         described_class::CONTROL_KINDS.include?(kind)]
+         described_class::CONTROL_KINDS.include?(kind),
+         described_class::DELIVER_KINDS.include?(kind)]
       end
 
-      groups.each do |kind, payload, block, control|
-        expect([payload, block, control].count(true)).to eq(1),
+      groups.each do |kind, payload, block, control, deliver|
+        expect([payload, block, control, deliver].count(true)).to eq(1),
           "#{kind} must be in exactly one kind group"
       end
+    end
+
+    # The split the drain loop and the worker's dispatcher read: a kind is
+    # either RUNS (a round or a signal) or HOLDS (a value for a claim point).
+    # A held value must never keep a turn open.
+    it 'splits every kind into what a worker runs and what it holds' do
+      described_class::KINDS.each do |kind|
+        runs = described_class::ROUND_KINDS.include?(kind)
+        holds = described_class::VALUE_KINDS.include?(kind)
+
+        expect([runs, holds].count(true)).to eq(1),
+          "#{kind} must be either run or held"
+      end
+      expect(described_class::VALUE_KINDS).to eq(%i[note deliver])
     end
   end
 end

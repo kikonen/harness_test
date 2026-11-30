@@ -360,6 +360,28 @@ mode" pins the four rules (no read while nothing is pending; the modal fallback 
 reads; the idle frame carries no glyph animation, no clock and no "..."; the idle
 frame reports the background jobs).
 
+## One queue per job, one reader, and no kind is special (owner rules, 2026-12)
+
+`Job#event_queue` is the job's ONE incoming queue and the worker shares it. The
+worker thread is the queue's only reader: admit, peek, dispatch, discard and the
+staged window belong to it, and `EventQueue` ENFORCES it - the first admit names
+the owning thread and a staged step from any other thread raises. The main thread
+may only `post`, plus the probes (`inbox_empty?`, `staged_size`, `pending_kinds`).
+
+The queue has no note rule. A submit is ONE verb; what it becomes is the worker's
+decision read from its own state. `:prompt`/`:compact`/`:retry`/`:stop`/`:shutdown`
+are RUN (`QueuedEvent::ROUND_KINDS`); `:note` and `:deliver` are HELD
+(`VALUE_KINDS`) for a claim point - the live round's request boundary, the reply
+point of `Worker#request`, or `Job#take_value`. A held value is never executed,
+never re-posted and never removed by the dispatcher. `Job#take_value` admits
+arrivals until one carries a value and moves past a round or control event rather
+than handing it back.
+
+Measured hazard: polling `Thread::Queue#empty?` from the main thread while a worker
+is parked in `pop(false, timeout:)` kept that pop from ever returning - the note
+sat in the inbox and the worker never admitted it (a worker parked in the timed pop
+has an EMPTY `Thread#backtrace`, which is how this was found). A wait for "the
+worker has taken it" must poll the staged window (`staged_size`), not the inbox.
 ## Remaining work (issue #286)
 
 - Mid-turn `/retry` conversion; `/jobs add` last (it builds an agent).
