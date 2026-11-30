@@ -7,31 +7,30 @@ require 'queued_event'
 # spec.
 RSpec.describe QueuedEvent do
   describe 'shape contract' do
-    it 'a named turn carries its text and is RUN, not held' do
-      ev = described_class.build(kind: :prompt, job_id: 3, payload: 'hello')
+    it 'a submit carries its text and its shape is text' do
+      ev = described_class.build(kind: :submit, job_id: 3, payload: 'hello')
 
-      expect(ev.kind).to eq(:prompt)
+      expect(ev.kind).to eq(:submit)
       expect(ev.job_id).to eq(3)
       expect(ev.payload).to eq('hello')
       expect(ev.block).to be_nil
-      expect(ev).not_to be_value_kind
-      expect(ev).not_to be_block_kind
-      expect(ev).not_to be_control_kind
+      expect(ev.shape).to eq(:text)
     end
 
-    # A note is the same submit as a prompt, held as a value: the shape it
-    # carries is a payload, and it is never RUN.
-    it 'a held value carries its payload' do
-      ev = described_class.build(kind: :note, job_id: 3, payload: 'steer')
+    # The same verb the user typed arrives as a text submit whatever the
+    # worker's state: whether it becomes a turn or a held note is the worker's
+    # decision, not a second kind (owner rule, issue #286).
+    it 'a delivered value carries its payload and its shape is value' do
+      ev = described_class.build(kind: :deliver, job_id: 3, payload: 'steer')
 
-      expect(ev).to be_value_kind
+      expect(ev.shape).to eq(:value)
       expect(ev.payload).to eq('steer')
     end
 
     it 'a control kind carries neither payload nor block' do
       ev = described_class.build(kind: :stop, job_id: 0)
 
-      expect(ev).to be_control_kind
+      expect(ev.shape).to eq(:none)
       expect(ev.payload).to be_nil
       expect(ev.block).to be_nil
     end
@@ -40,7 +39,7 @@ RSpec.describe QueuedEvent do
       blk = -> { :work }
       ev = described_class.build(kind: :compact, job_id: 1, block: blk)
 
-      expect(ev).to be_block_kind
+      expect(ev.shape).to eq(:block)
       expect(ev.block).to equal(blk)
       expect(ev.payload).to be_nil
     end
@@ -52,18 +51,26 @@ RSpec.describe QueuedEvent do
         .to raise_error(ArgumentError, /unknown queued event kind/)
     end
 
-    # A :prompt is the submit the user NAMED (text); a :note is the same verb
-    # arriving as a held VALUE. Only the named turn demands non-empty text.
-    it 'rejects a named turn with no text' do
-      expect { described_class.build(kind: :prompt, job_id: 0) }
-        .to raise_error(ArgumentError, /:prompt event needs payload text/)
-      expect { described_class.build(kind: :prompt, job_id: 0, payload: '  ') }
-        .to raise_error(ArgumentError, /:prompt event needs payload text/)
+    # A submit is the user's text: an empty one is not an input at all.
+    it 'rejects a submit with no text' do
+      expect { described_class.build(kind: :submit, job_id: 0) }
+        .to raise_error(ArgumentError, /:submit event needs payload text/)
+      expect { described_class.build(kind: :submit, job_id: 0, payload: '  ') }
+        .to raise_error(ArgumentError, /:submit event needs payload text/)
     end
 
-    it 'rejects a held value with no payload' do
-      expect { described_class.build(kind: :note, job_id: 0) }
-        .to raise_error(ArgumentError, /:note event needs a payload value/)
+    it 'rejects a delivered value with no payload supplied' do
+      expect { described_class.build(kind: :deliver, job_id: 0) }
+        .to raise_error(ArgumentError, /:deliver event needs a payload value/)
+    end
+
+    # A job that finishes with no result still answers its requester: a nil
+    # payload is a value, so it must be accepted.
+    it 'accepts a delivered value that IS nil' do
+      ev = described_class.build(kind: :deliver, job_id: 0, payload: nil)
+
+      expect(ev.shape).to eq(:value)
+      expect(ev.payload).to be_nil
     end
 
     it 'rejects a block kind with no Proc' do
@@ -80,25 +87,21 @@ RSpec.describe QueuedEvent do
   end
 
   describe 'kind classification (the queue rules read these)' do
-    # ONE table, ONE taxonomy: SHAPES is the kind list, and every kind is
-    # either RUN by the worker or HELD by it for a claim point. A held value
-    # must never keep a turn open (MainLoop#drain_finished?).
-    it 'the shape table IS the kind list, and every kind is run or held' do
+    # ONE table, ONE taxonomy: SHAPES IS the kind list, and the shape a kind
+    # carries decides what the worker does with it - run it, or hold it.
+    # A held value must never keep a turn open (MainLoop#drain_finished?).
+    it 'the shape table IS the kind list' do
       expect(described_class::KINDS).to eq(described_class::SHAPES.keys)
+    end
 
-      described_class::KINDS.each do |kind|
-        runs = described_class::ROUND_KINDS.include?(kind)
-        holds = described_class::VALUE_KINDS.include?(kind)
-
-        expect([runs, holds].count(true)).to eq(1),
-          "#{kind} must be either run or held"
-        expect(described_class.shape_of(kind) == :value).to eq(holds),
-          "#{kind}: the run/hold split must follow the shape table"
+    it 'every kind has exactly one shape, and only a text submit names a turn' do
+      described_class::SHAPES.each do |kind, shape|
+        expect(%i[text value block none]).to include(shape), "#{kind} has shape #{shape.inspect}"
+        expect(kind == :submit).to eq(shape == :text), "#{kind}: only a submit carries text"
       end
-      expect(described_class::VALUE_KINDS).to eq(%i[note deliver])
-      expect(described_class::ROUND_KINDS).to eq(%i[prompt compact retry stop shutdown])
-      expect(described_class::CONTROL_KINDS).to eq(%i[stop shutdown])
-      expect(described_class::BLOCK_KINDS).to eq(%i[compact retry])
+      expect(described_class::SHAPES[:deliver]).to eq(:value)
+      expect(described_class::SHAPES.slice(:compact, :retry).values).to eq(%i[block block])
+      expect(described_class::SHAPES.slice(:stop, :shutdown).values).to eq(%i[none none])
     end
   end
 end

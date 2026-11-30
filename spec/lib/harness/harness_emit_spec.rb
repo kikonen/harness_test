@@ -8,9 +8,18 @@ RSpec.describe Harness, 'emit and tool-execution display (issues #131, #40, #138
   describe '#user_note / call_llm mid-turn note injection (issue #36)' do
     let(:harness) { build_harness_with_responses }
 
+    # A steering submit is a :submit event on the job the turn runs on; the
+    # turn claims it at its own request boundary (SessionManager#take_held_notes).
+    def held_note_job(harness, text)
+      JobRegistry.new.add_job(kind: :main).tap do |job|
+        job.submit(text)
+        harness.session_manager.owner_job = job
+      end
+    end
+
     it 'injects a pending note into the chain before the next LLM call' do
       harness.session.add_user('original prompt')
-      harness.user_note_text = 'steer left'
+      held_note_job(harness, 'steer left')
 
       harness.call_llm
 
@@ -20,7 +29,7 @@ RSpec.describe Harness, 'emit and tool-execution display (issues #131, #40, #138
 
     it 'hands injected notes to the caller list and clears the pending slot' do
       harness.session.add_user('original prompt')
-      harness.user_note_text = 'steer left'
+      held_note_job(harness, 'steer left')
 
       notes = []
       harness.call_llm(notes: notes)
@@ -41,8 +50,9 @@ RSpec.describe Harness, 'emit and tool-execution display (issues #131, #40, #138
     end
 
     it 'ignores blank notes (the setter clears the slot)' do
-      harness.user_note_text = '   '
-
+      # The input path never posts a blank submit: an empty line is not a note.
+      held = JobRegistry.new.add_job(kind: :main)
+      harness.session_manager.owner_job = held
       harness.session.add_user('original prompt')
       notes = []
       harness.call_llm(notes: notes)
@@ -56,8 +66,7 @@ RSpec.describe Harness, 'emit and tool-execution display (issues #131, #40, #138
       # The user corrects their course mid-turn: the second line replaces
       # the first, so the model sees only the latest steering.
       harness.session.add_user('original prompt')
-      harness.user_note_text = 'use ruby'
-      harness.user_note_text = 'no - use python'
+      held_note_job(harness, 'no - use python')
 
       notes = []
       harness.call_llm(notes: notes)
@@ -94,7 +103,7 @@ RSpec.describe Harness, 'emit and tool-execution display (issues #131, #40, #138
     def late_note_harness
       h = build_harness_with_responses([{ content: 'the final answer' }])
       client = h.client
-      client.after_call = -> { h.user_note_text = 'use ruby instead' }
+      client.after_call = -> { held_note_job(h, 'use ruby instead') }
       [h, client]
     end
 
@@ -117,7 +126,7 @@ RSpec.describe Harness, 'emit and tool-execution display (issues #131, #40, #138
       Thread.current[:harness_worker] = task
       begin
         harness.session.add_user('original prompt')
-        harness.user_note_text = 'steer left'
+        held_note_job(harness, 'steer left')
         harness.call_llm
       ensure
         Thread.current[:harness_worker] = old_current
@@ -141,13 +150,13 @@ RSpec.describe Harness, 'emit and tool-execution display (issues #131, #40, #138
       expect(drained_status_events(task).select { |m| m[:origin] == 'note' }).to be_empty
     end
 
-    describe '#discard_pending_user_note (issue #430)' do
+    describe 'a held submit the previous turn never claimed (issue #430)' do
       it 'returns nil and emits nothing when nothing is pending' do
         task = emit_task
         old_current = Thread.current[:harness_worker]
         Thread.current[:harness_worker] = task
         begin
-          expect(harness.discard_pending_user_note(:leftover)).to be_nil
+          expect(harness.report_discarded_note(nil)).to be_nil
         ensure
           Thread.current[:harness_worker] = old_current
         end
@@ -155,24 +164,12 @@ RSpec.describe Harness, 'emit and tool-execution display (issues #131, #40, #138
         expect(drained_status_events(task)).to be_empty
       end
 
-      it 'clears the pending slot so the note cannot reach a later turn' do
-        harness.user_note_text = 'stale steering'
-
-        expect(harness.discard_pending_user_note(:leftover)).to eq('stale steering')
-
-        harness.session.add_user('next prompt')
-        harness.call_llm
-        expect(harness.client.calls.last.map { |m| m[:content].to_s })
-          .not_to include(a_string_including('stale steering'))
-      end
-
-      it 'names the leftover case differently from the late one' do
+      it 'names the leftover case and which note it was' do
         task = emit_task
         old_current = Thread.current[:harness_worker]
         Thread.current[:harness_worker] = task
         begin
-          harness.user_note_text = 'stale steering'
-          harness.discard_pending_user_note(:leftover)
+          harness.report_discarded_note('stale steering')
         ensure
           Thread.current[:harness_worker] = old_current
         end
@@ -184,6 +181,24 @@ RSpec.describe Harness, 'emit and tool-execution display (issues #131, #40, #138
         expect(File.read(harness.locator.session_log_path))
           .to include('user mid-turn note discarded (leftover): stale steering')
       end
+
+      it 'a submit a dead turn left held is dropped and reported by the next prompt' do
+        held_note_job(harness, 'stale steering')
+        task = emit_task
+        old_current = Thread.current[:harness_worker]
+        Thread.current[:harness_worker] = task
+        begin
+          harness.session_manager.run_prompt('next prompt')
+        ensure
+          Thread.current[:harness_worker] = old_current
+        end
+
+        line = drained_status_events(task).first[:content]
+        expect(line).to include('stale steering')
+        harness.call_llm
+        expect(harness.client.calls.last.map { |m| m[:content].to_s })
+          .not_to include(a_string_including('stale steering'))
+      end
     end
 
     it 'shows a console ack that the note was sent to the model (issue #198)' do
@@ -192,7 +207,7 @@ RSpec.describe Harness, 'emit and tool-execution display (issues #131, #40, #138
       Thread.current[:harness_worker] = task
       begin
         harness.session.add_user('original prompt')
-        harness.user_note_text = 'steer left'
+        held_note_job(harness, 'steer left')
         harness.call_llm
       ensure
         Thread.current[:harness_worker] = old_current

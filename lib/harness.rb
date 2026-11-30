@@ -87,12 +87,8 @@ class Harness
   def request_save        = @mailbox.request_save
   def save_requested?     = @mailbox.save_requested?
 
-  def user_note_text=(text)
-    @mailbox.user_note_text = text
-  end
-
-  def discard_pending_user_note(kind)
-    @mailbox.discard_pending_user_note(kind)
+  def report_discarded_note(note)
+    @mailbox.report_discarded_note(note)
   end
 
   def initialize(

@@ -2,28 +2,22 @@
 
 require_relative "tool"
 
-# The mid-turn note and save-request mailbox (issue #582), extracted from
-# Harness so the turn, SessionManager and the worker all talk to this object
-# instead of reaching into the harness. WORKER-OWNED state (issue #286): every
-# write is a worker dispatch (:note), every read is worker code (the turn loop,
-# Worker#request's reply boundary), every discard is a worker round (SessionManager
-# #run_prompt runs inside a worker round). The main thread reaches a mailbox
-# only through a queued event, so there is no cross-thread touch and no mutex:
-# a lock here would be evidence of a design the loop is meant to make impossible.
+# The save-request flag (issue #582), worker-owned state (issue #286): the main
+# thread flips it through Job#request_save and the job's own thread consumes it
+# in TurnRunner.
+#
+# A STEERING SUBMIT IS NOT HELD HERE. The job's event queue is its only home:
+# the worker parks it when a round is live and the live turn claims it at its
+# own request boundary. A second container for the same submit is what made one
+# submit into two things (doc/worker_design.md).
 class TurnMailbox
-  # The console line naming WHY a mid-turn note could not be applied (:late -
-  # the answer was already being written; :leftover - the turn that received it
-  # died before any request could take it).
-  NOTE_DISCARD_MESSAGES = {
-    late: "arrived too late to steer this answer - it was NOT sent to the model. " \
-      "Send it again if you still mean it.",
-    leftover: "was left over from your previous turn and never reached the model - " \
-      "it is NOT applied. Send it again if you still mean it."
-  }.freeze
+  # The console line naming WHY a steering submit was not applied: the turn that
+  # received it ended before any request could take it.
+  NOTE_DISCARD_MESSAGE = "was left over from your previous turn and never reached " \
+    "the model - it is NOT applied. Send it again if you still mean it."
 
   def initialize(logger)
     @logger         = logger
-    @user_note      = nil
     @save_requested = false
   end
 
@@ -43,32 +37,18 @@ class TurnMailbox
     true
   end
 
-  # Consume the in-flight note (the latest line won; nil when there is none).
-  def take_user_note
-    note = @user_note
-    @user_note = nil
-    note
-  end
-
-  # Only one note is in flight: the latest line wins.
-  def user_note_text=(text)
-    note = text.to_s.strip
-    @user_note = note.empty? ? nil : note
-  end
-
-  # A note still pending when a turn ends is dropped here, not injected into
-  # the next prompt as a phantom mid-turn note - only a finished turn can tell
-  # a late note from a usable one.
-  def discard_pending_user_note(kind)
-    note = take_user_note
+  # Report a steering submit the previous turn left unclaimed. The submit is
+  # already off the queue (Job#take_held_notes took it); this only states the
+  # case, so the user knows which line to resend.
+  def report_discarded_note(note)
     return nil if note.nil?
 
-    @logger.warn "user mid-turn note discarded (#{kind}): #{note}"
+    @logger.warn "user mid-turn note discarded (leftover): #{note}"
     Tool.push_status(
       label: "note",
       verdict: :warn,
       # It must also name WHICH note, or the user can't tell which line to resend.
-      message: "#{NOTE_DISCARD_MESSAGES.fetch(kind)} The note was: #{note}")
+      message: "#{NOTE_DISCARD_MESSAGE} The note was: #{note}")
     note
   end
 end

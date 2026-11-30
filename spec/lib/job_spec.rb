@@ -100,20 +100,18 @@ RSpec.describe Job do
 
     # A blocked worker dispatches NOTHING until its answer arrives, so a submit
     # in that window is not "queued behind the answer" on the worker's own
-    # queue - it waits in the inbox. Without this distinction a steering note
-    # typed while a dialog was open was routed nowhere and lost.
-    it 'is request_pending only while a live worker owes an answer' do
+    # queue - it waits in the inbox. The flag that names that window is the
+    # awaiting flag alone: a live worker is not part of it, and no second
+    # "who owes an answer" flag is needed.
+    it 'has no awaiting flag of its own beyond the outstanding request' do
       job = add(:main)
-      expect(job.request_pending?).to be false
+      expect(job.awaiting?).to be false
 
       job.mark_awaiting
-      expect(job.request_pending?).to be false # awaiting, but nobody drives it
+      expect(job.awaiting?).to be true
 
-      job.worker = double('worker', alive?: true)
-      expect(job.request_pending?).to be true
-
-      job.worker = double('worker', alive?: false)
-      expect(job.request_pending?).to be false
+      expect(job.mark_awaiting(false)).to be false
+      expect(job.awaiting?).to be false
     end
 
   end
@@ -354,19 +352,18 @@ RSpec.describe Job do
       expect(answer).not_to eq(:cancel)
     end
 
-    # A note with no live worker to dispatch it (a job whose worker has ended)
+    # A submit with no live worker to run it (a job whose worker has ended)
     # must stay held in the queue: dropping it there left the user's line
-    # silently lost. The queue holds every note in arrival order - latest-wins
-    # is the mailbox's rule (TurnMailbox#user_note_text=), applied where the
-    # worker claims the notes, not the queue's.
-    it 'keeps every note held in arrival order when no live worker can dispatch it' do
+    # silently lost. The queue holds every submit in arrival order - there is
+    # no second container that could override an earlier one.
+    it 'keeps every held submit in arrival order when no live worker can run it' do
       job = add(:main)
-      job.deliver_note('steer me')
+      job.submit('steer me')
 
       expect(job.take_held_notes).to eq(['steer me'])
 
-      job.deliver_note('first')
-      job.deliver_note('latest')
+      job.submit('first')
+      job.submit('latest')
       expect(job.take_held_notes).to eq(%w[first latest])
     end
 

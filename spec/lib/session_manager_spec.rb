@@ -140,20 +140,14 @@ RSpec.describe SessionManager do
         -> { context_indicator_live }
       end
 
-      # issue #430: stub mirrors Harness#user_note_text= /
-      # #discard_pending_user_note (run_prompt calls the latter).
+      # issue #430: stub mirrors Harness#report_discarded_note (run_prompt
+      # calls it for each submit the previous turn left held).
       attr_reader :discarded_notes
 
-      def user_note_text=(text)
-        @user_note = text.to_s.strip.empty? ? nil : text.to_s.strip
-      end
+      def report_discarded_note(note)
+        return nil if note.nil?
 
-      def discard_pending_user_note(kind)
-        return nil if @user_note.nil?
-
-        note = @user_note
-        @user_note = nil
-        (@discarded_notes ||= []) << [kind, note]
+        (@discarded_notes ||= []) << note
         note
       end
     end.new(session, client)
@@ -300,16 +294,18 @@ RSpec.describe SessionManager do
 
   # issue #430: a note is scoped to the turn it was typed in. When a turn ends
   # or dies with one still pending, the next send must drop it (with an honest
-  # line - Harness#discard_pending_user_note) instead of injecting it as a
-  # phantom mid-turn note into an unrelated prompt.
+  # line) instead of injecting it as a phantom mid-turn note into a new prompt.
   describe 'a note left over from an earlier turn (issue #430)' do
     it 'is dropped at the start of the send, not injected into the new prompt' do
-      harness.user_note_text = 'stale steering'
+      held = JobRegistry.new.add_job(kind: :main)
+      held.submit('stale steering')
+      manager.owner_job = held
       allow(client).to receive(:chat)
 
       manager.run_prompt('next instruction')
 
-      expect(harness.discarded_notes).to eq([[:leftover, 'stale steering']])
+      expect(harness.discarded_notes).to eq(['stale steering'])
+      expect(held.take_held_notes).to be_empty
     end
   end
 
@@ -1229,23 +1225,16 @@ RSpec.describe SessionManager, '#retry (issue #208)' do
         { reasoning: nil, content: 'ok', stats: {} }
       end
 
-      # issue #430: stub mirrors Harness#user_note_text= /
-      # #discard_pending_user_note. #retry must NOT discard (it continues the
-      # same turn), so this double tracks what a discard would have taken.
-      def user_note_text=(text)
-        @user_note = text.to_s.strip.empty? ? nil : text.to_s.strip
-      end
+      # issue #430: #retry must NOT discard (it continues the same turn), so
+      # this double tracks what a discard would have taken.
+      attr_reader :discarded
 
-      def discard_pending_user_note(kind)
-        return nil if @user_note.nil?
+      def report_discarded_note(note)
+        return nil if note.nil?
 
-        note = @user_note
-        @user_note = nil
-        (@discarded ||= []) << [kind, note]
+        (@discarded ||= []) << note
         note
       end
-
-      attr_reader :discarded
 
       def emit_stats(_stats); end
     end.new(session, client, Logger.new(File::NULL), sent_chains)
@@ -1308,12 +1297,15 @@ RSpec.describe SessionManager, '#retry (issue #208)' do
   # prompt, which discards a leftover.
   it 'keeps a pending note across a retry (the same turn continues)' do
     seed_midloop_failure
-    harness.user_note_text = 'steer the retry'
+    held = JobRegistry.new.add_job(kind: :main)
+    held.submit('steer the retry')
+    manager.owner_job = held
     allow(session).to receive(:auto_compact_due?).and_return(false)
 
     manager.retry
 
     expect(harness.discarded).to be_nil
+    expect(held.take_held_notes).to eq(['steer the retry'])
   end
 end
 

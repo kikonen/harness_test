@@ -300,10 +300,11 @@ pipe, plain Object) still fail the `#raw`/`#tty?` guards.
 
 `TurnMailbox` (issue #582) holds the in-flight steering note and the
 save-request flag. It carries NO mutex, on purpose: every touch
-of it is worker-thread code. A write is a claim at a live request boundary
-(`Worker#take_held_notes`, `Worker#request`'s reply point, or the turn loop's
-own claim via `SessionManager#take_held_notes`), a read is worker code (the
-turn loop's injection point), and a discard is a worker round
+of it is worker-thread code. The save flag is flipped by the main thread and
+read by the job's own thread; a steering submit is not stored here at all (the
+job's queue is its only home, below), so the mailbox carries only the save
+request and the one report the loop owes the user. A claim is worker code (the
+turn loop's injection point), and a report is worker code
 (`SessionManager#run_prompt` runs inside a round). The main thread reaches
 the mailbox only by posting a queued event, and a queued event is executed by
 the worker's own thread. A mutex here would be evidence of a cross-thread
@@ -315,30 +316,29 @@ main thread flips a boolean so a save request can reach a RUNNING job's own
 thread without that thread's chain ever being read cross-thread. A flip is a
 single assignment, not a shared structure.
 
-The commit-time ack cannot know whether the note will still be in time. A note
-typed while a turn is live (a tool wait, a blocked request) is HELD for the job
-(`Job#deliver`, `Job#request_pending?`, `Job#turn_live?`) and claimed only at a
-live request boundary: the turn loop's own boundary (`TurnRunner` claims via
-`SessionManager#take_held_notes` and injects the note into the request about to
-leave - the note rides THAT request), the reply point of `Worker#request` (the
-answer to the request the worker was blocked on), or `Worker#service_held_notes`
-while the turn is still live. A finished round NEVER claims a held note: doing so is what
-smuggled a steering note into an unrelated later prompt as a phantom mid-turn
-note. A note that lands while the FINAL request is in flight cannot steer that
-answer and is discarded by the NEXT `SessionManager#run_prompt` (kind
-`:leftover`) via `Harness#discard_pending_user_note` with a `#note` warn line
-naming the case AND the note text, so the user knows WHICH steering line to
-resend (issue #430; #450). `/retry` deliberately keeps a pending note - it
+The commit-time ack cannot know whether the note will still be in time. A
+submit typed while a round is LIVE (a tool wait, a blocked request) is HELD for
+the job - `Worker#dispatch` parks it in the staged window - and claimed at the
+live turn's request boundary: `TurnRunner` claims via
+`SessionManager#take_held_notes` -> `Job#take_held_notes` and injects the text
+as a mid-turn note into the request about to leave, so it rides THAT request.
+A finished round NEVER claims one: doing so is what smuggled a steering note
+into an unrelated later prompt. A submit that lands while the FINAL request is
+in flight cannot steer that answer; it is reported by the NEXT
+`SessionManager#run_prompt` through `Harness#report_discarded_note` with a
+`#note` warn line naming the case AND the text, so the user knows WHICH line to
+resend (issue #430; #450). `/retry` deliberately keeps a held submit - it
 continues the same turn.
 
-A note submitted with NO live turn is HELD, not rejected and not written to a
-mailbox slot nobody injects: the queue has no note rule, so the idle worker
-admits it and parks it in the staged window, and the NEXT prompt's round claims
-it at its own live request boundary (`Worker#service_held_notes` ->
-`Job#take_held_notes`). A held value is never re-posted (a re-post is a
-busy-loop) and never executed as a round. A value the job wants to read itself
-comes back through `Job#take_value`, which admits arrivals until one carries a
-value and moves past a round or a control event instead of returning it.
+A submit with NO live turn is a TURN, not steering. The worker reads its own
+state: `@turn_live` is false, so `Worker#dispatch` runs the text through
+`SessionManager#run_prompt` as a round of its own, and it keeps draining the
+staged submits in arrival order (`EventQueue#take_next_staged`) so a queue the
+user filled while the worker idled becomes that many turns - never a note
+smuggled into some later prompt, and never discarded. A value the job wants to
+read itself comes back through `Job#take_value`, which admits arrivals until one
+carries a value and moves past a round or a control event instead of returning
+it.
 
 Because nothing else is ever parked on stdin, dialogs served by this same loop
 route their tty choice line through the SAME `UI::Editor`: one code path,

@@ -52,7 +52,7 @@ RSpec.describe Worker do
       job = registry.add_job(kind: :main)
       task = described_class.new(registry:, job:)
       task.prepare(harness: PROMPT_HARNESS)
-      if kind == :prompt
+      if kind == :submit
         task.submit_prompt('go')
       else
         task.submit_block(kind: kind, block: -> { nil })
@@ -80,8 +80,8 @@ RSpec.describe Worker do
       expect(event[:content]).to eq(message: 'Re-sending the message chain')
     end
 
-    it 'a :prompt turn keeps the loop default wording' do
-      event = first_event(:prompt)
+    it 'a :submit turn keeps the loop default wording' do
+      event = first_event(:submit)
 
       expect(event[:type]).to eq(:spinner_detail)
       expect(event[:content]).to eq(message: Worker::DEFAULT_ROUND_MESSAGE)
@@ -188,24 +188,17 @@ RSpec.describe Worker do
       expect(got_done).to be(true)
     end
 
-    # issue #424: a steering note that already sits in the shared inbox (typed
-    # earlier in the turn, before the dialog opened) must NOT be mistaken for
-    # the request's answer. A dedicated per-request reply channel keeps the
-    # answer apart from inbox-resident notes, so the request gets the real answer.
-    # The note is then CONSUMED at the request boundary (Worker#service_held_notes)
-    # and written to the mailbox for the turn's next iteration - it is not left
-    # sitting in the inbox, where nothing would ever take it.
-    it 'does not consume a queued steering note as the answer, and applies it after' do
+    # issue #424: a submit that already sits in the job's queue (typed earlier
+    # in the turn, before the dialog opened) must NOT be mistaken for the
+    # request's answer. A dedicated per-request reply channel keeps the answer
+    # apart from queue-resident submits, so the request gets the real answer.
+    it 'does not consume a queued submit as the answer' do
       registry = JobRegistry.new
       main     = registry.add_job(kind: :main)
-      # The note lands in the inbox BEFORE the request is posted.
-      main.deliver_note('a steering note')
+      # The submit lands in the queue BEFORE the request is posted.
+      main.submit('a steering note')
 
-      harness = Class.new do
-        attr_reader :notes
-        def initialize; @notes = []; end
-        def user_note_text=(text); @notes << text; end
-      end.new
+      harness = Class.new { def logger = Logger.new(File::NULL) }.new
       task = described_class.new(registry:, job: main)
       task.prepare(harness:)
       round(task) do
@@ -228,54 +221,39 @@ RSpec.describe Worker do
         break if m[:type] == :done
       end
       expect(answer).to eq(:allow)
-      # The note was NOT swallowed as the answer, and the worker took it for
-      # steering at the request boundary.
-      expect(main.inbox_empty?).to be true
-      expect(harness.notes).to eq(['a steering note'])
+      # The reply came from the per-request channel, and nothing was consumed
+      # from the job's queue to produce it.
+      expect(main.event_queue.pending_kinds).to be_empty
     end
   end
 
-  # A note typed while a request is outstanding waits in the inbox (Job#deliver
-  # posts it there). It is claimed ONLY at a live request boundary - the reply
-  # point of the request the worker was blocked on, which admits the inbox and
-  # takes the notes - so the turn's NEXT request carries it. A finished round
+  # A submit typed while a request is outstanding waits in the job's queue. It
+  # is claimed ONLY at the live turn's request boundary (TurnRunner asks the
+  # session manager, which reads them off the owning job) - a finished round
   # never claims it: that is what smuggled a steering note into an unrelated
   # later prompt (issue #286).
-  # A harness double that records every mailbox write and exposes the real
-  # mailbox, so a spec can prove a note WAS or was NOT written; its session
-  # manager records whether run_prompt discarded a pending note.
+  # A harness double whose session manager records the claims a turn makes, so
+  # a spec can prove which round claimed which submit.
   def note_harness
-    box = TurnMailbox.new(Logger.new(File::NULL))
     Class.new do
-      attr_reader :notes
-      def initialize(box)
-        @notes   = []
-        @logger  = Class.new { def info(_); end }.new
-        @mailbox = box
+      attr_reader :claims
+      def initialize
+        @claims  = []
+        @logger  = Logger.new(File::NULL)
       end
 
-      attr_reader :mailbox
+      def session_manager = Class.new { def run_prompt(_text) = nil }.new
       def logger = @logger
-      def user_note_text=(text)
-        @notes << text
-        # Mirror Harness#user_note_text=: the real one writes the mailbox.
-        @mailbox.user_note_text = text
+      def report_discarded_note(note)
+        @claims << [:discarded, note]
       end
-
-      def session_manager
-        @session_manager ||= Class.new do
-          attr_accessor :carry_note
-          def run_prompt(_text)
-            @carry_note = false
-          end
-        end.new
-      end
-    end.new(box)
+    end.new
   end
 
-  describe 'a note held during a request is claimed at the reply' do
-
-    it 'claims the held note the moment the request is answered' do
+  # The submit is not swallowed by the reply: it waits in the job's queue for
+  # the live turn's NEXT request, which is the only claim point.
+  describe 'a submit held during a request stays held for the next request' do
+    it 'stays in the queue when the request is answered' do
       harness = note_harness
       registry = JobRegistry.new
       main     = registry.add_job(kind: :main)
@@ -290,8 +268,8 @@ RSpec.describe Worker do
       20.times { msg = task.poll(0.5); break if msg && msg[:type] == :__request__ }
       expect(msg[:type]).to eq(:__request__)
 
-      # The loop holds the note in the job inbox while the request is open.
-      main.deliver_note('steer this turn')
+      # The submit waits in the job's queue while the request is open.
+      main.submit('steer this turn')
       expect(main.event_queue.staged_size).to eq(0)
       expect(main.event_queue.inbox_empty?).to be false
       task.respond('allow')
@@ -305,27 +283,25 @@ RSpec.describe Worker do
         break if m[:type] == :done
       end
       expect(answer).to eq('allow')
-      expect(main.inbox_empty?).to be true
-      expect(harness.notes).to eq(['steer this turn'])
+      expect(main.event_queue.pending_kinds).to eq([:submit])
+      expect(harness.claims).to be_empty
     end
   end
 
-  # A note with NO live turn to fold it is HELD, not rejected: the idle worker
-  # parks it in the queue (it is a submit like a prompt, and the queue has no
-  # note rule) and the NEXT prompt's turn claims it at its request boundary
-  # (SessionManager#take_held_notes). The user is never asked to resend.
-  describe 'a note submitted on an idle worker is held for the next prompt' do
-    it 'stays held in the queue until the next prompt claims it' do
+  # A submit with NO live turn to fold it is not rejected and not parked in a
+  # second container: the worker reads its OWN state, sees it is idle, and runs
+  # the text as a turn.
+  describe 'a submit on an idle worker runs a turn' do
+    it 'runs it as a turn on the worker that already exists' do
       harness = note_harness
       registry = JobRegistry.new
       main = registry.add_job(kind: :main)
       task = described_class.new(registry:, job: main)
       task.prepare(harness:)
       task.start
+      thread = task.thread
 
-      # An idle worker admits the note and holds it: nothing is written to the
-      # mailbox yet, because no live turn could inject it.
-      main.deliver_note('steer nothing')
+      main.submit('steer nothing')
       # Wait on the STAGED window, not on the inbox: polling Thread::Queue#empty?
       # while the worker is parked in its timed pop keeps that pop from waking
       # (measured), so the note would never be admitted at all.
@@ -334,19 +310,17 @@ RSpec.describe Worker do
 
         sleep 0.05
       end
-      expect(main.event_queue.pending_kinds).to eq([:note])
-      expect(harness.notes).to be_empty
-      expect(harness.mailbox.take_user_note).to be_nil
+      expect(main.event_queue.pending_kinds).to be_empty
+      expect(harness.claims).to be_empty
 
-      # The next prompt's round claims the held note at its request boundary
-      # (Worker#service_held_notes) and writes the mailbox for the turn.
-      task.submit_prompt('next')
-      20.times do
-        break if harness.notes.any?
-
-        sleep 0.05
+      event = nil
+      100.times do
+        event = task.poll(0.1)
+        break if event && event[:type] == :done
       end
-      expect(harness.notes).to eq(['steer nothing'])
+      expect(event[:type]).to eq(:done)
+      expect(task.alive?).to be true
+      expect(task.thread).to equal(thread)
       task.stop
     end
   end

@@ -125,32 +125,17 @@ class Job
     @awaiting
   end
 
-  # A request is outstanding AND this job's own worker is live: the worker is
-  # blocked in its reply pop and dispatches NOTHING until the answer arrives.
-  # A submit in that window belongs in the inbox (Job#deliver), where the round
-  # can take it at its next safe point; posting it on the blocked worker's
-  # EventQueue would bury it under the round's remaining queue.
-  def request_pending?
-    awaiting? && !@worker.nil? && @worker.alive?
-  end
-
-  # A live turn is running on this job's worker: a note typed now belongs in
-  # the inbox so the round's live request boundary can claim it (see #deliver).
-  def turn_live?
-    @status == :running && !@worker.nil? && @worker.turn_live?
-  end
-
   def mark_awaiting(value = true)
     @awaiting = value
   end
 
-  # Take the steering notes held for this job (see #deliver): a claim point
-  # admits what already arrived, then consumes the held :note values. A held
-  # note never displaces the value queued beside it - the queue keeps arrival
-  # order for both.
+  # The submits this job's queue is HOLDING: a submit the worker parked because
+  # a round was live (Worker#dispatch). ONE claim point reads them - TurnRunner,
+  # at the live turn's request boundary. A held submit never displaces the value
+  # queued beside it: the queue keeps arrival order.
   def take_held_notes
     event_queue.admit_arrived
-    event_queue.take_staged(:note).map(&:payload)
+    event_queue.take_staged(:submit).map(&:payload)
   end
 
   # Answer this job's outstanding request. A job whose worker is LIVE blocks in
@@ -194,19 +179,19 @@ class Job
     respond(Job::INTERRUPTED_ANSWER) if awaiting?
   end
 
-  # The ONE queue holds everything incoming, so the routing rules live in the
-  # worker, not here: every delivery is a QUEUED VALUE (QueuedEvent::VALUE_KINDS)
-  # HELD until its claim point - a :note until a live round or the reply point
-  # takes it (Job#take_held_notes), a :deliver until a reader pulls it with
-  # #take_value. A value posted with no worker running stays in the inbox until
-  # a claim point admits it.
-  def deliver(value, kind: :deliver)
-    event_queue.post(QueuedEvent.build(kind:, job_id: id, payload: value))
+  # A value delivered TO this job (a dialog answer, a finished dependency's
+  # result). A text submit from main is NOT delivered here: it goes through
+  # #submit whatever this job's state is, so nothing has to decide whether the
+  # text is a prompt or a note.
+  def deliver(value)
+    event_queue.post(QueuedEvent.build(kind: :deliver, job_id: id, payload: value))
     value
   end
 
-  def deliver_note(text)
-    deliver(text, kind: :note)
+  # The ONE verb a submit from main uses. The worker decides what it becomes.
+  def submit(text)
+    event_queue.post(QueuedEvent.build(kind: :submit, job_id: id, payload: text))
+    text
   end
 
   def inbox_empty?
@@ -236,10 +221,10 @@ class Job
   private
 
   # The value a queued event carries, or nil when it is not a value at all
-  # (a round or a control signal).
+  # (a submit, a block or a control signal).
   def value_of(event)
     return event unless event.respond_to?(:kind)
 
-    event.payload if QueuedEvent::VALUE_KINDS.include?(event.kind)
+    event.payload if event.kind == :deliver
   end
 end
