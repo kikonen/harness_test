@@ -120,6 +120,9 @@ class JobRegistry
       origin: event[:origin],
       content: event[:content],
       mode: event[:mode])
+    # The window is the buffer's own limit (max_saved), so it belongs with the
+    # store and not with whoever happens to render the event.
+    target.buffer.keep_window
     target.finish(event[:result]) if event[:type] == :done
     entry
   end

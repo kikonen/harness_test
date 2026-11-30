@@ -82,15 +82,17 @@ class MainLoop
     registry.jobs.each { |job| job.worker&.stop }
   end
 
-  def next_shown_event(timeout = Worker::DEFAULT_POLL_TIMEOUT)
-    loop do
-      event = registry.poll(timeout)
-      return nil if event.nil?
-      return event if shown_event?(event)
+  # The registry inbox is ONE stream carrying every job's events. A tick takes
+  # the next event whatever job it came from and records it: recording is where
+  # a :done finishes ITS OWN job (JobRegistry#record), so a background job's
+  # completion never depends on the foreground's state. Returns nil when the
+  # inbox is empty (or the timeout passed).
+  def next_event(timeout = Worker::DEFAULT_POLL_TIMEOUT)
+    event = registry.poll(timeout)
+    return nil if event.nil?
 
-      registry.record(event)
-      timeout = 0
-    end
+    registry.record(event)
+    event
   end
 
   def run(trap_int: true)
@@ -133,26 +135,22 @@ class MainLoop
   # does while the shown job is live, and reading is what it does when the user
   # has typed. Returns true when stdin ended.
   def run_tick(error)
-    # Live-ness is the JOB's status, EXCEPT for a resumed run: a restored job
-    # carries its SAVED status, and a job saved mid-round comes back :running
-    # with no round and no worker at all. Nothing can ever end that pseudo-turn,
-    # so the first tick used to install the turn spinner and freeze the line at
-    # "Working..." forever. A job with no worker of its own has nothing running.
-    live = turn_busy?
-    if live
-      # A submit (the previous tick's read, or a command) can start a turn while
-      # the idle prompt line is still on the console: the turn's own line replaces
-      # it, so erase first.
-      clear_spinner if visible_spinner&.bare
-      drain_tick(shown_job, error)
-      # Every turn that ENDS gets a report and a separator; a round whose :done
-      # has been drained is the normal end.
-      if drain_finished?(shown_job)
-        report_finished_turn(shown_job, error[0])
-        error.clear
-        live = false
-      end
+    # Processing the inbox is NOT gated on the foreground's liveness: a
+    # background job that is not a dependency of the shown job posts to the same
+    # stream, and gating its events on whether the user happens to be watching
+    # that job left them undrained (issue #286). The tick always takes what is
+    # there; foreground liveness decides only the status line and whether a
+    # submit is a note or a prompt.
+    # A submit (the previous tick's read, or a command) can start a turn while
+    # the idle prompt line is still on the console: the turn's own line replaces
+    # it, so erase first.
+    clear_spinner if visible_spinner&.bare
+    ended = drain_tick(shown_job, error)
+    if ended
+      report_finished_turn(shown_job, error[0])
+      error.clear
     end
+    live = turn_busy?
 
     # The one input path: a live job takes the submit as a note or a mid-turn
     # command, an idle one as a prompt. On a host that holds stdin raw the idle
@@ -253,30 +251,17 @@ class MainLoop
     shown_job
   end
 
-  def drain_finished?(job)
-    return true if job.nil?
-
-    worker = job.worker
-    return true if worker.nil? || !worker.alive?
-
-    queue = worker.event_queue
-    return false unless queue.inbox_empty?
-    # A submit the worker is HOLDING (it parked one because a round was live)
-    # does not keep a turn open, and neither does a delivered value. Only a
-    # round the worker has admitted and not run means the job is still working.
-    return false if queue.pending_kinds.any? do |kind|
-      QueuedEvent::SHAPES[kind] == :block
-    end
-
-    !job.running?
-  end
-
+  # The end of a shown job's turn is not inferred from queue contents: it is the
+  # :done event the worker pushes when the processing of a round ends. A drain
+  # tick answers whether it read one for the SHOWN job - a background job's
+  # :done finishes its own job in the registry and ends nothing here.
   def drain_tick(_job, error = [])
+    ended = false
     catch(:turn_aborted) do
-      msg = next_shown_event
+      msg = next_event
       if msg.nil?
         show_spinner_if_waiting
-        return
+        return ended
       end
 
       # The line is cleared for output that is about to be PRINTED, never for a
@@ -286,21 +271,25 @@ class MainLoop
       # another frame - the inbox only empties once that wait is over.
       clear_spinner if visible_spinner && msg[:type] != :spinner_detail
       while msg
+        mine = shown_event?(msg)
         case msg[:type]
         when :done
-          registry.record(msg)
+          ended = true if mine
         when :error_ctrl
-          error[0] = msg[:content] if shown_event?(msg)
+          error[0] = msg[:content] if mine
         when :__request__
           handle_request(msg)
         when :spinner_detail
           # Re-points the spinner (keeps it alive for the next tick).
         end
 
-        store_and_render(msg) unless Worker::CONTROL_EVENTS.include?(msg[:type])
-        msg = next_shown_event(0)
+        # The registry stored it in its own job's buffer; only the SHOWN job's
+        # event is rendered on the console.
+        render_event(msg) if mine && !Worker::CONTROL_EVENTS.include?(msg[:type])
+        msg = next_event(0)
       end
     end
+    ended
   end
 
   def abort_turn(job)
@@ -573,38 +562,39 @@ class MainLoop
     worker&.alive? ? worker.respond(value) : job.respond(value)
   end
 
-  def store_and_render(msg)
-    type   = msg[:type]
-    buffer = shown_job.buffer
+  # Storing and rendering are DIFFERENT acts with different owners. Storing is
+  # the registry's: JobRegistry#record already put the event into the buffer of
+  # the job the event NAMED, so a background job's events are stored in its own
+  # buffer and the loop must not store them again - let alone into the
+  # foreground's. What is the loop's alone is RENDERING: the console and the
+  # spinner show the SHOWN job only.
+  def render_event(msg)
+    type = msg[:type]
 
     case type
     when :spinner_detail
-      origin = msg[:origin] || :task
-      buffer.put(type: :spinner_detail, origin:, content: msg[:content])
-      payload = buffer.cell(origin, :spinner_detail).content
+      # The spinner reads the HEAD the registry stored for the shown job.
+      cell = shown_job.buffer.cell(msg[:origin] || :task, :spinner_detail)
+      payload = cell&.content
       payload = payload.is_a?(Hash) ? payload : { message: payload.to_s }
       ensure_spinner_running unless visible_spinner
       visible_spinner&.update_detail(**payload)
     when :text
-      line = renderer.line(type:, content: msg[:content], origin: msg[:origin])
-      ui.puts(line)
-      buffer.put(type: :text, origin: msg[:origin] || :task, content: msg[:content])
-      buffer.keep_window
+      ui.puts(renderer.line(type:, content: msg[:content], origin: msg[:origin]))
     else
       line = renderer.line(type:, content: msg[:content], origin: msg[:origin])
       ui.puts(line) unless msg[:content].nil?
-      buffer.put(type:, origin: msg[:origin] || :task, content: msg[:content])
-      buffer.keep_window
     end
   end
 
   def drain_remaining
     loop do
-      msg = next_shown_event(0)
+      msg = next_event(0)
       break unless msg
+      next unless shown_event?(msg)
       next if msg[:type] == :done || msg[:type] == :error_ctrl
 
-      store_and_render(msg)
+      render_event(msg)
     end
   end
 

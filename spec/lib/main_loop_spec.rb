@@ -46,9 +46,11 @@ RSpec.describe MainLoop do
   describe 'spinner head memory (issue #286)' do
     # The order is the point (issue #286): the data lands in the HEAD first,
     # and the spinner content is built FROM the head cell - not from the raw
-    # event. A recording stand-in spinner proves the value it receives is the
-    # head cell's content, so the head is the single source of live state.
-    it 'store_and_render puts the head first, then builds the spinner from the head' do
+    # event. Storing is the registry's act (into the buffer of the job the event
+    # NAMED); rendering is the loop's, and it reads the head the registry stored.
+    # A recording stand-in spinner proves the value it receives is the head
+    # cell's content, so the head is the single source of live state.
+    it 'the registry stores the head and render_event builds the spinner from it' do
       loop_ = spec_loop
       seen = []
       recorder = Class.new do
@@ -57,8 +59,10 @@ RSpec.describe MainLoop do
       end.new
       loop_.spinner = recorder
 
-      loop_.store_and_render({ type: :spinner_detail, origin: :session_manager,
-                               content: { message: 'Sending', suffix: 'ctx 12%' } })
+      event = { type: :spinner_detail, origin: :session_manager, job: 0,
+                content: { message: 'Sending', suffix: 'ctx 12%' } }
+      loop_.registry.record(event)
+      loop_.render_event(event)
 
       expect(loop_.shown_job.buffer.cell(:session_manager, :spinner_detail).content)
         .to eq(message: 'Sending', suffix: 'ctx 12%')
@@ -74,8 +78,10 @@ RSpec.describe MainLoop do
       settings = SystemSettings.from_options({ markdown: markdown })
       ui = UI::Console.new(stdout: StringIO.new, stdin: StringIO.new)
       loop_ = spec_loop(ui: ui, settings: settings)
-      loop_.store_and_render({ type: :response, origin: :task,
-                               content: 'Some **bold** text.' })
+      event = { type: :response, origin: :task, job: 0,
+                content: 'Some **bold** text.' }
+      loop_.registry.record(event)
+      loop_.render_event(event)
       ui.stdout.string
     end
 
@@ -250,8 +256,10 @@ RSpec.describe MainLoop do
 
     it 'a rebuilt spinner re-plays the recorded spinner detail' do
       loop_ = loop_with_harness(nil)
-      loop_.store_and_render({ type: :spinner_detail, origin: :task,
-                               content: { message: 'Sending', suffix: 'ctx 9%' } })
+      event = { type: :spinner_detail, origin: :task, job: 0,
+                content: { message: 'Sending', suffix: 'ctx 9%' } }
+      loop_.registry.record(event)
+      loop_.render_event(event)
       loop_.clear_spinner
       loop_.ensure_spinner_running
 
@@ -761,30 +769,30 @@ RSpec.describe MainLoop do
     # drain reads that same slot back.
     def drain_to(loop_, job = loop_.shown_job)
       slot = []
-      loop_.drain_tick(job, slot) until loop_.drain_finished?(job)
+      loop_.drain_tick(job, slot)
       loop_.report_finished_turn(job, slot[0])
     end
 
-    it 'next_shown_event records a foreign event and keeps pulling to the shown one' do
+    it 'next_event records a foreign event into its own job and returns it' do
       registry, main, other = two_jobs
       loop_ = loop_for(registry, main)
       other.push_event(type: :text, origin: :task, content: 'from job 1')
       main.push_event(type: :text, origin: :task, content: 'mine')
 
-      event = loop_.next_shown_event(0)
+      event = loop_.next_event(0)
 
-      expect(event[:content]).to eq('mine')
+      expect(event[:content]).to eq('from job 1')
       # The foreign event landed in ITS OWN buffer and never reached the shown one.
       expect(other.buffer.tail.map(&:content)).to eq(['from job 1'])
       expect(main.buffer.tail).to be_empty
     end
 
-    it 'next_shown_event returns nil when only foreign events are queued' do
+    it 'next_event returns nil only when the inbox is empty' do
       registry, main, other = two_jobs
       loop_ = loop_for(registry, main)
       other.push_event(type: :text, origin: :task, content: 'from job 1')
 
-      expect(loop_.next_shown_event(0)).to be_nil
+      expect(loop_.next_event(0)[:type]).to eq(:text)
       expect(other.buffer.tail.map(&:content)).to eq(['from job 1'])
     end
 
@@ -898,7 +906,8 @@ RSpec.describe MainLoop do
     # slot back (a by-value local could never see the fill).
     def drain_to(loop_, job)
       slot = []
-      loop_.drain_tick(job, slot) until loop_.drain_finished?(job)
+      ended = nil
+      ended = loop_.drain_tick(job, slot) until ended
       loop_.report_finished_turn(job, slot[0])
     end
 
@@ -1137,10 +1146,11 @@ RSpec.describe MainLoop do
       expect { loop_.run(trap_int: false) }.not_to raise_error
 
       job = registry.foreground_job
-      # The abort ends the turn: the unwound round never posts its :done, so the
-      # JOB stays live and the run loops on - it is the run's ensure
-      # (stop_all_workers) that ends the worker.
-      expect(job.running?).to be true
+      # The abort ends the turn, and the unwound round's ensure DOES post its
+      # :done (Worker#wait_for_turn_end waits for exactly that). The drain
+      # records it, which finishes the job - the run keeps looping because the
+      # LOOP is not the job: the run's ensure (stop_all_workers) ends the worker.
+      expect(job.finished?).to be true
       # The abort is REPORTED on the tick that saw it instead of being swallowed
       # by the next drain_tick's catch, and the console says why. The unwound
       # round's own StopSignal :error_ctrl is a control event the drain discards,
@@ -1394,7 +1404,9 @@ RSpec.describe MainLoop do
       }))
 
       error = []
-      loop_.run_tick(error) while loop_.shown_job.running? || !loop_.drain_finished?(loop_.shown_job)
+      # The drain ends on the round's own :done, and the tick reports it; the
+      # status line is still the tick's last act.
+      loop_.run_tick(error) while loop_.shown_job.running?
 
       out = loop_.ui.stdout.string
       expect(out).to include('report line')
