@@ -75,7 +75,7 @@ RSpec.describe TurnRunner do
       harness.session.add_user('ping')
 
       # The loop holds the note while the turn's tool round is running.
-      job.deliver(registry.note_event('whale'))
+      job.deliver_note('whale')
 
       harness.call_llm
 

@@ -127,7 +127,7 @@ class EventQueue
   # when a reader pulls a delivery. Only a QueuedEvent has a kind; a raw value
   # reads as a :deliver.
   def kind_of(event)
-    event.respond_to?(:kind) ? event.kind : QueuedEvent::DELIVER_KINDS.first
+    event.respond_to?(:kind) ? event.kind : :deliver
   end
 
   def stage(event)

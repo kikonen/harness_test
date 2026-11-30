@@ -198,9 +198,8 @@ RSpec.describe Worker do
     it 'does not consume a queued steering note as the answer, and applies it after' do
       registry = JobRegistry.new
       main     = registry.add_job(kind: :main)
-      note     = { type: :note, content: 'a steering note' }
       # The note lands in the inbox BEFORE the request is posted.
-      main.deliver(note)
+      main.deliver_note('a steering note')
 
       harness = Class.new do
         attr_reader :notes
@@ -292,7 +291,7 @@ RSpec.describe Worker do
       expect(msg[:type]).to eq(:__request__)
 
       # The loop holds the note in the job inbox while the request is open.
-      main.deliver(registry.note_event('steer this turn'))
+      main.deliver_note('steer this turn')
       expect(main.event_queue.staged_size).to eq(0)
       expect(main.event_queue.inbox_empty?).to be false
       task.respond('allow')
@@ -326,7 +325,7 @@ RSpec.describe Worker do
 
       # An idle worker admits the note and holds it: nothing is written to the
       # mailbox yet, because no live turn could inject it.
-      main.deliver(registry.note_event('steer nothing'))
+      main.deliver_note('steer nothing')
       # Wait on the STAGED window, not on the inbox: polling Thread::Queue#empty?
       # while the worker is parked in its timed pop keeps that pop from waking
       # (measured), so the note would never be admitted at all.

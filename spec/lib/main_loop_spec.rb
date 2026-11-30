@@ -854,7 +854,7 @@ RSpec.describe MainLoop do
       main.mark_running
       main.mark_awaiting
 
-      loop_.commit_input(registry.note_event('steer me'))
+      loop_.commit_input('steer me')
 
       expect(main.event_queue.inbox_empty?).to be false
       # Nothing has been staged: the note is the LIVE worker's to admit, and a
