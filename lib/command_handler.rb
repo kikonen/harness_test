@@ -148,10 +148,11 @@ class CommandHandler
         run_bang_command(input[1..].to_s.strip)
         return nil
       end
-      # A bare prompt is a turn: record the user's line, then submit the round.
+      # A bare prompt is a submit: record the user's line, then post it. The
+      # worker decides what it becomes from its own state.
       registry.record_user_prompt(input)
       return submit_turn(
-        kind: :prompt, job_id: registry.foreground_job.id, payload: input)
+        kind: :submit, job_id: registry.foreground_job.id, payload: input)
     end
 
     # Flatten multiline slash commands into one line.

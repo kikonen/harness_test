@@ -69,7 +69,7 @@ class EventQueue
   def peek_processable(accepted_kinds: [])
     claim_worker_step
     @staged.find do |event|
-      event.control_kind? || accepted_kinds.include?(event.kind)
+      control_kind?(event) || accepted_kinds.include?(kind_of(event))
     end
   end
 
@@ -102,6 +102,16 @@ class EventQueue
     taken
   end
 
+  # Take the FIRST staged event of +kind+ (arrival order), or nil when none is
+  # staged. The idle worker runs queued submits this way: one admit, one turn,
+  # in the order the user typed them.
+  def take_next_staged(kind)
+    claim_worker_step
+    event = @staged.find { |candidate| kind_of(candidate) == kind }
+    @staged.delete(event) if event
+    event
+  end
+
   # Kinds currently staged (duplicates kept, arrival order): a diagnostic
   # snapshot, readable from any thread. It answers what is staged; it is not
   # a posting rule, because the main thread never acts on the staged window.
@@ -122,6 +132,14 @@ class EventQueue
   end
 
   private
+
+  # A control signal carries neither payload nor block: the queue must be able
+  # to name it without a kind list, so it reads the ONE shape table.
+  def control_kind?(event)
+    return false unless event.respond_to?(:kind)
+
+    QueuedEvent::SHAPES[event.kind] == :none
+  end
 
   # A raw value (a bare deliver) may sit in the queue too: Job#take_value admits one
   # when a reader pulls a delivery. Only a QueuedEvent has a kind; a raw value

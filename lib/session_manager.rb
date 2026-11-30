@@ -35,13 +35,15 @@ class SessionManager
   attr_accessor :job_id
 
   # The Job that owns this harness (set by Job#attach_harness). A turn claims
-  # the steering notes held for its own job through it; a harness with no job
-  # behind it (a unit-test harness) has none.
+  # the submits its queue is holding, at its request boundary (TurnRunner).
+  # A harness with no job behind it (a unit-test harness) has none.
   attr_accessor :owner_job
 
-  # The steering notes the loop held for the job this turn runs on (a tool
-  # wait, a blocked request - Job#deliver parks them). The turn's own request
-  # boundary claims them (TurnRunner#run).
+  # The submits held for the job this turn runs on: ones that arrived while a
+  # request of this turn was in flight, and ones left by a turn that died.
+  # TurnRunner reads them at its request boundary and injects them as mid-turn
+  # notes. A submit that arrives while the worker is IDLE is never seen here -
+  # the worker runs it as a turn of its own.
   def take_held_notes
     job = owner_job
     return [] if job.nil?
@@ -50,12 +52,13 @@ class SessionManager
   end
 
   # A failed request leaves the prompt pending so #retry can re-send it.
-  # A note the mailbox still holds when a NEW prompt starts came from a turn
-  # that died before any request could inject it: it is discarded as
-  # :leftover, not smuggled into this prompt as a phantom mid-turn note.
-  # /retry continues the same turn and never reaches this discard.
+  # What the queue still holds when a NEW prompt starts is not steering for it:
+  # the worker would have run such a submit as its own turn, so what is left
+  # here is the leftover of a turn that died before any request boundary could
+  # inject it. It is reported, never smuggled into this prompt as a phantom
+  # mid-turn note. /retry continues the same turn and never reaches this.
   def run_prompt(instruction)
-    @harness.discard_pending_user_note(:leftover)
+    take_held_notes.each { |note| @harness.report_discarded_note(note) }
 
     if check_rules_reload
       Worker.emit(

@@ -20,23 +20,28 @@ RSpec.describe TurnMailbox do
     end
   end
 
-  describe 'notes' do
-    it 'keeps only the latest note' do
+  # The mailbox holds NO note: the job's event queue is the submit's only home.
+  # What the mailbox does is name the leftover case for the user.
+  describe 'a leftover submit' do
+    it 'reports the discarded submit with the note it was' do
       box = mailbox
-      box.user_note_text = 'first'
-      box.user_note_text = 'second'
-
-      expect(box.take_user_note).to eq('second')
-      expect(box.take_user_note).to be_nil
+      expect(box.report_discarded_note('too late')).to eq('too late')
     end
 
-    it 'discards a pending note with a status line' do
-      box = mailbox
-      box.user_note_text = 'too late'
-      box.discard_pending_user_note(:late)
-
-      expect(box.take_user_note).to be_nil
+    it 'says the note never reached the model and must be resent' do
+      expect(TurnMailbox::NOTE_DISCARD_MESSAGE)
+        .to include('never reached the model')
+        .and include('NOT applied')
+        .and include('Send it again')
     end
 
+    it 'reports nothing when there is no leftover' do
+      expect(mailbox.report_discarded_note(nil)).to be_nil
+    end
+
+    it 'holds no note of its own' do
+      expect(mailbox).not_to respond_to(:user_note_text=)
+      expect(mailbox).not_to respond_to(:take_user_note)
+    end
   end
 end

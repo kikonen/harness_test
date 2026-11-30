@@ -84,18 +84,15 @@ class JobRegistry
 
   # -- Input events -----------------------------------------------------------
 
-  # A submit is routed as a QUEUED NOTE value: the KIND is stated here, once,
-  # so no reader has to guess it back out of the payload.
+  # A submit is routed as ONE :submit event to the target job's queue. This
+  # names the target and nothing else: it does NOT ask whether a turn is live,
+  # because the worker decides that from its own state (idle -> a turn,
+  # running -> a held steering submit).
   def route_input(job_id, text)
     target = job(job_id)
     return nil if target.nil?
 
-    # A submit is never dropped. While a request is outstanding the worker is
-    # blocked in its reply pop and dispatches nothing, so the note waits in the
-    # job's own inbox (Job#deliver_note) and lands at the round's next safe point -
-    # posting it on the blocked worker's queue would bury it under the round's
-    # remaining items.
-    target.deliver_note(text.to_s)
+    target.submit(text.to_s)
   end
 
   # -- Dialogs ----------------------------------------------------------------

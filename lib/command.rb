@@ -65,8 +65,8 @@ class Command
     # into it.
     self.registry = registry
     self.system_saver = system_saver
-    # The run's single MainLoop (#286): #submit_turn posts a :prompt event to
-    # the loop's worker. A command that never runs a turn ignores it.
+    # The run's single MainLoop (#286): #submit_turn posts a QueuedEvent to the
+    # loop's worker. A command that never runs a turn ignores it.
     @main_loop = main_loop
     # The run's HarnessFactory and SessionLocator (#548): a command that adds
     # an agent builds through the factory; a command that names where a session
@@ -80,8 +80,8 @@ class Command
   # worker as a QueuedEvent. The loop drains it by reading the JOB's status, so
   # this returns nothing a caller could misuse: a round that is posted is a round
   # the loop will drain.
-  # A bare prompt is a :prompt payload event; a command's own round is a
-  # block-kind event the worker runs as a mini-turn. Non-blocking: a command
+  # A bare prompt is a :submit event; a command's own round is a block-kind
+  # event the worker runs as a mini-turn. Non-blocking: a command
   # never waits on a turn - MainLoop#run's drain state renders it. Legal only
   # from the idle state; a command that runs mid-turn is refused
   # (mid_turn_safe?) or sends a block-kind event instead.

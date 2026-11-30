@@ -45,7 +45,9 @@ RSpec.describe TurnRunner do
     it 'keeps a mid-turn steering note in the trail across the failure' do
       harness = build_harness_with_responses([echo_tool_round, :fail])
       harness.session.add_user('implement feature X')
-      harness.user_note_text = 'fix the naming first'
+      held = JobRegistry.new.add_job(kind: :main)
+      held.submit('fix the naming first')
+      harness.session_manager.owner_job = held
 
       expect { harness.call_llm }.to raise_error(LLMError)
 
@@ -75,7 +77,7 @@ RSpec.describe TurnRunner do
       harness.session.add_user('ping')
 
       # The loop holds the note while the turn's tool round is running.
-      job.deliver_note('whale')
+      job.submit('whale')
 
       harness.call_llm
 

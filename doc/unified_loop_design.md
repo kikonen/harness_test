@@ -369,16 +369,21 @@ the owning thread and a staged step from any other thread raises. The main threa
 may only `post`, plus the probes (`inbox_empty?`, `staged_size`, `pending_kinds`).
 
 The queue has no note rule and ONE taxonomy. `QueuedEvent::SHAPES` is the kind
-table (each kind and the shape it must carry) and the run/hold split is derived
-from it: `:prompt`/`:compact`/`:retry`/`:stop`/`:shutdown` are RUN
-(`ROUND_KINDS`), `:note` and `:deliver` are HELD (`VALUE_KINDS`) for a claim
-point - the live round's request boundary, the reply point of `Worker#request`,
-or `Job#take_value`. A held value is never executed, never re-posted and never
-removed by the dispatcher. `Job#take_value` admits arrivals until one carries a
-value and moves past a round or control event rather than handing it back. A
-second grouping over the same kinds (a "payload kinds" list that then had to be
-split again) is the dual logic this removed: what a worker RUNS and what it HOLDS
-is the only distinction the code acts on.
+table (each kind and the shape it must carry); the worker's action comes from
+its OWN state, not from a queue rule. A `:submit` is a TURN when the worker is
+idle - `Worker#dispatch` runs it through `SessionManager#run_prompt` and keeps
+draining the staged submits in arrival order (`EventQueue#take_next_staged`) so
+a queue filled while the worker idled becomes that many turns. The SAME kind is
+HELD steering when one of this worker's rounds is live: `dispatch` parks it and
+the live turn's request boundary (`TurnRunner` -> `SessionManager#take_held_notes`
+-> `Job#take_held_notes`) claims it. `:compact`/`:retry` run as mini-turns,
+`:stop`/`:shutdown` are control, `:deliver` is HELD for `Job#take_value`. A held
+value is never executed, never re-posted and never removed by the dispatcher.
+`Job#take_value` admits arrivals until one carries a value and moves past a round
+or control event rather than handing it back. A second grouping over the same
+kinds (a "payload kinds" list that then had to be split again) is the dual logic
+this removed: what a worker RUNS and what it HOLDS, read from its own state, is
+the only distinction the code acts on.
 
 Measured hazard: polling `Thread::Queue#empty?` from the main thread while a worker
 is parked in `pop(false, timeout:)` kept that pop from ever returning - the note

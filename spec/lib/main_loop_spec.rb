@@ -419,22 +419,32 @@ RSpec.describe MainLoop do
       handler
     end
 
+    # A stand-in harness whose session manager records the instructions its
+    # turns ran: the worker's :submit round calls run_prompt with the submit's
+    # text, so what lands here proves an idle submit ran as its own turn.
     def note_harness
+      recorded = []
+      manager  = Class.new do
+        # Job#attach_harness wires the manager to its job, as for a real one.
+        attr_accessor :owner_job
+
+        def initialize(recorded)
+          @recorded = recorded
+        end
+
+        def run_prompt(instruction)
+          @recorded << instruction
+        end
+      end.new(recorded)
       Class.new do
-        attr_reader :notes
-
-        def initialize
-          @notes = []
+        def initialize(manager, recorded)
+          @manager  = manager
+          @recorded = recorded
         end
 
-        def user_note_text=(text)
-          @notes << text
-        end
-
-        def session_manager
-          @session_manager ||= Class.new { def run_prompt(_text) = nil }.new
-        end
-      end.new
+        def session_manager = @manager
+        def notes = @recorded
+      end.new(manager, recorded)
     end
 
     # Drive read_pending_note? for one submitted block. The loop shares one input
@@ -457,10 +467,15 @@ RSpec.describe MainLoop do
       ui   = UI::Console.new(stdout: StringIO.new, stdin: stdin)
       path = InputPath.new(ui: ui, editor: editor)
       loop_, worker = worker_loop(ui:, input_path: path, commands:)
-      worker.harness = note_harness
+      # The harness is wired on the JOB, so the turn's session manager - the
+      # claim point - is the double's, exactly as Job#attach_harness wires it.
+      worker.job.attach_harness(note_harness)
+      worker.harness = worker.job.harness
       loop_
     end
 
+    # note_harness is wired onto the job (not only the worker) so the turn's
+    # session manager - the claim point - is the double's.
     it "sends a '/command' submit to the handler, not the note path" do
       loop_ = loop_for_submit('/yolo')
 
@@ -470,28 +485,25 @@ RSpec.describe MainLoop do
       expect(loop_.worker.harness.notes).to be_empty # never injected as a steering note
     end
 
-    # A bare mid-turn submit is a note. With NO live turn it is CARRIED: the
-    # idle worker's :note dispatch writes the mailbox and flags the next
-    # run_prompt to inject it, so the note reaches the model with the user's
-    # next prompt - no resend gesture.
-    it 'carries a bare submit on an idle worker into the next prompt, never to the handler' do
+    # A bare submit with NO live turn is not steering for some later turn: the
+    # idle worker reads its own state, sees no round of its own is live, and
+    # runs the text as a turn of its own - the next prompt the user meant.
+    it 'runs a bare submit on an idle worker as its own turn, never via the handler' do
       loop_ = loop_for_submit('please run it with yolo off')
       worker = loop_.worker
 
       loop_.read_pending_note?
       expect(loop_.commands.seen).to be_empty
-      # commit_note acked the line on the console, and the note is HELD in the
-      # job queue: nothing is injected while no turn could carry it.
+      # commit_note acked the line on the console.
       expect(loop_.ui.stdout.string).to include('please run it with yolo off')
-      expect(loop_.worker.harness.notes).to be_empty
 
-      # The NEXT prompt's round claims the held note at its request boundary.
-      worker.submit_prompt('next')
+      # The worker ran it as a run_prompt round on its own thread.
       deadline = Time.now + 2.0
-      while loop_.worker.harness.notes.empty? && Time.now < deadline
+      while worker.harness.notes.empty? && Time.now < deadline
         loop_.drain_tick(loop_.shown_job)
       end
-      expect(loop_.worker.harness.notes).to eq(['please run it with yolo off'])
+      expect(worker.harness.notes).to eq(['please run it with yolo off'])
+      expect(worker.job.event_queue.pending_kinds).to be_empty
       worker.stop
     end
 

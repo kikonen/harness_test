@@ -261,10 +261,12 @@ class MainLoop
 
     queue = worker.event_queue
     return false unless queue.inbox_empty?
-    # A held VALUE (a note, a delivery) does not keep a turn open: it waits for
-    # its claim point, not for this turn. Only a round still in the window -
-    # one the worker has admitted but not run - means the job is still working.
-    return false if queue.pending_kinds.any? { |kind| QueuedEvent::ROUND_KINDS.include?(kind) }
+    # A submit the worker is HOLDING (it parked one because a round was live)
+    # does not keep a turn open, and neither does a delivered value. Only a
+    # round the worker has admitted and not run means the job is still working.
+    return false if queue.pending_kinds.any? do |kind|
+      QueuedEvent::SHAPES[kind] == :block
+    end
 
     !job.running?
   end
@@ -524,18 +526,17 @@ class MainLoop
 
   def commit_input(text)
     # Route through the run's ONE input path (the CLI wires it with the live
-    # registry + foreground target): the note reaches the foreground job's
-    # Job#deliver_note whatever the path's static wiring looks like.
+    # registry + foreground target): the submit reaches the foreground job's
+    # queue whatever the path's static wiring looks like.
     input_path.route(text)
     commit_note(text)
   end
 
   # Main thread only.
   def commit_note(note)
-    # The mailbox write belongs to the WORKER: routing the note delivered it to
-    # the worker's EventQueue, whose :note dispatch sets the mailbox. Writing it
-    # here too is a second writer of the same note (measured: the note landed
-    # twice on a harness that counts its writes).
+    # The loop only ACKS the line it read. Applying the submit - running a turn
+    # or holding it for the live turn - is the worker's decision, so the loop
+    # never writes the note anywhere itself.
     line = renderer.line(
       type: :ack_note,
       content: note,
