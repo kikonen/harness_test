@@ -361,15 +361,13 @@ RSpec.describe Job do
     # worker claims the notes, not the queue's.
     it 'keeps every note held in arrival order when no live worker can dispatch it' do
       job = add(:main)
-      note = { type: :note, content: 'steer me' }
-      job.deliver(note)
+      job.deliver_note('steer me')
 
-      expect(job.take_held_notes).to eq([{ type: :note, content: 'steer me' }])
+      expect(job.take_held_notes).to eq(['steer me'])
 
-      job.deliver({ type: :note, content: 'first' })
-      job.deliver({ type: :note, content: 'latest' })
-      expect(job.take_held_notes).to eq([{ type: :note, content: 'first' },
-                                         { type: :note, content: 'latest' }])
+      job.deliver_note('first')
+      job.deliver_note('latest')
+      expect(job.take_held_notes).to eq(%w[first latest])
     end
 
     it 'take_value returns nil when nothing is waiting' do

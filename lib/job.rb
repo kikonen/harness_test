@@ -145,12 +145,12 @@ class Job
   end
 
   # Take the steering notes held for this job (see #deliver): a claim point
-  # admits what already arrived, then consumes the notes. A held note never
-  # displaces the value queued beside it - the queue keeps arrival order for
-  # both.
+  # admits what already arrived, then consumes the held :note values. A held
+  # note never displaces the value queued beside it - the queue keeps arrival
+  # order for both.
   def take_held_notes
     event_queue.admit_arrived
-    event_queue.take_staged(:note).map { |event| { type: :note, content: event.payload } }
+    event_queue.take_staged(:note).map(&:payload)
   end
 
   # Answer this job's outstanding request. A job whose worker is LIVE blocks in
@@ -195,28 +195,28 @@ class Job
   end
 
   # The ONE queue holds everything incoming, so the routing rules live in the
-  # worker, not here: a note is a :note QueuedEvent HELD until a claim point
-  # admits and takes it (Job#take_held_notes), every other delivery a :deliver
-  # event a reader pulls with #take_value. A note posted with no worker
-  # running stays in the inbox until a claim point admits it.
-  def deliver(value)
-    event_queue.post(delivery_event(value))
+  # worker, not here: every delivery is a QUEUED VALUE (QueuedEvent::VALUE_KINDS)
+  # HELD until its claim point - a :note until a live round or the reply point
+  # takes it (Job#take_held_notes), a :deliver until a reader pulls it with
+  # #take_value. A value posted with no worker running stays in the inbox until
+  # a claim point admits it.
+  def deliver(value, kind: :deliver)
+    event_queue.post(QueuedEvent.build(kind:, job_id: id, payload: value))
     value
   end
 
-  def delivery_event(value)
-    note?(value) ? note_event(value) : deliver_event(value)
+  def deliver_note(text)
+    deliver(text, kind: :note)
   end
 
   def inbox_empty?
     event_queue.inbox_empty? && event_queue.staged_size.zero?
   end
 
-  # The job's own value reader: admit arrivals until one carries a VALUE and
-  # hand that value back. A held note reads as the note event it was delivered
-  # as; a :deliver reads as its payload. A round or control event is NOT a
-  # value - it stays staged for the worker's dispatcher, which owns this
-  # queue's staged window, so the reader moves past it instead of returning it.
+  # The job's own value reader: admit arrivals until one carries a QUEUED VALUE
+  # and hand its payload back. A round or control event is NOT a value - it
+  # stays staged for the worker's dispatcher, which owns this queue's staged
+  # window, so the reader moves past it instead of returning it.
   def take_value(timeout = DEFAULT_POLL_TIMEOUT)
     loop do
       event = event_queue.admit_next(timeout:)
@@ -236,25 +236,10 @@ class Job
   private
 
   # The value a queued event carries, or nil when it is not a value at all
-  # (a round or a control signal). A held note reads back as the note hash it
-  # was delivered as.
+  # (a round or a control signal).
   def value_of(event)
     return event unless event.respond_to?(:kind)
-    return event.payload if event.kind == :deliver
-    return { type: :note, content: event.payload } if event.kind == :note
 
-    nil
-  end
-
-  def note_event(value)
-    QueuedEvent.build(kind: :note, job_id: id, payload: value[:content])
-  end
-
-  def deliver_event(value)
-    QueuedEvent.build(kind: :deliver, job_id: id, payload: value)
-  end
-
-  def note?(value)
-    value.is_a?(Hash) && value[:type] == :note
+    event.payload if QueuedEvent::VALUE_KINDS.include?(event.kind)
   end
 end

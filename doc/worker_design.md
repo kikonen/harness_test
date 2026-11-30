@@ -63,9 +63,11 @@ worker, and the worker thread is its only reader - it admits, peeks, dispatches
 and discards, and the queue ENFORCES that (the staged window records the thread
 that first admitted, and a staged step from another thread raises). The main
 thread may only `post`, plus the emptiness/kind probes. `Job#deliver` posts a
-note as a `:note` event and every other value as a `:deliver` event; both are
-HELD until a claim point takes them (see the mailbox section). A caller never
-touches the thread.
+value as a QUEUED VALUE (`QueuedEvent::VALUE_KINDS`: `:note` for a submit the
+user typed, `:deliver` for an answer or a finished dependency's result) and both
+are HELD until a claim point takes them (see the mailbox section). The KIND is
+stated once, at the delivery, and never guessed back out of the payload. A
+caller never touches the thread.
 
 Increment 3 deleted the per-turn `Worker.run` form: the run's ONE `MainLoop` drains
 the queue. The CLI no longer builds a worker at all: the loop acts on

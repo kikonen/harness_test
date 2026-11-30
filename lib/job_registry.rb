@@ -84,21 +84,18 @@ class JobRegistry
 
   # -- Input events -----------------------------------------------------------
 
-  def note_event(text)
-    { type: :note, content: text.to_s }
-  end
-
-  def route_input(job_id, event)
+  # A submit is routed as a QUEUED NOTE value: the KIND is stated here, once,
+  # so no reader has to guess it back out of the payload.
+  def route_input(job_id, text)
     target = job(job_id)
-    return event if target.nil?
+    return nil if target.nil?
+
     # A submit is never dropped. While a request is outstanding the worker is
     # blocked in its reply pop and dispatches nothing, so the note waits in the
-    # job's own inbox (Job#deliver) and lands at the round's next safe point -
+    # job's own inbox (Job#deliver_note) and lands at the round's next safe point -
     # posting it on the blocked worker's queue would bury it under the round's
     # remaining items.
-    return target.deliver(event) if target.request_pending?
-
-    target.deliver(event)
+    target.deliver_note(text.to_s)
   end
 
   # -- Dialogs ----------------------------------------------------------------

@@ -104,7 +104,7 @@ RSpec.describe InputPath do
 
       path.route('steering note')
 
-      expect(other.take_value(0)).to eq({ type: :note, content: 'steering note' })
+      expect(other.take_value(0)).to eq('steering note')
       expect(main.event_queue.inbox_empty?).to be true
     end
 
@@ -119,8 +119,8 @@ RSpec.describe InputPath do
       registry.foreground = other.id
       path.route('to job 1')
 
-      expect(main.take_value(0)).to eq({ type: :note, content: 'to job 0' })
-      expect(other.take_value(0)).to eq({ type: :note, content: 'to job 1' })
+      expect(main.take_value(0)).to eq('to job 0')
+      expect(other.take_value(0)).to eq('to job 1')
     end
   end
 end

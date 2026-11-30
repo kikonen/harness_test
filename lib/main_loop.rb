@@ -511,7 +511,7 @@ class MainLoop
         commands.run_mid_turn(text)
         return false
       end
-      commit_input(registry.note_event(result.text))
+      commit_input(text)
     when *InputPath::ROUND_TRIP
       shown_job.note_draft = result.text
     when :eof
@@ -522,12 +522,12 @@ class MainLoop
     false
   end
 
-  def commit_input(event)
+  def commit_input(text)
     # Route through the run's ONE input path (the CLI wires it with the live
     # registry + foreground target): the note reaches the foreground job's
-    # Job#deliver whatever the path's static wiring looks like.
-    input_path.route(event[:content])
-    commit_note(event[:content])
+    # Job#deliver_note whatever the path's static wiring looks like.
+    input_path.route(text)
+    commit_note(text)
   end
 
   # Main thread only.

@@ -6,44 +6,43 @@
 # and discard rules; nothing can be reasoned about a bare Ruby block, which is
 # why a block rides INSIDE this value instead of being the item itself.
 #
-# Two shapes:
-# - payload kinds are pipeline verbs whose payload carries the text
-#   (:prompt, :note); the worker decides what a submit becomes from its own
-#   state (idle or running), so the queue has no note rule;
-# - block kinds are sender-owned behaviour (:compact, :retry): the sender
-#   states WHAT to do, the worker decides WHEN it is legal to do it.
+# ONE taxonomy (owner rule, issue #286): every kind is either RUN by the worker
+# or HELD by it for a claim point. The queue has no note rule and no second
+# grouping - a :prompt and a :note are the same submit, and what either one
+# becomes is the worker's decision read from its own state (idle or running).
 class QueuedEvent
-  # Pipeline verbs: the payload carries the text.
-  # A :prompt and a :note are the SAME submit - one verb - and what either one
-  # becomes is the worker's decision read from its own state (idle or running).
-  PAYLOAD_KINDS = %i[prompt note].freeze
-  # Control verbs: end-of-work signals, no payload, no block.
-  CONTROL_KINDS = %i[stop shutdown].freeze
-  # Sender-owned behaviour: the block carries it.
-  BLOCK_KINDS = %i[compact retry].freeze
-  # Delivery verbs: a value delivered to the job (a dialog answer, a finished
-  # dependency's result); the payload carries the value.
-  DELIVER_KINDS = %i[deliver].freeze
+  # The ONE kind table: each kind and the shape it must carry. A kind not in
+  # this table is unknown, so this table IS the kind list.
+  #   :text  - a submit the user named; the payload carries the text
+  #   :value - a value delivered to the job (a dialog answer, a finished
+  #            dependency's result, a steering note); the payload carries it
+  #   :block - sender-owned behaviour; the block carries it
+  #   :none  - a control signal; carries neither payload nor block
+  SHAPES = {
+    prompt: :text,
+    note: :value,
+    deliver: :value,
+    compact: :block,
+    retry: :block,
+    stop: :none,
+    shutdown: :none
+  }.freeze
 
-  # What a worker RUNS rather than holds: a turn, a block, or a control signal.
-  # A held value (:note, :deliver) is not in this list - it waits for its claim
-  # point and never keeps a turn open.
-  ROUND_KINDS = %i[prompt compact retry stop shutdown].freeze
+  KINDS = SHAPES.keys.freeze
+
+  # What a worker RUNS: a turn, a sender-owned block, or a control signal. A
+  # held value waits for its claim point and never keeps a turn open.
+  ROUND_KINDS = SHAPES.select { |_kind, shape| shape != :value }.keys.freeze
   # What a worker HOLDS for a claim point: the turn's request boundary, the
-  # reply point, or Job#take_value.
-  VALUE_KINDS = %i[note deliver].freeze
+  # reply point of Worker#request, or Job#take_value.
+  VALUE_KINDS = SHAPES.select { |_kind, shape| shape == :value }.keys.freeze
 
-  KINDS = (PAYLOAD_KINDS + CONTROL_KINDS + BLOCK_KINDS + DELIVER_KINDS).freeze
+  # Control signals and sender-owned blocks, read by the queue's own rules
+  # (discard-up-to-:stop, and the block window a claim point runs).
+  CONTROL_KINDS = SHAPES.select { |_kind, shape| shape == :none }.keys.freeze
+  BLOCK_KINDS = SHAPES.select { |_kind, shape| shape == :block }.keys.freeze
 
   Event = Struct.new(:kind, :job_id, :payload, :block, keyword_init: true) do
-    def payload_kind?
-      PAYLOAD_KINDS.include?(kind)
-    end
-
-    def deliver_kind?
-      DELIVER_KINDS.include?(kind)
-    end
-
     def control_kind?
       CONTROL_KINDS.include?(kind)
     end
@@ -51,34 +50,46 @@ class QueuedEvent
     def block_kind?
       BLOCK_KINDS.include?(kind)
     end
+
+    def value_kind?
+      VALUE_KINDS.include?(kind)
+    end
   end
 
-  # One queued event. The shape rules are the queue's contract: a payload kind
-  # carries text, a block kind carries a Proc, a control kind carries neither.
-  # A block kind given a non-Proc (or a payload kind given no text) is a
-  # programming error, raised here rather than discovered at dispatch time.
-  def self.build(kind:, job_id:, payload: nil, block: nil)
-    unless KINDS.include?(kind)
-      raise ArgumentError, "unknown queued event kind #{kind.inspect}"
+  # One queued event. The shape a kind carries is its contract: a kind given
+  # the wrong shape is a programming error, raised here rather than discovered
+  # at dispatch time.
+  # A :deliver payload may legitimately BE nil (a job that finishes with no
+  # result still answers its requester), so a value kind is checked for the
+  # payload being SUPPLIED, not for it being non-nil.
+  MISSING = Object.new.freeze
+
+  def self.build(kind:, job_id:, payload: MISSING, block: nil)
+    shape = SHAPES[kind]
+    raise ArgumentError, "unknown queued event kind #{kind.inspect}" if shape.nil?
+
+    case shape
+    when :text
+      if payload.equal?(MISSING) || payload.to_s.strip.empty?
+        raise ArgumentError, "a :#{kind} event needs payload text"
+      end
+    when :value
+      if payload.equal?(MISSING)
+        raise ArgumentError, "a :#{kind} event needs a payload value"
+      end
+    when :block
+      raise ArgumentError, "a :#{kind} event needs a block" unless block.is_a?(Proc)
+    when :none
+      if !payload.equal?(MISSING) || !block.nil?
+        raise ArgumentError, "a :#{kind} control event carries no payload or block"
+      end
     end
 
-    if payload_kind?(kind) && payload.to_s.strip.empty?
-      raise ArgumentError, "a :#{kind} event needs payload text"
-    end
-
-    if block_kind?(kind) && !block.is_a?(Proc)
-      raise ArgumentError, "a :#{kind} event needs a block"
-    end
-
-    if control_kind?(kind) && (!payload.nil? || !block.nil?)
-      raise ArgumentError, "a :#{kind} control event carries no payload or block"
-    end
-
-    Event.new(kind:, job_id:, payload:, block:)
+    Event.new(kind:, job_id:, payload: payload.equal?(MISSING) ? nil : payload, block:)
   end
 
-  def self.payload_kind?(kind)
-    PAYLOAD_KINDS.include?(kind)
+  def self.shape_of(kind)
+    SHAPES[kind]
   end
 
   def self.block_kind?(kind)

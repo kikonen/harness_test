@@ -63,14 +63,13 @@ class InputPath
   end
 
   # Route one submitted block as ONE input event to the target job's inbox. The
-  # override rule (a note replaces a pending note only) lives in Job#deliver, so
+  # routing rule (a submit is a QUEUED NOTE value) lives in the registry, so
   # this names the target and nothing else. Without a registry there is no inbox
   # to write, which is what keeps the FIFO rule: a note must never steal the
   # answer a pending dialog request is waiting for.
   def route(text)
-    event = resolved_registry.note_event(text)
-    resolved_registry.route_input(job_id, event)
-    event
+    resolved_registry.route_input(job_id, text)
+    text
   end
 
   def stdin

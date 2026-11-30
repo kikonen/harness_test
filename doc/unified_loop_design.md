@@ -368,14 +368,17 @@ staged window belong to it, and `EventQueue` ENFORCES it - the first admit names
 the owning thread and a staged step from any other thread raises. The main thread
 may only `post`, plus the probes (`inbox_empty?`, `staged_size`, `pending_kinds`).
 
-The queue has no note rule. A submit is ONE verb; what it becomes is the worker's
-decision read from its own state. `:prompt`/`:compact`/`:retry`/`:stop`/`:shutdown`
-are RUN (`QueuedEvent::ROUND_KINDS`); `:note` and `:deliver` are HELD
-(`VALUE_KINDS`) for a claim point - the live round's request boundary, the reply
-point of `Worker#request`, or `Job#take_value`. A held value is never executed,
-never re-posted and never removed by the dispatcher. `Job#take_value` admits
-arrivals until one carries a value and moves past a round or control event rather
-than handing it back.
+The queue has no note rule and ONE taxonomy. `QueuedEvent::SHAPES` is the kind
+table (each kind and the shape it must carry) and the run/hold split is derived
+from it: `:prompt`/`:compact`/`:retry`/`:stop`/`:shutdown` are RUN
+(`ROUND_KINDS`), `:note` and `:deliver` are HELD (`VALUE_KINDS`) for a claim
+point - the live round's request boundary, the reply point of `Worker#request`,
+or `Job#take_value`. A held value is never executed, never re-posted and never
+removed by the dispatcher. `Job#take_value` admits arrivals until one carries a
+value and moves past a round or control event rather than handing it back. A
+second grouping over the same kinds (a "payload kinds" list that then had to be
+split again) is the dual logic this removed: what a worker RUNS and what it HOLDS
+is the only distinction the code acts on.
 
 Measured hazard: polling `Thread::Queue#empty?` from the main thread while a worker
 is parked in `pop(false, timeout:)` kept that pop from ever returning - the note

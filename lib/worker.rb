@@ -196,9 +196,7 @@ class Worker
         record_worker_error(e)
       end
     end
-    @job.take_held_notes.each do |held|
-      harness.user_note_text = held[:content]
-    end
+    @job.take_held_notes.each { |text| harness.user_note_text = text }
   end
 
   # One round. The block is a PARAMETER, never state: #dispatch builds it from

@@ -46,7 +46,7 @@ class SessionManager
     job = owner_job
     return [] if job.nil?
 
-    job.take_held_notes.map { |held| held[:content] }
+    job.take_held_notes
   end
 
   # A failed request leaves the prompt pending so #retry can re-send it.
