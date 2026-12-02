@@ -10,10 +10,11 @@ require_relative "system_record"
 # read side of the same layered record: a resume restores job state through it.
 # Design: doc/session_layers_design.md.
 class SystemSaver
-  def initialize(locator, registry)
+  def initialize(locator, registry, logger: nil)
     @locator  = locator
     @record   = SystemRecord.new(registry)
     @registry = registry
+    @logger   = logger
   end
 
   attr_reader :registry
@@ -85,17 +86,20 @@ class SystemSaver
     # written: its job.json and model state have to survive, and whether the run
     # is worth saving at all is JobRegistry#any_job_has_session_state?'s question.
     #
-    # THREADING: reading a job's messages from the main thread is safe only when
-    # no thread is mutating them, and a save point has none - the exit save runs
-    # after every job thread is joined, and a mid-run save of a RUNNING job goes
-    # through Job#request_save so that job writes its own jobs/<id>/session.json
-    # on its own thread.
+    # THREADING: a job whose worker is LIVE is never read or written here - main
+    # posts a :save ask and that job's own worker writes its own chain on its own
+    # thread. Main writes only the jobs no thread is driving (a quiescent or
+    # resumed job). Reading a live chain from main is the violation this rule
+    # prevents; the exit save reaches it after MainLoop has stopped the workers.
     @registry.jobs.each do |job|
       harness = job.harness
       next if harness.nil?
 
+      next if ask_live_worker?(job)
+
       harness.session_manager.job_id = job.id
       harness.session_manager.save_job_session
+      log_job_save(job, "run save")
     end
 
     # The system half describes the system through its foreground job: the
@@ -105,6 +109,9 @@ class SystemSaver
     return @locator.session_id if harness.nil?
 
     write_system_files(harness.session.to_h(harness.file_list))
+    saved_file = File.basename(@locator.system_file_path)
+    @logger&.info(
+      "system saved: #{@registry.jobs.size} job(s) (#{saved_file})")
     # Must run after the index is written: it is the enumeration of what survives.
     prune_stale_job_dirs
     @locator.session_id
@@ -127,5 +134,22 @@ class SystemSaver
 
       FileUtils.rm_rf(path) unless index.include?(File.basename(path).to_i)
     end
+  end
+
+  # A live worker owns its job's chain: main posts the ask and the worker
+  # writes its own session on its own thread. Returns true when main must NOT
+  # touch this job.
+  def ask_live_worker?(job)
+    return false unless job.worker&.alive?
+
+    job.request_save
+    log_job_save(job, "save requested")
+    true
+  end
+
+  private
+
+  def log_job_save(job, tag)
+    @logger&.info("job #{job.id} saved (#{tag})")
   end
 end

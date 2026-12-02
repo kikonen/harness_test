@@ -312,6 +312,12 @@ loop's heartbeat (`MainLoop#post_save_beat`, `SAVE_HEARTBEAT_INTERVAL`) posts
 one ask per job per interval so a job whose own safe points are rare still
 persists at a steady cadence.
 
+This is also what makes a mid-run `/save` safe: `SystemSaver#save_run` asks a
+job whose worker is alive instead of reading its chain from main, so the only
+chains main writes are ones no thread is driving. Measured with a worker
+appending to its own chain during a `save_run`: the write came from the job's
+own thread, never main.
+
 The commit-time ack cannot know whether the note will still be in time. A
 submit typed while a round is LIVE (a tool wait, a blocked request) is HELD for
 the job - `Worker#dispatch` parks it in the staged window - and claimed at the

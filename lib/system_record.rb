@@ -217,7 +217,12 @@ class SystemRecord
 
   # Per-job conversation size, recorded at save so /sessions and sessions.search
   # report the breakdown from metadata instead of reading every job file.
+  # Counting a live session mutates nothing but DOES read its array while its
+  # worker may be appending to it, so a job with a live worker reports nil here
+  # (the reader falls back to the job's own file) instead of racing it.
   def conversation_size(job)
+    return nil if job.worker&.alive?
+
     job.harness&.session&.conversation_size || 0
   end
 end

@@ -113,7 +113,8 @@ class CLI
     # not the Harness - builds the SystemSaver from its own registry, so a
     # SessionManager never assembles the system file it does not own. Built before
     # the resume pass below, which restores job state through it.
-    @system_saver = SystemSaver.new(@locator, @registry)
+    @session_logger = SessionLogger.build(@locator.session_log_path)
+    @system_saver = SystemSaver.new(@locator, @registry, logger: @session_logger)
 
     # The Harness lives inside the main job: commands reach it through
     # registry.foreground_job.harness, never a @harness ivar. The main turn is built
@@ -127,7 +128,7 @@ class CLI
       settings: @settings,
       file_list: @file_list,
       system_saver: @system_saver,
-      logger: SessionLogger.build(@locator.session_log_path))
+      logger: @session_logger)
     # Resume is the system's work, not a foreground special case. A fresh run builds
     # the main turn (job 0) as its own agent. A resumed run rebuilds every job the
     # saved system names, each at its saved id with its own conversation, and only
@@ -369,8 +370,9 @@ class CLI
     return nil unless @registry.any_job_has_session_state? || settings_only_change
 
     # The SystemSaver (the system's owner-built object) writes every job's conversation
-    # plus system.json + per-job replay.json in one call. At exit every job thread is
-    # joined, so each chain is quiescent and main may read it.
+    # plus system.json + per-job replay.json in one call. Every worker is stopped
+    # HERE first: MainLoop#run's ensure only stops, so without this a still-live
+    # worker would be mid-mutation while main read its chain.
     @system_saver.save_run
   rescue StandardError => e
     foreground_harness.logger.error ErrorText.detailed(e, "auto-save failed")

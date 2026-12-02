@@ -191,7 +191,12 @@ class MainLoop
     return if now < @next_save_beat
 
     @next_save_beat = now + SAVE_HEARTBEAT_INTERVAL
-    registry.jobs.each { |job| job.request_save unless job.harness.nil? }
+    registry.jobs.each do |job|
+      next if job.harness.nil?
+
+      job.request_save
+      logger&.info("job #{job.id} save requested (heartbeat)")
+    end
   end
 
   # The idle half of the one input path. The prompt is the idle spinner's BASE:

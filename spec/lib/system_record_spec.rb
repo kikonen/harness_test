@@ -6,6 +6,7 @@ require 'system_record'
 require 'session_locator'
 require 'session'
 require 'system_settings'
+require 'worker'
 
 # #548 increment 1: SystemRecord is the system-owned persistence half the CLI injects
 # into SessionManager in place of the raw JobRegistry, so a per-Harness save
@@ -87,6 +88,25 @@ RSpec.describe SystemRecord do
     expect(jobs[1]).not_to have_key(:result)
   end
 
+  # The index's message count is a chain read. A job whose worker is live has a
+  # thread appending to that array, so main records nil for it rather than
+  # counting a chain it does not own.
+  it 'reports no conversation size for a job with a live worker' do
+    registry = JobRegistry.new
+    main = registry.add_job(kind: :main)
+    live = registry.add_job(kind: :sub_agent, requested_by: main)
+    live.attach_harness(Object.new.tap do |h|
+      h.define_singleton_method(:session) { Session.new('sys') }
+    end)
+    Worker.new(registry: registry, job: live).start
+
+    begin
+      sizes = described_class.new(registry).jobs_for_save.map { |j| j[:messages] }
+      expect(sizes).to eq([0, nil])
+    ensure
+      live.worker.stop
+    end
+  end
   # Edges are ids, not live Job refs, and they live in the job's own record. A
   # dependency that is a callable predicate (not a Job) has no id to record; it is
   # omitted (its re-resolution belongs to increment 4).
