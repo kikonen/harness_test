@@ -1447,6 +1447,12 @@ RSpec.describe MainLoop do
       [loop_, main, background]
     end
 
+    # A heartbeat ask is only useful to a job a live worker will READ, so the
+    # specs start the job's own worker the way the loop does.
+    def registry_worker(loop_, job)
+      loop_.registry.worker_for(job)
+    end
+
     def posted_save?(job)
       job.event_queue.admit_arrived
       event = job.event_queue.peek_processable(accepted_kinds: [:save])
@@ -1455,6 +1461,8 @@ RSpec.describe MainLoop do
 
     it 'posts one :save on every job queue once the interval has passed' do
       loop_, main, background = beat_loop
+      main.worker     = registry_worker(loop_, main)
+      background.worker = registry_worker(loop_, background)
       loop_.instance_variable_set(:@next_save_beat, 0)
 
       loop_.post_save_beat
@@ -1463,6 +1471,8 @@ RSpec.describe MainLoop do
       expect(posted_save?(background)).to be true
       loop_.post_save_beat
       expect(main.event_queue.staged_size + (main.event_queue.inbox_empty? ? 0 : 1)).to eq(1)
+    ensure
+      loop_&.stop_all_workers
     end
 
     it 'takes no action before the interval has passed' do
@@ -1471,6 +1481,21 @@ RSpec.describe MainLoop do
       loop_.post_save_beat
 
       expect(posted_save?(main)).to be false
+    end
+
+    # A restored or stopped job has NO worker to read its queue. Asking it
+    # posted events nothing ever consumed - they piled up every interval.
+    it 'asks no job that has no live worker to take the ask' do
+      loop_, main, background = beat_loop
+      main.worker = registry_worker(loop_, main)
+      loop_.instance_variable_set(:@next_save_beat, 0)
+
+      loop_.post_save_beat
+
+      expect(posted_save?(main)).to be true
+      expect(background.event_queue.inbox_empty?).to be(true)
+    ensure
+      loop_&.stop_all_workers
     end
   end
 end

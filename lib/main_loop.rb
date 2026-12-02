@@ -183,16 +183,18 @@ class MainLoop
   # The save heartbeat. The main thread only POSTS - each job's own worker
   # performs the write on its own thread when it takes the :save event (an
   # idle worker takes it on its next tick, a live one at its next safe point).
-  # A job with no harness has no chain to save, so it is skipped; the ask is
-  # never gated on auto_save (the worker-side gates decide whether a write
-  # actually happens).
+  # Only a job with a HARNESS (a chain of its own) AND A LIVE WORKER (a reader
+  # that will take the event) is asked. A restored or stopped job has no reader,
+  # so an ask to it would sit in its queue forever and grow it - main writes
+  # those jobs itself at the exit save. The ask is never gated on auto_save
+  # (the worker-side gates decide whether a write actually happens).
   def post_save_beat
     now = Process.clock_gettime(Process::CLOCK_MONOTONIC)
     return if now < @next_save_beat
 
     @next_save_beat = now + SAVE_HEARTBEAT_INTERVAL
     registry.jobs.each do |job|
-      next if job.harness.nil?
+      next if job.harness.nil? || !job.worker&.alive?
 
       job.request_save
       logger&.info("job #{job.id} save requested (heartbeat)")
