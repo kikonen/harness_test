@@ -415,7 +415,15 @@ The save heartbeat rides the same tick: `MainLoop#post_save_beat` posts one
 `:save` ask per job per `SAVE_HEARTBEAT_INTERVAL` so a job whose own safe
 points are rare (parked between turns, waiting on a dependency) still
 persists. The main thread only POSTS; each job's worker performs the write on
-its own thread (`Worker#perform_save`). `:save` is a `QueuedEvent` kind of
+its own thread (`Worker#perform_save`). It asks ONLY a job with a harness AND A
+LIVE WORKER: a restored job (a resume builds a harness but no worker) or a
+stopped job has no reader for its queue, so an ask to it is never consumed -
+the events pile up one per interval forever and the log shows `save requested`
+with no `saved on request` after it (measured: six beats, zero saves). Those
+jobs are quiescent, and quiescent jobs are exactly the ones `SystemSaver#save_run`
+writes itself at `/save` and at exit, so nothing is left unsaved by the rule.
+
+`:save` is a `QueuedEvent` kind of
 shape `:none` and one of the worker's SERVICE_KINDS, so a `:save` staged
 behind a live round is taken at that round's next safe point instead of
 waiting behind the events queued before it. The mid-loop cadence
