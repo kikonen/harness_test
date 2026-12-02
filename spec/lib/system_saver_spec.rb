@@ -10,6 +10,7 @@ require 'file_list'
 require 'system_settings'
 require 'system_record'
 require 'system_saver'
+require 'worker'
 
 # SystemSaver is the system's owner-built half of persistence: the CLI hands it
 # its own registry so a per-Harness SessionManager never assembles a file it does
@@ -225,6 +226,59 @@ RSpec.describe SystemSaver do
         expect(File.file?(path)).to be(true)
         chain = JSON.parse(File.read(path), symbolize_names: true)[:messages]
         expect(chain.map { |m| m[:content] }).to include('sub-agent chain')
+      end
+    end
+
+    # A run-level save (the /save and exit write) used to log NOTHING: the
+    # console ack was the only trace and a resumed run's own log stayed silent.
+    it 'logs each job write and the system write when a logger is given' do
+      Dir.mktmpdir do |dir|
+        locator  = SessionLocator.new(dir, session_id: JOB_RUN_ID)
+        registry = JobRegistry.new
+        main     = registry.add_job(kind: :main)
+        main.attach_harness(job_agent(dir, 'main chain'))
+        log   = StringIO.new
+        saver = described_class.new(locator, registry, logger: Logger.new(log))
+
+        saver.save_run
+
+        lines = log.string.lines
+        expect(lines).to include(a_string_matching(/job 0 saved \(run save\)/))
+        expect(lines).to include(a_string_matching(/system saved: 1 job\(s\) \(system\.json\)/))
+      end
+    end
+
+    # A mid-run /save must NOT read a chain another thread is mutating: the
+    # live job is ASKED (a :save event on its own queue) and main writes only
+    # the jobs nobody is driving.
+    it 'asks a job with a live worker instead of reading its chain' do
+      Dir.mktmpdir do |dir|
+        locator  = SessionLocator.new(dir, session_id: JOB_RUN_ID)
+        registry = JobRegistry.new
+        main     = registry.add_job(kind: :main)
+        main.attach_harness(job_agent(dir, 'main chain'))
+        sub      = registry.add_job(kind: :sub_agent, requested_by: main)
+        sub.attach_harness(job_agent(dir, 'sub chain'))
+        live     = Worker.new(registry: registry, job: sub)
+        live.start
+        # A worker parked in its pop admits and performs the ask at once, so
+        # park it on a round that blocks: the ask stays queued for the worker.
+        live.submit_block(kind: :compact, block: -> { sleep 2 })
+        sleep 0.4
+        begin
+          described_class.new(locator, registry).save_run
+
+          # The live job's own file was NOT written by main.
+          expect(File.file?(locator.job_session_file_path(sub.id))).to be(false)
+          # The ask is queued for the job's own worker to perform. Reading the
+          # staged window is that worker thread's privilege (EventQueue raises
+          # for any other thread), so main-side proof is only "not empty".
+          expect(sub.inbox_empty?).to be(false)
+          # The quiescent job is still written by main.
+          expect(File.file?(locator.job_session_file_path(main.id))).to be(true)
+        ensure
+          live.stop
+        end
       end
     end
   end
