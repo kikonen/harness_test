@@ -5,46 +5,37 @@ require_relative 'harness_spec_support'
 RSpec.describe Harness, 'system prompt and async job self-save (issues #223, #341)' do
   include HarnessSpecSupport
 
-  describe '#request_save (async job self-save)' do
+  # A tool loop that runs for an hour never reaches pre-send or post-turn, so the
+  # turn's own iteration writes this job's session at a fixed cadence.
+  describe 'a live tool loop saves its own chain (issue #548 F)' do
     let(:harness) { build_harness_with_responses }
 
-    def counted_saves(harness)
-      sm   = harness.session_manager
-      hits = 0
-      allow(sm).to receive(:save_job_session).and_wrap_original do |orig|
-        hits += 1
-        orig.call
-      end
-      [sm, -> { hits }]
+    def loop_saves(manager)
+      saves = 0
+      allow(manager).to receive(:save_job_session) { saves += 1 }
+      # Long ago: the interval HAS elapsed, so the cadence lets this one through.
+      manager.instance_variable_set(:@last_autosave,
+                               Process.clock_gettime(Process::CLOCK_MONOTONIC) - 3600)
+      -> { saves }
     end
 
-    it 'flags a pending save on request and clears it after consumption' do
+    it 'writes the job session when the loop interval has passed' do
       harness.session.add_user('prompt')
-      expect(harness.save_requested?).to be(false)
+      saves = loop_saves(harness.session_manager)
 
-      harness.request_save
-      expect(harness.save_requested?).to be(true)
+      harness.session_manager.maybe_save_during_loop
 
-      harness.call_llm # the flag is consumed at the iteration top
-      expect(harness.save_requested?).to be(false)
+      expect(saves.call).to eq(1)
     end
 
-    it 'persists the agent own chain when the request is consumed' do
+    it 'saves nothing when auto_save is off' do
       harness.session.add_user('prompt')
-      _sm, hits = counted_saves(harness)
+      allow(harness.settings).to receive(:auto_save_enabled?).and_return(false)
+      saves = loop_saves(harness.session_manager)
 
-      harness.request_save
-      harness.call_llm
+      harness.session_manager.maybe_save_during_loop
 
-      expect(hits.call).to eq(1)
-    end
-
-    it 'does not save when no request was posted (no idle churn)' do
-      harness.session.add_user('prompt')
-
-      harness.call_llm
-
-      expect(harness.save_requested?).to be(false)
+      expect(saves.call).to eq(0)
     end
   end
 

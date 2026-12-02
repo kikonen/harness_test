@@ -21,6 +21,11 @@ class SessionManager
   # De-dups the pre-send and post-turn saves when the round trip is fast.
   AUTOSAVE_MIN_INTERVAL = 0.5
 
+  # How often a live tool loop saves its own chain. A loop can run for an hour
+  # without ever hitting pre-send or post-turn, so without this the whole loop's
+  # work is unsaved until it ends.
+  SAVE_DURING_LOOP_INTERVAL = 60.0
+
   def initialize(harness, file_list)
     @harness     = harness
     @file_list   = file_list
@@ -126,18 +131,43 @@ class SessionManager
   end
 
   # A save with no saver saves nothing: a saver-less write would replace a
-  # real multi-job system.json with a degenerate one-job record.
-  def maybe_auto_save(tag)
-    return unless @harness.settings.auto_save
+  # real multi-job system.json with a degenerate one-job record. The interval
+  # only de-dups saves that repeat the same state; a caller that says NOW means
+  # it (a compaction, which rewrites the whole chain) always writes.
+  def maybe_auto_save(tag, force: false)
+    return unless @harness.settings.auto_save_enabled?
     return if @harness.session.empty?
 
     now = Process.clock_gettime(Process::CLOCK_MONOTONIC)
-    return if now - @last_autosave < AUTOSAVE_MIN_INTERVAL
+    return if !force && now - @last_autosave < AUTOSAVE_MIN_INTERVAL
 
     @last_autosave = now
     begin
       save_session
       @harness.logger.info "auto-save (#{tag})"
+    rescue StandardError => e
+      Worker.emit(
+        :warn,
+        origin: :session_manager,
+        content: "auto-save failed: #{ErrorText.label(e)}")
+    end
+  end
+
+  # A tool loop can run for an hour without reaching pre-send or post-turn, so
+  # the chain would sit unsaved for the whole loop. Called at each iteration's
+  # safe point: it writes only when SAVE_DURING_LOOP_INTERVAL has passed, so a
+  # long loop gets a steady cadence and a short one costs nothing extra.
+  def maybe_save_during_loop
+    return unless @harness.settings.auto_save_enabled?
+    return if @harness.session.empty?
+
+    now = Process.clock_gettime(Process::CLOCK_MONOTONIC)
+    return if now - @last_autosave < SAVE_DURING_LOOP_INTERVAL
+
+    @last_autosave = now
+    begin
+      save_job_session
+      @harness.logger.info "auto-save (tool loop)"
     rescue StandardError => e
       Worker.emit(
         :warn,
@@ -266,7 +296,9 @@ class SessionManager
 
     @harness.logger.info "in-loop compaction: #{before} -> #{messages.size} messages " \
       "(summary: #{summary_text.length} chars)"
-    maybe_auto_save("in-loop compact")
+    # The chain was just REPLACED by a summary: this is the one moment a save is
+    # never redundant, so it is forced past the de-dup interval.
+    maybe_auto_save("in-loop compact", force: true)
     true
   rescue StandardError => e
     # A failed compaction must not abort a healthy turn: the next request

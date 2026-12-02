@@ -863,7 +863,7 @@ RSpec.describe MainLoop do
     # a dialog its worker is blocked in the reply pop and dispatches NOTHING, so
     # posting the note on that queue meant no drain ever ran to take it. The
     # note waits in the job's inbox and the resumed round takes it at its next
-    # safe point (TurnRunner reads the mailbox at the top of every iteration).
+    # safe point (TurnRunner claims held notes at the top of every iteration).
     it 'holds a note submitted during a pending dialog in the job inbox' do
       registry = JobRegistry.new
       main = registry.add_job(kind: :main)
@@ -963,7 +963,6 @@ RSpec.describe MainLoop do
     describe 'the block-event path (issue #286 step 3)' do
       def request_harness
         harness = Object.new
-        harness.define_singleton_method(:mailbox) { TurnMailbox.new(Logger.new(File::NULL)) }
         harness.define_singleton_method(:settings) do
           Class.new do
             def output_palette = nil
@@ -1429,6 +1428,49 @@ RSpec.describe MainLoop do
 
       expect(loop_.visible_spinner&.frame_line).to include('1 background job(s) working')
       loop_.worker&.stop
+    end
+  end
+
+  # The run's save heartbeat: the tick posts a :save ask onto every job's own
+  # queue at a fixed cadence. The main thread only posts; each job's worker
+  # performs the write (worker_spec covers the write itself).
+  describe 'the save heartbeat (issue #286)' do
+    def beat_loop
+      registry = JobRegistry.new
+      main = registry.add_job(kind: :main)
+      main.attach_harness(Object.new)
+      background = registry.add_job(kind: :command, requested_by: main)
+      background.attach_harness(Object.new)
+      ui = UI::Console.new(stdout: StringIO.new, stdin: StringIO.new)
+      loop_ = described_class.new(registry:, ui:, commands: Object.new,
+                                  input_path: InputPath.new(ui:))
+      [loop_, main, background]
+    end
+
+    def posted_save?(job)
+      job.event_queue.admit_arrived
+      event = job.event_queue.peek_processable(accepted_kinds: [:save])
+      !event.nil? && event.kind == :save
+    end
+
+    it 'posts one :save on every job queue once the interval has passed' do
+      loop_, main, background = beat_loop
+      loop_.instance_variable_set(:@next_save_beat, 0)
+
+      loop_.post_save_beat
+
+      expect(posted_save?(main)).to be true
+      expect(posted_save?(background)).to be true
+      loop_.post_save_beat
+      expect(main.event_queue.staged_size + (main.event_queue.inbox_empty? ? 0 : 1)).to eq(1)
+    end
+
+    it 'takes no action before the interval has passed' do
+      loop_, main, = beat_loop
+
+      loop_.post_save_beat
+
+      expect(posted_save?(main)).to be false
     end
   end
 end

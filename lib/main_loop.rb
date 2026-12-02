@@ -23,6 +23,10 @@ class MainLoop
   # fixed (no animation) and there is no turn clock, because both describe a
   # round that is not running. The suffix is the run's own modeline.
   IDLE_SPINNER_GLYPH = "\u2022"
+  # The run's save heartbeat: every interval the tick posts a :save ask onto
+  # every job's queue, so a job whose own safe points are rare (a job parked
+  # between turns, a sub-agent waiting) still persists at a steady cadence.
+  SAVE_HEARTBEAT_INTERVAL = 60.0
 
   def initialize(registry:, ui:, commands:, input_path:,
                  settings: nil, renderer: nil,
@@ -43,6 +47,7 @@ class MainLoop
     @spinner     = nil
     @draft       = nil
     @raw_stdin   = nil
+    @next_save_beat = Process.clock_gettime(Process::CLOCK_MONOTONIC) + SAVE_HEARTBEAT_INTERVAL
   end
 
   attr_reader :registry, :ui, :commands, :input_path, :logger
@@ -147,6 +152,7 @@ class MainLoop
       error.clear
     end
     live = turn_busy?
+    post_save_beat
 
     # The one input path: a live job takes the submit as a note or a mid-turn
     # command, an idle one as a prompt. On a host that holds stdin raw the idle
@@ -172,6 +178,20 @@ class MainLoop
     error.clear if live
     render_status_line(live)
     eof
+  end
+
+  # The save heartbeat. The main thread only POSTS - each job's own worker
+  # performs the write on its own thread when it takes the :save event (an
+  # idle worker takes it on its next tick, a live one at its next safe point).
+  # A job with no harness has no chain to save, so it is skipped; the ask is
+  # never gated on auto_save (the worker-side gates decide whether a write
+  # actually happens).
+  def post_save_beat
+    now = Process.clock_gettime(Process::CLOCK_MONOTONIC)
+    return if now < @next_save_beat
+
+    @next_save_beat = now + SAVE_HEARTBEAT_INTERVAL
+    registry.jobs.each { |job| job.request_save unless job.harness.nil? }
   end
 
   # The idle half of the one input path. The prompt is the idle spinner's BASE:

@@ -63,12 +63,10 @@ class TurnRunner
         loop_warning_injected = false
       end
 
-      # Consumed on the JOB's own thread at the same safe point a note lands, so
-      # the agent saves its own chain with no cross-thread read.
-      if ctx.mailbox.take_save_request
-        session_manager.save_job_session
-        logger.info "save request consumed (job ##{session_manager.job_id})"
-      end
+      # A long tool loop never reaches pre-send or post-turn, so the chain is
+      # saved here on the job's own thread at a fixed cadence: an hour of tool
+      # work must not be one unsaved block.
+      session_manager.maybe_save_during_loop
 
       # THE ONE injection point. A submit the worker held because this turn was
       # live (a tool wait, a blocked request) is claimed HERE, the turn's last

@@ -65,7 +65,7 @@ that first admitted, and a staged step from another thread raises). The main
 thread may only `post`, plus the emptiness/kind probes. `Job#deliver` posts a
 value as a QUEUED VALUE (`QueuedEvent::VALUE_KINDS`: `:note` for a submit the
 user typed, `:deliver` for an answer or a finished dependency's result) and both
-are HELD until a claim point takes them (see the mailbox section). The KIND is
+are HELD until a claim point takes them (see the save-requests section). The KIND is
 stated once, at the delivery, and never guessed back out of the payload. A
 caller never touches the thread.
 
@@ -296,25 +296,21 @@ stays cooked and Ctrl+C aborts as it did before #473, while the Linux/KDE raw
 hold stays where it helps. A redirected stdin and every spec stdin (StringIO,
 pipe, plain Object) still fail the `#raw`/`#tty?` guards.
 
-## The turn mailbox is worker-owned state
+## Save requests are queue events, not flags
 
-`TurnMailbox` (issue #582) holds the in-flight steering note and the
-save-request flag. It carries NO mutex, on purpose: every touch
-of it is worker-thread code. The save flag is flipped by the main thread and
-read by the job's own thread; a steering submit is not stored here at all (the
-job's queue is its only home, below), so the mailbox carries only the save
-request and the one report the loop owes the user. A claim is worker code (the
-turn loop's injection point), and a report is worker code
-(`SessionManager#run_prompt` runs inside a round). The main thread reaches
-the mailbox only by posting a queued event, and a queued event is executed by
-the worker's own thread. A mutex here would be evidence of a cross-thread
-touch the loop is meant to make impossible - if one ever seems needed, the
-design is wrong, not the mailbox.
-
-`Job#request_save` is the one exception the flag exists for (issue #548): the
-main thread flips a boolean so a save request can reach a RUNNING job's own
-thread without that thread's chain ever being read cross-thread. A flip is a
-single assignment, not a shared structure.
+A save ask travels the same road as every other ask: `Job#request_save` posts
+a `:save` event onto the job's own queue and the job's worker performs the
+write on its own thread (`Worker#perform_save` ->
+`SessionManager#save_job_session`). The worker takes a `:save` where it sits:
+an idle worker on its next dispatch, a live one at the round's next safe
+point (`service_block_events` picks it out of the staged window rather than
+letting it queue behind the events before it). The old shape was a
+`TurnMailbox` save FLAG flipped by the main thread - the queue event replaced
+it, so no main-thread write of worker-side state remains and the mailbox
+itself was discarded (its note half was already the job's queue). The main
+loop's heartbeat (`MainLoop#post_save_beat`, `SAVE_HEARTBEAT_INTERVAL`) posts
+one ask per job per interval so a job whose own safe points are rare still
+persists at a steady cadence.
 
 The commit-time ack cannot know whether the note will still be in time. A
 submit typed while a round is LIVE (a tool wait, a blocked request) is HELD for

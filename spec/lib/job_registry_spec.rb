@@ -337,7 +337,7 @@ RSpec.describe JobRegistry do
 
     # Owner rule: the queue has no override rule - a note queues behind what
     # already arrived, note or not, and every value comes back in arrival
-    # order (latest-wins is the mailbox's rule, not the queue's).
+    # order (latest-wins is not the queue's rule).
     it 'a note queues behind what already arrived, note or not' do
       main = registry.add_job(kind: :main)
 
@@ -688,20 +688,14 @@ RSpec.describe JobRegistry do
   # issue #548 F: the registry can ask a job to persist its own chain; it never
   # reads a running chain itself.
   describe '#request_save (issue #548 F)' do
-    def recording_harness
-      h = Object.new
-      h.instance_variable_set(:@hits, 0)
-      h.define_singleton_method(:request_save) { @hits += 1 }
-      h.define_singleton_method(:hits) { @hits }
-      h
-    end
-
-    it 'routes the request to the job own agent' do
-      harness = recording_harness
-      job = registry.add_job(kind: :sub_agent, harness: harness)
+    # The request is a queue event, not a call: the registry posts, the job's
+    # own worker acts on it (worker_spec covers the write itself).
+    it 'posts the request on the job own queue' do
+      job = registry.add_job(kind: :sub_agent, harness: Object.new)
 
       expect(registry.request_save(job.id)).not_to be_nil
-      expect(harness.hits).to eq(1)
+      admitted = job.event_queue.admit_next(timeout: 0)
+      expect(admitted).to have_attributes(kind: :save, job_id: job.id)
     end
 
     it 'returns nil for an id that names no job' do

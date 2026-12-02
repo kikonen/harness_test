@@ -30,12 +30,11 @@ class TurnContext
     :ports,
     :delivery,
     :max_tool_iterations,
-    :mailbox,
     :turn_stats,
     :request_log
 
   def initialize(session:, session_manager:, logger:, tool_calls:, ports:,
-                 delivery:, max_tool_iterations:, mailbox:, turn_stats:, request_log:)
+                 delivery:, max_tool_iterations:, turn_stats:, request_log:)
     @session             = session
     @session_manager     = session_manager
     @logger              = logger
@@ -43,7 +42,6 @@ class TurnContext
     @ports               = ports
     @delivery            = delivery
     @max_tool_iterations = max_tool_iterations
-    @mailbox             = mailbox
     @turn_stats          = turn_stats
     @request_log         = request_log
   end
