@@ -535,10 +535,10 @@ The model (DECIDED):
   crash/interrupt already loses at most one safe-point interval.
 - **On-demand:** a save request lets `/save` and exit ask a running job to persist **now**.
   The main thread posts a save request to the job; the job's own loop consumes it at its
-  next safe point (the same tool-loop iteration boundary where a mid-turn note is injected
-  and where `maybe_auto_save` fires) and calls `save_job_session` on its own thread. The
-  request travels like a mid-turn note (a flag read at the iteration top), not through the
-  answer/inbox FIFO - so it never collides with the request/answer ordering rules.
+  next safe point and calls `save_job_session` on its own thread. The request travels as
+  a `:save` event on the job's own queue (the same inbox as every other ask, not a flag):
+  an idle worker takes it on its next dispatch, a live worker picks it out of the staged
+  window at the round's next safe point (`Worker#service_block_events`).
 
 **Honest limit:** a job force-killed mid-tool-call can miss one on-demand request (it
 never reached the consume point); its last periodic auto-save is still on disk. The main

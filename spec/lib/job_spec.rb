@@ -186,28 +186,27 @@ RSpec.describe Job do
     end
   end
 
-  # issue #548 F: a save request reaches the job's agent, which saves on its own
-  # thread. The job never saves a chain itself (it would be a cross-thread read).
+  # issue #548 F: a save request reaches the job's own queue, where its worker
+  # acts on it. The job never saves a chain itself (it would be a cross-thread
+  # read) and the main thread never flips worker-side state - it only posts.
   describe '#request_save (issue #548 F)' do
-    def saving_harness
-      Object.new.tap do |h|
-        h.instance_variable_set(:@hits, 0)
-        h.define_singleton_method(:request_save) { @hits += 1 }
-        h.define_singleton_method(:hits) { @hits }
-      end
-    end
-
-    it 'asks the attached agent to save (one request, one flag flip)' do
+    it 'posts one :save event on the job queue (no flag, no direct call)' do
       job = add(:main)
-      harness = saving_harness
-      job.attach_harness(harness)
+      job.attach_harness(Object.new)
 
       job.request_save
-      expect(harness.hits).to eq(1)
+
+      expect(job.event_queue.inbox_empty?).to be false
+      admitted = job.event_queue.admit_next(timeout: 0)
+      expect(admitted).to have_attributes(kind: :save)
+      expect(admitted.shape).to eq(:none)
     end
 
-    it 'is a no-op for a job with no agent (nothing to save)' do
-      expect { add(:command).request_save }.not_to raise_error
+    it 'posts nothing for a job with no agent (there is no chain to save)' do
+      job = add(:command)
+
+      expect(job.request_save).to be_nil
+      expect(job.event_queue.inbox_empty?).to be true
     end
   end
 

@@ -58,10 +58,10 @@ RSpec.describe TurnRunner do
   end
 
   # A note typed while the turn was busy (a tool wait, a blocked request) is
-  # HELD for the job (Job#deliver) instead of written to the mailbox. The
+  # HELD for the job (Job#deliver) instead of written to a main-side slot. The
   # turn's own request boundary claims it (SessionManager#take_held_notes) and
   # injects it as a mid-turn note, so it rides the NEXT request instead of
-  # surviving as a mailbox slot the next prompt discards (:leftover) - the
+  # surviving as a leftover slot the next prompt discards (:leftover) - the
   # owner's "clearly not sent" case.
   describe 'a note held for the job is injected at the turn request boundary' do
     def echo_round

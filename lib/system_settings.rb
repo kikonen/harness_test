@@ -119,6 +119,12 @@ class SystemSettings
     value.nil? ? DEFAULT_COMPACT_MAX_SIZE : value.to_i
   end
 
+  # Config 'auto_save' is folded to a boolean by cli_options (nil -> true);
+  # the accessor keeps HarnessConfig's coercion: only exactly true is on.
+  def auto_save_enabled?
+    @options[:auto_save] == true
+  end
+
   # A hand-built options hash gets the same default the config would: an
   # explicit false is the only thing that turns the standing grant off.
   def grant_workdir?

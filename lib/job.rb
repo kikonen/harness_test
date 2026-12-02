@@ -110,8 +110,14 @@ class Job
     @status
   end
 
+  # Ask THIS job to write its own session. The ask is a queue event, never a
+  # flag: the main thread may only post, and the worker decides when to act on
+  # it. A job with no harness has no session of its own to write, so the ask is
+  # dropped rather than queued.
   def request_save
-    @harness&.request_save
+    return nil unless @harness
+
+    event_queue.post(QueuedEvent.build(kind: :save, job_id: id))
   end
 
   def restore_status(status)

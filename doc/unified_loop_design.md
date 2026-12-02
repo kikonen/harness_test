@@ -390,6 +390,39 @@ is parked in `pop(false, timeout:)` kept that pop from ever returning - the note
 sat in the inbox and the worker never admitted it (a worker parked in the timed pop
 has an EMPTY `Thread#backtrace`, which is how this was found). A wait for "the
 worker has taken it" must poll the staged window (`staged_size`), not the inbox.
+## The drain is not gated on foreground liveness (owner rule, 2026-12)
+
+A second prompt sometimes never ran: `drain_finished?` peeked the registry
+inbox for a shown-job `:done` and refused to drain while the peek was empty,
+so a background job's events - and the foreground work queued behind them -
+stalled on whether the user happened to be watching. The rule now: every tick
+takes the next event of the registry inbox whatever job it came from
+(`MainLoop#next_event`), and `JobRegistry#record` is what a `:done` finishes
+ITS OWN job. `drain_tick` answers only whether the event it read was a SHOWN
+job's `:done` (that ends the turn); a background `:done` ends nothing in the
+loop but is still recorded. The old `drain_finished?` was deleted: its
+`!job.running?` tail could never fire, because at every `:done` of a queued
+chain the job is still `running?` (measured on three chained prompts).
+
+Store and render are separate ownership: `store_and_render` stores EVERY event
+into its own job's buffer (`JobRegistry#record`, which also keeps the buffer
+window current) and `render_event` paints only the SHOWN job's event. A
+background event is kept for the run record and drawn nowhere - the baseline
+left such an event in no buffer at all, which is how a background job's turn
+was silently lost.
+
+The save heartbeat rides the same tick: `MainLoop#post_save_beat` posts one
+`:save` ask per job per `SAVE_HEARTBEAT_INTERVAL` so a job whose own safe
+points are rare (parked between turns, waiting on a dependency) still
+persists. The main thread only POSTS; each job's worker performs the write on
+its own thread (`Worker#perform_save`). `:save` is a `QueuedEvent` kind of
+shape `:none` and one of the worker's SERVICE_KINDS, so a `:save` staged
+behind a live round is taken at that round's next safe point instead of
+waiting behind the events queued before it. The mid-loop cadence
+(`SessionManager::SAVE_DURING_LOOP_INTERVAL`) and the boundary saves pass
+`force: true` at points where a write is never redundant (a compaction that
+just replaced the chain); the 0.5s de-dup interval used to skip those.
+
 ## Remaining work (issue #286)
 
 - Mid-turn `/retry` conversion; `/jobs add` last (it builds an agent).

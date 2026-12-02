@@ -90,6 +90,9 @@ module HarnessSpecSupport
     resume_data = opts.delete(:resume_data)
     run_locator = SessionLocator.new(workdir, session_id:)
     logger      = opts.delete(:logger) || SessionLogger.build(run_locator.session_log_path)
+    # A hand-built options hash has no 'auto_save' key; a real run always
+    # carries the CLI-resolved boolean (cli_options folds config nil -> true).
+    opts = DEFAULT_AUTO_SAVE.merge(opts)
     # Per-connection model values (num_ctx/base_url/api/...) belong to a model
     # PROFILE, not to settings (#286). A spec that pins them gets a single
     # profile declaring them, named for the model it asks for, so the Harness
@@ -104,6 +107,8 @@ module HarnessSpecSupport
     Harness.new(file_list, settings: SystemSettings.from_options(opts),
                         locator: run_locator, logger:, resume_data:)
   end
+
+  DEFAULT_AUTO_SAVE = { auto_save: true }.freeze
 
   # The per-connection model values a spec pins, folded into one profile so the
   # Harness seeds ModelConfig the way a config-resolved run does (#286).

@@ -22,9 +22,12 @@ class Worker
   # Grace #stop gives the worker thread before killing it.
   DEFAULT_STOP_JOIN_TIMEOUT = 0.5
 
-  # The kinds whose work is the SENDER's Proc, run as a mini-turn inside a live
-  # turn (the only kinds `service_block_events` accepts).
-  BLOCK_KINDS = QueuedEvent::SHAPES.select { |_kind, shape| shape == :block }.keys.freeze
+  # The kinds `service_block_events` takes out of the staged window while a round
+  # is live: the sender-owned Proc rounds, plus the job's own :save ask.
+  SERVICE_KINDS = (
+    QueuedEvent::SHAPES.select { |_kind, shape| shape == :block }.keys + [:save]
+  ).freeze
+  BLOCK_KINDS = SERVICE_KINDS - [:save]
 
   # Raised by the drain loop when the note editor saw EOF (Ctrl-D inside it
   # while editing a mid-turn note): aborts the turn like Ctrl+C.
@@ -195,6 +198,13 @@ class Worker
       event_queue.dispatch(event)
       run_round(event.kind, &event.block)
       :park
+    when :save
+      # A save is not a round: it writes this job's own session on THIS thread
+      # and owes no :done. A :save staged behind a live round is taken by
+      # #service_block_events at the round's next safe point.
+      event_queue.dispatch(event)
+      perform_save
+      :park
     else
       # A delivered value is not a round: it stays HELD in the staged window
       # (never executed, never re-posted - a re-post is a busy-loop) until the
@@ -203,14 +213,21 @@ class Worker
     end
   end
 
-  # Admit what arrived and run the sender-owned block events (:compact/:retry)
-  # that queued beside them. Legal only while a round is live. A submit is NOT
-  # claimed here - the live turn claims it at its own request boundary
-  # (TurnRunner), and a delivered value waits for Job#take_value.
+  # Admit what arrived and take the work this worker owes while a round is live:
+  # the sender-owned block events (:compact/:retry) and any :save ask, each
+  # picked from WHEREVER it sits in the staged window (a save is wanted sooner
+  # than later, so it does not wait behind the events queued before it). A
+  # submit is NOT claimed here - the live turn claims it at its own request
+  # boundary (TurnRunner), and a delivered value waits for Job#take_value.
   def service_block_events
     event_queue.admit_arrived
-    while (event = event_queue.peek_processable(accepted_kinds: BLOCK_KINDS))
+    loop do
+      event = event_queue.peek_processable(accepted_kinds: SERVICE_KINDS)
+      break if event.nil?
+
       event_queue.dispatch(event)
+      next perform_save if event.kind == :save
+
       begin
         event.block.call
       rescue StandardError, Interrupt => e
@@ -218,6 +235,17 @@ class Worker
         record_worker_error(e)
       end
     end
+  end
+
+  # Write THIS job's own session, on the worker thread that owns its chain.
+  # A failed save is reported, never fatal: the run keeps working and the exit
+  # save still writes the job.
+  def perform_save
+    harness&.session_manager&.save_job_session
+    @harness&.logger&.info("job #{@job.id} saved on request")
+  rescue StandardError => e
+    push_event(type: :error_ctrl, content: ErrorText.label(e))
+    record_worker_error(e, "job #{@job.id} save failed")
   end
 
   # One round. The block is a PARAMETER, never state: #dispatch builds it from

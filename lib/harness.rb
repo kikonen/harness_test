@@ -33,7 +33,6 @@ require_relative "model_config"
 require_relative "tool_registry_builder"
 require_relative "session_logger"
 require_relative "turn_runner"
-require_relative "turn_mailbox"
 require_relative "turn_stats"
 require_relative "request_log"
 require_relative "tool_call_runner"
@@ -77,18 +76,23 @@ class Harness
 
   attr_accessor :history
 
-  # The note/save mailbox is its own collaborator (issue #582): the main thread
-  # writes it, the job's own thread reads it, and the turn consumes it - none
-  # of them reaches into Harness to do that.
-  def mailbox
-    @mailbox
-  end
+  # The console line naming WHY a steering submit was not applied: the turn that
+  # received it ended before any request could take it.
+  NOTE_DISCARD_MESSAGE = "was left over from your previous turn and never reached " \
+    "the model - it is NOT applied. Send it again if you still mean it."
 
-  def request_save        = @mailbox.request_save
-  def save_requested?     = @mailbox.save_requested?
-
+  # A steering submit the previous turn left unclaimed. The submit is already off
+  # the job's queue; this only states the case, so the user knows which line to
+  # resend. Main thread only.
   def report_discarded_note(note)
-    @mailbox.report_discarded_note(note)
+    return nil if note.nil?
+
+    @logger.warn "user mid-turn note discarded (leftover): #{note}"
+    Tool.push_status(
+      label: "note",
+      verdict: :warn,
+      message: "#{NOTE_DISCARD_MESSAGE} The note was: #{note}")
+    note
   end
 
   def initialize(
@@ -114,7 +118,6 @@ class Harness
 
     @session.restore(resume_data, @file_list) if resume_data
 
-    @mailbox = TurnMailbox.new(@logger)
     StateMigrator.run(@file_list.workdir, HARNESS_DIR)
 
     @sandbox_gemfile = SandboxGemfile.new(@file_list.workdir).setup!(@logger)
@@ -288,7 +291,6 @@ class Harness
       ports: @tool_call_ports,
       delivery: image_delivery,
       max_tool_iterations: @settings.max_tool_iterations,
-      mailbox: @mailbox,
       turn_stats: @turn_stats,
       request_log: @request_log
     )

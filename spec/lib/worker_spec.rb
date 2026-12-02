@@ -671,6 +671,48 @@ RSpec.describe Worker do
       expect(main.buffer.tail).to be_empty
     end
 
+    # A :save ask is a queue event, not a flag: the worker that owns the job
+    # writes the job's own session on its own thread when the event is taken.
+    describe 'a :save event on the job queue (issue #548 F)' do
+      def save_job(registry)
+        job = registry.add_job(kind: :main)
+        job.attach_harness(Object.new)
+        job.request_save
+        job
+      end
+
+      def recording_manager
+        manager = Object.new
+        hits  = 0
+        manager.define_singleton_method(:save_job_session) { hits += 1 }
+        manager.define_singleton_method(:hits) { hits }
+        manager
+      end
+
+      it 'the worker writes the job own session when it takes the event' do
+        registry = JobRegistry.new
+        job      = save_job(registry)
+        manager  = recording_manager
+        harness = Object.new
+        harness.define_singleton_method(:session_manager) { manager }
+        harness.define_singleton_method(:logger) { Logger.new(File::NULL) }
+        task = described_class.new(registry:, job:).prepare(harness: harness)
+
+        task.dispatch(job.event_queue.admit_next(timeout: 0))
+
+        expect(manager.hits).to eq(1)
+      end
+
+      it 'a job with no harness saves nothing and raises nothing' do
+        registry = JobRegistry.new
+        job      = save_job(registry)
+        task     = described_class.new(registry:, job:)
+
+        expect { task.dispatch(job.event_queue.admit_next(timeout: 0)) }.not_to raise_error
+        expect(drain_outbox(task).map { |e| e[:type] }).to eq([])
+      end
+    end
+
     # #run_round pushes :done with the block's value; JobRegistry#record is
     # what turns that event into the job's finish + result.
     it 'the block value lands as the :done result record finishes the job with' do

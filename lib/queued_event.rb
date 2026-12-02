@@ -25,6 +25,9 @@ class QueuedEvent
     deliver: :value,
     compact: :block,
     retry: :block,
+    # A request that THIS job write its own session. It carries nothing: the
+    # worker owns the decision of when and how (doc/worker_design.md).
+    save: :none,
     stop: :none,
     shutdown: :none
   }.freeze
