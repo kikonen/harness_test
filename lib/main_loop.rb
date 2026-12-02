@@ -141,10 +141,6 @@ class MainLoop
     # that job left them undrained (issue #286). The tick always takes what is
     # there; foreground liveness decides only the status line and whether a
     # submit is a note or a prompt.
-    # A submit (the previous tick's read, or a command) can start a turn while
-    # the idle prompt line is still on the console: the turn's own line replaces
-    # it, so erase first.
-    clear_spinner if visible_spinner&.bare
     ended = drain_tick(shown_job, error)
     if ended
       report_finished_turn(shown_job, error[0])
@@ -471,8 +467,14 @@ class MainLoop
   # and how many jobs work in the background.
   def render_status_line(live)
     if live
-      # An idle frame is not a turn's spinner: rebuild rather than re-point it.
-      install_spinner if visible_spinner&.bare
+      # An idle frame is not a turn's spinner: erase the line it drew and build
+      # the turn's own. The erase belongs HERE, at the idle-to-turn transition,
+      # and not at the top of every tick - clearing an idle frame each tick
+      # rebuilt the idle line each tick and left it barely visible.
+      if visible_spinner&.bare
+        clear_spinner
+        install_spinner
+      end
       show_spinner_if_waiting
       return
     end
