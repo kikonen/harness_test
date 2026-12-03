@@ -56,9 +56,10 @@ class MainLoop
     registry.foreground_job
   end
 
-  # A turn is busy when the shown job is live AND owns a worker. A resumed job
-  # carries its SAVED status and comes back :running with no worker at all, so
-  # the status alone is not enough to call it busy - nothing could ever end it.
+  # A turn is busy when the shown job is live AND owns a worker. A job built by
+  # the factory has its worker from the moment it gets a harness, but a job
+  # restored from a save carries its SAVED status - so the status alone is not
+  # enough to call it busy: with no worker nothing could ever end the turn.
   def turn_busy?
     job = shown_job
     !job.nil? && job.running? && !job.worker.nil?

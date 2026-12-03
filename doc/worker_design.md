@@ -71,11 +71,17 @@ caller never touches the thread.
 
 Increment 3 deleted the per-turn `Worker.run` form: the run's ONE `MainLoop` drains
 the queue. The CLI no longer builds a worker at all: the loop acts on
-`shown_job.worker` and builds it lazily on first use. A worker belongs to its JOB -
-`#start` sets `job.worker` and is called ONCE per job; a second `#start` on a live
-worker would spawn a second thread and is refused. A job a live worker drives is
-never `:finished`: `Job#mark_running` re-opens it, so a turn's `:done` ends the TURN
-and the registry's retain rule only ever drops a job nobody is driving.
+`shown_job.worker`. A worker belongs to its JOB - `#start` sets `job.worker` and is
+called ONCE per job; a second `#start` on a live worker would spawn a second thread
+and is refused. A job a live worker drives is never `:finished`: `Job#mark_running`
+re-opens it, so a turn's `:done` ends the TURN and the registry's retain rule only
+ever drops a job nobody is driving.
+
+**Every job with a harness has a worker** (owner rule, 2026-12):
+`HarnessFactory#attach` calls `JobRegistry#worker_for` right after the harness is
+attached, so the thread that reads the job's queue exists from the job's first
+moment - not lazily on the foreground's first use. A restored or background job
+with no reader was the defect that made a save ask to it unconsumable.
 
 ## Request events: a mini-turn inside the live turn
 
@@ -313,10 +319,13 @@ one ask per job per interval so a job whose own safe points are rare still
 persists at a steady cadence.
 
 This is also what makes a mid-run `/save` safe: `SystemSaver#save_run` asks a
-job whose worker is alive instead of reading its chain from main, so the only
-chains main writes are ones no thread is driving. Measured with a worker
-appending to its own chain during a `save_run`: the write came from the job's
-own thread, never main.
+job whose worker has a ROUND RUNNING instead of reading its chain from main, so
+the chains main writes are ones no thread is MUTATING. A worker parked with no
+round mutates nothing, so main writes that job itself rather than queueing an
+ask nobody needs. Measured with a worker appending to its own chain during a
+`save_run`: the write came from the job's own thread, never main.
+`SystemRecord#conversation_size` applies the same `turn_live?` rule to its
+index-side chain read.
 
 The commit-time ack cannot know whether the note will still be in time. A
 submit typed while a round is LIVE (a tool wait, a blocked request) is HELD for

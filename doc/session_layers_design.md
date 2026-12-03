@@ -236,8 +236,9 @@ system-wide keys with its own job's grants and digests on every auto-save (pre-s
 post-turn, after in-loop compaction) - so `SessionManager#save_session` writes only its
 own `jobs/<id>/session.json`. The single system write happens once, by the run owner:
 `SystemSaver#save_run` walks every retained job - writing the conversation of each one
-no worker thread is driving, and posting a `:save` ask for each one whose worker is
-live (that job writes its own conversation, on its own thread) -
+no worker thread is mutating (a worker parked with no round is not mutating
+anything), and posting a `:save` ask for each one whose worker has a round running
+(that job writes its own conversation, on its own thread) -
 and writes the system record over the registry it holds; the CLI (`auto_save_session`,
 `/save`) is its only caller. `save_standalone` is the one-job, registry-less form for a
 harness with no run - it writes the same two files and, because it has no registry,

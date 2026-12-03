@@ -283,8 +283,11 @@ gated the frame on an empty registry inbox, which failed twice: a submitted
 got no spinner; and a BACKGROUND job's events fill that inbox constantly, so an idle
 shown job got a spinner flashing on and off. `MainLoop#show_spinner_if_waiting`
 reads the SHOWN JOB and nothing else - but `running?` alone is not enough: a resumed
-job carries its SAVED status and comes back `:running` with no worker at all, so the
-rule is `MainLoop#turn_busy?` (status AND a worker the job owns). `MainLoop#drain_tick` clears the line
+job carries its SAVED status and can come back `:running` with no worker, so the
+rule is `MainLoop#turn_busy?` (status AND a worker the job owns). A job the factory
+builds has its worker from the moment it gets a harness (`HarnessFactory#attach`),
+so `MainLoop#worker`'s lazy `worker_for` is the fallback for a job built outside the
+factory, not the normal path. `MainLoop#drain_tick` clears the line
 only for output about to be PRINTED: a `:spinner_detail` is the wait's live view and
 must not erase the line it is drawing. See `doc/worker_design.md`.
 ## One tick, always spinner mode (owner rule, 2026-12)
@@ -416,12 +419,14 @@ The save heartbeat rides the same tick: `MainLoop#post_save_beat` posts one
 points are rare (parked between turns, waiting on a dependency) still
 persists. The main thread only POSTS; each job's worker performs the write on
 its own thread (`Worker#perform_save`). It asks ONLY a job with a harness AND A
-LIVE WORKER: a restored job (a resume builds a harness but no worker) or a
-stopped job has no reader for its queue, so an ask to it is never consumed -
-the events pile up one per interval forever and the log shows `save requested`
-with no `saved on request` after it (measured: six beats, zero saves). Those
-jobs are quiescent, and quiescent jobs are exactly the ones `SystemSaver#save_run`
-writes itself at `/save` and at exit, so nothing is left unsaved by the rule.
+LIVE WORKER: a job stopped out of the run has no reader for its queue, so an
+ask to it is never consumed - the events pile up one per interval forever and
+the log shows `save requested` with no `saved on request` after it (measured:
+six beats, zero saves). A job the factory builds now HAS its worker the moment
+it has a harness (`HarnessFactory#attach`), so a restored job is no longer in
+that no-reader class. Jobs with no live worker are quiescent, and quiescent
+jobs are exactly the ones `SystemSaver#save_run` writes itself at `/save` and
+at exit, so nothing is left unsaved by the rule.
 
 `:save` is a `QueuedEvent` kind of
 shape `:none` and one of the worker's SERVICE_KINDS, so a `:save` staged

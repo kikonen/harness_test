@@ -88,23 +88,33 @@ RSpec.describe SystemRecord do
     expect(jobs[1]).not_to have_key(:result)
   end
 
-  # The index's message count is a chain read. A job whose worker is live has a
-  # thread appending to that array, so main records nil for it rather than
-  # counting a chain it does not own.
-  it 'reports no conversation size for a job with a live worker' do
+  # The index's message count is a chain read. A worker with a round running is
+  # appending to that array, so main records nil for that job rather than count
+  # a chain mid-mutation. A PARKED worker mutates nothing and is counted (a
+  # resumed job has one, and its size must still be recorded).
+  it 'reports no conversation size for a job whose worker has a live round' do
     registry = JobRegistry.new
     main = registry.add_job(kind: :main)
-    live = registry.add_job(kind: :sub_agent, requested_by: main)
-    live.attach_harness(Object.new.tap do |h|
-      h.define_singleton_method(:session) { Session.new('sys') }
-    end)
-    Worker.new(registry: registry, job: live).start
+    busy   = registry.add_job(kind: :sub_agent, requested_by: main)
+    parked = registry.add_job(kind: :sub_agent, requested_by: main)
+    [busy, parked].each do |job|
+      job.attach_harness(Object.new.tap do |h|
+        h.define_singleton_method(:session) do
+          Session.new('sys', file_cache: SessionFileCache.new)
+        end
+      end)
+    end
+    parked_worker = Worker.new(registry: registry, job: parked).start
+    busy_worker   = Worker.new(registry: registry, job: busy).start
+    busy_worker.submit_block(kind: :compact, block: -> { sleep 2 })
+    sleep 0.4
 
     begin
-      sizes = described_class.new(registry).jobs_for_save.map { |j| j[:messages] }
-      expect(sizes).to eq([0, nil])
+      expect(described_class.new(registry).jobs_for_save.map { |j| j[:messages] })
+        .to eq([0, nil, 0])
     ensure
-      live.worker.stop
+      busy_worker.stop
+      parked_worker&.stop
     end
   end
   # Edges are ids, not live Job refs, and they live in the job's own record. A

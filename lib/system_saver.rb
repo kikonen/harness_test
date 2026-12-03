@@ -86,16 +86,17 @@ class SystemSaver
     # written: its job.json and model state have to survive, and whether the run
     # is worth saving at all is JobRegistry#any_job_has_session_state?'s question.
     #
-    # THREADING: a job whose worker is LIVE is never read or written here - main
-    # posts a :save ask and that job's own worker writes its own chain on its own
-    # thread. Main writes only the jobs no thread is driving (a quiescent or
-    # resumed job). Reading a live chain from main is the violation this rule
-    # prevents; the exit save reaches it after MainLoop has stopped the workers.
+    # THREADING: a job whose worker has a ROUND RUNNING is never read or written
+    # here - main posts a :save ask and that job's own worker writes its own
+    # chain on its own thread. A worker parked with no round mutates nothing, so
+    # main may write that job itself. Reading a chain a round is mutating is the
+    # violation this rule prevents; the exit save reaches it after MainLoop has
+    # stopped the workers.
     @registry.jobs.each do |job|
       harness = job.harness
       next if harness.nil?
 
-      next if ask_live_worker?(job)
+      next if ask_busy_worker?(job)
 
       harness.session_manager.job_id = job.id
       harness.session_manager.save_job_session
@@ -136,11 +137,11 @@ class SystemSaver
     end
   end
 
-  # A live worker owns its job's chain: main posts the ask and the worker
-  # writes its own session on its own thread. Returns true when main must NOT
-  # touch this job.
-  def ask_live_worker?(job)
-    return false unless job.worker&.alive?
+  # A worker with a round RUNNING is mutating its job's chain: main posts the
+  # ask and that worker writes its own session on its own thread. A parked
+  # worker is not mutating anything, so main writes that job itself.
+  def ask_busy_worker?(job)
+    return false unless job.worker&.turn_live?
 
     job.request_save
     log_job_save(job, "save requested")
