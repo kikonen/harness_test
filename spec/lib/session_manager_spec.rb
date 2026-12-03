@@ -1305,7 +1305,7 @@ RSpec.describe SessionManager, '#retry (issue #208)' do
     manager.retry
 
     expect(harness.discarded).to be_nil
-    expect(held.take_held_notes).to eq(['steer the retry'])
+    expect(held.take_held_notes).to eq([['steer the retry', :note]])
   end
 end
 

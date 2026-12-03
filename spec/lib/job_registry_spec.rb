@@ -154,6 +154,54 @@ RSpec.describe JobRegistry do
     end
   end
 
+  # The registry is the run's job list, so it is the only place allowed to add
+  # one: a running job asks for a peer through #spawn_job and never owns a
+  # factory of its own (issue #286, agent.explore).
+  describe '#spawn_job (a job asking for a peer)' do
+    it 'returns nil when the run injected no builder' do
+      main = registry.add_job(kind: :main)
+
+      expect(registry.spawn_job(kind: :sub_agent, requester: main) { :work }).to be_nil
+    end
+
+    it 'adds the job through the run builder and posts the task on its worker' do
+      main = registry.add_job(kind: :main)
+      registry.job_factory = double(
+        'factory',
+        add_harness_job: registry.add_job(kind: :sub_agent, requested_by: main,
+                                          harness: spec_harness))
+      peer = registry.jobs.last
+      # The job the factory hands back must carry a worker: spawn_job posts the
+      # round on THAT worker, and a job with none would never read it.
+      peer.worker = registry.worker_for(peer)
+      ran = []
+
+      spawned = registry.spawn_job(kind: :sub_agent, requester: main) { ran << :work; :work }
+
+      expect(spawned).to equal(peer)
+      # The round ran on the PEER's worker, not on the caller's thread.
+      deadline = Time.now + 5
+      until ran.any? || Time.now > deadline
+        sleep 0.01
+      end
+      expect(ran).to eq([:work])
+      # Its :done is on the ONE queue and finishes the peer with the block's value.
+      finished = false
+      deadline = Time.now + 5
+      while !finished && Time.now < deadline
+        event = registry.poll(0.1)
+        next if event.nil?
+
+        registry.record(event)
+        finished = event[:type] == :done && event[:job] == peer.id
+      end
+      expect(finished).to be true
+      expect(peer.finished?).to be true
+      expect(main.take_value(0)).to eq(:work)
+      peer.worker.stop
+    end
+  end
+
   # The spinner check reads the ONE inbox, so a job with no waiting event is
   # the quiet case everywhere.
   describe '#inbox_empty?' do
@@ -447,6 +495,52 @@ RSpec.describe JobRegistry do
 
       expect(kept.jobs).to eq([fg, newest])
       expect(kept.job(old.id)).to be_nil
+    end
+
+    # Keep-open lifecycle (doc/task_model_design.md): a finished job that still
+    # owes a delivery is a live peer. Trimming it would strand the value it
+    # posted and end a conversation mid-way.
+    it 'never drops a finished job whose delivery is still unclaimed' do
+      kept = JobRegistry.new(tasks_kept: 1)
+      main = kept.add_job(kind: :main)
+      # The value sits in the REQUESTER's queue, so the requester is the job the
+      # rule keeps while the answer is unread; a child that already answered has
+      # nothing left to hold.
+      # The requester is a live worker here (the foreground turn), so the
+      # delivery is held for its claim point rather than read away at once.
+      main.mark_running
+      peer = kept.add_job(kind: :sub_agent, requested_by: main)
+      peer.finish('findings')
+      # The requester has not read it yet: peer owes main an answer.
+      expect(kept.live_peer?(main)).to be true
+      expect(kept.live_peer?(peer)).to be false
+
+      kept.add_job(kind: :command, requested_by: main).finish
+
+      expect(kept.job(main.id)).to equal(main)
+      # Both finished jobs answered main, and main has read neither.
+      expect(main.pending_peer_deliveries).to eq(2)
+    end
+
+    it 'drops a finished job once its delivery has been claimed' do
+      kept = JobRegistry.new(tasks_kept: 1)
+      main = kept.add_job(kind: :main)
+      main.mark_running
+      peer = kept.add_job(kind: :sub_agent, requested_by: main)
+      peer.finish('findings')
+      main.take_held_notes
+
+      expect(kept.live_peer?(peer)).to be false
+      kept.add_job(kind: :command, requested_by: main).finish
+
+      expect(kept.jobs).not_to include(peer)
+    end
+
+    it 'a job waiting for an answer is a live peer too' do
+      main = registry.add_job(kind: :main)
+      main.mark_awaiting
+
+      expect(registry.live_peer?(main)).to be true
     end
   end
 

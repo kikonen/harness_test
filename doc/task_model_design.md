@@ -142,27 +142,46 @@ per pair of conversing jobs would BREAK the total-order invariant and is not the
 Build inbox-as-context as the substrate; tool-return becomes a thin wrapper over it (a
 one-off explore is "deliver the child's result while the parent happens to wait"). Same
 primitive for both, so one-off -> conversational is not a rewrite. `Job#take_value` (the
-drain-a-delivery reader) exists but has no production caller yet - giving it one is Step A.
+drain-a-delivery reader) exists for a job with no turn to claim with and has no
+production caller yet.
 
-**Two decisions to settle before any code, because getting them wrong forces the rewrite:**
+Step A built the substrate: `agent.explore` (`lib/tools/agent_explore_tool.rb`) starts a
+read-only `sub_agent` job through `JobRegistry#spawn_job` and returns its handle at once;
+the child's work runs as a `:task` round on the child's own worker, its findings come back
+as the job's `:done` result, and `Job#finish` delivers that result into the requester's
+inbox. The sub-agent loop itself is `lib/sub_agent.rb`.
 
-1. **Correlation id.** A bare `:deliver` carries a payload and the sender's job id, but not
-   WHICH question it answers. A single one-off return does not need that; a two-way
-   conversation does - a reply must route to the right pending ask. Decide now whether the
-   correlation id rides on the event (harness-side) or is model-visible addressing
-   ("reply to job #3"). Leaning: a harness-side correlation id on the request event, with
-   the sender's job id also surfaced to the consumer (`{from:, value:}`) so a turn can tell
-   which peer answered.
-2. **Keep-open lifecycle.** `Job#finish` is once-only and its retain rule lets the registry
-   DROP a finished job. A long-lived peer must NOT be finished after one answer, or it gets
-   trimmed mid-conversation. This needs a job state distinct from `:finished` (open, awaiting
-   further messages) and a retention rule that never drops a job with live peers. This is the
-   largest gap versus today's one-shot `finish`.
+**Correlation id - settled (Step A code).** `Event` carries `from:` and `correlation:`,
+`QueuedEvent.build` passes them through, and `Job#deliver(value, from:, correlation:)`
+fills `from` with the sending job id (defaulting to the receiving job's `requester_id`).
+The id rides on the event harness-side; what the model sees is the SENDER named in the
+injected text (`Job::PEER_MESSAGE_PREFIX` + `job #N`), not model-visible addressing. A
+reply to a specific ask is the next increment's job - the field is on the event so it
+needs no rewrite.
 
-Not yet decided (tracked, not blocking the substrate): the blocking-vs-handle tool
-semantics (recommend handle even for the simple case), the context budget for injected peer
-messages (must stay bounded or the design defeats its own compaction-reduction goal), and
-dialogs raised by a live peer (issue #609).
+**Keep-open lifecycle - settled (Step A code), and it is counted on the RECEIVER.**
+`Job#finish` stays once-only. A finished child's result is a `:deliver` onto the
+REQUESTER's queue, and the requester keeps a counter of deliveries it has not injected
+yet (`Job#pending_peer_deliveries`, incremented in `#deliver`, decremented by
+`#take_held_notes`). `JobRegistry#retain` refuses to drop a job that is
+`live_peer?` - it has unread peer deliveries, or it is `awaiting?` a reply. The rule is
+stated where the value sits: a requester the registry already dropped has nobody left
+to read it, so nothing holds a finished child open forever. No new job state was
+needed: the keep-open fact is about the conversation, not about the job's own status.
+
+**The claim point is `Job#take_held_notes` and it is ONE point.** It admits arrivals,
+selects `:submit` and `:deliver` from `EventQueue#snapshot`, and drops them by identity
+(`EventQueue#drop_staged`) so the arrival interleaving survives. It returns
+`[text, kind]` pairs - kind `:note` (the user's own line) or `:peer` (another agent's
+message) - and `TurnRunner` injects them under different headers (`Message from another
+agent (mid-turn)` vs `User note (mid-turn)`). `Job#take_value` stays the reader for a
+job with NO turn to claim with (a main-thread poll over a finished peer's answer);
+a live turn never uses it.
+
+Not yet decided (tracked, not blocking the substrate): the context budget for injected
+peer messages (must stay bounded or the design defeats its own compaction-reduction
+goal), and dialogs raised by a live peer (issue #609). The blocking-vs-handle question
+is decided: `agent.explore` returns a handle and never waits (see Phase 1 below).
 
 ## Event channel: fan-in to the ONE registry inbox (owner, 2026-11-14)
 
@@ -258,7 +277,9 @@ DAG is not enough.
   trivial one-tool sub-agent and MEASURE the cache cost.
 - **Phase 1** (`agent.explore`, #286): read-only sub-agent kind. Own session,
   restricted read-only registry, bounded iterations, returns SHORT FINDINGS rather
-  than file contents.
+  than file contents. Built (Step A): `SubAgent` + `Tools::AgentExploreTool`, the
+  `sub_agent` manifest (no `agent.explore`, so a peer cannot nest a peer), and the
+  handle-not-wait tool semantics.
 - **Phase 2** (#414): command jobs, real parallel execution under the cap,
   handle/poll API, consent dialog through the registry before start.
 - **Phase 3** (#181): timed kind plus clock preconditions.

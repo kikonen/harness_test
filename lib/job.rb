@@ -12,6 +12,10 @@ class Job
 
   STATUSES = %i[pending running finished].freeze
 
+  # The header a peer's message carries in the receiving conversation. The
+  # sending job is named in it so a turn can tell WHICH peer answered.
+  PEER_MESSAGE_PREFIX = "Message from another agent"
+
   # Types the executor handles as control flow: they are never stored as
   # output, so the registry's single writer must skip them.
   CONTROL_TYPES = %i[error_ctrl __request__].freeze
@@ -33,6 +37,9 @@ class Job
   attr_reader :dependencies, :requested_by, :harness
   # The ONE queue of this job's incoming events (QueuedEvent items).
   attr_reader :event_queue
+
+  # The id this job's requester is named by (nil when nobody asked for it).
+  attr_reader :requester_id
 
   attr_accessor :worker
 
@@ -62,9 +69,11 @@ class Job
     @dependencies = dependencies
     @requested_by = requested_by
     @harness      = harness
+    @requester_id = requested_by&.id
     @worker       = worker
     @status       = :pending
     @awaiting     = false
+    @peer_deliveries = 0
   end
 
   def attach_harness(harness)
@@ -136,12 +145,31 @@ class Job
   end
 
   # The submits this job's queue is HOLDING: a submit the worker parked because
-  # a round was live (Worker#dispatch). ONE claim point reads them - TurnRunner,
-  # at the live turn's request boundary. A held submit never displaces the value
-  # queued beside it: the queue keeps arrival order.
+  # a round was live (Worker#dispatch), and a value a peer delivered that no
+  # reader has claimed yet. ONE claim point reads them - TurnRunner, at the live
+  # turn's request boundary, and the queue's arrival order is what it hands
+  # back. A held delivery arrives as the text the model reads, labelled with
+  # the SENDING job so a turn can tell which peer answered.
+  # Each entry is [text, kind]: kind :note is the user's own line, :peer is
+  # another agent's message - the turn injects them under different headers.
   def take_held_notes
     event_queue.admit_arrived
-    event_queue.take_staged(:submit).map(&:payload)
+    held = staged_held
+    @peer_deliveries -= held.count { |event| event.kind == :deliver }
+    notes = held.map do |event|
+      event.kind == :submit ? [event.payload, :note] : [delivery_text(event), :peer]
+    end
+    event_queue.drop_staged(held)
+    notes
+  end
+
+  # The keep-open test a retention rule reads: a delivery this job RECEIVED that
+  # nobody has injected yet, plus a RESULT it OWES that has not been injected.
+  # Either way the conversation still needs this job. Counted on the job rather
+  # than off the staged window: that window belongs to this job's worker thread
+  # and retention is a main-thread act.
+  def pending_peer_deliveries
+    @peer_deliveries
   end
 
   # Answer this job's outstanding request. A job whose worker is LIVE blocks in
@@ -171,12 +199,21 @@ class Job
     end
   end
 
+  # Close the job and hand its result to whoever asked for it. The requester is
+  # named by ID, not by a live Job reference: a job the registry has already
+  # dropped must still be answerable, and a peer that keeps talking must not be
+  # held open by a finished child's edge.
   def finish(result = nil)
     return nil if finished?
 
     @status = :finished
     @result = result
-    requested_by&.deliver(result)
+    # The result is a delivery like any other. It is counted on the RECEIVING
+    # job, and that job stays retained while it is unread: the rule is stated
+    # where the value sits, so a requester that was already dropped simply has
+    # no one left to read it and nothing keeps the child alive forever.
+    # (doc/task_model_design.md, keep-open lifecycle)
+    requested_by&.deliver(result, from: id)
     registry.retain(self)
     result
   end
@@ -189,8 +226,19 @@ class Job
   # result). A text submit from main is NOT delivered here: it goes through
   # #submit whatever this job's state is, so nothing has to decide whether the
   # text is a prompt or a note.
-  def deliver(value)
-    event_queue.post(QueuedEvent.build(kind: :deliver, job_id: id, payload: value))
+  # +from+ names the sending job and +correlation+ the ask this value answers:
+  # both ride to the consumer so a conversation can route a reply to its ask.
+  def deliver(value, from: nil, correlation: nil)
+    event_queue.post(
+      QueuedEvent.build(
+        kind: :deliver,
+        job_id: id,
+        payload: value,
+        from: from || @requester_id,
+        correlation:))
+    # Counted here rather than read off the staged window: the window belongs to
+    # this job's worker thread and the retention rule is a main-thread reader.
+    @peer_deliveries += 1
     value
   end
 
@@ -208,6 +256,9 @@ class Job
   # and hand its payload back. A round or control event is NOT a value - it
   # stays staged for the worker's dispatcher, which owns this queue's staged
   # window, so the reader moves past it instead of returning it.
+  # A LIVE turn never uses it: its request boundary claims a held delivery as a
+  # message (#take_held_notes). This is the reader for a job that has no turn to
+  # claim with - a main-thread poll over a finished peer's answer.
   def take_value(timeout = DEFAULT_POLL_TIMEOUT)
     loop do
       event = event_queue.admit_next(timeout:)
@@ -225,6 +276,24 @@ class Job
   end
 
   private
+
+  # The staged events this claim point owns, in arrival order: the submits the
+  # worker parked and the peer answers nobody has read yet.
+  def staged_held
+    # The admit is what moves an arrival into the staged window; a delivery
+    # posted by another thread is only visible here once admitted.
+    event_queue.admit_arrived
+    event_queue.snapshot.select { |event|
+      event.kind == :submit || event.kind == :deliver
+    }
+  end
+
+  # The text a held delivery becomes in the receiving conversation: the sender
+  # is named so a model can tell which peer answered.
+  def delivery_text(event)
+    sender = event.from.nil? ? "unknown job" : "job ##{event.from}"
+    "#{PEER_MESSAGE_PREFIX} (#{sender}): #{event.payload}"
+  end
 
   # The value a queued event carries, or nil when it is not a value at all
   # (a submit, a block or a control signal).

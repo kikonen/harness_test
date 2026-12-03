@@ -63,7 +63,7 @@ class SessionManager
   # inject it. It is reported, never smuggled into this prompt as a phantom
   # mid-turn note. /retry continues the same turn and never reaches this.
   def run_prompt(instruction)
-    take_held_notes.each { |note| @harness.report_discarded_note(note) }
+    take_held_notes.each { |note, _kind| @harness.report_discarded_note(note) }
 
     if check_rules_reload
       Worker.emit(

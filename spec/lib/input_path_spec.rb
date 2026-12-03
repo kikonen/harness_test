@@ -106,7 +106,7 @@ RSpec.describe InputPath do
 
       # A submit is a QUEUED SUBMIT, not a value a reader pulls: it waits in
       # the target job's inbox for that job's worker to admit it as a turn.
-      expect(other.take_held_notes).to eq(['steering note'])
+      expect(other.take_held_notes).to eq([['steering note', :note]])
       expect(main.event_queue.inbox_empty?).to be true
     end
 
@@ -121,8 +121,8 @@ RSpec.describe InputPath do
       registry.foreground = other.id
       path.route('to job 1')
 
-      expect(main.take_held_notes).to eq(['to job 0'])
-      expect(other.take_held_notes).to eq(['to job 1'])
+      expect(main.take_held_notes).to eq([['to job 0', :note]])
+      expect(other.take_held_notes).to eq([['to job 1', :note]])
     end
   end
 end

@@ -25,6 +25,10 @@ RSpec.describe EventQueue do
     QueuedEvent.build(kind:, job_id:, block: -> {})
   end
 
+  def compact(block = -> {})
+    QueuedEvent.build(kind: :compact, job_id: 0, block:)
+  end
+
   describe 'inbox -> staged' do
     it 'post is non-blocking and admit_next pulls the event in arrival order' do
       queue = described_class.new
@@ -169,6 +173,34 @@ RSpec.describe EventQueue do
       expect(queue.admit_arrived).to eq(3)
       expect(queue.take_staged(:submit).map(&:payload)).to eq(['steer'])
       expect(queue.pending_kinds).to eq(%i[deliver deliver])
+    end
+  end
+
+  # A claim that owns TWO kinds at once (a turn's held submits and a peer's held
+  # answers) selects them from #snapshot and drops them by identity, so the
+  # interleaving the queue was built to keep survives the claim.
+  describe '#drop_staged (a claim keeps the interleaving)' do
+    it 'drops exactly the named events and leaves the rest staged in order' do
+      queue = described_class.new
+      queue.post(deliver('answer 1'))
+      queue.post(submit('steer'))
+      queue.post(deliver('answer 2'))
+      queue.post(compact)
+      queue.admit_arrived
+      held = queue.snapshot.reject { |event| event.kind == :compact }
+
+      queue.drop_staged(held)
+
+      expect(queue.pending_kinds).to eq([:compact])
+    end
+
+    it 'snapshot hands back the staged events themselves, arrival order' do
+      queue = described_class.new
+      queue.post(submit('one'))
+      queue.post(deliver('two'))
+      queue.admit_arrived
+
+      expect(queue.snapshot.map(&:payload)).to eq(['one', 'two'])
     end
   end
 

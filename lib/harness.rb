@@ -76,6 +76,12 @@ class Harness
 
   attr_accessor :history
 
+  # The run's JobRegistry, injected by the run's job builder (HarnessFactory)
+  # for the agent that may start another job - a sub-agent's own harness gets
+  # none, so nesting is a wiring decision, not a tool's guess. Harness itself
+  # still holds no registry reference of its own (doc/harness_job_design.md).
+  attr_accessor :registry
+
   # The console line naming WHY a steering submit was not applied: the turn that
   # received it ended before any request could take it.
   NOTE_DISCARD_MESSAGE = "was left over from your previous turn and never reached " \

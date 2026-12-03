@@ -44,7 +44,8 @@ class Worker
   ROUND_MESSAGES = {
     prompt: DEFAULT_ROUND_MESSAGE,
     compact: "Compacting session",
-    retry: "Re-sending the message chain"
+    retry: "Re-sending the message chain",
+    task: "Running a job"
   }.freeze
 
   attr_reader :thread, :job, :registry
@@ -104,7 +105,8 @@ class Worker
   #
   # The loop admits QueuedEvents and dispatches them by kind: :submit runs a
   # turn when the worker is idle and is HELD as steering when a round is live,
-  # :deliver is a value held for Job#take_value, :compact/:retry run as
+  # :deliver is a value held for the turn's claim point (Job#take_held_notes),
+  # :task runs a round the run loop posted, :compact/:retry run as
   # mini-turns inside a live turn, :stop unwinds a live turn and the loop
   # CONTINUES, :shutdown ends the loop. A turn ends with a :done event; the
   # thread ends only on :shutdown.
@@ -198,6 +200,13 @@ class Worker
       event_queue.dispatch(event)
       run_round(event.kind, &event.block)
       :park
+    when :task
+      # A round the run loop posted for a job it started: the block is the
+      # whole task and its return value is this round's :done result, so the
+      # registry finishes the job with it and delivers to the requester.
+      event_queue.dispatch(event)
+      run_round(:task, &event.block)
+      :park
     when :save
       # A save is not a round: it writes this job's own session on THIS thread
       # and owes no :done. A :save staged behind a live round is taken by
@@ -208,7 +217,7 @@ class Worker
     else
       # A delivered value is not a round: it stays HELD in the staged window
       # (never executed, never re-posted - a re-post is a busy-loop) until the
-      # job's own reader takes it with Job#take_value.
+      # job's own turn claims it with Job#take_held_notes.
       :park
     end
   end
@@ -218,7 +227,7 @@ class Worker
   # picked from WHEREVER it sits in the staged window (a save is wanted sooner
   # than later, so it does not wait behind the events queued before it). A
   # submit is NOT claimed here - the live turn claims it at its own request
-  # boundary (TurnRunner), and a delivered value waits for Job#take_value.
+  # boundary (TurnRunner), and a delivered value waits for that same claim point.
   def service_block_events
     event_queue.admit_arrived
     loop do

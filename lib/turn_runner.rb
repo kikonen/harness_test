@@ -75,11 +75,17 @@ class TurnRunner
       # case: the user types during a dialog that request waits on) cannot make
       # that request, so claiming it here rather than at the top of the
       # iteration is what lets it reach the model on the NEXT request.
-      session_manager.take_held_notes.each do |note|
-        notes << note
-        logger.info "user mid-turn note injected: #{note}"
-        messages << { role: "user", content: "User note (mid-turn): #{note}" }
-        Tool.push_status(label: "note", verdict: :info, message: "sent to model")
+      # A peer's answer is claimed at the SAME point: this is the seam that lets
+      # a live agent receive a message without any tool blocking on it.
+      session_manager.take_held_notes.each do |text, kind|
+        notes << text
+        header = kind == :peer ? "Message from another agent (mid-turn)" : "User note (mid-turn)"
+        logger.info "#{kind} mid-turn injection: #{text}"
+        messages << { role: "user", content: "#{header}: #{text}" }
+        Tool.push_status(
+          label: kind == :peer ? "agent" : "note",
+          verdict: :info,
+          message: kind == :peer ? "peer message sent to model" : "sent to model")
       end
 
       ctx.announce_request

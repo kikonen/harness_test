@@ -86,6 +86,31 @@ RSpec.describe TurnRunner do
       expect(mid.map { |m| m[:role] }).to eq(['user'])
       expect(mid.first[:content]).to eq('User note (mid-turn): whale')
     end
+
+    # The same seam is what a live agent receives a peer's answer through: no
+    # tool blocks on it, and the message names the job that sent it
+    # (agent.explore, doc/task_model_design.md).
+    it 'injects a peer delivery as a message naming the sending job' do
+      registry = JobRegistry.new
+      job = registry.add_job(kind: :main)
+      peer = registry.add_job(kind: :sub_agent, requested_by: job)
+      harness = build_harness_with_responses([echo_round, { content: 'done' }])
+      job.attach_harness(harness)
+      harness.session.add_user('ping')
+
+      job.deliver('the parser is in lib/x.rb', from: peer.id)
+
+      harness.call_llm
+
+      request_two = harness.instance_variable_get(:@client).calls[1]
+      mid = request_two.select { |m| m[:content].to_s.include?('lib/x.rb') }
+      expect(mid.map { |m| m[:role] }).to eq(['user'])
+      expect(mid.first[:content]).to eq(
+        "Message from another agent (mid-turn): Message from another agent " \
+        "(job ##{peer.id}): the parser is in lib/x.rb")
+      # Claimed once: the same answer is not injected into a later request.
+      expect(job.take_held_notes).to be_empty
+    end
   end
 
   # issue #567: a turn that dies mid-loop still reports what it did.

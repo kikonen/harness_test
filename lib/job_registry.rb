@@ -30,6 +30,30 @@ class JobRegistry
     @next_id    = next_id
     @foreground = nil
     @settings = settings
+    # The run's job builder (HarnessFactory), injected by its owner. A job that
+    # starts another job asks the registry for it - the registry is the run's
+    # job list, so it is the one place allowed to add one, and no tool ever
+    # assembles a Harness.
+    @job_factory = nil
+  end
+
+  attr_accessor :job_factory
+
+  # Start a job of +kind+ for +requester+ and hand back its handle. The registry
+  # is the only place that adds a job, so a running job can ask for a peer
+  # without owning a factory. Returns nil when the run has no builder (a
+  # registry built without the CLI).
+  #
+  # The work is posted as a :task round on the new job's OWN worker: the
+  # requester's turn keeps running while the peer reads, and the round's return
+  # value is what the worker's :done hands back here - the registry finishes the
+  # job with it, and Job#finish delivers it into the requester's inbox.
+  def spawn_job(kind:, requester:, &task)
+    return nil if @job_factory.nil?
+
+    job = @job_factory.add_harness_job(kind:, requested_by: requester)
+    job.worker&.submit_block(kind: :task, block: task)
+    job
   end
 
   def add_job(
@@ -225,10 +249,22 @@ class JobRegistry
     return job if @tasks_kept.nil?
 
     finished = @jobs.select(&:finished?)
-    droppable = finished.reject { |j| j.id == @foreground }
+    # A finished job that still owes a delivery to someone is a LIVE peer: it
+    # answered one ask and is kept for the next. Dropping it would strand the
+    # value it posted and trim a conversant mid-conversation.
+    # The owed result is counted where it sits: the requester's own queue. A
+    # finished child whose answer nobody has injected yet is not trimmable.
+    droppable = finished.reject { |j| j.id == @foreground || live_peer?(j) }
     drop = finished.size - @tasks_kept
     droppable.first(drop).each { |old| @jobs.delete(old) } if drop.positive?
     job
+  end
+
+  # A job is a live peer while a value delivered TO it is still unclaimed - a
+  # finished child's answer the turn has not injected yet counts, because the
+  # value sits in the receiving queue - or while it is waiting for one.
+  def live_peer?(job)
+    job.pending_peer_deliveries.positive? || job.awaiting?
   end
 
   # Take one job off @jobs; the disk half is SystemSaver#remove_job's.
