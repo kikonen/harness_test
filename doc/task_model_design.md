@@ -118,6 +118,52 @@ A's inbox** when B completes. This is the same primitive for a sub-agent return,
 command handle, and a timer fire - a dependency edge is a precondition, not a
 message-passing feature. A job's inbox is its own; nothing is shared.
 
+## Message return: order-free, and reusable for a live conversation (2026-12)
+
+The result-return path must serve TWO shapes without a rewrite: a one-off sub-agent
+that answers once, and two long-lived agents that keep their own context and exchange
+messages back'n'forth. Designing only for the first forces the rewrite the owner wants
+to avoid, so the substrate is built for the second.
+
+**Ordering is already solved by fan-in** (section above): every job pushes onto the ONE
+registry inbox carrying its job id, so cross-job order is push order - a total order, no
+per-job select/poll. "Results arrive in any order" is just "next arrival". A second queue
+per pair of conversing jobs would BREAK the total-order invariant and is not the design.
+
+**How a value reaches the model is the decision that decides everything.** Two routes:
+
+- **Tool-return (blocking request/response):** the tool call waits for the value and
+  returns it as the tool result. Natural for a one-off explore, but it freezes the asking
+  worker, so it can NEVER be how a live agent receives a peer's message. Not the substrate.
+- **Inbox-as-context (async):** a delivered value is injected into the job's conversation
+  at the next request boundary, exactly like a held mid-turn submit (`TurnRunner` claims
+  `Job#take_held_notes` before the request leaves). This is what makes back'n'forth work.
+
+Build inbox-as-context as the substrate; tool-return becomes a thin wrapper over it (a
+one-off explore is "deliver the child's result while the parent happens to wait"). Same
+primitive for both, so one-off -> conversational is not a rewrite. `Job#take_value` (the
+drain-a-delivery reader) exists but has no production caller yet - giving it one is Step A.
+
+**Two decisions to settle before any code, because getting them wrong forces the rewrite:**
+
+1. **Correlation id.** A bare `:deliver` carries a payload and the sender's job id, but not
+   WHICH question it answers. A single one-off return does not need that; a two-way
+   conversation does - a reply must route to the right pending ask. Decide now whether the
+   correlation id rides on the event (harness-side) or is model-visible addressing
+   ("reply to job #3"). Leaning: a harness-side correlation id on the request event, with
+   the sender's job id also surfaced to the consumer (`{from:, value:}`) so a turn can tell
+   which peer answered.
+2. **Keep-open lifecycle.** `Job#finish` is once-only and its retain rule lets the registry
+   DROP a finished job. A long-lived peer must NOT be finished after one answer, or it gets
+   trimmed mid-conversation. This needs a job state distinct from `:finished` (open, awaiting
+   further messages) and a retention rule that never drops a job with live peers. This is the
+   largest gap versus today's one-shot `finish`.
+
+Not yet decided (tracked, not blocking the substrate): the blocking-vs-handle tool
+semantics (recommend handle even for the simple case), the context budget for injected peer
+messages (must stay bounded or the design defeats its own compaction-reduction goal), and
+dialogs raised by a live peer (issue #609).
+
 ## Event channel: fan-in to the ONE registry inbox (owner, 2026-11-14)
 
 Jobs have an inbox (registry -> job) but no sender-side queue of their own - there is
