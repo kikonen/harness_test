@@ -50,14 +50,15 @@ was gone after one scroll. The owner's ask: make the startup banner a brief
 one-liner and move the bulk into `/about`.
 
 `print_banner` now prints the one-liner (`Harness ready. Type /help, /about,
-/exit.`) plus only what must be visible from the first line: the session id + log
-path, the process id, a repaired harness.md, the resumed note, the command and
-file consent postures, and any MCP status note. The consent lines stay because a
-run that asks for nothing must say so and name what still asks; MCP notes stay so
-a run never pretends its tools are available.
+/exit.`) plus only the identity a user needs at a glance and the failures that
+must be said out loud: the session id + log path, the process id, a repaired
+harness.md, and any MCP status note. MCP notes stay because a run must never
+pretend its tools are available.
 
-Model / image posture / working directory / palette / streaming / the four input
-tips moved to `Commands::AboutCommand` (`/about`), which reads the same run state
-and is reachable mid-session. The image-posture gate (only when servers are
-declared) and the file-consent wording are reproduced in the command, so `/about`
-says what the banner used to.
+The rest - model / image posture / working directory / palette / streaming / the
+four input tips, the resumed note and BOTH consent postures - moved to
+`Commands::AboutCommand` (`/about`), which reads the same run state and is
+reachable mid-session. The owner's follow-up: the consent lines and the resumed
+note are not startup-critical, so they were pulled out too. The consent wording
+and the image-posture gate (only when servers are declared) are reproduced in the
+command, so `/about` says what the banner used to.

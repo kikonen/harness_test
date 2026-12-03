@@ -31,7 +31,7 @@ class StartupBanner
   def print_banner
     # The banner is a glanceable one-liner (issue #607); the bulk of the run facts
     # moved to /about. What stays here is the identity a user needs at a glance and
-    # the facts that must be visible from the first line (consent, MCP failures).
+    # the failures that must be said out loud (a repaired harness.md, MCP problems).
     @ui.puts "Harness ready. Type /help, /about, /exit."
 
     # Show the session id so the user knows where its log is written and which id a
@@ -49,18 +49,6 @@ class StartupBanner
     if @harness.rules_repair_note
       @ui.puts "  [harness.md repaired: #{@harness.rules_repair_note}]"
     end
-
-    # --resume / --continue restore the conversation during construction, so the
-    # banner is where the user learns WHICH session this run is.
-    @ui.puts "  (resumed conversation and file list - see /session)" if @resumed
-
-    # The shell consent posture is a fact about how this run behaves, so it belongs
-    # here - and the disaster floor is named with it so YOLO ON is never mistaken for "nothing asks".
-    @ui.puts "Command consent: #{consent_posture_display}"
-    # The same for file consent: a run that asks for no file inside the project must
-    # say so, and name the opt-out - an invisible standing grant reads as a run that protects nothing.
-    @ui.puts "File consent: #{file_access_display}"
-    @harness.logger.info "file consent: #{file_access_display}"
 
     # MCP servers the user declared. Each connected server and each problem is reported
     # here, so the run never silently pretends its MCP tools are available.
@@ -102,39 +90,5 @@ class StartupBanner
   # Working directory line above).
   def session_log_path_display
     @locator.relative_path(@locator.session_log_path)
-  end
-
-  def consent_posture_display
-    label = @settings.command_mode_label
-    return "n/a" if label.nil?
-
-    base =
-      if @settings.yolo?
-        "YOLO - unapproved commands run without asking; disaster " \
-          "commands still ask"
-      elsif label == "AUTO-APPROVE"
-        'AUTO-APPROVE - a "safe:" model verdict runs without asking'
-      else
-        "MANUAL - unapproved commands ask (/yolo status shows the postures)"
-      end
-    # A relaxed floor is named for the same reason YOLO names it: never mistake a
-    # relaxed run for a normal one.
-    return base unless @settings.denylist_safe_approve?
-
-    "#{base}; denylist + \"safe:\" also runs without asking " \
-      "(command_safety_auto_approve: denylist)"
-  end
-
-  # The run's starting file consent, in the same at-a-glance form. Both branches name
-  # what STILL asks, because "no dialogs for your files" is a claim a user must audit.
-  def file_access_display
-    unless @settings.grant_workdir?
-      return "per-path consent - every file and directory asks " \
-        "(grant_workdir: false)"
-    end
-
-    "standing grant on #{@file_list.workdir} - read, write and delete inside " \
-      "the project run without asking (.git/.harness/.env* and any path " \
-      "outside it still ask; /clear removes the grant, /grant shows it)"
   end
 end

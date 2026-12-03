@@ -17,46 +17,6 @@ RSpec.describe StartupBanner do
       locator: SessionLocator.new(workdir, session_id: 'abc123'))
   end
 
-  describe '#consent_posture_display' do
-    it 'names MANUAL when nothing is armed' do
-      s = SystemSettings.from_options(command_safety_check: true)
-
-      expect(banner(settings: s).send(:consent_posture_display))
-        .to start_with('MANUAL - unapproved commands ask')
-    end
-
-    it 'names YOLO with the disaster floor still asking' do
-      s = SystemSettings.from_options(yolo: true)
-
-      expect(banner(settings: s).send(:consent_posture_display))
-        .to eq('YOLO - unapproved commands run without asking; disaster commands still ask')
-    end
-
-    it 'appends the denylist relaxation only when that floor is relaxed' do
-      s = SystemSettings.from_options(command_safety_denylist_safe_approve: true)
-      text = banner(settings: s).send(:consent_posture_display)
-
-      expect(text).to start_with('MANUAL')
-      expect(text).to include('denylist + "safe:" also runs without asking')
-    end
-  end
-
-  describe '#file_access_display' do
-    it 'names the standing grant when grant_workdir is on' do
-      text = banner.send(:file_access_display)
-
-      expect(text).to start_with('standing grant on ')
-      expect(text).to include('read, write and delete inside')
-    end
-
-    it 'names per-path consent when grant_workdir is off' do
-      s = SystemSettings.from_options(grant_workdir: false)
-
-      expect(banner(settings: s).send(:file_access_display))
-        .to start_with('per-path consent - every file and directory asks')
-    end
-  end
-
   describe '#session_log_path_display' do
     it 'is the per-session log path relative to the workdir' do
       expect(banner.send(:session_log_path_display))
