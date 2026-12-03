@@ -266,11 +266,11 @@ RSpec.describe CommandHandler do
       expect(stdout.string).to include('/retry is not available while a turn is running')
     end
 
-    it 'refuses /jobs add while a turn runs (its prompt would drive an LLM round)' do
+    it 'dispatches /jobs mid-turn (the list reaches the registry, not a refusal)' do
       stdout = StringIO.new
-      mid_handler(stdout).run_mid_turn('/jobs add')
+      mid_handler(stdout).run_mid_turn('/jobs')
 
-      expect(stdout.string).to include('/jobs is not available while a turn is running')
+      expect(stdout.string).to include('Jobs (foreground marked *)')
     end
 
     it 'refuses a run-ending command (exit) while a turn runs' do

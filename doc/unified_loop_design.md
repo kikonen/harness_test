@@ -439,6 +439,8 @@ just replaced the chain); the 0.5s de-dup interval used to skip those.
 ## Remaining work (issue #286)
 
 - Mid-turn `/retry` conversion; `/jobs add` last (it builds an agent).
+  (`/jobs` itself is now `mid_turn_safe?`: the list/switch/delete forms run
+  mid-turn; only `add` refuses itself while a turn is live.)
 - The idle line's peek gating is host-dependent by design; a raw-hold-capable host is
   where a background job's dialog can be answered while the user is not typing.
 
