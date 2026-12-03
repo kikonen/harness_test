@@ -325,6 +325,50 @@ RSpec.describe Worker do
     end
   end
 
+  # A :task round is the work the run loop posted for a job it started
+  # (agent.explore): the block IS the task, and its return value is this
+  # round's :done result - which is how a peer's findings reach the registry.
+  describe 'a :task round (the work a started job was given)' do
+    def task_round_worker
+      registry = JobRegistry.new
+      job = registry.add_job(kind: :sub_agent)
+      task = described_class.new(registry:, job:)
+      task.prepare(harness: note_harness)
+      task.start
+      task.submit_block(kind: :task, block: -> { 'findings from the peer' })
+      [task, registry, job]
+    end
+
+    it 'runs the block as a turn and carries its value in the done event' do
+      task, _registry, job = task_round_worker
+
+      event = nil
+      100.times do
+        event = task.poll(0.1)
+        break if event && event[:type] == :done
+      end
+      expect(event[:type]).to eq(:done)
+      expect(event[:result]).to eq('findings from the peer')
+      expect(event[:job]).to eq(job.id)
+      task.stop
+    end
+
+    # The round announces its own wait, like every other named round kind.
+    it 'announces the job it is running' do
+      task, registry, _job = task_round_worker
+
+      detail = nil
+      100.times do
+        event = registry.poll(0.1)
+        break if event.nil? || event[:type] != :spinner_detail
+
+        detail = event
+      end
+      expect(detail[:content]).to eq(message: 'Running a job')
+      task.stop
+    end
+  end
+
   describe 'stop' do
     it 'joins the thread and sets @thread to nil' do
       task = new_task

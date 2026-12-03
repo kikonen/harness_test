@@ -2,6 +2,10 @@ main: full
 command: full
 timed: full
 
+# agent.explore is deliberately NOT listed: a sub-agent's harness is given no
+# registry, so a peer cannot start a peer of its own (nesting is a wiring
+# decision, not a manifest choice).
+
 sub_agent:
   - file.list
   - file.read

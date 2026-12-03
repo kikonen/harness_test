@@ -48,6 +48,13 @@ class HarnessFactory
     harness.model_config.active_profile_name ||= @settings.resolved_profile_name
     harness.model_config.model ||= @settings.active_profile&.model
 
+    # The job's own harness reads its own job id, so a mid-loop save writes
+    # THIS job's session file and not the foreground's.
+    harness.session_manager.job_id = job.id
+    # Only the run's first agent is given the registry: the job-spawning half
+    # of agent.explore is foreground-only until a peer-to-peer API exists.
+    harness.registry = @registry if job.kind == :main
+
     attach(harness, job)
 
     harness

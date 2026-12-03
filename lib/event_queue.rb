@@ -112,6 +112,25 @@ class EventQueue
     event
   end
 
+  # Remove these EXACT staged events (identity), leaving everything else staged
+  # in arrival order. A claim that must keep two kinds interleaved in the order
+  # they arrived - a turn's held submits AND a peer's held answers - selects
+  # them itself and drops them here, rather than taking each kind separately and
+  # losing the interleaving.
+  def drop_staged(events)
+    claim_worker_step
+    Array(events).each { |event| @staged.delete(event) }
+    events
+  end
+
+  # The staged events themselves (identity order, arrival order), readable from
+  # any thread as a diagnostic snapshot. A claim point selects from this and
+  # hands the selection back to #drop_staged, which is the only thread-safe way
+  # to take them out.
+  def snapshot
+    @staged.dup
+  end
+
   # Kinds currently staged (duplicates kept, arrival order): a diagnostic
   # snapshot, readable from any thread. It answers what is staged; it is not
   # a posting rule, because the main thread never acts on the staged window.

@@ -167,6 +167,16 @@ RSpec.describe Commands::JobsCommand do
                           ['*', '#1', 'sub_agent', 'pending']])
     end
 
+    # The foreground is the only agent the run gives a JobRegistry to, so it is
+    # the only one whose tool set has agent.explore. A sub-agent the user added
+    # by hand must not be able to start peers of its own.
+    it 'does not give an added sub-agent the job-spawning tool' do
+      command, _io, registry, _main = add_run
+      command.handle('add')
+
+      expect(registry.job(1).harness.tool_registry.get('agent.explore')).to be_nil
+    end
+
     # The record must land in the NEW job's own buffer (the one a resume redraws
     # for that job), not in the main job's buffer that happened to be foreground
     # before the switch.
