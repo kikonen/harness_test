@@ -72,8 +72,13 @@ class HarnessFactory
   end
 
   def attach(harness, job)
-    manager             = harness.session_manager
-    manager.job_id      = job.id
+    manager        = harness.session_manager
+    manager.job_id = job.id
     job.attach_harness(harness)
+    # A job's worker is part of what makes it a job: the thread that reads its
+    # inbox and writes its own session. Built HERE, not lazily on the foreground's
+    # first use - which left a restored or background job with no reader for its
+    # queue (a save ask to it was never consumed).
+    @registry.worker_for(job)
   end
 end

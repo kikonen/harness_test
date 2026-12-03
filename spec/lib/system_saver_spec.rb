@@ -248,36 +248,43 @@ RSpec.describe SystemSaver do
       end
     end
 
-    # A mid-run /save must NOT read a chain another thread is mutating: the
-    # live job is ASKED (a :save event on its own queue) and main writes only
-    # the jobs nobody is driving.
-    it 'asks a job with a live worker instead of reading its chain' do
+    # A mid-run /save must NOT read a chain another thread is mutating: the job
+    # whose worker has a round running is ASKED (a :save event on its own queue)
+    # and main writes the rest - a parked worker mutates nothing.
+    it 'asks the job whose worker has a round running, writing a parked one' do
       Dir.mktmpdir do |dir|
         locator  = SessionLocator.new(dir, session_id: JOB_RUN_ID)
         registry = JobRegistry.new
         main     = registry.add_job(kind: :main)
         main.attach_harness(job_agent(dir, 'main chain'))
-        sub      = registry.add_job(kind: :sub_agent, requested_by: main)
-        sub.attach_harness(job_agent(dir, 'sub chain'))
-        live     = Worker.new(registry: registry, job: sub)
-        live.start
+        busy     = registry.add_job(kind: :sub_agent, requested_by: main)
+        busy.attach_harness(job_agent(dir, 'busy chain'))
+        parked   = registry.add_job(kind: :sub_agent, requested_by: main)
+        parked.attach_harness(job_agent(dir, 'parked chain'))
+        busy_worker   = Worker.new(registry: registry, job: busy)
+        busy_worker.start
+        parked_worker = Worker.new(registry: registry, job: parked)
+        parked_worker.start
         # A worker parked in its pop admits and performs the ask at once, so
-        # park it on a round that blocks: the ask stays queued for the worker.
-        live.submit_block(kind: :compact, block: -> { sleep 2 })
+        # block the busy one on a round: the ask stays queued for its worker.
+        busy_worker.submit_block(kind: :compact, block: -> { sleep 2 })
         sleep 0.4
         begin
           described_class.new(locator, registry).save_run
 
-          # The live job's own file was NOT written by main.
-          expect(File.file?(locator.job_session_file_path(sub.id))).to be(false)
+          # The busy job's own file was NOT written by main.
+          expect(File.file?(locator.job_session_file_path(busy.id))).to be(false)
           # The ask is queued for the job's own worker to perform. Reading the
           # staged window is that worker thread's privilege (EventQueue raises
           # for any other thread), so main-side proof is only "not empty".
-          expect(sub.inbox_empty?).to be(false)
-          # The quiescent job is still written by main.
+          expect(busy.inbox_empty?).to be(false)
+          # A parked worker mutates nothing, so main writes its job.
+          expect(File.file?(locator.job_session_file_path(parked.id))).to be(true)
+          # So is the quiescent one.
           expect(File.file?(locator.job_session_file_path(main.id))).to be(true)
         ensure
-          live.stop
+          busy_worker.stop
+          parked_worker.stop
         end
       end
     end
