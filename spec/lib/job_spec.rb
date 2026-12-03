@@ -326,6 +326,16 @@ RSpec.describe Job do
       expect(requester.take_value(0)).to be_nil
     end
 
+    # A requester the registry has already dropped must still be answerable:
+    # the finish routes through the registry by ID rather than a captured Job.
+    it 'a finish whose requester is gone delivers nothing and raises nothing' do
+      requester = add(:main)
+      child = add(:sub_agent, requested_by: requester)
+      registry.remove_job(requester)
+
+      expect(child.finish('findings')).to eq('findings')
+    end
+
     it 'a job with no requester finishes without error' do
       expect(add(:main).finish('done')).to eq('done')
     end
@@ -359,11 +369,59 @@ RSpec.describe Job do
       job = add(:main)
       job.submit('steer me')
 
-      expect(job.take_held_notes).to eq(['steer me'])
+      expect(job.take_held_notes).to eq([['steer me', :note]])
 
       job.submit('first')
       job.submit('latest')
-      expect(job.take_held_notes).to eq(%w[first latest])
+      expect(job.take_held_notes).to eq([['first', :note], ['latest', :note]])
+    end
+
+    # A peer's answer is held for the SAME claim point a held submit uses: the
+    # live turn's request boundary. It reaches the model as a message naming
+    # the job that sent it, so out-of-order answers are still attributable.
+    it 'a held delivery is claimed as a message naming its sender' do
+      peer = add(:sub_agent)
+      job = add(:main)
+      job.deliver('findings', from: peer.id)
+
+      expect(job.take_held_notes).to eq(
+        [["#{described_class::PEER_MESSAGE_PREFIX} (job ##{peer.id}): findings", :peer]])
+      # Claimed once: a claimed value is not injected twice.
+      expect(job.take_held_notes).to eq([])
+    end
+
+    it 'claims a held submit and a held delivery in the order they arrived' do
+      job = add(:main)
+      job.deliver('first answer', from: 7)
+      job.submit('steering note')
+      job.deliver('second answer', from: 8)
+
+      notes = job.take_held_notes
+      expect(notes.map { |text, _kind| text }).to eq(
+        ["#{described_class::PEER_MESSAGE_PREFIX} (job #7): first answer",
+         'steering note',
+         "#{described_class::PEER_MESSAGE_PREFIX} (job #8): second answer"])
+      expect(notes.map(&:last)).to eq(%i[peer note peer])
+    end
+
+    # The keep-open test a retention rule reads: an unclaimed delivery means
+    # the conversation is not over.
+    it 'names itself a live peer while a delivery is unclaimed' do
+      job = add(:main)
+      expect(job.pending_peer_deliveries).to eq(0)
+
+      job.deliver('findings', from: 1)
+      expect(job.pending_peer_deliveries).to eq(1)
+
+      job.take_held_notes
+      expect(job.pending_peer_deliveries).to eq(0)
+    end
+
+    it 'a delivery from a peer names the peer on the event' do
+      job = add(:main)
+      job.deliver('answer', from: 3, correlation: 'ask-1')
+
+      expect(job.take_value(0)).to eq('answer')
     end
 
     it 'take_value returns nil when nothing is waiting' do

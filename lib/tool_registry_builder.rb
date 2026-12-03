@@ -49,6 +49,7 @@ require_relative "tools/plan_delete_tool"
 require_relative "tools/plan_search_tool"
 require_relative "tools/memory_delete_tool"
 require_relative "tools/sessions_search_tool"
+require_relative "tools/agent_explore_tool"
 
 # Builds the run's ToolRegistry from collaborators handed in, not from Harness
 # state (#286): the file cache, the run settings, the logger and the session
@@ -166,6 +167,13 @@ class ToolRegistryBuilder
     # just count them. Read-only, over the run's own SessionLocator (the single
     # place that knows where sessions live) - no Harness, no resume, no delete.
     registry.register(Tools::SessionsSearchTool.new(@locator))
+
+    # agent.explore is registered only for an agent the run gave a JobRegistry
+    # to (HarnessFactory wires it for the main job): a sub-agent's harness has
+    # no registry, so a peer cannot nest a peer of its own.
+    if @harness.respond_to?(:registry)
+      registry.register(Tools::AgentExploreTool.new(@harness))
+    end
 
     # MCP last, so a server tool whose name collides with a built-in is skipped
     # (the built-in wins) and the servers connect after the run's own tools exist.

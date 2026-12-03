@@ -129,6 +129,11 @@ class CLI
       file_list: @file_list,
       system_saver: @system_saver,
       logger: @session_logger)
+    # The registry is the run's job list, so it is handed the builder that can
+    # add one: a running job spawns a peer through registry#spawn_job and never
+    # touches a factory of its own.
+    @registry.job_factory = @harness_factory
+
     # Resume is the system's work, not a foreground special case. A fresh run builds
     # the main turn (job 0) as its own agent. A resumed run rebuilds every job the
     # saved system names, each at its saved id with its own conversation, and only
