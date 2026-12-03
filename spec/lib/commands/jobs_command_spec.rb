@@ -82,6 +82,20 @@ RSpec.describe Commands::JobsCommand do
       expect(out).to include('foreground job is now #1')
     end
 
+    # The list is a read of registry state the main thread owns, so it works
+    # while a turn is live (the owner watches job state mid-turn).
+    it 'lists jobs while a turn is live' do
+      registry = JobRegistry.new
+      main = registry.add_job(kind: :main)
+      registry.add_job(kind: :sub_agent, requested_by: main).mark_running
+      io = StringIO.new
+      command = described_class.new(registry:, file_list: nil, ui: UI::Console.new(stdout: io))
+
+      command.handle('')
+
+      expect(io.string).to include('Jobs (foreground marked *)')
+    end
+
     # A dropped job has no buffer to show, so the registry's guard is what the
     # command reports - the command never mutates state by itself.
     it 'reports the registry error for an id it does not retain' do
@@ -174,6 +188,23 @@ RSpec.describe Commands::JobsCommand do
 
       expect(registry.job(1).buffer.tail.map(&:content))
         .not_to include('sub_agent')
+    end
+
+    # The command is mid-turn-safe, but `add` builds a harness and drives an LLM
+    # round the live worker owns, so it refuses itself while a turn runs. A
+    # main_loop double whose shown job is running stands for a live turn.
+    it 'refuses add while a turn is live' do
+      command, io, registry, _main = add_run
+      live_job = registry.job(0)
+      live_job.mark_running
+      loop_double = Object.new
+      loop_double.define_singleton_method(:shown_job) { live_job }
+      command.instance_variable_set(:@main_loop, loop_double)
+
+      command.handle('add')
+
+      expect(registry.job(1)).to be_nil
+      expect(io.string).to include('/jobs add is not available while a turn is running')
     end
 
   end

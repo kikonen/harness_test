@@ -24,10 +24,11 @@ module Commands
       },
       see_also: %w[help session])
 
-    # Mid-turn submits would reach the new agent's first prompt on the main
-    # thread, so it is refused like every LLM-driving command until input
-    # becomes an event to the live worker (doc/unified_loop_design.md).
-    def self.mid_turn_safe? = false
+    # The list, switch and delete forms only touch registry/system state the main
+    # thread owns, so they run mid-turn (the owner watches job state while a turn
+    # runs). Only `add` is unsafe, and #add refuses it itself: it builds a harness
+    # and drives an LLM round, which a live worker already owns.
+    def self.mid_turn_safe? = true
 
     def handle(args)
       return emit_role(:note, "No registry - nothing to list.") if registry.nil?
@@ -93,6 +94,13 @@ module Commands
     # with the drain loop rendering it.
     def add(args)
       prompt = args.to_s.strip
+      # Building a new agent and driving its first prompt is an LLM round the
+      # live worker owns, so it is refused while a turn runs (the command is
+      # otherwise mid-turn-safe; doc/unified_loop_design.md).
+      if turn_live?
+        return emit_role(:error, "/jobs add is not available while a turn is running")
+      end
+
       # The form word is consumed, not remembered: `add sub_agent x` drives the
       # new job with x, and the switch below re-records this very line into that
       # job's buffer, so keeping the word here would store the usage twice.

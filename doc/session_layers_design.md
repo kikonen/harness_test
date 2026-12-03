@@ -586,9 +586,11 @@ the list itself prints) is `/jobs switch 1`. The words are matched first, so `/j
 add`, `/jobs switch 1` and a bare `/jobs` (the list) are unchanged, and a first word
 that is neither a word nor an id is the list, not a switch to nothing.
 
-`mid_turn_safe?` is false for `/jobs`: a mid-turn submit would have to hand that
-first prompt to the new agent on the MAIN thread, which is the nested-drain-loop
-refusal every LLM-driving command already gets (doc/unified_loop_design.md). The
+`/jobs` is `mid_turn_safe?`: the list, switch and delete forms only touch registry
+and system state the main thread owns, so they run while a turn is live (the owner
+can watch job state mid-turn). Only `add` is unsafe, and `#add` refuses itself when
+`turn_live?`: a mid-turn add would hand that first prompt to the new agent on the
+MAIN thread, the nested-drain-loop refusal every LLM-driving command gets. The new
 agent waits for the run to be idle.
 
 **Honest limit (what G is NOT yet):** there is no poll loop that drives a
