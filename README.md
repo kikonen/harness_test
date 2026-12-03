@@ -279,6 +279,7 @@ racc -o lib/shell_parser.rb lib/shell_parser.y
 | `/stream [on|off|status]` | Toggle streamed LLM responses - show each part as it arrives (saved with the session) |
 | `/markdown [on\|off\|status]` | Toggle markdown rendering of the assistant's answer - headings, bold/italic, code and tables get ANSI styling (saved with the session) |
 | `/help` | Show command help |
+| `/about` | Show the run's facts the startup banner no longer prints: model and endpoint, image posture, consent postures, palette, streaming, MCP servers and the input tips |
 | `/exit` | Quit (auto-saves the session) |
 
 ## Tools

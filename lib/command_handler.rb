@@ -17,6 +17,7 @@ require_relative "commands/session_clear_command"
 require_relative "commands/compact_command"
 require_relative "commands/ctx_command"
 require_relative "commands/jobs_command"
+require_relative "commands/about_command"
 require_relative "commands/save_command"
 require_relative "commands/reasoning_command"
 require_relative "commands/replay_command"
@@ -51,6 +52,7 @@ class CommandHandler
 
   # Registry: command name (without slash) -> class
   COMMANDS = {
+    "about"         => Commands::AboutCommand,
     "grant"         => Commands::GrantCommand,
     "clear"         => Commands::ClearCommand,
     "retry"         => Commands::RetryCommand,
