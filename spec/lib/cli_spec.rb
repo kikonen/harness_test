@@ -566,50 +566,29 @@ end
     end
   end
 
-  # issue #221 review (bug 2): the shell consent posture is stated in the startup
-  # banner so the system's approval behavior is visible from the first line.
-  describe 'startup banner - command consent posture' do
-    it 'names the MANUAL posture and how to change it' do
-      cli = build_cli
-      stub_prompt_reader
-
-      expect(ui).to receive(:puts)
-        .with(/^Command consent: MANUAL - unapproved commands ask/)
-        .ordered
-      expect(ui).to receive(:puts).at_least(:once)
-
-      cli.run
-    end
-
-    # issue #303: the palette this run renders with is a fact about the run,
-    # issue #607: the palette line moved out of the banner into /about, so the
-    # banner no longer prints it.
-    it 'does not print the palette line in the shortened banner' do
+  # issue #607: the consent postures moved out of the banner into /about (their
+  # content is tested in about_command_spec), so the banner stays quiet about them.
+  describe 'startup banner - consent postures moved to /about (issue #607)' do
+    it 'does not print the command consent line in the shortened banner' do
       cli = build_cli
       allow(ui).to receive(:puts)
       stub_prompt_reader
 
       cli.run
 
-      expect(ui).not_to have_received(:puts).with(/^Output palette:/)
+      expect(ui).not_to have_received(:puts).with(/^Command consent:/)
       expect(ui).to have_received(:puts).with(/^Harness ready/)
     end
 
-    it 'names YOLO with the disaster floor still asking' do
+    it 'does not print the file consent line in the shortened banner' do
       cli = build_cli
-      cli.setup
-
+      allow(ui).to receive(:puts)
       stub_prompt_reader
-      cli.foreground_harness.settings.yolo = true
-
-      expected = 'Command consent: YOLO - unapproved commands run ' \
-                 'without asking; disaster commands still ask'
-      expect(ui).to receive(:puts)
-        .with(expected)
-        .ordered
-      expect(ui).to receive(:puts).at_least(:once)
 
       cli.run
+
+      expect(ui).not_to have_received(:puts).with(/^File consent:/)
+      expect(ui).to have_received(:puts).with(/^Harness ready/)
     end
   end
 
@@ -801,31 +780,17 @@ end
       expect(cli.file_list.readable?('.env')).to be false
     end
 
-    # The startup banner states the system's file consent, the same way it states
-    # the command consent posture (#221): "no dialogs for your files" is a
-    # claim that must be visible and auditable from the first line.
-    it 'states the standing grant in the startup banner' do
+    # issue #607: the file-consent line moved out of the banner into /about (its
+    # content is tested in about_command_spec), so the banner stays quiet about it.
+    it 'does not print the file consent line in the shortened banner' do
       cli = build_cli
+      allow(ui).to receive(:puts)
       stub_prompt_reader
 
-      expect(ui).to receive(:puts)
-        .with(/^File consent: standing grant on .* - read, write and delete/)
-        .ordered
-      expect(ui).to receive(:puts).at_least(:once)
-
       cli.run
-    end
 
-    it 'states per-path consent in the banner when the key is off' do
-      cli = described_class.new(options.merge(grant_workdir: false), ui)
-      stub_prompt_reader
-
-      expect(ui).to receive(:puts)
-        .with(/^File consent: per-path consent - every file and directory asks/)
-        .ordered
-      expect(ui).to receive(:puts).at_least(:once)
-
-      cli.run
+      expect(ui).not_to have_received(:puts).with(/^File consent:/)
+      expect(ui).to have_received(:puts).with(/^Harness ready/)
     end
   end
 

@@ -54,6 +54,28 @@ RSpec.describe Commands::AboutCommand do
     expect(out).to include('File consent: per-path consent - every file and directory asks')
   end
 
+  # The command consent posture moved from the banner to /about (issue #607).
+  it 'names the MANUAL posture when nothing is armed' do
+    out = run(settings: SystemSettings.from_options(command_safety_check: true), harness: harness)
+
+    expect(out).to include('Command consent: MANUAL - unapproved commands ask')
+  end
+
+  it 'names YOLO with the disaster floor still asking' do
+    out = run(settings: SystemSettings.from_options(yolo: true), harness: harness)
+
+    expect(out).to include('Command consent: YOLO - unapproved commands run without asking; ' \
+                           'disaster commands still ask')
+  end
+
+  it 'appends the denylist relaxation only when that floor is relaxed' do
+    out = run(settings: SystemSettings.from_options(command_safety_denylist_safe_approve: true), harness: harness)
+
+    expect(out).to include('Command consent: MANUAL')
+    expect(out).to include('denylist + "safe:" also runs')
+    expect(out).to include('command_safety_auto_approve: denylist')
+  end
+
   it 'names the palette and the streaming posture' do
     out = run(settings: SystemSettings.from_options({}), harness: harness)
 

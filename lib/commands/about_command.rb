@@ -31,8 +31,8 @@ module Commands
       image = image_mode_display
       out << ["Tool-result images", image] if image
       out << ["Working directory", @file_list.workdir]
-      label = @settings.command_mode_label
-      out << ["Command consent", label] if label
+      posture = command_consent_display
+      out << ["Command consent", posture] if posture
       out << ["File consent", file_access_display]
       out << ["Output palette", @settings.output_palette.name]
       out << ["LLM responses", @settings.stream? ? "streamed" : "buffered"]
@@ -58,6 +58,27 @@ module Commands
 
     def mcp_notes
       Array(foreground_harness.mcp_status_notes)
+    end
+
+    # The shell consent posture, with the disaster floor named so YOLO ON is never
+    # mistaken for "nothing asks". nil when no mode is resolved.
+    def command_consent_display
+      label = @settings.command_mode_label
+      return nil if label.nil?
+
+      base =
+        if @settings.yolo?
+          "YOLO - unapproved commands run without asking; disaster " \
+            "commands still ask"
+        elsif label == "AUTO-APPROVE"
+          'AUTO-APPROVE - a "safe:" model verdict runs without asking'
+        else
+          "MANUAL - unapproved commands ask (/yolo status shows the postures)"
+        end
+      return base unless @settings.denylist_safe_approve?
+
+      "#{base}; denylist + \"safe:\" also runs without asking " \
+        "(command_safety_auto_approve: denylist)"
     end
 
     # The file-consent line, matching the banner's wording so a run that asks for
