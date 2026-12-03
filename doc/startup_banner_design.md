@@ -41,3 +41,23 @@ What stays in the CLI: `resume_cli_string` (the exit-save path prints it, and
 `SaveCommand` has its own copy) and `resumed_run?` (`#setup` uses it to decide
 whether to read a session). Those are run mechanics that merely surface in a
 line, not startup display.
+
+## The banner is a one-liner; the bulk moved to /about (issue #607)
+
+The full banner was ~15 lines - model, image posture, working directory, session,
+pid, consent postures, palette, streaming, MCP notes and four input tips - and it
+was gone after one scroll. The owner's ask: make the startup banner a brief
+one-liner and move the bulk into `/about`.
+
+`print_banner` now prints the one-liner (`Harness ready. Type /help, /about,
+/exit.`) plus only what must be visible from the first line: the session id + log
+path, the process id, a repaired harness.md, the resumed note, the command and
+file consent postures, and any MCP status note. The consent lines stay because a
+run that asks for nothing must say so and name what still asks; MCP notes stay so
+a run never pretends its tools are available.
+
+Model / image posture / working directory / palette / streaming / the four input
+tips moved to `Commands::AboutCommand` (`/about`), which reads the same run state
+and is reachable mid-session. The image-posture gate (only when servers are
+declared) and the file-consent wording are reproduced in the command, so `/about`
+says what the banner used to.

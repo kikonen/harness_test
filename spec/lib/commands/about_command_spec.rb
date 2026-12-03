@@ -1,0 +1,102 @@
+# frozen_string_literal: true
+
+require 'spec_helper'
+require 'stringio'
+require 'job_registry'
+require 'system_settings'
+require 'commands/about_command'
+
+# /about (issue #607): the run facts the startup banner no longer prints. The
+# banner is a one-liner; the model / image posture / consent / palette /
+# streaming / MCP / tips bulk lives here so it is reachable mid-session.
+RSpec.describe Commands::AboutCommand do
+  # A harness double light enough for /about: it answers the read-only facts the
+  # command prints and nothing else.
+  def harness(vision: false, mcp_notes: [], profile: 'm', target: 'openai', base: 'http://x')
+    Object.new.tap do |h|
+      manager = Object.new
+      manager.define_singleton_method(:active_profile_name) { profile }
+      manager.define_singleton_method(:target_display) { target }
+      h.define_singleton_method(:session_manager) { manager }
+      h.define_singleton_method(:model_config) { Object.new.tap { |c| c.define_singleton_method(:base_url) { base } } }
+      h.define_singleton_method(:vision?) { vision }
+      h.define_singleton_method(:mcp_status_notes) { mcp_notes }
+    end
+  end
+
+  def run(settings:, harness:, workdir: Dir.pwd)
+    io = StringIO.new
+    registry = JobRegistry.new
+    registry.add_job(kind: :main, harness:)
+    described_class.new(
+      registry:, file_list: FileList.new([], workdir:),
+      settings:, ui: UI::Console.new(stdout: io)
+    ).handle('')
+    io.string
+  end
+
+  it 'prints the model with its endpoint and base url' do
+    out = run(settings: SystemSettings.from_options({}), harness: harness)
+
+    expect(out).to include('Model: m (openai @ http://x)')
+  end
+
+  it 'names the standing file grant and what still asks' do
+    out = run(settings: SystemSettings.from_options({}), harness: harness)
+
+    expect(out).to include('File consent: standing grant on')
+    expect(out).to include('read, write and delete inside')
+  end
+
+  it 'names per-path consent when grant_workdir is off' do
+    out = run(settings: SystemSettings.from_options(grant_workdir: false), harness: harness)
+
+    expect(out).to include('File consent: per-path consent - every file and directory asks')
+  end
+
+  it 'names the palette and the streaming posture' do
+    out = run(settings: SystemSettings.from_options({}), harness: harness)
+
+    expect(out).to include('Output palette: default')
+    expect(out).to include('LLM responses: buffered')
+  end
+
+  it 'reports the streamed posture when streaming is on' do
+    out = run(settings: SystemSettings.from_options(stream: true), harness: harness)
+
+    expect(out).to include('LLM responses: streamed')
+  end
+
+  # The image posture is gated on a declared server: MCP servers are the only
+  # source of tool-result images, and the two cases behave differently.
+  it 'names the image posture only when servers are declared' do
+    plain = run(settings: SystemSettings.from_options({}), harness: harness)
+    expect(plain).not_to include('Tool-result images:')
+
+    files = run(
+      settings: SystemSettings.from_options(mcp_servers: [{ name: 'fs', command: 'ruby', args: [], env: {} }]),
+      harness: harness)
+    expect(files).to include('Tool-result images: files only (no vision profile)')
+
+    inlined = run(
+      settings: SystemSettings.from_options(mcp_servers: [{ name: 'fs', command: 'ruby', args: [], env: {} }]),
+      harness: harness(vision: true))
+    expect(inlined).to include('Tool-result images: inlined to the model')
+  end
+
+  it 'lists each MCP status note' do
+    out = run(
+      settings: SystemSettings.from_options({}),
+      harness: harness(mcp_notes: ["MCP server 'fs' failed to start (boom)"]))
+
+    expect(out).to include("MCP: MCP server 'fs' failed to start (boom)")
+  end
+
+  it 'carries the input tips the banner used to print' do
+    out = run(settings: SystemSettings.from_options({}), harness: harness)
+
+    expect(out).to include('type a plain message (no /)')
+    expect(out).to include('runs a shell command locally')
+    expect(out).to include('steer it mid-turn')
+  end
+end

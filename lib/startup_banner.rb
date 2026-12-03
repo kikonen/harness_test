@@ -29,25 +29,10 @@ class StartupBanner
   private
 
   def print_banner
-    @ui.puts "Harness ready. Type /help for commands, /exit to quit."
-
-    # Show WHERE calls go (API type + endpoint + base url), not just the base url - a
-    # profile switch can change the API type.
-    @ui.puts "Model: #{@harness.session_manager.active_profile_name} " \
-      "(#{@harness.session_manager.target_display} @ #{@harness.model_config.base_url})"
-    # Name the image posture only when the run can receive one: MCP servers are the
-    # only source of tool-result images. The two cases (inlined pixels vs. a file path)
-    # behave completely differently and nothing else at startup says which this is.
-    if Array(@settings.mcp_servers).any?
-      image_mode =
-        if @harness.vision?
-          "inlined to the model"
-        else
-          "files only (no vision profile)"
-        end
-      @ui.puts "Tool-result images: #{image_mode}"
-    end
-    @ui.puts "Working directory: #{@file_list.workdir}"
+    # The banner is a glanceable one-liner (issue #607); the bulk of the run facts
+    # moved to /about. What stays here is the identity a user needs at a glance and
+    # the facts that must be visible from the first line (consent, MCP failures).
+    @ui.puts "Harness ready. Type /help, /about, /exit."
 
     # Show the session id so the user knows where its log is written and which id a
     # later /save or --resume refers to.
@@ -77,33 +62,12 @@ class StartupBanner
     @ui.puts "File consent: #{file_access_display}"
     @harness.logger.info "file consent: #{file_access_display}"
 
-    # Which palette this run renders with is a fact about the run; /palette changes it.
-    palette_name = @settings.output_palette.name
-    @ui.puts "Output palette: #{palette_name} (/palette <name> switches it)"
-
-    # Whether this run streams decides what the user sees while the model writes; /stream switches it.
-    @ui.puts "LLM responses: #{@settings.stream? ? 'streamed (/stream off buffers them)' \
-               : 'buffered (/stream on shows each part as it arrives)'}"
-    @ui.puts "Tip: type a plain message (no /) to send it directly to the model."
-
     # MCP servers the user declared. Each connected server and each problem is reported
     # here, so the run never silently pretends its MCP tools are available.
     @harness.mcp_status_notes.each do |note|
       @ui.puts "  [mcp] #{note}"
     end
 
-    @ui.puts "Tip: Enter adds a newline; paste multiline text directly. The " \
-      "submit key sends the whole buffer: Ctrl+Enter (Windows console, or " \
-      "to a remote host via Windows Terminal) or Alt/AltGr+Enter (Unix " \
-      "terminal). See /help input for details."
-    @ui.puts "Tip: a line starting with ! runs a shell command locally (not sent " \
-      "to the model)."
-    @ui.puts "Tip: a line starting with / is a command (executed immediately)."
-
-    # Steer a running turn instead of Ctrl+C - any keypress while the model works opens the note editor.
-    @ui.puts "Tip: type a note while the model is working to steer it mid-turn " \
-      "(Enter = newline, submit key sends the whole block as one note; " \
-      "no Ctrl+C; see /help notes)."
     @ui.puts
   end
 

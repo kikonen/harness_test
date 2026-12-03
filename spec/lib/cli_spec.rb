@@ -582,17 +582,17 @@ end
     end
 
     # issue #303: the palette this run renders with is a fact about the run,
-    # so it is named in the banner next to the consent posture.
-    it 'names the output palette and how to switch it' do
+    # issue #607: the palette line moved out of the banner into /about, so the
+    # banner no longer prints it.
+    it 'does not print the palette line in the shortened banner' do
       cli = build_cli
+      allow(ui).to receive(:puts)
       stub_prompt_reader
 
-      expect(ui).to receive(:puts)
-        .with(/^Output palette: default \(\/palette <name> switches it\)/)
-        .ordered
-      expect(ui).to receive(:puts).at_least(:once)
-
       cli.run
+
+      expect(ui).not_to have_received(:puts).with(/^Output palette:/)
+      expect(ui).to have_received(:puts).with(/^Harness ready/)
     end
 
     it 'names YOLO with the disaster floor still asking' do
@@ -665,7 +665,9 @@ end
   # which of the two behaviours this run has (pixels to the model vs. a path to
   # a file under .harness/content). The real gem/subprocess is never touched:
   # ServerConnection is stubbed, as in the harness MCP specs.
-  describe 'startup banner - tool-result images (issue #449)' do
+  # issue #607: the image-posture line moved out of the banner into /about (its
+  # content is tested in about_command_spec). The banner now stays quiet about it.
+  describe 'startup banner - tool-result images moved to /about (issue #607)' do
     def fake_connection
       conn = instance_double('Mcp::ServerConnection')
       allow(conn).to receive(:connect).and_return([])
@@ -680,61 +682,14 @@ end
       )
     end
 
-    it 'says files-only when servers are declared and no profile has vision' do
+    it 'does not print the image line in the shortened banner' do
       allow(Mcp::ServerConnection).to receive(:new).and_return(fake_connection)
       cli = described_class.new(mcp_options, ui)
-
-      stub_prompt_reader
-
-      expect(ui).to receive(:puts)
-        .with('Tool-result images: files only (no vision profile)')
-        .ordered
-      expect(ui).to receive(:puts).at_least(:once)
-
-      cli.run
-    end
-
-    it 'says inlined when the active profile declares vision' do
-      allow(Mcp::ServerConnection).to receive(:new).and_return(fake_connection)
-      cli = described_class.new(
-        mcp_options(active_profile_id: 'sees',
-                    model_profiles: [{ name: 'sees', vision: true }]), ui)
-      stub_prompt_reader
-
-      expect(ui).to receive(:puts)
-        .with('Tool-result images: inlined to the model')
-        .ordered
-      expect(ui).to receive(:puts).at_least(:once)
-
-      cli.run
-    end
-
-    # The gate is the config, not a live connection: a declared server that
-    # could not start still has images in its protocol, and the run still has
-    # to say what it would do with one.
-    it 'states the posture even when the declared server failed to start' do
-      conn = instance_double('Mcp::ServerConnection')
-      allow(conn).to receive(:connect).and_raise(Errno::ENOENT, 'no such server')
-      allow(conn).to receive(:close)
-      allow(Mcp::ServerConnection).to receive(:new).and_return(conn)
-      cli = described_class.new(mcp_options, ui)
-      stub_prompt_reader
-
-      expect(ui).to receive(:puts)
-        .with('Tool-result images: files only (no vision profile)')
-        .ordered
-      expect(ui).to receive(:puts).at_least(:once)
-
-      cli.run
-    end
-
-    it 'says nothing about images when no MCP servers are declared' do
-      cli = build_cli
       allow(ui).to receive(:puts)
       stub_prompt_reader
 
       cli.run
-
+      expect(ui).to have_received(:puts).with(/^Harness ready/)
       expect(ui).not_to have_received(:puts).with(/^Tool-result images:/)
     end
   end
