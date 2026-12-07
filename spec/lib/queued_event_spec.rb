@@ -126,5 +126,14 @@ RSpec.describe QueuedEvent do
     it 'a task round is a block kind' do
       expect(described_class::SHAPES[:task]).to eq(:block)
     end
+
+    # The idle relay round (a job answering a peer while it has no live turn)
+    # is a BLOCK kind, not a :deliver: a :deliver must carry the delivered
+    # VALUE, and a relay round carries none.
+    it 'a relay round is a block kind, so it carries no payload' do
+      expect(described_class::SHAPES[:relay]).to eq(:block)
+      expect { described_class.build(kind: :relay, job_id: 0) }
+        .to raise_error(ArgumentError, /needs a block/)
+    end
   end
 end

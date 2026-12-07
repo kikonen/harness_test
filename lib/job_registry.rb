@@ -133,8 +133,11 @@ class JobRegistry
 
     target = job(event[:job])
     return nil if target.nil?
-    # :done carries the job's result, so it finishes the job (the drain loop
-    # handles it as control flow, but the finish is the registry's).
+    # :done carries the round's result, so it finishes the job - EXCEPT for a
+    # relay round (an idle job answering a peer): it owes no result, and closing
+    # the job on it would end a conversation that is still open. The drain loop
+    # handles :done as control flow; the finish is the registry's.
+    return nil if event[:type] == :done && event[:round] == :relay
     return target.finish(event[:result]) if event[:type] == :done
 
     return nil if Job::CONTROL_TYPES.include?(event[:type])

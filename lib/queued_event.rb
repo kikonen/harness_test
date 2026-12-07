@@ -30,6 +30,11 @@ class QueuedEvent
     # kind is a submit because the job's worker treats it as a turn (dispatch,
     # liveness, drain) - only the block's owner differs.
     task: :block,
+    # A round the worker posts for ITSELF to relay a peer message that arrived
+    # while the job had no live turn. It is a block kind so the shape contract
+    # holds (a :deliver always carries a VALUE - the relay round carries none),
+    # and the block is the injection turn.
+    relay: :block,
     # A request that THIS job write its own session. It carries nothing: the
     # worker owns the decision of when and how (doc/worker_design.md).
     save: :none,

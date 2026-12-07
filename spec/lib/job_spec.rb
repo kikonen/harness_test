@@ -404,6 +404,35 @@ RSpec.describe Job do
       expect(notes.map(&:last)).to eq(%i[peer note peer])
     end
 
+    # The IDLE claim takes deliveries only. A submit the user typed while the
+    # job idled is a TURN of its own and keeps its place in arrival order;
+    # sweeping it into a peer's turn would make it a phantom mid-turn note.
+    describe '#take_peer_messages (the idle claim takes deliveries only)' do
+      it 'claims held deliveries in arrival order and leaves a held submit queued' do
+        job = add(:main)
+        job.deliver('first answer', from: 7)
+        job.submit('steering note')
+        job.deliver('second answer', from: 8)
+
+        messages = job.take_peer_messages
+
+        expect(messages).to eq(
+          [["#{described_class::PEER_MESSAGE_PREFIX} (job #7): first answer", :peer],
+           ["#{described_class::PEER_MESSAGE_PREFIX} (job #8): second answer", :peer]])
+        # The submit is untouched: the worker still runs it as its own turn.
+        expect(job.event_queue.pending_kinds).to eq([:submit])
+        expect(job.pending_peer_deliveries).to eq(0)
+      end
+
+      it 'returns nothing when no delivery is held' do
+        job = add(:main)
+        job.submit('a turn')
+
+        expect(job.take_peer_messages).to eq([])
+        expect(job.event_queue.pending_kinds).to eq([:submit])
+      end
+    end
+
     # The keep-open test a retention rule reads: an unclaimed delivery means
     # the conversation is not over.
     it 'names itself a live peer while a delivery is unclaimed' do

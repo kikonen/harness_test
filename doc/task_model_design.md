@@ -178,6 +178,19 @@ agent (mid-turn)` vs `User note (mid-turn)`). `Job#take_value` stays the reader 
 job with NO turn to claim with (a main-thread poll over a finished peer's answer);
 a live turn never uses it.
 
+**ONE point, TWO sides (the Step A field-test fix).** A turn that answers in ONE
+request after its tool call has no next request boundary, and a job that is IDLE when a
+delivery arrives has no turn at all - the held value then sat until the next prompt
+discarded it. The idle side of the same claim: an idle worker whose
+`Job#pending_peer_deliveries` is positive posts itself a `:relay` round
+(`Worker#relay_round_event`), whose block is `SessionManager#run_peer_messages`; that
+round claims via `Job#take_peer_messages` - deliveries ONLY, so a held submit the user
+typed stays a turn of its own - and answers the messages as a turn. The `:relay` round's
+`:done` carries `round: :relay` and `JobRegistry#record` exempts it from finishing the
+job (a relay owes no result; closing the job on it ends an open conversation). A
+leftover peer message is reported by `Harness#report_unread_peer_message`, never as a
+discarded user note.
+
 Not yet decided (tracked, not blocking the substrate): the context budget for injected
 peer messages (must stay bounded or the design defeats its own compaction-reduction
 goal), and dialogs raised by a live peer (issue #609). The blocking-vs-handle question
