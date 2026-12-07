@@ -258,6 +258,30 @@ RSpec.describe SystemRecord do
     end
   end
 
+  # The retriable evidence a save leaves: a :running job whose worker has no
+  # round live was left mid-turn, and the record must say so - a resume reads
+  # :interrupted back as :pending, and /sessions can name why the job never
+  # finished. A worker with a live round keeps :running (genuinely running).
+  it 'saves a running job with no live worker round as interrupted' do
+    Dir.mktmpdir do |dir|
+      id      = 'g1g1g1g1-0000-0000-0000-000000000000'
+      locator = SessionLocator.new(dir, session_id: id)
+      registry = JobRegistry.new
+      stale  = registry.add_job(kind: :main)
+      worker = Worker.new(registry: registry, job: stale).start
+      stale.mark_running
+      worker.submit_block(kind: :compact, block: -> { sleep 2 })
+      sleep 0.4
+      worker.stop
+      begin
+        described_class.new(registry).write_system_files(locator, session_h(id, dir))
+        expect(locator.read_job_record(0)[:status]).to eq('interrupted')
+      ensure
+        worker.stop
+      end
+    end
+  end
+
   it 'records a job result that is not JSON-representable as a labelled placeholder' do
     Dir.mktmpdir do |dir|
       id      = 'ffffffff-0000-0000-0000-000000000000'

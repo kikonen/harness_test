@@ -555,6 +555,27 @@ end
       expect(cli.saved_jobs.map { |j| j[:id] }).to eq([0, 1, 2])
     end
 
+    # The stuck-resume report (session e63caae8): a run interrupted mid-turn
+    # saved job 0 as :running. A resume cannot restore a live round - no
+    # thread of the new run is running anything - so the restored job must
+    # not claim to be working.
+    it 'a saved :running job resumes not running: a resume has no live round' do
+      id = 'd4d4d4d4-1111-2222-3333-444444444444'
+      seed_layered_system(id, [0, 1])
+      system_path = SessionLocator.new(workdir, session_id: id).system_file_path
+      system = JSON.parse(File.read(system_path), symbolize_names: true)
+      system[:jobs].first[:status] = 'running'
+      File.write(system_path, JSON.generate(system))
+      allow(ui).to receive(:puts)
+
+      cli = described_class.new(layered_options.merge(resume: id), ui)
+      cli.setup
+
+      expect(cli.registry.job(0).running?).to be false
+      expect(cli.registry.job(0).status).not_to eq(:running)
+      expect(cli.registry.job(1).status).to eq(:finished)
+    end
+
     it 'restores nothing for a #207 flat session (no jobs/ tree to read)' do
       saved = 'b2b2b2b2-1111-2222-3333-444444444444'
       seed_saved_session(saved)

@@ -320,6 +320,18 @@ at all and is reported by `dropped_job_ids` - stated, not silently stubbed. A #2
 flat session has no `jobs/` tree, so it is rebuilt as the degenerate one-job case
 from its own inline conversation.
 
+**The saved status is honest about the run that ended (the stuck-resume fix).**
+`:running` claims a live worker round. A save that finds a `:running` job whose
+worker has NO round running (the exit save always; a mid-run save after an abort)
+writes `:interrupted` instead - `SystemRecord#saved_status`. A resume can never
+restore `:running`: no thread of the new run is running anything, and a resumed
+run that believed the saved claim drained a turn nothing could end and froze the
+status line at "N background job(s) working" (session e63caae8). `Job#restore_status`
+maps `:interrupted` (and a legacy saved `:running`) back to `:pending` - the honest
+"this work can be re-run" state - while `:finished` stays real: `Job#finish` already
+ran in that run. The interrupted record is the retriable evidence: the job's chain,
+tail and record survive, and `/jobs` on the resumed run shows a plain pending job.
+
 ### MCP when a run has several jobs: one manager per run, shared (DECIDED)
 
 **A run owns exactly one `Mcp::Manager` and one `ToolRegistry`; every job

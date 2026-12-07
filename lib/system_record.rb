@@ -150,15 +150,19 @@ class SystemRecord
 
   # The system.json index entry for a job: enumeration + size metadata only. kind
   # and status live here (a listing needs them); result and the edges do NOT - they
-  # belong in the job's own record. The degenerate (registry-less) main turn is a
-  # job 0 :main/:pending with no conversation.
+  # belong in the job's own record. :interrupted is the saved half of a status the
+  # live job never carries: a :running job whose worker has NO round running was
+  # left mid-turn when the run ended (the stuck-resume case), and a resume reads
+  # that back as :pending - the saved status is the evidence the work can be
+  # re-run. The degenerate (registry-less) main turn is a job 0 :main/:pending
+  # with no conversation.
   def index_entry(job)
     return degenerate_index.first if job.nil?
 
     {
       id: job.id,
       kind: job.kind,
-      status: job.status,
+      status: saved_status(job),
       dir: "jobs/#{job.id}",
       messages: conversation_size(job)
     }
@@ -179,11 +183,21 @@ class SystemRecord
     {
       id: job_id,
       kind: job.kind,
-      status: job.status,
+      status: saved_status(job),
       result: result_value(job),
       requested_by: job.requested_by&.id,
       dependencies: dependency_ids(job)
     }
+  end
+
+  # The status the SAVE writes: a :running job whose worker has no round live
+  # was left mid-turn - it saves as :interrupted so the record states what
+  # actually happened. A live worker round keeps :running (a mid-run save of
+  # genuinely running work).
+  def saved_status(job)
+    return :interrupted if job.status == :running && !job.worker&.turn_live?
+
+    job.status
   end
 
   def result_value(job)
