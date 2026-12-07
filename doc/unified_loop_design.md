@@ -290,6 +290,18 @@ so `MainLoop#worker`'s lazy `worker_for` is the fallback for a job built outside
 factory, not the normal path. `MainLoop#drain_tick` clears the line
 only for output about to be PRINTED: a `:spinner_detail` is the wait's live view and
 must not erase the line it is drawing. See `doc/worker_design.md`.
+**A stale :running claim is REPAIRED, not just gated (the e63caae8 report).**
+`turn_busy?` gating saved the spinner, but a job left claiming :running with no
+live worker round still made every tick take the live input path (a prompt read
+as a phantom note) and froze the idle line at "N background job(s) working".
+Two repairs, one per side of the claim: `MainLoop#repair_stale_turn_flag` runs in
+every tick after the drain (the shown job), and `Worker#repair_stale_status` runs
+in the worker loop whenever it idles with nothing to dispatch (any job). Both
+re-open a finished-but-driven job for its next turn and drop a claim nobody
+drives back to :pending. The claim stays honest while a round is live: `:done`
+lands in `Worker#run_round`'s ensure BEFORE `@turn_live` clears, so a running
+round is never misread as stale - a repair only ever lands after a round ended.
+
 ## One tick, always spinner mode (owner rule, 2026-12)
 
 `MainLoop#run` is a loop over ONE tick (`#run_tick`): drain what is available, take

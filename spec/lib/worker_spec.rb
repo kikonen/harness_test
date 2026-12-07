@@ -437,6 +437,43 @@ RSpec.describe Worker do
     end
   end
 
+  # The stuck-running repair, worker side (the e63caae8 report): a job the
+  # worker drives must not keep claiming :running once the worker is idle -
+  # the loop would drain a turn nothing can ever end.
+  describe 'an idle worker repairs a stale :running claim' do
+    def idle_status_job
+      registry = JobRegistry.new
+      main = registry.add_job(kind: :main)
+      task = described_class.new(registry:, job: main)
+      task.prepare(harness: PROMPT_HARNESS)
+      task.start
+      [task, main]
+    end
+
+    it 'repairs a claim made while the worker was idle' do
+      task, main = idle_status_job
+      main.mark_running
+
+      deadline = Time.now + 5
+      sleep 0.05 while main.running? && Time.now < deadline
+
+      expect(main.status).to eq(:pending)
+      task.stop
+    end
+
+    it 'leaves the claim alone while the worker is inside its round' do
+      task, main = idle_status_job
+      task.submit_block(kind: :compact, block: -> { sleep 0.4 })
+      sleep 0.2
+
+      expect(main.running?).to be true
+      deadline = Time.now + 5
+      sleep 0.05 while main.running? && Time.now < deadline
+      expect(main.status).to eq(:pending)
+      task.stop
+    end
+  end
+
   describe 'stop' do
     it 'joins the thread and sets @thread to nil' do
       task = new_task

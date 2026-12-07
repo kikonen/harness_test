@@ -109,6 +109,10 @@ class Job
   # the next submit (an aborted turn included). Only an explicit #finish - a
   # job with no live worker, or one closed on purpose - ends the JOB and lets
   # the registry drop it.
+  # The claim is only made when a LIVE WORKER owns the job: a :running with no
+  # live worker is the stuck-resume shape - a turn nothing can ever end. A
+  # main-thread poster whose target has no reader must not mark it live; the
+  # submit stays queued for whoever drives the job next.
   def mark_running
     @status = :running
     reopen
@@ -118,6 +122,8 @@ class Job
   # next turn. Only a finished job re-opens, and only while a live worker still
   # owns it: that is what keeps Job#finish's retain rule meaningful for a job
   # nobody is driving anymore.
+  # #mark_running routes through it, so a finished-but-driven job re-opens
+  # before the :running claim lands.
   def reopen
     @status = :running if @status == :finished && @worker&.alive?
     @status
