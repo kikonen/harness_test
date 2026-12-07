@@ -259,7 +259,9 @@ class JobRegistry
     # finished child whose answer nobody has injected yet is not trimmable.
     droppable = finished.reject { |j| j.id == @foreground || live_peer?(j) }
     drop = finished.size - @tasks_kept
-    droppable.first(drop).each { |old| @jobs.delete(old) } if drop.positive?
+    # A dropped one-off retires as it leaves: its worker thread ends and its
+    # harness is released, so a long run does not accumulate a live thread per explore.
+    droppable.first(drop).each { |old| old.retire && @jobs.delete(old) } if drop.positive?
     job
   end
 
@@ -274,6 +276,7 @@ class JobRegistry
   def remove_job(job)
     return nil if job.nil?
 
+    job.retire
     @jobs.delete(job)
     job
   end

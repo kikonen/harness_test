@@ -315,6 +315,19 @@ RSpec.describe Commands::JobsCommand do
       FileUtils.remove_entry(workdir)
     end
 
+    # Cleanup for one-off jobs: a factory-built job carries a real worker
+    # thread, and deleting the job must end that thread too (Job#retire).
+    it 'deleting a job ends its worker thread' do
+      command, _io, _registry, child, workdir = delete_run(saved: false)
+      child.finish('done')
+      expect(child.worker&.alive?).to be true
+
+      command.handle("delete #{child.id}")
+
+      expect(child.worker).to be_nil
+      FileUtils.remove_entry(workdir)
+    end
+
     it 'refuses to delete the foreground job' do
       command, io, registry, _child = delete_run(saved: true)
 

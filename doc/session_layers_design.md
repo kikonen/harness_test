@@ -460,7 +460,11 @@ scratch/keep zone.
 `tasks_kept` drop **finished** jobs only - never a running job, never the foreground
 job - and a drop is two actions in one step:
 
-1. remove the job's entry from `system.json`'s `jobs:` list,
+1. `Job#retire` the dropped job: its worker thread stops and its harness is
+   released, so a long run does not accumulate a live thread per one-off
+   (the owner's pile-up report); `/jobs delete` reaches the same retire
+   through `JobRegistry#remove_job`. Then remove the job's entry from
+   `system.json`'s `jobs:` list,
 2. `FileUtils.rm_rf` the job's directory.
 
 Unlink **before** deleting, so a crash between the two leaves an orphan directory

@@ -238,6 +238,19 @@ class Job
     respond(Job::INTERRUPTED_ANSWER) if awaiting?
   end
 
+  # Retire a job the registry is dropping: its worker thread ends and its
+  # harness is released. A dropped job stays in the registry's retain list
+  # until the trim removes it, so without this its worker thread outlives the
+  # job that names it (the exit save's stop_all_workers would still reach it),
+  # and its harness keeps a live reference to the run. The thread is the
+  # resource; the harness is the memory. Main thread only.
+  def retire
+    @worker&.stop
+    @worker = nil
+    @harness = nil
+    self
+  end
+
   # A value delivered TO this job (a dialog answer, a finished dependency's
   # result). A text submit from main is NOT delivered here: it goes through
   # #submit whatever this job's state is, so nothing has to decide whether the
