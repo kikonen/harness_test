@@ -497,6 +497,34 @@ RSpec.describe JobRegistry do
       expect(kept.job(old.id)).to be_nil
     end
 
+    # Cleanup for one-off jobs (the owner's pile-up report): a dropped explore
+    # must not leave its worker thread alive beside a job nobody can read.
+    it 'a dropped job retires: its worker thread ends with the drop' do
+      kept = JobRegistry.new(tasks_kept: 1)
+      fg = kept.add_job(kind: :main)
+      old = kept.add_job(kind: :sub_agent, requested_by: fg, harness: spec_harness)
+      old.worker = kept.worker_for(old)
+      alive_before = old.worker.alive?
+      old.finish
+      kept.add_job(kind: :command, requested_by: fg).finish
+
+      expect(alive_before).to be true
+      expect(kept.job(old.id)).to be_nil
+      expect(old.worker).to be_nil
+      expect(old.harness).to be_nil
+    end
+
+    it 'a job removed through #remove_job retires too' do
+      job = registry.add_job(kind: :sub_agent, harness: spec_harness)
+      job.worker = registry.worker_for(job)
+      job.finish
+
+      registry.remove_job(job)
+
+      expect(job.worker).to be_nil
+      expect(job.harness).to be_nil
+    end
+
     # Keep-open lifecycle (doc/task_model_design.md): a finished job that still
     # owes a delivery is a live peer. Trimming it would strand the value it
     # posted and end a conversation mid-way.

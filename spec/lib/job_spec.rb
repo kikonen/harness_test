@@ -2,6 +2,7 @@
 
 require 'spec_helper'
 require 'output_buffer'
+require 'logger'
 require 'job'
 require 'job_registry'
 
@@ -455,6 +456,38 @@ RSpec.describe Job do
 
     it 'take_value returns nil when nothing is waiting' do
       expect(add(:main).take_value(0)).to be_nil
+    end
+  end
+
+  # Cleanup for one-off jobs (the owner's pile-up report): a job the registry
+  # drops must take its worker thread and harness with it.
+  describe '#retire (a dropped job ends its worker)' do
+    def worker_harness
+      Class.new do
+        def logger = Logger.new(File::NULL)
+        def session_manager = self
+        def save_job_session = nil
+      end.new
+    end
+
+    it 'stops the worker thread and releases the harness' do
+      job = add(:sub_agent, harness: worker_harness)
+      job.worker = registry.worker_for(job)
+      job.finish('findings')
+      expect(job.worker.alive?).to be true
+
+      job.retire
+
+      expect(job.worker).to be_nil
+      expect(job.harness).to be_nil
+    end
+
+    it 'is safe on a job with no worker and no harness' do
+      job = add(:command)
+      job.finish
+
+      expect { job.retire }.not_to raise_error
+      expect(job.retire).to equal(job)
     end
   end
 
