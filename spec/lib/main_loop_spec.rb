@@ -1468,6 +1468,20 @@ RSpec.describe MainLoop do
       loop_.worker&.stop
     end
 
+    # The owner's follow-up report: the repair must not RESURRECT a finished
+    # job. A finished job is not :running, so the repair never touches it -
+    # reopen belongs to mark_running, when a round actually starts on it.
+    it 'a tick never re-opens a finished shown job' do
+      loop_ = tick_loop(StringIO.new)
+      shown = loop_.shown_job
+      shown.finish
+
+      loop_.run_tick([])
+
+      expect(shown.status).to eq(:finished)
+      loop_.worker&.stop
+    end
+
   end
 
   # The run's save heartbeat: the tick posts a :save ask onto every job's own
