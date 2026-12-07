@@ -207,17 +207,17 @@ class MainLoop
   # :running. A claim with no live worker round behind it is the stuck shape:
   # the loop would drain a turn nothing can ever end and the status line
   # would freeze at "N background job(s) working" (the e63caae8 report).
-  # A worker that has finished its round re-opens the job for the next turn;
-  # a job nobody drives goes back to :pending. The claim itself stays honest
-  # for a worker still inside its round - :done lands in #run_round's ensure,
-  # before @turn_live clears, so a fresh round is never misread as stale.
+  # A repair never re-opens a finished job: reopen belongs to mark_running,
+  # when a round actually starts on it; a claim with no round behind it goes
+  # back to :pending. The claim itself stays honest for a worker still inside
+  # its round - :done lands in #run_round's ensure, before @turn_live clears,
+  # so a fresh round is never misread as stale.
   def repair_stale_turn_flag
     return unless shown_job&.running?
 
     worker = shown_job.worker
     return if worker&.turn_live?
 
-    shown_job.reopen
     shown_job.restore_status(:pending) if shown_job.running?
   end
 

@@ -297,10 +297,14 @@ as a phantom note) and froze the idle line at "N background job(s) working".
 Two repairs, one per side of the claim: `MainLoop#repair_stale_turn_flag` runs in
 every tick after the drain (the shown job), and `Worker#repair_stale_status` runs
 in the worker loop whenever it idles with nothing to dispatch (any job). Both
-re-open a finished-but-driven job for its next turn and drop a claim nobody
-drives back to :pending. The claim stays honest while a round is live: `:done`
-lands in `Worker#run_round`'s ensure BEFORE `@turn_live` clears, so a running
-round is never misread as stale - a repair only ever lands after a round ended.
+drop a claim nobody drives back to :pending. A repair NEVER re-opens a finished
+job: the first version reopened one, which resurrected a finished one-off sub_agent
+to :pending on its next idle tick (the owner's "finished but pending" report) and
+made it untrimmable by the retention cap. `reopen` belongs to `mark_running` -
+only a round that actually starts on a job may re-open it. The claim stays honest
+while a round is live: `:done` lands in `Worker#run_round`'s ensure BEFORE
+`@turn_live` clears, so a running round is never misread as stale - a repair only
+ever lands after a round ended.
 
 ## One tick, always spinner mode (owner rule, 2026-12)
 

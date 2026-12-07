@@ -472,6 +472,20 @@ RSpec.describe Worker do
       expect(main.status).to eq(:pending)
       task.stop
     end
+
+    # The owner's follow-up report: the repair must not RESURRECT a finished
+    # one-off. A closed sub_agent with a still-live worker stays :finished on
+    # every idle tick - reopen belongs to mark_running, when a round actually
+    # starts on the job.
+    it 'never re-opens a finished job on an idle tick' do
+      task, main = idle_status_job
+      main.finish
+
+      sleep 0.5
+
+      expect(main.status).to eq(:finished)
+      task.stop
+    end
   end
 
   describe 'stop' do

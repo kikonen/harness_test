@@ -375,12 +375,12 @@ class Worker
   # shown job from the main side): no round of mine is live, so a :running on
   # my job is a claim nothing backs - a round whose :done was drained before
   # any tick could read it, or a claim made while I was not yet its worker.
-  # A finished job with this live worker re-opens for the next turn; anything
-  # else goes back to :pending.
+  # A repair never re-opens: a finished one-off stays finished (reopen belongs
+  # to mark_running, when a round actually starts on it), and a claim with no
+  # round behind it goes back to :pending.
   def repair_stale_status
     return if @turn_live
 
-    @job.reopen
     @job.restore_status(:pending) if @job.running?
   end
 
