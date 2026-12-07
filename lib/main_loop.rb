@@ -152,6 +152,7 @@ class MainLoop
       report_finished_turn(shown_job, error[0])
       error.clear
     end
+    repair_stale_turn_flag
     live = turn_busy?
     post_save_beat
 
@@ -200,6 +201,24 @@ class MainLoop
       job.request_save
       logger&.info("job #{job.id} save requested (heartbeat)")
     end
+  end
+
+  # The drain saw the shown job's round end, but the job still claims
+  # :running. A claim with no live worker round behind it is the stuck shape:
+  # the loop would drain a turn nothing can ever end and the status line
+  # would freeze at "N background job(s) working" (the e63caae8 report).
+  # A worker that has finished its round re-opens the job for the next turn;
+  # a job nobody drives goes back to :pending. The claim itself stays honest
+  # for a worker still inside its round - :done lands in #run_round's ensure,
+  # before @turn_live clears, so a fresh round is never misread as stale.
+  def repair_stale_turn_flag
+    return unless shown_job&.running?
+
+    worker = shown_job.worker
+    return if worker&.turn_live?
+
+    shown_job.reopen
+    shown_job.restore_status(:pending) if shown_job.running?
   end
 
   # The idle half of the one input path. The prompt is the idle spinner's BASE:

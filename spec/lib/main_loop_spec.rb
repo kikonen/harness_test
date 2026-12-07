@@ -1429,6 +1429,45 @@ RSpec.describe MainLoop do
       expect(loop_.visible_spinner&.frame_line).to include('1 background job(s) working')
       loop_.worker&.stop
     end
+    # The stuck-running repair (the e63caae8 report): the drain saw the shown
+    # job's round end but the job still claims :running with no live worker
+    # round behind it. The tick repairs the claim instead of draining a turn
+    # nothing can end: the next prompt is a prompt, not a phantom note.
+    it 'a tick repairs a stale :running claim on the shown job' do
+      stdin = StringIO.new
+      def stdin.input_pending?
+        false
+      end
+      loop_ = tick_loop(stdin)
+      shown = loop_.shown_job
+      worker = loop_.worker
+      shown.mark_running
+
+      loop_.run_tick([])
+
+      expect(shown.running?).to be false
+      expect(shown.status).to eq(:pending)
+      # The loop now reads as idle: the next submit is a prompt, not a note.
+      expect(loop_.turn_busy?).to be false
+      worker.stop
+    end
+
+    # A worker still inside its round is NOT stale: :done lands in the round's
+    # ensure before @turn_live clears, so a running round is never repaired
+    # out from under the loop.
+    it 'leaves the claim alone while the shown worker is inside its round' do
+      loop_ = tick_loop(StringIO.new)
+      loop_.begin_turn(QueuedEvent.build(kind: :compact, job_id: 0, block: -> { sleep 0.4 }))
+
+      loop_.run_tick([])
+
+      expect(loop_.shown_job.running?).to be true
+      expect(loop_.turn_busy?).to be true
+      deadline = Time.now + 5
+      sleep 0.05 while loop_.shown_job.running? && Time.now < deadline
+      loop_.worker&.stop
+    end
+
   end
 
   # The run's save heartbeat: the tick posts a :save ask onto every job's own

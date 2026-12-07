@@ -142,6 +142,10 @@ class Worker
         # of its own, so it is never swept into a peer's turn.
         event ||= relay_round_event if harness && @job.pending_peer_deliveries.positive?
         break if dispatch(event) == :shutdown
+        # A worker with nothing live that finds its job claiming :running
+        # repairs the stale claim: an idle job must not look busy to the loop
+        # (the stuck-running shape, e63caae8).
+        repair_stale_status if event.nil?
       end
       @thread = nil
     rescue StopSignal, Interrupt
@@ -365,6 +369,19 @@ class Worker
   # still reach the model (Job#turn_live? reads it to route a note to the inbox).
   def turn_live?
     @turn_live
+  end
+
+  # The worker-thread half of the stale-claim repair (MainLoop repairs the
+  # shown job from the main side): no round of mine is live, so a :running on
+  # my job is a claim nothing backs - a round whose :done was drained before
+  # any tick could read it, or a claim made while I was not yet its worker.
+  # A finished job with this live worker re-opens for the next turn; anything
+  # else goes back to :pending.
+  def repair_stale_status
+    return if @turn_live
+
+    @job.reopen
+    @job.restore_status(:pending) if @job.running?
   end
 
   # Mid-run Ctrl+C: abort the TURN, not the worker. Answer what the turn owes,
