@@ -51,6 +51,10 @@ class HarnessConfig
     inline_max_tokens: 40_000
   }.freeze
 
+  # How many recent FINISHED jobs a registry retains when the config names no
+  # output.tasks_kept: a finished one-off past the cap is dropped AND retired.
+  TASKS_KEPT_DEFAULT = 20
+
   attr_reader :models, :default_profile_id, :system_prompt_file
 
   def initialize(data = {})
@@ -151,9 +155,11 @@ class HarnessConfig
     # Two OutputBuffer tail limits per task: tail_memory bounds how much of a buffer's tail
     # lives in RAM, tasks_kept how many recent finished jobs the registry retains. The SAVED
     # limit is 'resume: replay_entries' above (it is already the window a save writes).
+    # tasks_kept has a built-in default (not nil): a finished one-off sub_agent must
+    # not pile up worker threads forever; 0 means keep every finished job.
     @output = {
       tail_memory: int_or_nil(data.dig(:output, :tail_memory)),
-      tasks_kept:    int_or_nil(data.dig(:output, :tasks_kept))
+      tasks_kept:    tasks_kept_or_default(data.dig(:output, :tasks_kept))
     }
 
     @retry = {
@@ -417,6 +423,12 @@ class HarnessConfig
   end
 
   private
+
+  # The output.tasks_kept read: nil (key absent) means the built-in default;
+  # 0 is a real value: keep every finished job.
+  def tasks_kept_or_default(val)
+    val.nil? ? TASKS_KEPT_DEFAULT : int_or_nil(val)
+  end
 
   # Each entry becomes a ModelProfile (which validates its own fields); the only cross-entry
   # rule is that ids are unique - a duplicate makes a selection and a resumed run silently ambiguous.

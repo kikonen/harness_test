@@ -470,7 +470,11 @@ scratch/keep zone.
 
 `Job#finish` hands the job to the registry's retention decision. `retain` plus
 `tasks_kept` drop **finished** jobs only - never a running job, never the foreground
-job - and a drop is two actions in one step:
+job - and a drop is two actions in one step. `tasks_kept` has a **built-in default
+of 20** (`HarnessConfig::TASKS_KEPT_DEFAULT`, 2026-12 after the owner's pile-up
+report): a run with no config line still trims, so a finished one-off sub_agent
+cannot accumulate worker threads and job dirs forever. `0` is the explicit
+keep-all setting.
 
 1. `Job#retire` the dropped job: its worker thread stops and its harness is
    released, so a long run does not accumulate a live thread per one-off

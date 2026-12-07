@@ -119,7 +119,14 @@ RSpec.describe HarnessConfig do
   describe '#output tail limits (issue #286)' do
     it 'defaults to nil when the keys are absent (built-in default applies)' do
       expect(described_class.new({}).output_tail_memory).to be_nil
-      expect(described_class.new({}).output_tasks_kept).to be_nil
+      # tasks_kept is NOT nil by default: a finished one-off must not pile up
+      # worker threads forever (the owner's pile-up report).
+      expect(described_class.new({}).output_tasks_kept).to eq(20)
+    end
+
+    # 0 is a real value, not "unset": the run keeps every finished job.
+    it 'reads tasks_kept 0 as keep-all' do
+      expect(described_class.new(output: { tasks_kept: 0 }).output_tasks_kept).to eq(0)
     end
 
     it 'reads the output.tail_memory key' do
