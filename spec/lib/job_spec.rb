@@ -145,8 +145,28 @@ RSpec.describe Job do
     it 'accepts a Symbol too' do
       job = add(:main)
 
-      expect(job.restore_status(:running)).to eq(:running)
-      expect(job.status).to eq(:running)
+      expect(job.restore_status(:finished)).to eq(:finished)
+      expect(job.status).to eq(:finished)
+    end
+
+    # A resumed run has no live rounds: a saved :running is what a killed or
+    # interrupted run left behind, and restoring it makes the job look busy
+    # forever (the stuck "running" resume report).
+    it 'restores a saved :running as :pending - a resume has no live round' do
+      job = add(:main)
+
+      expect(job.restore_status('running')).to eq(:pending)
+      expect(job.status).to eq(:pending)
+      expect(job.running?).to be false
+    end
+
+    # :interrupted is the save's honest record of work left mid-turn; a resume
+    # restores it as re-runnable (:pending), not as a live turn.
+    it 'restores a saved :interrupted as :pending' do
+      job = add(:main)
+
+      expect(job.restore_status('interrupted')).to eq(:pending)
+      expect(job.status).to eq(:pending)
     end
 
     it 'leaves the status alone for a value that is not a status' do

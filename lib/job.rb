@@ -10,7 +10,11 @@ class Job
   # job-to-job DAG is not enough.
   KINDS = %i[main sub_agent command timed].freeze
 
-  STATUSES = %i[pending running finished].freeze
+  # :interrupted is a SAVED status only: SystemRecord writes it for a job that
+  # was :running with no live worker round when the save ran - work left
+  # mid-turn. A live job never holds it (its status stays :running until a
+  # round ends or a #finish closes it).
+  STATUSES = %i[pending running interrupted finished].freeze
 
   # The header a peer's message carries in the receiving conversation. The
   # sending job is named in it so a turn can tell WHICH peer answered.
@@ -129,10 +133,19 @@ class Job
     event_queue.post(QueuedEvent.build(kind: :save, job_id: id))
   end
 
+  # A resumed run restores a job's SAVED status, but :running is a claim about
+  # a live worker round and a resume has no live rounds - the saved :running is
+  # what a killed or interrupted run left behind. Restoring it made the job
+  # look busy forever: the loop drained a turn nothing could ever end, and the
+  # status line froze at "N background job(s) working". :interrupted (a save's
+  # record of work left mid-turn) and the legacy :running both restore as
+  # :pending: the honest form of "this work can be re-run". :finished stays
+  # real - Job#finish already ran in that run.
   def restore_status(status)
     symbol = status.to_sym
     return nil unless Job::STATUSES.include?(symbol)
 
+    symbol = :pending if symbol == :running || symbol == :interrupted
     @status = symbol
   end
 
