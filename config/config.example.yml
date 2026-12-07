@@ -84,8 +84,9 @@ compact:
 # still sees everything it has not read. tasks_kept is how many recent FINISHED
 # jobs the registry retains so the user can review what a background job did;
 # a job past the limit is dropped AND retired (its worker thread ends, its
-# harness is released - one-off jobs do not pile up). Omit the key for no
-# limit. The saved window is 'replay_entries' above, not a second key.
+# harness is released - one-off jobs do not pile up). Default 20; 0 keeps
+# every finished job. The saved window is 'replay_entries' above, not a second
+# key.
 # output:
 #   tail_memory: 4096
 #   tasks_kept: 20
