@@ -45,7 +45,8 @@ class Worker
     prompt: DEFAULT_ROUND_MESSAGE,
     compact: "Compacting session",
     retry: "Re-sending the message chain",
-    task: "Running a job"
+    task: "Running a job",
+    relay: "Relaying a peer message"
   }.freeze
 
   attr_reader :thread, :job, :registry
@@ -105,7 +106,9 @@ class Worker
   #
   # The loop admits QueuedEvents and dispatches them by kind: :submit runs a
   # turn when the worker is idle and is HELD as steering when a round is live,
-  # :deliver is a value held for the turn's claim point (Job#take_held_notes),
+  # :deliver is a value held for the turn's claim point (Job#take_held_notes);
+  # a value that is still held when the worker idles gets a round of its own
+  # (SessionManager#run_peer_messages), which is the idle half of that claim,
   # :task runs a round the run loop posted, :compact/:retry run as
   # mini-turns inside a live turn, :stop unwinds a live turn and the loop
   # CONTINUES, :shutdown ends the loop. A turn ends with a :done event; the
@@ -131,6 +134,13 @@ class Worker
         # this worker's work, and #dispatch runs a staged submit as a turn.
         event = event_queue.admit_next(timeout: DEFAULT_POLL_TIMEOUT)
         event ||= event_queue.take_next_staged(:submit)
+        # A peer's held answer is NOT a round, so the pop above can never run
+        # it: without this claim a delivery that arrives while the job idles
+        # stays staged until the NEXT prompt throws it away as a leftover note.
+        # The idle half of the claim point: the delivery gets a relay round, and
+        # the round claims the texts on THIS thread. A held submit stays a turn
+        # of its own, so it is never swept into a peer's turn.
+        event ||= relay_round_event if harness && @job.pending_peer_deliveries.positive?
         break if dispatch(event) == :shutdown
       end
       @thread = nil
@@ -207,6 +217,15 @@ class Worker
       event_queue.dispatch(event)
       run_round(:task, &event.block)
       :park
+    when :relay
+      # The idle half of the claim point (see #start): a peer's answer arrived
+      # while this job had no live turn, so it gets a turn of its own whose
+      # only work is to put the messages in the chain and answer them. The
+      # claim runs HERE, on the thread that owns the staged window, so a
+      # claimed text cannot be stranded between claim and injection.
+      event_queue.dispatch(event)
+      run_round(:relay) { harness.session_manager.run_peer_messages }
+      :park
     when :save
       # A save is not a round: it writes this job's own session on THIS thread
       # and owes no :done. A :save staged behind a live round is taken by
@@ -215,11 +234,22 @@ class Worker
       perform_save
       :park
     else
-      # A delivered value is not a round: it stays HELD in the staged window
-      # (never executed, never re-posted - a re-post is a busy-loop) until the
-      # job's own turn claims it with Job#take_held_notes.
+      # A delivered value is not a round and its VALUE is never executed: it
+      # stays HELD in the staged window (never re-posted - a re-post is a
+      # busy-loop) until a turn claims it. A live turn claims it at its request
+      # boundary (Job#take_held_notes); an IDLE worker rounds it with a :relay
+      # instead (see #start), which is the same claim point seen from the idle
+      # side. A job with no turn at all is read with Job#take_value.
       :park
     end
+  end
+
+  # The round the idle worker posts for itself to relay a held peer answer.
+  def relay_round_event
+    QueuedEvent.build(
+      kind: :relay,
+      job_id: @job.id,
+      block: -> { harness.session_manager.run_peer_messages })
   end
 
   # Admit what arrived and take the work this worker owes while a round is live:
@@ -280,7 +310,9 @@ class Worker
       @turn_live = false
       @turn_done = true
       @round_kind = nil
-      push_event(type: :done, result: value)
+      # The kind travels: the registry finishes a job only on a round that owes
+      # a result (a :task), not on a relay or a prompt round.
+      push_event(type: :done, result: value, round: kind)
     end
     self
   end
@@ -426,8 +458,13 @@ class Worker
   # A worker failure is ALWAYS traced: the detailed text (message + backtrace)
   # goes to the harness logger, and the round's own rescue is the single owner
   # of the one-line `:error_ctrl` the console shows.
-  def record_worker_error(error, msg = "worker thread raised")
-    @harness&.logger&.error(ErrorText.detailed(error, msg))
+  # +io+ is the fallback sink; reporting must never be what kills the loop, so
+  # a harness without a usable logger falls back and the worker keeps polling.
+  def record_worker_error(error, msg = "worker thread raised", io = $stderr)
+    logger = @harness.respond_to?(:logger) ? @harness.logger : nil
+    logger&.error(ErrorText.detailed(error, msg))
+  rescue StandardError
+    io.puts ErrorText.detailed(error, msg)
   end
 
   # The worker loop's own last resort (see #start).

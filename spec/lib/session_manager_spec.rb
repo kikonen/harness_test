@@ -150,6 +150,17 @@ RSpec.describe SessionManager do
         (@discarded_notes ||= []) << note
         note
       end
+
+      # Mirrors Harness#report_unread_peer_message: a peer's message the job
+      # never got a turn to read is NOT a user note the user should resend.
+      attr_reader :unread_peer_messages
+
+      def report_unread_peer_message(text)
+        return nil if text.nil?
+
+        (@unread_peer_messages ||= []) << text
+        text
+      end
     end.new(session, client)
   end
 
@@ -306,6 +317,48 @@ RSpec.describe SessionManager do
 
       expect(harness.discarded_notes).to eq(['stale steering'])
       expect(held.take_held_notes).to be_empty
+    end
+
+    # A peer's message is not the user's line: the honest line says what was
+    # missed, and never tells the user to resend something they never typed.
+    it 'reports an unread peer message as a peer message, not as a discarded note' do
+      held = JobRegistry.new.add_job(kind: :main)
+      held.deliver('4 * 8 = 32', from: 7)
+      manager.owner_job = held
+      allow(client).to receive(:chat)
+
+      manager.run_prompt('next instruction')
+
+      expect(harness.unread_peer_messages).to eq(
+        ["#{Job::PEER_MESSAGE_PREFIX} (job #7): 4 * 8 = 32"])
+      expect(harness.discarded_notes).to be_nil
+    end
+  end
+
+  # The idle half of the claim point (issue #286): a peer answered while no turn
+  # of this job was live, so its message gets a turn of its own. There is no
+  # user prompt - the peer's message IS the input.
+  describe '#run_peer_messages (a peer message gets a turn of its own)' do
+    it 'puts the message in the chain as a user message and sends it' do
+      held = JobRegistry.new.add_job(kind: :main)
+      held.deliver('4 * 8 = 32', from: 7)
+      manager.owner_job = held
+      allow(client).to receive(:chat)
+
+      manager.run_peer_messages
+
+      contents = session.messages.map { |m| m[:content] }
+      expect(contents).to include("#{Job::PEER_MESSAGE_PREFIX} (job #7): 4 * 8 = 32")
+      expect(client).to have_received(:chat)
+      expect(held.pending_peer_deliveries).to eq(0)
+    end
+
+    it 'sends nothing when no peer message is held' do
+      manager.owner_job = JobRegistry.new.add_job(kind: :main)
+      allow(client).to receive(:chat)
+
+      expect(manager.run_peer_messages).to be_nil
+      expect(client).not_to have_received(:chat)
     end
   end
 

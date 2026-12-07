@@ -163,6 +163,22 @@ class Job
     notes
   end
 
+  # The held DELIVERIES alone - the claim an IDLE job's worker uses. A turn
+  # claims everything at once (#take_held_notes), but a worker with no live turn
+  # must not swallow a submit the user typed: that submit is a TURN of its own
+  # and keeps its place in arrival order. This takes only what a peer sent.
+  # Returns the same [text, kind] pairs, all of kind :peer.
+  def take_peer_messages
+    event_queue.admit_arrived
+    held = event_queue.snapshot.select { |event| event.kind == :deliver }
+    return [] if held.empty?
+
+    @peer_deliveries -= held.size
+    texts = held.map { |event| [delivery_text(event), :peer] }
+    event_queue.drop_staged(held)
+    texts
+  end
+
   # The keep-open test a retention rule reads: a delivery this job RECEIVED that
   # nobody has injected yet, plus a RESULT it OWES that has not been injected.
   # Either way the conversation still needs this job. Counted on the job rather

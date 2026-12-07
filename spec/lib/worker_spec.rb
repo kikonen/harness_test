@@ -369,6 +369,74 @@ RSpec.describe Worker do
     end
   end
 
+  # The failure this closes (issue #286, owner field test): a peer answered
+  # AFTER the asking turn had already made its last request. The delivery was
+  # held, the worker idled, and the NEXT prompt threw the answer away as a
+  # leftover note. A held delivery needs a round of its own.
+  describe 'a peer delivery on an idle worker (the idle claim)' do
+    def peer_harness
+      Class.new do
+        attr_reader :peer_runs
+        def initialize
+          @peer_runs = 0
+          @logger = Logger.new(File::NULL)
+        end
+
+        def logger = @logger
+        def session_manager
+          self
+        end
+
+        def run_peer_messages
+          @peer_runs += 1
+          Worker.current.job.take_peer_messages
+        end
+
+        # The real SessionManager has it; the worker's idle claim calls it.
+        def take_peer_messages
+          Worker.current.job.take_peer_messages
+        end
+      end.new
+    end
+
+    def idle_peer_job
+      registry = JobRegistry.new
+      main = registry.add_job(kind: :main)
+      task = described_class.new(registry:, job: main)
+      task.prepare(harness: peer_harness)
+      task.start
+      [task, registry, main]
+    end
+
+    it 'runs a round that claims the held delivery instead of leaving it queued' do
+      task, registry, main = idle_peer_job
+      main.deliver('4 * 8 = 32', from: 7)
+
+      event = nil
+      100.times do
+        event = registry.poll(0.1)
+        break if event && event[:type] == :done
+      end
+
+      expect(event[:type]).to eq(:done)
+      # Claimed, not stranded: nothing is left for a later prompt to discard.
+      expect(main.pending_peer_deliveries).to eq(0)
+      expect(main.event_queue.pending_kinds).to be_empty
+      # A relay round owes no result, so it must not close the job it ran on.
+      expect(event[:round]).to eq(:relay)
+      expect(task.alive?).to be true
+      task.stop
+    end
+
+    # A delivery a turn already claimed must not start an empty round.
+    it 'runs no round when nothing is held' do
+      task, registry, _main = idle_peer_job
+
+      expect(registry.poll(0.3)).to be_nil
+      task.stop
+    end
+  end
+
   describe 'stop' do
     it 'joins the thread and sets @thread to nil' do
       task = new_task
@@ -767,6 +835,34 @@ RSpec.describe Worker do
 
       expect(job.finished?).to be true
       expect(job.result).to eq(:turn_value)
+    end
+
+    # A worker failure is REPORTED, never fatal to the loop: a harness whose
+    # logger is missing or unusable must not turn the report into the thing
+    # that kills the thread (the round's own rescue already owns the console
+    # line; the trace falls back to stderr).
+    it 'a round failure on a harness with no logger keeps the worker alive' do
+      registry = JobRegistry.new
+      job = registry.add_job(kind: :main)
+      task = registry_task(registry, job).prepare(harness: Object.new)
+      task.start
+      task.submit_block(kind: :compact, block: -> { raise "the round broke" })
+      until task.poll(0.1)
+      end
+      expect(task.alive?).to be true
+      task.stop
+    end
+
+    it 'record_worker_error falls back to the io when the logger raises' do
+      registry = JobRegistry.new
+      job = registry.add_job(kind: :main)
+      harness = Object.new
+      harness.define_singleton_method(:logger) { raise "logger itself broken" }
+      task = registry_task(registry, job).prepare(harness:)
+      err = StringIO.new
+      task.record_worker_error(RuntimeError.new("boom"), "round failed", err)
+
+      expect(err.string).to include("boom")
     end
   end
 end

@@ -56,6 +56,28 @@ class SessionManager
     job.take_held_notes
   end
 
+  # The held peer messages, for the IDLE half of the claim (Worker#start runs
+  # an idle worker's held deliveries as a turn). A submit the user typed is NOT
+  # included: an idle worker runs that as a turn of its own.
+  def take_peer_messages
+    job = owner_job
+    return [] if job.nil?
+
+    job.take_peer_messages
+  end
+
+  # The turn an IDLE job's worker runs for a peer message that arrived with no
+  # live turn to inject it into. There is no user prompt: the peer's message IS
+  # the input, so it enters the chain as the turn's own user message and the
+  # model answers it as a turn of its own.
+  def run_peer_messages
+    messages = take_peer_messages
+    return nil if messages.empty?
+
+    messages.each { |text, _kind| @harness.session.add_user(text) }
+    send_session
+  end
+
   # A failed request leaves the prompt pending so #retry can re-send it.
   # What the queue still holds when a NEW prompt starts is not steering for it:
   # the worker would have run such a submit as its own turn, so what is left
@@ -63,7 +85,9 @@ class SessionManager
   # inject it. It is reported, never smuggled into this prompt as a phantom
   # mid-turn note. /retry continues the same turn and never reaches this.
   def run_prompt(instruction)
-    take_held_notes.each { |note, _kind| @harness.report_discarded_note(note) }
+    take_held_notes.each do |text, kind|
+      kind == :peer ? @harness.report_unread_peer_message(text) : @harness.report_discarded_note(text)
+    end
 
     if check_rules_reload
       Worker.emit(

@@ -87,6 +87,12 @@ class Harness
   NOTE_DISCARD_MESSAGE = "was left over from your previous turn and never reached " \
     "the model - it is NOT applied. Send it again if you still mean it."
 
+  # The same case for a message another agent sent: nobody can resend it on the
+  # user's behalf, so the line says what was missed rather than telling the user
+  # to repeat a line they never typed.
+  PEER_UNREAD_MESSAGE = "arrived from another agent while no turn of yours was " \
+    "running and was not answered - it is NOT in your conversation."
+
   # A steering submit the previous turn left unclaimed. The submit is already off
   # the job's queue; this only states the case, so the user knows which line to
   # resend. Main thread only.
@@ -99,6 +105,18 @@ class Harness
       verdict: :warn,
       message: "#{NOTE_DISCARD_MESSAGE} The note was: #{note}")
     note
+  end
+
+  # A peer message the receiving job never got a turn to read. Main thread only.
+  def report_unread_peer_message(text)
+    return nil if text.nil?
+
+    @logger.warn "peer message unread (leftover): #{text}"
+    Tool.push_status(
+      label: "agent",
+      verdict: :warn,
+      message: "#{PEER_UNREAD_MESSAGE} The message was: #{text}")
+    text
   end
 
   def initialize(
