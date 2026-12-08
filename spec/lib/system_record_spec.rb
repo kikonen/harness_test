@@ -282,6 +282,31 @@ RSpec.describe SystemRecord do
     end
   end
 
+  # The resume half of the pile-up fix (issue #286, the e63caae8 report): a
+  # job the save recorded as :finished must come back :finished - a resume
+  # that flipped it to :pending made a one-off unclosable and invisible to
+  # the retention cap, so resumed sub_agents piled up forever.
+  it 'restores a saved finished job as finished: a resume keeps the saved status' do
+    Dir.mktmpdir do |dir|
+      id      = 'h1h1h1h1-0000-0000-0000-000000000000'
+      locator = SessionLocator.new(dir, session_id: id)
+      registry = JobRegistry.new
+      main  = registry.add_job(kind: :main)
+      child = registry.add_job(kind: :sub_agent, requested_by: main)
+      child.finish('findings')
+      described_class.new(registry).write_system_files(locator, session_h(id, dir))
+
+      saved = JSON.parse(
+        File.read(locator.job_file_path(child.id)), symbolize_names: true)
+      expect(saved[:status]).to eq('finished')
+
+      rebuilt = JobRegistry.new.add_job(kind: :sub_agent, id: child.id)
+      rebuilt.restore_status(saved[:status])
+      expect(rebuilt.status).to eq(:finished)
+      expect(rebuilt.finished?).to be true
+    end
+  end
+
   it 'records a job result that is not JSON-representable as a labelled placeholder' do
     Dir.mktmpdir do |dir|
       id      = 'ffffffff-0000-0000-0000-000000000000'

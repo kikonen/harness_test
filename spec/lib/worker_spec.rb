@@ -450,6 +450,16 @@ RSpec.describe Worker do
       [task, main]
     end
 
+    # The stand-in the idle claim runs a relay round against (the same shape
+    # the peer-delivery describe uses).
+    def relay_harness
+      Class.new do
+        def logger = Logger.new(File::NULL)
+        def session_manager = self
+        def run_peer_messages = Worker.current.job.take_peer_messages
+      end.new
+    end
+
     it 'repairs a claim made while the worker was idle' do
       task, main = idle_status_job
       main.mark_running
@@ -484,6 +494,36 @@ RSpec.describe Worker do
       sleep 0.5
 
       expect(main.status).to eq(:finished)
+      task.stop
+    end
+
+    # The resumed-closed shape (issue #286, the e63caae8 pile-up): a resume
+    # restores a saved :finished job and its worker. The idle repair re-opens
+    # it for the next turn (like a round ending did), and a relay round on it
+    # must NOT close it as finished again - a round's :done ends the TURN,
+    # only a #finish closes the job.
+    it 're-opens a resumed finished job and keeps it open across a relay round' do
+      registry = JobRegistry.new
+      main = registry.add_job(kind: :main)
+      stale = registry.add_job(kind: :sub_agent, requested_by: main)
+      task = described_class.new(registry:, job: stale)
+      task.prepare(harness: relay_harness)
+      task.start
+      stale.restore_status('finished')
+      stale.deliver('late answer', from: main.id)
+
+      deadline = Time.now + 5
+      loop do
+        event = registry.poll(0.1)
+        break if event && event[:type] == :done && event[:job] == stale.id
+        raise 'no relay round :done' if Time.now > deadline
+      end
+      sleep 0.3
+
+      # Re-opened by the idle repair, not closed by the relay round's :done:
+      # the job stays a live conversant its worker can drive again.
+      expect(stale.finished?).to be false
+      expect(stale.status).to eq(:pending)
       task.stop
     end
   end

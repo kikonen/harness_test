@@ -167,6 +167,7 @@ RSpec.describe Job do
 
       expect(job.restore_status('interrupted')).to eq(:pending)
       expect(job.status).to eq(:pending)
+      expect(job.running?).to be false
     end
 
     it 'leaves the status alone for a value that is not a status' do
