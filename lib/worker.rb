@@ -50,6 +50,7 @@ class Worker
   }.freeze
 
   attr_reader :thread, :job, :registry
+  attr_reader :logger
   # The job's event queue (QueuedEvent items); see #start.
   attr_reader :event_queue
 
@@ -57,7 +58,11 @@ class Worker
 
   # A worker built for a job pushes onto the registry's ONE inbox and reads its
   # poll there; its own EventQueue is the worker's own inbox (see #start).
-  def initialize(registry:, job:)
+  def initialize(
+    registry:,
+    job:,
+    logger:
+  )
     # A worker has NO turn block of its own: every round arrives as a QueuedEvent
     # and #dispatch builds that round's block (see #start).
 
@@ -69,6 +74,7 @@ class Worker
     @pending_reply = nil
     @registry = registry
     @job = job
+    @logger = logger
 
     @thread  = nil
 
@@ -285,7 +291,7 @@ class Worker
   # save still writes the job.
   def perform_save
     harness&.session_manager&.save_job_session
-    @harness&.logger&.info("job #{@job.id} saved on request")
+    logger.info("job #{@job.id} saved on request")
   rescue StandardError => e
     push_event(type: :error_ctrl, content: ErrorText.label(e))
     record_worker_error(e, "job #{@job.id} save failed")
@@ -472,23 +478,13 @@ class Worker
 
   # -- Worker-thread side (called from inside the block) -----------------------
 
-  # A worker failure is ALWAYS traced: the detailed text (message + backtrace)
-  # goes to the harness logger, and the round's own rescue is the single owner
-  # of the one-line `:error_ctrl` the console shows.
-  # +io+ is the fallback sink; reporting must never be what kills the loop, so
-  # a harness without a usable logger falls back and the worker keeps polling.
   def record_worker_error(error, msg = "worker thread raised", io = $stderr)
-    logger = @harness.respond_to?(:logger) ? @harness.logger : nil
-    logger&.error(ErrorText.detailed(error, msg))
-  rescue StandardError
-    io.puts ErrorText.detailed(error, msg)
+    logger.error(ErrorText.detailed(error, msg))
   end
 
   # The worker loop's own last resort (see #start).
   def report_loop_error(error)
     record_worker_error(error, "worker thread for job #{@job.id} died")
-  rescue StandardError
-    warn ErrorText.detailed(error, "worker thread for job #{@job.id} died")
   end
 
   def push_event(type:, origin: nil, content: nil, **extra)

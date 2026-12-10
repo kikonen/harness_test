@@ -26,10 +26,6 @@ class FileList
   # off removes coverage at once. nil = no posture.
   attr_accessor :posture
 
-  # The logger posture coverage reports itself to (an auto-approval must leave a
-  # trace, as YOLO's shell runs do). Set by Harness#initialize after its logger exists.
-  attr_accessor :audit_logger
-
   # One audit line per MODE per session, not per access: file.list/file.search call
   # readable? on every candidate, so a covered workdir would print hundreds of duplicates.
   attr_reader :posture_announced
@@ -42,7 +38,13 @@ class FileList
 
   attr_reader :workdir
 
-  def initialize(initial = [], workdir: Dir.pwd, protected_dirs: nil)
+  def initialize(
+    initial = [],
+    workdir: Dir.pwd,
+    protected_dirs: nil,
+    logger:
+  )
+    @logger = logger
     @workdir = File.expand_path(workdir)
     # grants[mode] -> { files: [...], dirs: [...], flat_dirs: [...] } of canonical paths.
     # "dirs" grants are recursive, "flat_dirs" grants cover the dir + direct children only.
@@ -493,7 +495,7 @@ class FileList
         removed += 1 if @grants[mode][tier].delete(path)
       end
     end
-    @audit_logger&.info "grants revoked for #{display_path(path)} (#{removed})" if removed.positive?
+    logger.info "grants revoked for #{display_path(path)} (#{removed})" if removed.positive?
     removed
   end
 
@@ -619,7 +621,7 @@ class FileList
       verdict: :ok,
       message: "auto-granted (YOLO): #{label} in the working directory"
     )
-    @audit_logger&.info "auto-granted (YOLO): #{label} access in #{@workdir}"
+    logger.info "auto-granted (YOLO): #{label} access in #{@workdir}"
   end
 
   # True if the path itself (when it is a granted directory) or any of its ancestor
