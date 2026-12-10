@@ -14,13 +14,15 @@ class JobRegistry
 
   attr_reader :max_memory, :max_saved, :tasks_kept, :jobs, :next_id
   attr_reader :settings
+  attr_reader :logger
 
   def initialize(
     max_memory: OutputBuffer::DEFAULT_MAX_MEMORY,
     max_saved: OutputBuffer::DEFAULT_MAX_SAVED,
     tasks_kept: nil,
     settings: nil,
-    next_id: 0
+    next_id: 0,
+    logger:
   )
     @max_memory = max_memory
     @max_saved  = max_saved
@@ -28,6 +30,7 @@ class JobRegistry
     @inbox      = Thread::Queue.new
     @jobs       = []
     @next_id    = next_id
+    @logger = logger
     @foreground = nil
     @settings = settings
     # The run's job builder (HarnessFactory), injected by its owner. A job that
@@ -99,7 +102,7 @@ class JobRegistry
   end
 
   def worker_for(job)
-    worker = Worker.new(registry: self, job:)
+    worker = Worker.new(registry: self, job:, logger:)
     # A worker needs its harness and nothing else: the console, the renderer,
     # the spinner and the note editor belong to the MainLoop.
     worker.prepare(harness: job.harness)

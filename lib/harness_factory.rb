@@ -9,7 +9,13 @@ require_relative "system_saver"
 
 # Build harness
 class HarnessFactory
-  def initialize(registry:, locator:, settings:, file_list:, system_saver:, logger: nil)
+  def initialize(
+    registry:,
+    locator:,
+    settings:,
+    file_list:,
+    system_saver:,
+    logger:)
     @registry     = registry
     @locator      = locator
     @settings     = settings
@@ -75,7 +81,8 @@ class HarnessFactory
     FileList.new(
       [],
       workdir: @locator.workdir,
-      protected_dirs: @settings.protected_dirs)
+      protected_dirs: @settings.protected_dirs,
+      logger:)
   end
 
   def attach(harness, job)

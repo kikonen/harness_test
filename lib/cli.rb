@@ -34,43 +34,30 @@ class CLI
     :ui,
     :saved_jobs
 
-  # Defaults keep the entry point (CLI.new.run) unchanged; tests inject pre-parsed
-  # options and a stubbed UI. The options hash resolves into SystemSettings here -
-  # the CLI's ONLY run-config holder - so the workdir is available below.
+  attr_reader :logger
+
   def initialize(options = nil, ui = nil)
     options ||= CLIOptions.parse
     @settings = SystemSettings.from_options(options)
-    # Argument modes / run-selection are the CLI's own state, not run config shared
-    # with the Harness: which session this run resumes, and the list/delete actions
-    # that run without ever building a Harness. They stay here, never promoted to
-    # SystemSettings accessors.
+
     @resume         = options[:resume]
     @continue       = options[:continue]
     @list_sessions  = options[:list_sessions]
     @delete_session = options[:delete_session]
 
-    # This console is the single sink every dialog and status line reaches. It is
-    # built before the Harness that resolves the palette and /palette can change it,
-    # so the palette is a live reader.
     @ui = ui || UI::Console.new(
       stdout: $stdout, stdin: $stdin,
       palette: -> { @settings.output_palette })
 
     @file_list = build_file_list
-    # Built here so the argument-only modes below have one before any id is resolved.
+
     @locator = SessionLocator.new(@settings.workdir)
   end
 
-  # The run's Harness lives inside the foreground job: the CLI builds it, attaches
-  # it to the main job, and reaches it only through that job. nil before #setup (and
-  # for --list-sessions / --delete-session, which never build a Harness).
   def foreground_harness
     @registry&.foreground_job&.harness
   end
 
-  # Dispatch the argument-only modes (--list-sessions / --delete-session): run the
-  # one requested and hand back its exit status, or nil when a conversation run still
-  # needs #setup.
   def process_args
     return 0 if list_sessions
     return 0 if delete_session
@@ -78,10 +65,6 @@ class CLI
     nil
   end
 
-  # The heavy construction. Identity stays first: the id is resolved BEFORE
-  # Harness.new, so a bad --resume id cannot leave a half-built run behind. The only
-  # resume supported is the startup one, whose conversation and grants Harness#restore
-  # applies while building the session. There is no mid-run rebuild.
   def setup
     return self if @setup_done
 
@@ -92,52 +75,28 @@ class CLI
       newest: !!@continue)
     resume_data = resumed_run? ? @locator.read_session : nil
 
-    # SystemSettings (resolved in #initialize) is handed to the Harness, which
-    # delegates to it. The four session-persisted postures are applied over it for a
-    # resumed run (the saved choice wins over the config). Ownership: doc/harness_job_design.md.
-    # The run record and its job list belong to the run, not the single-LLM turn
-    # engine: the CLI owns the registry, builds it from the resolved buffer limits,
-    # and registers the main turn first (job #0). A resumed run seeds from the saved
-    # tail and restores which job was foreground.
+    @logger = SessionLogger.build(@locator.session_log_path)
+
     @registry = JobRegistry.new(
-      # A resumed run continues numbering past its saved jobs so its next job never
-      # reuses a job id already on disk. A fresh run starts at 0.
       next_id: resume_data ? resume_data[:next_id].to_i : 0,
       max_memory: @settings.output_tail_memory || OutputBuffer::DEFAULT_MAX_MEMORY,
       max_saved: @settings.resume_replay_entries,
       tasks_kept: @settings.output_tasks_kept,
-      settings: @settings)
+      settings: @settings,
+      logger:)
 
-    # The save side (system.json + per-job job.json + replay.json) and the read side
-    # of the same layered record belong to the system, not the turn engine: the CLI -
-    # not the Harness - builds the SystemSaver from its own registry, so a
-    # SessionManager never assembles the system file it does not own. Built before
-    # the resume pass below, which restores job state through it.
-    @session_logger = SessionLogger.build(@locator.session_log_path)
-    @system_saver = SystemSaver.new(@locator, @registry, logger: @session_logger)
+    @system_saver = SystemSaver.new(@locator, @registry, logger:)
 
-    # The Harness lives inside the main job: commands reach it through
-    # registry.foreground_job.harness, never a @harness ivar. The main turn is built
-    # the same way a second agent will be: the factory adds the job and gives it its
-    # own Harness in one step. A run starts with no jobs, so the main add takes id 0.
-    # The CLI injects the session logger (keyed by the resolved id) so every job's
-    # harness shares one log.
     @harness_factory = HarnessFactory.new(
       registry: @registry,
       locator: @locator,
       settings: @settings,
       file_list: @file_list,
       system_saver: @system_saver,
-      logger: @session_logger)
-    # The registry is the run's job list, so it is handed the builder that can
-    # add one: a running job spawns a peer through registry#spawn_job and never
-    # touches a factory of its own.
+      logger:)
+
     @registry.job_factory = @harness_factory
 
-    # Resume is the system's work, not a foreground special case. A fresh run builds
-    # the main turn (job 0) as its own agent. A resumed run rebuilds every job the
-    # saved system names, each at its saved id with its own conversation, and only
-    # then sets the foreground - so switching to a job reaches a real agent/chain.
     saved_fg = resume_data ? resume_data[:foreground_job] : nil
     if resume_data
       restore_jobs(resume_data, saved_fg)
@@ -155,14 +114,12 @@ class CLI
       settings: @settings,
       system_saver: @system_saver,
       harness_factory:,
-      locator: @locator)
+      locator: @locator,
+      logger:)
 
     self
   end
 
-  # Render the saved-session list (--list-sessions) and return the exit status.
-  # Listing is path + JSON reading, so it uses the same renderer /sessions uses, with
-  # harness: nil - the old path built a whole Harness just to read a few JSON files.
   def list_sessions
     return unless @list_sessions
 
@@ -173,11 +130,6 @@ class CLI
     true
   end
 
-  # Delete one saved session (--delete-session) and return the exit status.
-  # Path-only, like #list_sessions: no Harness, no session dir minted. The whole
-  # session directory goes - no undo, hence the flag names the id explicitly. Raises
-  # HarnessError for an unknown or ambiguous id; find_session_file already raises on
-  # an ambiguous prefix and returns nil for no match.
   def delete_session
     id = @delete_session.to_s.strip
     return if id.empty?
@@ -200,37 +152,27 @@ class CLI
 
     @history.load
 
-    # The double-Enter submit switch is process-global and covers every UI::Editor read.
     UI::Editor.submit_on_enter = !!@settings.double_enter_submit
-
-    # The external editor command is resolved once, and every multiline read then
-    # honours Ctrl+G. nil (no flag/key/EDITOR) leaves the key as Reline has it.
     UI::Editor.external_editor = @settings.editor
 
-    # The previous exchange is drawn before this run's own facts (issue #553) so the
-    # banner reads as one contiguous block; StartupBanner owns that ordering.
     startup_banner.print
 
     begin
-      # ONE loop for the whole run (issue #286 increment 3): the idle prompt read
-      # and a turn's event drain are two modes of the same MainLoop. The foreground
-      # job gets its worker lazily (the loop acts on shown_job.worker) and that
-      # worker then runs for the job's whole life; the loop submits a prompt as an
-      # event and drains its events, so there is no per-turn nested drain loop.
       input_path = InputPath.new(ui: @ui, prompt: MainLoop::IDLE_PROMPT)
       input_path.target   = -> { @registry.foreground_job }
       input_path.registry = -> { @registry }
+
       @commands.main_loop = MainLoop.new(
         registry: @registry, ui: @ui, commands: @commands,
         input_path:,
-        # The loop renders what it drains, so the run's settings belong to it.
         settings: @settings,
-        logger: @harness_factory.logger)
+        logger:)
+
       @main_loop = @commands.main_loop
       @main_loop.run
     rescue Interrupt
       # Ctrl+C at the prompt: treat as a normal exit so history and the session save.
-      foreground_harness.logger.info "prompt read interrupted (Ctrl+C)"
+      logger.info "prompt read interrupted (Ctrl+C)"
       ui.puts "\n  [interrupted]"
     end
 
@@ -238,12 +180,9 @@ class CLI
     # outliving the CLI.
     foreground_harness.close_mcp
 
-    # The exit decision asks the cross-job question - did ANY retained job accumulate
-    # session state? - not just the foreground's emptiness. A run that only changed
-    # settings has no per-job chain to inspect, so history stays the evidence for that
-    # case. Read it BEFORE #save, which clears it.
     settings_only_change = @history.has_pending_entries?
     @history.save
+
     id = auto_save_session(settings_only_change)
     ui.puts "Goodbye."
     if id
@@ -255,8 +194,6 @@ class CLI
 
   private
 
-  # The run's startup display object, built after #setup so the foreground Harness
-  # it reads exists. The replay-before-banner ordering lives in StartupBanner.
   def startup_banner
     StartupBanner.new(
       ui: @ui, settings: @settings, file_list: @file_list,
@@ -264,28 +201,16 @@ class CLI
       locator: @locator)
   end
 
-  # Each run owns its grant list: a startup --resume run builds it the same way as a
-  # fresh run, then Harness#restore overlays the grants the session saved. The list
-  # starts with a standing grant on the working directory (config grant_workdir:,
-  # default on): every path inside the project is covered for read/write/delete. The
-  # guard survives it because the guard is a NAME rule and this is a path grant: .git,
-  # .harness and .env* under the workdir stay blocked, a path outside still asks. It
-  # is a real stored grant (visible to /grant, saved with the session, removable with
-  # /clear), unlike the YOLO posture's live coverage.
   def build_file_list
     file_list = FileList.new(
       [],
       workdir: @settings.workdir,
-      protected_dirs: @settings.protected_dirs)
+      protected_dirs: @settings.protected_dirs,
+      logger:)
     seed_standing_grant(file_list)
     file_list
   end
 
-  # Delete is seeded as its own tier because delete is its own mode: a :rw grant would
-  # leave every file and directory delete still asking. Seeded before the Harness
-  # restores a session, so a resumed run ends with exactly the grants its session file
-  # saved (Session#restore clears the list first) - a /clear before saving is not
-  # silently undone by the resume.
   def seed_standing_grant(file_list)
     return unless @settings.grant_workdir?
 
@@ -296,46 +221,29 @@ class CLI
     file_list.add_dir(workdir, :d)
   end
 
-  # The command line that resumes a saved session in a new run (no mid-run resume command).
   def resume_cli_string(id)
-    # No -m: a resumed run restores the session's OWN model profile, so naming one
-    # here would let the printed line contradict the session it names.
     parts = ["bin/harness", "--resume #{id}"]
     parts << "-d #{@file_list.workdir}" unless @file_list.workdir == Dir.pwd
     parts.join(" ")
   end
 
-  # True when this startup resolved an existing session (--resume / --continue): the
-  # conversation was restored during construction, so the banner has to say so.
   def resumed_run?
     !!@continue || !@resume.to_s.strip.empty?
   end
 
-  # A saved job whose dir is intact but has no live Job under its id was dropped by the
-  # retention rule (or nothing rebuilt it here). Name those ids: a resumed run silently
-  # having fewer jobs reads as broken (doc/session_layers_design.md, the drop rule).
   def report_dropped_jobs
     dropped = @system_saver.dropped_job_ids
     return if dropped.empty?
 
-    foreground_harness.logger.info "dropped job ids: #{dropped.join(', ')}"
+    logger.info "dropped job ids: #{dropped.join(', ')}"
+
     ui.puts "  (jobs #{dropped.join(', ')} were dropped from this session - " \
             "their output is not resumed)"
   end
 
-  # Every saved job becomes a live job again: its own id, agent, conversation
-  # (jobs/<id>/session.json) and shown tail (replay.json). The foreground is assigned
-  # LAST, from the saved id, because no job is foreground while the system is rebuilt.
-  # A job whose conversation file is gone is not rebuilt - the drop rule removed it -
-  # and is reported rather than silently stubbed.
   def restore_jobs(resume_data, saved_fg)
     @saved_jobs = Array(resume_data[:jobs])
     @system_saver.job_restores.each do |restore|
-      # A job's own saved half is its conversation plus its per-agent model/param state;
-      # the system half (identity, postures, grants, digest cache) belongs to the main
-      # turn alone - the run has ONE grant state and log, on the job it already holds
-      # them on (@file_list). A saved job is rebuilt at its saved id so it matches the
-      # jobs/<id>/ dir its files live under.
       main_turn = restore[:id].zero?
       resume    = main_turn ? resume_data.merge(restore[:session]) : restore[:session]
       job       = @harness_factory.add_harness_job(
@@ -344,15 +252,10 @@ class CLI
         base_file_list: main_turn ? @file_list : nil,
         id: restore[:id])
       job.restore_status(restore[:status])
-      # Seed EVERY retained job with its own shown tail, not just the foreground one: a
-      # save writes what a buffer holds, so a job whose tail was never read back saves an
-      # empty replay.json next save. Only the foreground tail is redrawn in the banner -
-      # that is the exchange the user last saw.
+
       @registry.restore_replay_tail(restore[:replay_tail], job: job.id)
     end
 
-    # A flat session has no jobs/ tree, so the per-job read yields nothing and its inline
-    # conversation is the whole run: rebuild the main turn from it.
     if @registry.jobs.empty?
       @harness_factory.add_harness_job(
         kind: :main, resume_data:, base_file_list: @file_list)
@@ -362,32 +265,23 @@ class CLI
 
     @registry.foreground = saved_fg if @registry.job(saved_fg)
     @registry.restore_replay_tail(@system_saver.replay_tail_of(@registry.foreground))
-    foreground_harness.logger.info "jobs restored: #{@registry.jobs.map(&:id).join(', ')} " \
-                                   "(foreground ##{@registry.foreground})"
+
+    logger.info "jobs restored: #{@registry.jobs.map(&:id).join(', ')} " \
+      "(foreground ##{@registry.foreground})"
+
     report_dropped_jobs
   end
 
-  # Auto-save on exit (best-effort). Returns the session id, or nil when nothing to
-  # save or saving failed. The primary test is the cross-job predicate - does ANY
-  # retained job own session state? settings_only_change keeps the settings-only case:
-  # no per-job chain exists to inspect, so a history entry is the only evidence.
   def auto_save_session(settings_only_change = false)
     return nil unless @registry.any_job_has_session_state? || settings_only_change
 
-    # The SystemSaver (the system's owner-built object) writes every job's conversation
-    # plus system.json + per-job replay.json in one call. Every worker is stopped
-    # HERE first: MainLoop#run's ensure only stops, so without this a still-live
-    # worker would be mid-mutation while main read its chain.
     @system_saver.save_run
   rescue StandardError => e
-    foreground_harness.logger.error ErrorText.detailed(e, "auto-save failed")
+    logger.error ErrorText.detailed(e, "auto-save failed")
     cli_report(:warn, "could not auto-save session: #{e.message}", origin: "session")
     nil
   end
 
-  # A main-thread console note stated as DATA: the indent and the bracket are
-  # UI::Renderer's pattern (issue #286 formatter sweep). CLI has no worker, so
-  # the line is rendered and printed here directly.
   def cli_report(role, message, origin:)
     renderer = UI::Renderer.new(
       palette: UI::Renderer.palette_for(ui:, settings: @settings), ui:)

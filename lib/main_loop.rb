@@ -28,9 +28,16 @@ class MainLoop
   # between turns, a sub-agent waiting) still persists at a steady cadence.
   SAVE_HEARTBEAT_INTERVAL = 60.0
 
-  def initialize(registry:, ui:, commands:, input_path:,
-                 settings: nil, renderer: nil,
-                 logger: nil)
+  attr_reader :registry, :ui, :commands, :input_path, :logger
+
+  def initialize(
+    registry:, ui:,
+    commands:,
+    input_path:,
+    settings: nil,
+    renderer: nil,
+    logger:
+  )
     @registry    = registry
     # The loop is the run's ONLY writer of console output, so the renderer it
     # paints with belongs here and not on a worker.
@@ -39,18 +46,17 @@ class MainLoop
     @ui          = ui
     @commands    = commands
     @input_path  = input_path
+    @logger = logger
+
     # The loop wires the shared input path's routing to the LIVE registry and
     # the foreground target, so a mid-turn submit always reaches the shown
     # job's Job#deliver (the CLI leaves these unset; the loop owns them).
     wire_input_path_routing
-    @logger      = logger
     @spinner     = nil
     @draft       = nil
     @raw_stdin   = nil
     @next_save_beat = Process.clock_gettime(Process::CLOCK_MONOTONIC) + SAVE_HEARTBEAT_INTERVAL
   end
-
-  attr_reader :registry, :ui, :commands, :input_path, :logger
 
   def shown_job
     registry.foreground_job
@@ -199,7 +205,7 @@ class MainLoop
       next if job.harness.nil? || !job.worker&.alive?
 
       job.request_save
-      logger&.info("job #{job.id} save requested (heartbeat)")
+      logger.info("job #{job.id} save requested (heartbeat)")
     end
   end
 
@@ -338,7 +344,7 @@ class MainLoop
   def abort_turn(job)
     job&.worker&.abort
     ui.puts "[interrupted]"
-    logger&.info("Turn interrupted (job #{job&.id})") if logger
+    logger.info("Turn interrupted (job #{job&.id})")
   end
 
   # The turn's end, whoever saw it end: drain what the round still owes, hand

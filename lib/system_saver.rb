@@ -10,7 +10,13 @@ require_relative "system_record"
 # read side of the same layered record: a resume restores job state through it.
 # Design: doc/session_layers_design.md.
 class SystemSaver
-  def initialize(locator, registry, logger: nil)
+  attr_reader :logger
+
+  def initialize(
+    locator,
+    registry,
+    logger:
+  )
     @locator  = locator
     @record   = SystemRecord.new(registry)
     @registry = registry
@@ -111,8 +117,9 @@ class SystemSaver
 
     write_system_files(harness.session.to_h(harness.file_list))
     saved_file = File.basename(@locator.system_file_path)
-    @logger&.info(
-      "system saved: #{@registry.jobs.size} job(s) (#{saved_file})")
+
+    logger.info "system saved: #{@registry.jobs.size} job(s) (#{saved_file})"
+
     # Must run after the index is written: it is the enumeration of what survives.
     prune_stale_job_dirs
     @locator.session_id
@@ -151,6 +158,6 @@ class SystemSaver
   private
 
   def log_job_save(job, tag)
-    @logger&.info("job #{job.id} saved (#{tag})")
+    logger.info("job #{job.id} saved (#{tag})")
   end
 end

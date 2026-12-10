@@ -26,15 +26,6 @@ class SessionManager
   # work is unsaved until it ends.
   SAVE_DURING_LOOP_INTERVAL = 60.0
 
-  def initialize(harness, file_list)
-    @harness     = harness
-    @file_list   = file_list
-    @locator     = harness.locator
-    @rules_mtime = current_rules_mtime
-    @last_autosave = 0
-    @job_id = 0
-  end
-
   # A save writes this job's OWN jobs/<id>/session.json, never the foreground's.
   # The run's owner sets it; the main turn is job 0 (the default).
   attr_accessor :job_id
@@ -43,6 +34,18 @@ class SessionManager
   # the submits its queue is holding, at its request boundary (TurnRunner).
   # A harness with no job behind it (a unit-test harness) has none.
   attr_accessor :owner_job
+
+  attr_reader :logger
+
+  def initialize(harness, file_list)
+    @logger = harness.logger
+    @harness     = harness
+    @file_list   = file_list
+    @locator     = harness.locator
+    @rules_mtime = current_rules_mtime
+    @last_autosave = 0
+    @job_id = 0
+  end
 
   # The submits held for the job this turn runs on: ones that arrived while a
   # request of this turn was in flight, and ones left by a turn that died.
@@ -103,10 +106,10 @@ class SessionManager
     user_prompt = build_user_prompt(instruction)
 
     if @harness.settings.verbose
-      @harness.logger.info "--- system ---\n#{@harness.session.system_prompt}"
-      @harness.logger.info "--- user ---\n#{user_prompt}"
+      logger.info "--- system ---\n#{@harness.session.system_prompt}"
+      logger.info "--- user ---\n#{user_prompt}"
       config = @harness.model_config
-      @harness.logger.info "--- #{config.active_profile_name} @ #{config.base_url} ---"
+      logger.info "--- #{config.active_profile_name} @ #{config.base_url} ---"
     end
 
     @harness.session.add_user(user_prompt)
@@ -150,7 +153,7 @@ class SessionManager
       end
     end
 
-    @harness.logger.info "--- retry: re-sending session chain (#{@harness.session.messages.size} messages) ---"
+    logger.info "--- retry: re-sending session chain (#{@harness.session.messages.size} messages) ---"
     send_session
   end
 
@@ -168,7 +171,7 @@ class SessionManager
     @last_autosave = now
     begin
       save_session
-      @harness.logger.info "auto-save (#{tag})"
+      logger.info "auto-save (#{tag})"
     rescue StandardError => e
       Worker.emit(
         :warn,
@@ -191,7 +194,7 @@ class SessionManager
     @last_autosave = now
     begin
       save_job_session
-      @harness.logger.info "auto-save (tool loop)"
+      logger.info "auto-save (tool loop)"
     rescue StandardError => e
       Worker.emit(
         :warn,
@@ -208,7 +211,7 @@ class SessionManager
       client: @harness.client,
       tools_payload: @harness.tools_payload,
       max_words: @harness.settings.compact_max_size,
-      logger: @harness.logger)
+      logger:)
   end
 
   def compact_session
@@ -244,7 +247,7 @@ class SessionManager
     # The previews that cited the oldest spills just left the chain.
     prune_spills
 
-    @harness.logger.info "session compacted: #{before} to #{after} messages " \
+    logger.info "session compacted: #{before} to #{after} messages " \
       "(summary: #{summary_text.length} chars, #{retained} recent retained)"
 
     # Report the resulting context size without a follow-up request.
@@ -318,7 +321,7 @@ class SessionManager
     # The whole work trail - every spill path it named - is now only in the summary.
     prune_spills
 
-    @harness.logger.info "in-loop compaction: #{before} -> #{messages.size} messages " \
+    logger.info "in-loop compaction: #{before} -> #{messages.size} messages " \
       "(summary: #{summary_text.length} chars)"
     # The chain was just REPLACED by a summary: this is the one moment a save is
     # never redundant, so it is forced past the de-dup interval.
@@ -431,8 +434,8 @@ class SessionManager
   end
 
   def log_response(reasoning:, content:)
-    @harness.logger.info "--- reasoning ---\n#{log_text_or_none(reasoning)}"
-    @harness.logger.info "--- response ---\n#{log_text_or_none(content)}"
+    logger.info "--- reasoning ---\n#{log_text_or_none(reasoning)}"
+    logger.info "--- response ---\n#{log_text_or_none(content)}"
   end
 
   def log_text_or_none(text)
@@ -446,7 +449,7 @@ class SessionManager
     lines = messages.reject { |m| m[:role] == "system" }.map do |m|
       %(#{m[:role]}:\n#{m[:content].to_s})
     end
-    @harness.logger.info "retained after compaction:\n" + lines.join("\n")
+    logger.info "retained after compaction:\n" + lines.join("\n")
   end
 
   # Compaction is when a spill stops being reachable: the tool result that named
@@ -458,10 +461,10 @@ class SessionManager
     removed = @harness.result_spill.prune if @harness.respond_to?(:result_spill)
     return if removed.nil? || removed.empty?
 
-    @harness.logger.info "spill files pruned: #{removed.size} (kept the newest " \
+    logger.info "spill files pruned: #{removed.size} (kept the newest " \
       "#{ResultSpill::DEFAULT_KEEP} or the configured output_spill_keep)"
   rescue SystemCallError => e
-    @harness.logger.warn "spill prune failed: #{ErrorText.label(e)}"
+    logger.warn "spill prune failed: #{ErrorText.label(e)}"
   end
 
   def build_system_prompt
@@ -481,7 +484,7 @@ class SessionManager
     @rules_mtime   = mtime
     new_prompt     = build_system_prompt
     @harness.session.update_system_prompt(new_prompt)
-    @harness.logger.info "harness.md reloaded (mtime changed)"
+    logger.info "harness.md reloaded (mtime changed)"
     true
   end
 

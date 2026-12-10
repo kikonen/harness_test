@@ -51,7 +51,14 @@ module SafetyCheck
     # verdict" for that command. Raises LLMError etc. - the CALLER must
     # rescue and degrade to a plain dialog. tools: is the live turn's own tool
     # payload - see doc/compaction_cache_design.md for why the fork must carry it.
-    def run(client, chain, commands, tools: nil, timeout: DEFAULT_TIMEOUT, logger: nil)
+    def run(
+      client,
+      chain,
+      commands,
+      tools: nil,
+      timeout: DEFAULT_TIMEOUT,
+      logger:
+    )
       commands = Array(commands).map(&:to_s)
       results  = commands.to_h { |c| [c, nil] }
       return results if commands.size == 0
@@ -75,11 +82,11 @@ module SafetyCheck
         # "AUTO-APPROVE stopped approving" symptom with nothing to explain it.
         names = Array(message[:tool_calls]).filter_map { |tc| tc.dig(:function, :name) }
         shape = names.empty? ? "blank" : "a tool call: #{names.join(', ')}"
-        logger&.info "safety check: no verdict lines (answer was #{shape})"
+        logger.info "safety check: no verdict lines (answer was #{shape})"
       end
       verdicts, dropped = parse_verdicts(text, commands)
       if dropped.any?
-        logger&.info "safety check: #{dropped.join('; ')}"
+        logger.info "safety check: #{dropped.join('; ')}"
       end
       verdicts
     end

@@ -39,12 +39,19 @@ class CommandRunner
   # Fallback when no tailored note names the specific unsafe construct.
   UNSAFETY_NOTE = "UNSAFE: contains shell constructs that cannot be auto-approved."
 
-  # auto_approve_all skips the dialog for every command of this caller (bang
-  # path with confirmation off); the YOLO tool path is read live instead, see
-  # auto_approve_all?. The denylist always forces the dialog. harness logs
-  # failed commands to harness.log.
-  def initialize(file_list, settings, label: "run.command", title_fmt: TOOL_TITLE,
-                 ui: nil, list: :tool, harness: nil, auto_approve_all: false)
+  attr_reader :logger
+
+  def initialize(
+    file_list,
+    settings,
+    label: "run.command", title_fmt: TOOL_TITLE,
+    ui: nil,
+    list: :tool,
+    harness: nil,
+    auto_approve_all: false,
+    logger:
+  )
+    @logger = logger
     @file_list = file_list
     @settings  = settings
     @label     = label
@@ -54,14 +61,20 @@ class CommandRunner
     @safety_client = nil
     @harness = harness
     @auto_approve_all = auto_approve_all
-    @allowlist = CommandAllowlist.new(file_list.workdir,
-                                      file: LISTS.fetch(list.to_sym))
+    @allowlist = CommandAllowlist.new(
+      file_list.workdir,
+      file: LISTS.fetch(list.to_sym))
   end
 
   # Run a command after any required user consent. Returns the formatted
   # result string: "exit code: N (Xs)" + output section, or an
   # "error: ..." string on denial / timeout.
-  def run(command, cwd: nil, timeout: DEFAULT_TIMEOUT, limit: DEFAULT_LIMIT)
+  def run(
+    command,
+    cwd: nil,
+    timeout: DEFAULT_TIMEOUT,
+    limit: DEFAULT_LIMIT
+  )
     # Model-supplied text can carry bytes that make strip (and the tokenizer) raise.
     command = TextNormalizer.normalize(command).strip
     return "error: 'command' must be a non-empty shell command" if command.empty?
@@ -102,7 +115,7 @@ class CommandRunner
         end
       end
       status(:warn, "denylisted (auto-approval refused in every posture): #{command}")
-      @harness&.logger&.warn "denylisted command needs an explicit Allow: #{command}"
+      logger.warn "denylisted command needs an explicit Allow: #{command}"
       # The refusal already printed the full command, so this run counts as named.
       full_shown = true
     elsif @allowlist.allowed?(command)
@@ -280,9 +293,6 @@ class CommandRunner
   # An auto-approved run must leave a trace; the status line covers the console,
   # this covers harness.log.
   def log_auto_approved(command, reason)
-    logger = @harness&.logger
-    return unless logger
-
     logger.info "auto-approved (#{reason}): #{command}"
   end
 
@@ -294,9 +304,6 @@ class CommandRunner
   # A denylist match ran without a dialog; log the verdict and option so the
   # session log answers "why did a denylisted command run?".
   def log_denylist_override(command, verdict)
-    logger = @harness&.logger
-    return unless logger
-
     logger.warn "denylist safe-override auto-approved " \
       "(command_safety_denylist_safe_approve, verdict: #{verdict}): " \
       "#{command}"
@@ -310,18 +317,24 @@ class CommandRunner
   # Returns {command => verdict-or-nil}; nil on any error - a failed check must
   # never break the consent flow.
   def run_safety_check(commands)
-    Worker.emit(:spinner_detail, origin: :command_runner,
-              content: { message: "Model safety check (1 command)" }) if Worker.current
-    results  = SafetyCheck.run(safety_client, session_chain, commands,
-                               tools: harness_tools, logger: @harness&.logger)
+    Worker.emit(
+      :spinner_detail, origin: :command_runner,
+      content: { message: "Model safety check (1 command)" }) if Worker.current
+
+    results  = SafetyCheck.run(
+      safety_client,
+      session_chain,
+      commands,
+      tools: harness_tools,
+      logger:)
+
     verdicts = results.values.compact
     if verdicts.any?
       status(:ok, "model verdict: #{verdicts.join(' | ')}")
     end
     results
   rescue StandardError => e
-    logger = @harness&.logger
-    logger&.info "command safety check failed (#{ErrorText.label(e)}) - no verdict"
+    logger.info "command safety check failed (#{ErrorText.label(e)}) - no verdict"
     nil
   end
 
@@ -418,9 +431,6 @@ class CommandRunner
   # A failed command logs the full untruncated output so the failure always
   # leaves a trace, even when the returned result had none.
   def log_failure(command, why, stdout = nil)
-    logger = @harness&.logger
-    return unless logger
-
     parts = ["command: #{command}", "status: #{why}"]
     if stdout
       parts << "--- output ---\n#{stdout.strip.empty? ? '(none)' : stdout}"

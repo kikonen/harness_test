@@ -99,7 +99,8 @@ class Harness
   def report_discarded_note(note)
     return nil if note.nil?
 
-    @logger.warn "user mid-turn note discarded (leftover): #{note}"
+    logger.warn "user mid-turn note discarded (leftover): #{note}"
+
     Tool.push_status(
       label: "note",
       verdict: :warn,
@@ -111,7 +112,8 @@ class Harness
   def report_unread_peer_message(text)
     return nil if text.nil?
 
-    @logger.warn "peer message unread (leftover): #{text}"
+    logger.warn "peer message unread (leftover): #{text}"
+
     Tool.push_status(
       label: "agent",
       verdict: :warn,
@@ -144,7 +146,10 @@ class Harness
 
     StateMigrator.run(@file_list.workdir, HARNESS_DIR)
 
-    @sandbox_gemfile = SandboxGemfile.new(@file_list.workdir).setup!(@logger)
+    @sandbox_gemfile = SandboxGemfile.new(
+      @file_list.workdir,
+
+      logger:).setup!
 
     builder = ToolRegistryBuilder.new(
       file_list: @file_list,
@@ -157,11 +162,12 @@ class Harness
       # reading agent's own ResultSpill, never another agent's.
       result_spill: -> { result_spill },
       harness: self,
-      manifest: @manifest
-    )
+      manifest: @manifest)
+
     @tool_registry = builder.build
     @mcp           = builder.mcp
     @text_tool_call_parser = TextToolCallParser.new(@tool_registry)
+
     # Per-Harness model state (not shared settings): writing the model there
     # would switch every sub-agent's model at once. doc/harness_job_design.md.
     @model_config = ModelConfig.from_settings(settings)
@@ -171,11 +177,6 @@ class Harness
     # The planning posture is per-conversation Harness state, not run-wide
     # settings: a foreground [PLAN] toggle must not drag a sub-agent into planning.
     @plan = settings.plan_seed?
-
-    # A live lambda so a mid-turn /yolo flip applies to the next call and off
-    # removes coverage at once; never stored, so a resume can't persist it.
-    @file_list.posture      = -> { @settings.yolo? }
-    @file_list.audit_logger = @logger
 
     # A dir under this session id, so a saved path still resolves on resume.
     @image_store = ImageStore.new(
@@ -195,10 +196,11 @@ class Harness
       window_source: -> { model_config.num_ctx || LLMClient::NUM_CTX }
     )
     @turn_stats = TurnStats.new(-> { @session_manager.job_id })
-    @request_log = RequestLog.new(client_source: -> { @client },
-                                  tools_source: -> { tools_payload },
-                                  settings: @settings,
-                                  context_lines: @context_lines)
+    @request_log = RequestLog.new(
+      client_source: -> { @client },
+      tools_source: -> { tools_payload },
+      settings: @settings,
+      context_lines: @context_lines)
 
     apply_resume_state(resume_data) if resume_data
   end
@@ -214,6 +216,7 @@ class Harness
     content = TextNormalizer.normalize(source).strip
 
     @rules_repair_note = byte_repair_note(source)
+
     logger.info "harness.md read: #{@rules_repair_note}" if @rules_repair_note
     return base if content.empty?
 
@@ -472,6 +475,7 @@ class Harness
     # A key the session does not carry keeps its config value, so a session
     # saved before the posture existed falls back to the default.
     @settings.restore_persisted(data)
+
     logger.info "yolo posture restored: #{@settings.yolo? ? 'ON' : 'OFF'}"
     logger.info "streaming posture restored: #{@settings.stream? ? 'ON' : 'OFF'}"
     logger.info "markdown posture restored: #{@settings.markdown? ? 'ON' : 'OFF'}"
