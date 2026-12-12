@@ -19,6 +19,7 @@ require 'commands/jobs_command'
 # NAME_RUN_ID: a top-level constant is global across the suite, and
 # harness_factory_spec.rb defines its own SESSION_ID with the same value.
 NAME_RUN_ID = 'aaaaaaaa-0000-0000-0000-000000000000'
+STATS_RUN_ID = 'eeeeeeee-0000-0000-0000-000000000000'
 
 RSpec.describe Commands::JobsCommand do
   def run(args, registry)
@@ -46,7 +47,7 @@ RSpec.describe Commands::JobsCommand do
       registry.add_job(kind: :command, requested_by: main)
 
       out = run('', registry)
-      rows = data_rows(out).map { |l| split_row(l) }
+      rows = data_rows(out).map { |l| split_row(l)[0, 4] }
 
       expect(rows).to eq([['*', '#0', 'main', 'pending'], ['', '#1', 'command', 'pending']])
     end
@@ -57,7 +58,7 @@ RSpec.describe Commands::JobsCommand do
       other = registry.add_job(kind: :command, requested_by: main)
       registry.foreground = other.id
 
-      rows = data_rows(run('', registry)).map { |l| split_row(l) }
+      rows = data_rows(run('', registry)).map { |l| split_row(l)[0, 4] }
 
       expect(rows).to eq([['', '#0', 'main', 'pending'], ['*', '#1', 'command', 'pending']])
     end
@@ -67,6 +68,59 @@ RSpec.describe Commands::JobsCommand do
       registry.add_job(kind: :main)
 
       expect(run('switch', registry)).to include('jobs switch <id>')
+    end
+  end
+
+  # The per-job stats: model profile, reasoning effort and context use, read
+  # from each job's OWN agent (per-Harness ModelConfig / ParamOverrides), so a
+  # peer on a different profile shows its own values - exactly the reasoning=off
+  # main vs reasoning=low sibling the owner saw behaving differently.
+  describe 'the per-job stats columns' do
+    before { allow_any_instance_of(SandboxGemfile).to receive(:lock_seeded?).and_return(true) }
+
+    def stats_run
+      workdir  = Dir.mktmpdir('jobs-stats-spec')
+      registry = JobRegistry.new(logger: Logger.new(File::NULL))
+      factory  = HarnessFactory.new(
+        registry:,
+        locator: SessionLocator.new(workdir, session_id: STATS_RUN_ID),
+        settings: SystemSettings.from_options({}),
+        file_list: FileList.new([], workdir: workdir, logger: Logger.new(File::NULL)),
+        system_saver: nil,
+        logger: Logger.new(File::NULL))
+      main = factory.add_harness_job(kind: :main)
+      [registry, main, workdir]
+    end
+
+    it 'shows model, reasoning effort and ctx for a job that has run' do
+      registry, main, workdir = stats_run
+      main.harness.model_config.active_profile_name = 'qwen-low'
+      main.harness.model_config.num_ctx = 4096
+      main.harness.session_manager.param_overrides.set(:reasoning_effort, 'low')
+      main.harness.session.record_stats(usage: { prompt_tokens: 100, completion_tokens: 20, total_tokens: 120 })
+
+      io = StringIO.new
+      described_class.new(registry:, file_list: nil, ui: UI::Console.new(stdout: io)).handle('')
+
+      row = data_rows(io.string).map { |l| split_row(l) }.first
+      expect(row).to eq(['*', '#0', 'main', 'pending', 'qwen-low', 'low', '100/4096'])
+      FileUtils.remove_entry(workdir)
+    end
+
+    # A job whose agent has run no turn yet has no context to report - blank, not
+    # a fabricated zero (the model/effort are still known).
+    it 'leaves ctx blank for a job that has not run yet' do
+      registry, main, workdir = stats_run
+      main.harness.model_config.active_profile_name = 'plain'
+
+      io = StringIO.new
+      described_class.new(registry:, file_list: nil, ui: UI::Console.new(stdout: io)).handle('')
+
+      # A blank trailing cell is trimmed by the row split, so compare the six
+      # leading columns: model known, effort 'off', ctx empty.
+      row = data_rows(io.string).map { |l| split_row(l)[0, 6] }.first
+      expect(row).to eq(['*', '#0', 'main', 'pending', 'plain', 'off'])
+      FileUtils.remove_entry(workdir)
     end
   end
 
@@ -162,7 +216,7 @@ RSpec.describe Commands::JobsCommand do
       expect(registry.foreground).to eq(1)
       expect(added.requested_by).to be(main)
       expect(io.string).to include('job #1 (sub_agent) added')
-      rows = data_rows(io.string).map { |l| split_row(l) }
+      rows = data_rows(io.string).map { |l| split_row(l)[0, 4] }
       expect(rows).to eq([['', '#0', 'main', 'pending'],
                           ['*', '#1', 'sub_agent', 'pending']])
     end

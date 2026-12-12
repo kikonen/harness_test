@@ -50,20 +50,58 @@ module Commands
     private
 
     def show_registry(registry)
-      items = registry.jobs.map do |job|
-        {
-          mark: registry.foreground?(job.id) ? "*" : "",
-          job: "##{job.id}",
-          kind: job.kind.to_s,
-          status: job.status.to_s
-        }
-      end
+      items = registry.jobs.map { |job| job_row(registry, job) }
       emit_list(
         title: "Jobs (foreground marked *)",
         kind: :table,
-        columns: %i[mark job kind status],
+        columns: %i[mark job kind status model reason ctx],
         items:,
         origin: "jobs")
+    end
+
+    # A row is the job's identity plus what its OWN agent is running: the model
+    # profile and reasoning effort (both per-Harness ModelConfig/ParamOverrides,
+    # so a sub-agent on a different profile shows its own) and its context use.
+    # The words match the status line (profile (effort), ctx tokens/window) so the
+    # two views agree.
+    def job_row(registry, job)
+      harness = job.harness
+      {
+        mark: registry.foreground?(job.id) ? "*" : "",
+        job: "##{job.id}",
+        kind: job.kind.to_s,
+        status: job.status.to_s,
+        model: cell_model(harness),
+        reason: cell_reason(harness),
+        ctx: cell_ctx(harness)
+      }
+    end
+
+    # Each stat is read only from a harness that actually carries the source
+    # (a real Harness does; a read-only stand-in double may not), so a light
+    # harness yields an empty cell rather than raising. The command never
+    # fabricates a value it cannot read.
+    def cell_model(harness)
+      return "" unless harness.respond_to?(:model_config) && harness.model_config
+
+      harness.model_config.active_profile_name.to_s
+    end
+
+    def cell_reason(harness)
+      return "" unless harness.respond_to?(:session_manager) && harness.session_manager
+      return "" unless harness.session_manager.respond_to?(:param_overrides)
+
+      harness.session_manager.param_overrides.reasoning_effort_display.to_s
+    end
+
+    def cell_ctx(harness)
+      return "" unless harness.respond_to?(:session) && harness.respond_to?(:model_config)
+
+      used = harness.session&.context_used
+      return "" if used.nil?
+
+      window = harness.model_config.num_ctx.to_i
+      window.positive? ? "#{used[:tokens]}/#{window}" : used[:tokens].to_s
     end
 
     # Only a retained job can be made foreground: a dropped job has no buffer to
