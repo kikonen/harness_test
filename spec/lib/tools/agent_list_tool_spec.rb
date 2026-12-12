@@ -60,9 +60,9 @@ RSpec.describe Tools::AgentListTool do
       expect(out).to include('conversable')
     end
 
-    # A finished peer is closed: it is named in the compact hint, not rendered as
-    # an open (messageable) row (issue #618).
-    it 'lists finished peers as closed, not as open rows' do
+    # A finished/closed peer is NOT in the model's roster: it cannot be messaged,
+    # and listing it wastes context. Dead history lives in /jobs history (issue #618).
+    it 'omits finished peers from the roster entirely' do
       main = main_job
       live = registry.add_job(kind: :sub_agent, requested_by: main, launch: :spawn)
       dead = registry.add_job(kind: :sub_agent, requested_by: main, launch: :spawn)
@@ -70,23 +70,8 @@ RSpec.describe Tools::AgentListTool do
 
       out = tool.execute({})
 
-      expect(out).to include("job ##{live.id} (")          # still an open row
-      expect(out).to include('closed/finished peers')
-      expect(out).to include("##{dead.id}")
-      expect(out).not_to include("job ##{dead.id} (")      # not an open row
-    end
-
-    # A peer already trimmed past the retention cap is gone from the job list,
-    # but the registry's bounded history still names it (issue #618).
-    it 'names a trimmed peer from history in the closed hint' do
-      main = main_job
-      registry.history << JobRegistry::HistoryEntry.new(
-        42, :sub_agent, :spawn, main.id, :finished, '', '', '')
-
-      out = tool.execute({})
-
-      expect(out).to include('closed/finished peers')
-      expect(out).to include('#42')
+      expect(out).to include("job ##{live.id} (")
+      expect(out).not_to include("##{dead.id}")
     end
 
     # A job started by ANOTHER parent is not this job's peer: the roster must not
@@ -106,7 +91,7 @@ RSpec.describe Tools::AgentListTool do
     it 'says so when this job has started no peers' do
       main_job
 
-      expect(tool.execute({})).to eq('you have no peer jobs of your own')
+      expect(tool.execute({})).to eq('you have no open peer jobs')
     end
 
     it 'refuses when the run gave this agent no registry' do
