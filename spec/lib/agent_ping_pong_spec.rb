@@ -106,10 +106,15 @@ RSpec.describe 'the agent ping-pong round trip (issue #286 Step B)' do
     expect(peer.finished?).to be false
     expect(peer.worker.alive?).to be true
 
-    # 5) close: the parent ends it - finished, and the close arrives at the parent
-    #    as its third delivery (the nil finish).
+    # 5) close: the parent posts the close; the MAIN drain finishes + retires it,
+    #    so the peer is finished and the nil close arrives as the parent's third
+    #    delivery. Drain until the close is applied.
     answer = close_tool(main).execute('to' => peer.id)
-    expect(answer).to include("closed job ##{peer.id}")
+    expect(answer).to include("closing job ##{peer.id}")
+    deadline = Time.now + 5
+    while !peer.finished? && Time.now < deadline
+      registry.tick
+    end
     expect(peer.finished?).to be true
     wait_until_deliveries(main, 3)
   end

@@ -40,8 +40,9 @@ class Job
   PEER_MESSAGE_PREFIX = "Message from another agent"
 
   # Types the executor handles as control flow: they are never stored as
-  # output, so the registry's single writer must skip them.
-  CONTROL_TYPES = %i[error_ctrl __request__].freeze
+  # output, so the registry's single writer must skip them. :close is the
+  # parent's explicit-close request for a conversable peer (agent.close).
+  CONTROL_TYPES = %i[error_ctrl __request__ close].freeze
 
   # A background job cannot be shown a dialog, so its request is answered with a
   # value the tool can return to the model. Grant dialogs are never denied -
