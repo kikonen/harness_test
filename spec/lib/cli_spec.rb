@@ -119,6 +119,26 @@ describe 'the main harness is built via HarnessFactory (issue #548)' do
   end
 end
 
+  # issue #623: the run's FileList is built in #initialize BEFORE the logger
+  # used to exist, so its logger was nil and the first model-facing access grant
+  # (file.read/write/dir.create) raised 'undefined method info for nil'. The
+  # logger is now resolved first, so the FileList - and the main job's, which is
+  # the same object - always carries a real one.
+  describe 'the run FileList always has a real logger (issue #623)' do
+    it 'is non-nil on the run FileList and the main job that shares it' do
+      cli = build_cli
+      cli.setup
+
+      expect(cli.file_list.logger).not_to be_nil
+      expect(cli.foreground_harness.file_list.logger).not_to be_nil
+      # The grant path that used to raise now logs cleanly instead.
+      cli.file_list.add_file('lib/granted.rb', :rw)
+      cli.file_list.revoke_grants('lib/granted.rb')
+      # revoke_grants logs through the logger: the exact call that raised before.
+      expect(File.read(cli.locator.session_log_path)).to include('grants revoked')
+    end
+  end
+
   describe 'identity-first bootstrap (issue #276)' do
     it 'a fresh run keys log and history to its own id, and saves no session dir' do
       cli  = build_cli

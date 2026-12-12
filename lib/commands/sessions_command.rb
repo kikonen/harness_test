@@ -19,10 +19,9 @@ module Commands
       see_also: %w[save saving])
 
     def handle(_args)
-      locator  = SessionLocator.new(@file_list.workdir)
-      sessions = locator.list
+      sessions = @locator.list
       if sessions.empty?
-        emit_role(:note, "No saved sessions (#{locator.sessions_dir}).")
+        emit_role(:note, "No saved sessions (#{@locator.sessions_dir}).")
         return
       end
 
