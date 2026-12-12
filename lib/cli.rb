@@ -243,6 +243,7 @@ class CLI
 
   def restore_jobs(resume_data, saved_fg)
     @saved_jobs = Array(resume_data[:jobs])
+    saved_edges = []
     @system_saver.job_restores.each do |restore|
       main_turn = restore[:id].zero?
       resume    = main_turn ? resume_data.merge(restore[:session]) : restore[:session]
@@ -255,6 +256,15 @@ class CLI
       job.restore_status(restore[:status])
 
       @registry.restore_replay_tail(restore[:replay_tail], job: job.id)
+      # The requester edge is a Job reference, but jobs are rebuilt in id order
+      # and a child may come before the parent it names, so the link is deferred
+      # to a second pass once every saved job exists (issue #286: an open peer's
+      # parent link must survive a resume, or agent.list orphaned it).
+      saved_edges << [job, restore[:requested_by]] unless restore[:requested_by].nil?
+    end
+
+    saved_edges.each do |job, requester_id|
+      job.link_requester(@registry.job(requester_id))
     end
 
     if @registry.jobs.empty?
