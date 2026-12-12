@@ -56,6 +56,13 @@ module Tools
         return "error: job ##{id} is not your peer - message only jobs you started"
       end
 
+      # A finished peer has no live worker to answer, and delivering onto its queue
+      # would strand it as an un-trimmable live peer (retention keeps whatever still
+      # owes a delivery). Reject it instead of promising a reply that never comes.
+      if target.finished?
+        return "error: job ##{id} is closed - it is no longer a live peer"
+      end
+
       # Deliver, do not run: the target's own worker takes a :relay round and its
       # answer comes back to this job (the stays-open :done routing already exists).
       target.deliver(text, from: me.id)

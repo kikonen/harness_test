@@ -68,6 +68,19 @@ RSpec.describe Tools::AgentSendTool do
       expect(not_mine.pending_peer_deliveries).to eq(0)
     end
 
+    # A closed (:close) or one-off (:explore) peer is finished: it has no live
+    # worker to answer, and a delivery onto its queue would strand it as an
+    # un-trimmable live peer. Reject it instead of promising a reply that never
+    # arrives - this is why the guard is independent of whether agent.list shows it.
+    it 'refuses a peer that has already finished (a closed or one-off job)' do
+      main_job
+      peer = registry.add_job(kind: :sub_agent, requested_by: main_job, launch: :spawn)
+      peer.finish('done')
+
+      expect(tool.execute('to' => peer.id, 'text' => 'hi')).to include('is closed')
+      expect(peer.pending_peer_deliveries).to eq(0)
+    end
+
     it 'refuses when the run gave this agent no registry' do
       main = main_job
       main.harness.registry = nil
