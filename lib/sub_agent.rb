@@ -1,0 +1,169 @@
+# frozen_string_literal: true
+
+require "json"
+
+require_relative "error_text"
+require_relative "harness_error"
+require_relative "text_normalizer"
+
+# A read-only explore round over a sub_agent job the registry built: its own
+# chain, its own bounded loop, its own restricted tool set. It runs ON THE
+# JOB'S OWN WORKER THREAD (the job arrives with a worker, and the work is
+# posted as a turn), so the asking turn keeps running while this reads.
+#
+# Every exit path delivers, because the requester waits for a value: a round
+# that raised and delivered nothing would leave the parent's claim waiting.
+# The delivery is the job's :done result (Job#finish routes it to the
+# requester's inbox), so nothing here needs a reply channel of its own.
+# Design: doc/task_model_design.md, Phase 1 pins (tools:readonly,
+# return:findings, iters:config).
+class SubAgent
+  # Phase-1 cap on a sub-agent's own tool loop. The foreground's
+  # max_tool_iterations is deliberately NOT reused: a peer that reads on
+  # someone else's behalf gets its own bound.
+  DEFAULT_MAX_ITERATIONS = 12
+
+  # Findings are a summary, not a file dump: the point of a sub-agent is that
+  # the asking context stays small, so the cap is enforced in code rather than
+  # asked of the model.
+  DEFAULT_MAX_FINDINGS = 2000
+
+  attr_reader :job, :instruction
+
+  def initialize(job:, instruction:, max_iterations: DEFAULT_MAX_ITERATIONS,
+                 max_findings: DEFAULT_MAX_FINDINGS)
+    @job            = job
+    @instruction    = instruction.to_s
+    @max_iterations = max_iterations.to_i
+    @max_findings   = max_findings.to_i
+  end
+
+  def harness
+    job.harness
+  end
+
+  # One bounded tool loop over the sub-agent's own chain. Returns the findings
+  # text; a failure returns an error value rather than raising out here, so the
+  # requester always gets something it can read.
+  def run
+    missing_agent! if harness.nil?
+
+    findings = begin
+      round
+    rescue StandardError => e
+      # A request that died mid-loop still answers the ask: what was already
+      # read is reported as partial rather than lost.
+      partial_findings(e)
+    end
+    report(findings)
+    findings
+  end
+
+  private
+
+  # A job with no agent has no chain to build and nothing was learned, so this
+  # is the one failure that must reach the caller instead of becoming a value.
+  def missing_agent!
+    raise HarnessError, "sub agent job ##{job.id} has no agent"
+  end
+
+  def round
+    messages = [
+      { role: "system", content: harness.build_system_prompt },
+      { role: "user", content: @instruction }
+    ]
+    payload = harness.tools_payload
+    registry = harness.tool_registry
+    @messages = messages
+    iteration = 0
+
+    loop do
+      iteration += 1
+      if iteration > @max_iterations
+        raise HarnessError,
+          "sub agent exceeded its iteration limit (#{@max_iterations})"
+      end
+
+      # A sub-agent request is always buffered: the streaming posture belongs to
+      # the foreground turn, and a background job has no spinner to feed.
+      data    = harness.client.chat(messages, tools: payload, stream: false)
+      message = data[:choices][0][:message]
+
+      if message[:tool_calls]
+        names = message[:tool_calls].map { |tc| tc[:function][:name] }.join(", ")
+        report("iteration #{iteration}: #{names}")
+        messages << {
+          role: "assistant",
+          content: message[:content],
+          tool_calls: message[:tool_calls]
+        }
+        message[:tool_calls].each do |tc|
+          messages << tool_result(registry, tc)
+        end
+        next
+      end
+
+      return clamp(message[:content])
+    end
+  end
+
+  # The chain this round already read, as a value the requester can act on.
+  def partial_findings(error)
+    findings_or_error(error)
+  end
+
+  # A round that died with tool work already done hands back what it learned,
+  # named as partial; a round that died before any work has nothing to say.
+  def findings_or_error(error)
+    label = ErrorText.label(error)
+    learned = @messages&.any? { |m| m[:role] == "tool" }
+    return "error: #{label}" unless learned
+
+    trail = @messages.select { |m| m[:role] == "tool" }
+      .map { |m| m[:content].to_s }
+      .join("\n")
+    clamp("#{label} - partial findings from #{trail.length} tool result(s):\n#{trail}")
+  rescue StandardError
+    "error: #{label}"
+  end
+
+  def tool_result(registry, call)
+    name = call[:function][:name]
+    tool = registry.get(name)
+    content =
+      if tool.nil?
+        "error: no such tool #{name.inspect} in this sub-agent's tool set"
+      else
+        args = tool.normalize_arguments(parse_arguments(call[:function][:arguments]))
+        TextNormalizer.normalize(tool.execute(args))
+      end
+    { role: "tool", tool_call_id: call[:id], content: }
+  rescue StandardError => e
+    { role: "tool", tool_call_id: call[:id], content: "error: #{ErrorText.label(e)}" }
+  end
+
+  def parse_arguments(raw)
+    return {} if raw.nil? || raw.to_s.strip.empty?
+    return raw if raw.is_a?(Hash)
+
+    JSON.parse(raw.to_s)
+  rescue JSON::ParserError
+    {}
+  end
+
+  # The round's progress as events on the ONE queue: stored in this job's own
+  # buffer (readable through /jobs), never printed over the foreground turn.
+  def report(text)
+    return if text.to_s.strip.empty?
+
+    job.push_event(type: :text, origin: :sub_agent, content: text.to_s)
+  end
+
+  def clamp(text)
+    text = text.to_s.strip
+    return "error: the sub agent produced no findings" if text.empty?
+    return text if text.length <= @max_findings
+
+    "#{text[0, @max_findings]}\n(sub-agent findings truncated at #{@max_findings} chars)"
+  end
+end

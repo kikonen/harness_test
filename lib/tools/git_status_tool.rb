@@ -8,7 +8,7 @@ require_relative "../git_runner"
 module Tools
 
   class GitStatusTool < GitRunner
-    def initialize(file_list)
+    def initialize(file_list, logger:)
       @file_list = file_list
       super(
         name: "git.status",
@@ -20,9 +20,9 @@ module Tools
           type: "object",
           properties: {
             limit: { type: "integer", description: "Optional maximum number of output lines (default #{DEFAULT_LIMITS[:status]}, max #{MAX_LIMIT})" }
-          }
-        }
-      )
+          },
+        },
+        logger:)
     end
 
     def execute(args)

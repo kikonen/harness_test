@@ -25,7 +25,11 @@ class ToolCallRunner
   # What each endpoint reports: doc/truncation_design.md.
   FINISH_EXPECTED = %w[stop tool_calls].freeze
 
-  def initialize
+  attr_reader :logger
+
+  def initialize(logger:)
+    @logger = logger
+
     # The "step N" label is a monotonic counter over the owning Harness' whole
     # job, not the per-turn loop counter: a turn that restarts (retry, a context
     # re-send, or continuing after an interrupt) must not re-issue step numbers
@@ -35,11 +39,15 @@ class ToolCallRunner
 
   # A parse failure on a truncated call is reported as truncation - the honest
   # cause - not a malformed call the model is invited to repeat.
-  def execute(tool_call, ports, truncated: false)
+  def execute(
+    tool_call,
+    ports,
+    truncated: false
+  )
     func_name = tool_call[:function][:name]
     args, parse_error = parse_arguments(tool_call[:function][:arguments])
     if parse_error
-      ports.logger.warn "tool #{func_name} arguments did not parse (#{parse_error})"
+      logger.warn "tool #{func_name} arguments did not parse (#{parse_error})"
       if truncated
         return "error: the response was cut off by the token budget before " \
           "this call's arguments arrived complete, so the call was NOT " \
@@ -56,7 +64,7 @@ class ToolCallRunner
 
     unwrapped = tool.normalize_arguments(args)
     if unwrapped != args
-      ports.logger.info "tool #{func_name} arguments arrived wrapped in an " \
+      logger.info "tool #{func_name} arguments arrived wrapped in an " \
         "extra 'arguments' key - unwrapped"
     end
     args = unwrapped
@@ -65,20 +73,20 @@ class ToolCallRunner
 
     begin
       result = tool.execute(args)
-      ports.logger.info "tool #{func_name} → #{OutputBudget.log_excerpt(result)}"
+      logger.info "tool #{func_name} → #{OutputBudget.log_excerpt(result)}"
       # A ToolResult is normalized where its text is built and carries raw image
       # bytes beside it; flattening the object to #to_s would lose the images.
       text = result.is_a?(ToolResult) ? result : TextNormalizer.normalize(result)
       budget_result(func_name, text, ports)
     rescue => e
-      ports.logger.error ErrorText.detailed(e, "tool #{func_name} failed")
+      logger.error ErrorText.detailed(e, "tool #{func_name} failed")
       "error: #{ErrorText.label(e)}"
     end
   end
 
   # A String passes through; a ToolResult goes to ImageDelivery, which names each
   # image's fate and returns the base64 a vision request carries.
-  def result_message(tool_call, raw, delivery, ports)
+  def result_message(tool_call, raw, delivery, _ports)
     msg = { role: "tool", tool_call_id: tool_call[:id], content: raw.to_s }
     return msg unless raw.is_a?(ToolResult)
 
@@ -91,7 +99,7 @@ class ToolCallRunner
       }
     end
     msg[:images] = payloads unless payloads.empty?
-    log_image_decision(tool_call[:function][:name], decisions, ports)
+    log_image_decision(tool_call[:function][:name], decisions)
     msg
   end
 
@@ -102,7 +110,7 @@ class ToolCallRunner
 
     args, parse_error = parse_arguments(tool_call[:function][:arguments])
     if parse_error
-      ports.logger.warn "session.note arguments did not parse " \
+      logger.warn "session.note arguments did not parse " \
         "(#{parse_error}) - note not buffered"
       return
     end
@@ -120,7 +128,7 @@ class ToolCallRunner
     return if step_display_disabled?(ports)
 
     context = step_context(ports)
-    log_response(message[:reasoning], message[:content], ports.logger)
+    log_response(message[:reasoning], message[:content], logger)
 
     first_line = ->(key) {
       [message[key]].map { |m|
@@ -138,7 +146,7 @@ class ToolCallRunner
     @step_number += 1
     # The log gets the same percentage the console shows, so "when was context
     # burned" is answerable from the session log after the run (issue #586).
-    ports.logger.info "step #{@step_number} ctx #{context ? "#{context[:pct]}%" : "n/a"}"
+    logger.info "step #{@step_number} ctx #{context ? "#{context[:pct]}%" : "n/a"}"
     Worker.emit(
       :step_label,
       origin: :harness,
@@ -164,7 +172,7 @@ class ToolCallRunner
       else
         "finish reason '#{reason}' (iteration #{iteration})"
       end
-    ports.logger.warn message
+    logger.warn message
     Worker.emit(:warn, origin: :harness, content: message)
     reason == "length"
   end
@@ -188,7 +196,7 @@ class ToolCallRunner
 
     # YOLO consumes no verdicts, so pre-checking it pays for a forked round trip.
     if ports.settings.yolo?
-      ports.logger.info "safety pre-check skipped (YOLO consumes no verdicts)"
+      logger.info "safety pre-check skipped (YOLO consumes no verdicts)"
       return nil
     end
 
@@ -200,10 +208,10 @@ class ToolCallRunner
 
     skipped = commands.size - unapproved.size
     if skipped.positive?
-      ports.logger.info "safety pre-check: #{skipped} allowlisted commands skipped"
+      logger.info "safety pre-check: #{skipped} allowlisted commands skipped"
     end
 
-    ports.logger.info "safety pre-check (#{unapproved.size} run.command in batch)"
+    logger.info "safety pre-check (#{unapproved.size} run.command in batch)"
     Tool.push_status(
       label: "safety",
       verdict: :info,
@@ -219,9 +227,9 @@ class ToolCallRunner
       ports.session.messages,
       unapproved,
       tools: ports.tool_registry.to_openai,
-      logger: ports.logger)
+      logger:)
   rescue StandardError => e
-    ports.logger.info "safety pre-check failed (#{ErrorText.label(e)}) " \
+    logger.info "safety pre-check failed (#{ErrorText.label(e)}) " \
       "- continuing without verdicts"
     nil
   end
@@ -236,7 +244,7 @@ class ToolCallRunner
       "- it was NOT run. Re-send the request; the model may need the " \
       "call asked differently."
 
-    ports.logger.warn "text-shaped tool call in response (issue #461) - NOT executed\n" \
+    logger.warn "text-shaped tool call in response (issue #461) - NOT executed\n" \
       "-----text_tool_call-----\n#{content}\n----------------"
 
     Worker.emit(:warn, origin: :harness, content: msg)
@@ -247,7 +255,7 @@ class ToolCallRunner
   def log_unresolved_text_tool_call?(content, ports)
     return false unless ports.text_tool_call_parser.text_call?(content)
 
-    ports.logger.warn "text-shaped tool call in response (issue #461) - NOT executed\n" \
+    logger.warn "text-shaped tool call in response (issue #461) - NOT executed\n" \
       "-----text_tool_call-----\n#{content}\n----------------"
     true
   end
@@ -285,7 +293,7 @@ class ToolCallRunner
 
     @result_seq = (@result_seq || 0) + 1
     spill       = ports.result_spill.call.write(name, @result_seq, text)
-    ports.logger.warn "tool #{name} result #{text.bytesize} B capped to " \
+    logger.warn "tool #{name} result #{text.bytesize} B capped to " \
       "#{fit.text.bytesize} B (#{spill || 'not spilled'})"
     fit.text + OutputBudget.notice(fit.bytes_dropped, spill:)
   end
@@ -307,10 +315,10 @@ class ToolCallRunner
 
   # Logged inline or not: "the model cannot see it" matters when an answer looks
   # blind to a screenshot.
-  def log_image_decision(tool_name, decisions, ports)
+  def log_image_decision(tool_name, decisions)
     decisions.each do |d|
       detail = d.inline? ? "inlined" : "#{d.mode} (#{d.reason})"
-      ports.logger.info "tool #{tool_name} image: #{d.image.mime_type} " \
+      logger.info "tool #{tool_name} image: #{d.image.mime_type} " \
         "#{d.image.byte_size}B -> #{detail}"
     end
   end
@@ -339,7 +347,7 @@ class ToolCallRunner
 
       args, parse_error = parse_arguments(tc.dig(:function, :arguments))
       if parse_error
-        ports.logger.warn "run.command arguments did not parse (#{parse_error}) - " \
+        logger.warn "run.command arguments did not parse (#{parse_error}) - " \
           "this command is NOT safety pre-checked"
         next
       end

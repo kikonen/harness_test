@@ -5,7 +5,7 @@ require 'tool_registry'
 
 class RegistryProbe < Tool
   def initialize(name)
-    super(name:, description: "the #{name} tool", parameters: {})
+    super(name:, description: "the #{name} tool", parameters: {}, logger: Logger.new(File::NULL))
   end
 
   def execute(args)

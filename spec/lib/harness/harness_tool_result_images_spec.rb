@@ -10,7 +10,7 @@ RSpec.describe ToolCallRunner, 'tool-result images (issue #449)' do
   include HarnessSpecSupport
 
   def build(options = {})
-    file_list = FileList.new([], workdir: workdir)
+    file_list = FileList.new([], workdir: workdir, logger: Logger.new(File::NULL))
     opts = { system_file: Harness::DEFAULT_SYSTEM_PROMPT_FILE,
              num_ctx: 65_536 }.merge(options)
     session_id  = opts.delete(:session_id) || SessionLocator.new(workdir).fresh_id

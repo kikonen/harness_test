@@ -31,6 +31,39 @@ RSpec.describe TurnRunner do
       expect(harness.session.pending?).to be(true)
     end
 
+  # A reasoning model's own thinking must ride on the tool-call turn it produced
+  # it with, so the next request can echo it back to a server that expects its
+  # own reasoning_content on a tool_calls turn (issue #612: a tool_calls turn
+  # with no reasoning reads as a discontinuity and a small model answers the
+  # follow-up with a fragment).
+  describe 'a tool-call turn stores its reasoning on the chain (reasoning echo)' do
+    class ReasoningClient
+      def initialize(responses)
+        @responses = responses
+      end
+
+      def chat(_messages, tools: nil, timeout: nil, stream: false, on_delta: nil)
+        @responses.shift
+      end
+    end
+
+    it 'keeps the model reasoning on the assistant tool_calls message' do
+      h = build_harness
+      h.instance_variable_set(:@client, ReasoningClient.new([
+        { choices: [{ message: { role: 'assistant', content: nil, reasoning: 'I should echo.',
+                                 tool_calls: [{ id: 'c1', function: { name: 'test.echo',
+                                                                     arguments: '{"text":"hi"}' } }] } }] },
+        { choices: [{ message: { role: 'assistant', content: 'done', reasoning: nil } }] }
+      ]))
+      h.session.add_user('go')
+
+      h.call_llm
+
+      assistant = h.session.messages.find { |m| m[:role] == 'assistant' && m[:tool_calls] }
+      expect(assistant[:reasoning]).to eq('I should echo.')
+    end
+  end
+
     it 'keeps only the pending prompt when the failure hits before any tool round' do
       harness = build_harness_with_responses([:fail])
       harness.session.add_user('implement feature X')
@@ -45,7 +78,7 @@ RSpec.describe TurnRunner do
     it 'keeps a mid-turn steering note in the trail across the failure' do
       harness = build_harness_with_responses([echo_tool_round, :fail])
       harness.session.add_user('implement feature X')
-      held = JobRegistry.new.add_job(kind: :main)
+      held = JobRegistry.new(logger: Logger.new(File::NULL)).add_job(kind: :main)
       held.submit('fix the naming first')
       harness.session_manager.owner_job = held
 
@@ -70,7 +103,7 @@ RSpec.describe TurnRunner do
     end
 
     it 'injects the held note into the request after the tool round' do
-      registry = JobRegistry.new
+      registry = JobRegistry.new(logger: Logger.new(File::NULL))
       job = registry.add_job(kind: :main)
       harness = build_harness_with_responses([echo_round, { content: 'done' }])
       job.attach_harness(harness)
@@ -85,6 +118,31 @@ RSpec.describe TurnRunner do
       mid = request_two.select { |m| m[:content].to_s.include?('whale') }
       expect(mid.map { |m| m[:role] }).to eq(['user'])
       expect(mid.first[:content]).to eq('User note (mid-turn): whale')
+    end
+
+    # The same seam is what a live agent receives a peer's answer through: no
+    # tool blocks on it, and the message names the job that sent it
+    # (agent.explore, doc/task_model_design.md).
+    it 'injects a peer delivery as a message naming the sending job' do
+      registry = JobRegistry.new(logger: Logger.new(File::NULL))
+      job = registry.add_job(kind: :main)
+      peer = registry.add_job(kind: :sub_agent, requested_by: job)
+      harness = build_harness_with_responses([echo_round, { content: 'done' }])
+      job.attach_harness(harness)
+      harness.session.add_user('ping')
+
+      job.deliver('the parser is in lib/x.rb', from: peer.id)
+
+      harness.call_llm
+
+      request_two = harness.instance_variable_get(:@client).calls[1]
+      mid = request_two.select { |m| m[:content].to_s.include?('lib/x.rb') }
+      expect(mid.map { |m| m[:role] }).to eq(['user'])
+      expect(mid.first[:content]).to eq(
+        "Message from another agent (mid-turn): Message from another agent " \
+        "(job ##{peer.id}): the parser is in lib/x.rb")
+      # Claimed once: the same answer is not injected into a later request.
+      expect(job.take_held_notes).to be_empty
     end
   end
 
@@ -451,8 +509,8 @@ RSpec.describe TurnRunner do
                              cached_tokens: 768, prompt_eval_ms: 1160.0, eval_ms: 1310.2 })
       # A PRIVATE registry: emit_task's job shares the process-wide inbox, and a
       # parallel worker's events drained into this example and filled the line.
-      registry = JobRegistry.new
-      task = Worker.new(registry:, job: registry.add_job(kind: :main))
+      registry = JobRegistry.new(logger: Logger.new(File::NULL))
+      task = Worker.new(registry:, job: registry.add_job(kind: :main), logger: Logger.new(File::NULL))
       old_current = Thread.current[:harness_worker]
       Thread.current[:harness_worker] = task
       begin

@@ -8,7 +8,7 @@ require_relative "../file_list"
 module Tools
 
   class FileInfoTool < Tool
-    def initialize(file_list)
+    def initialize(file_list, logger:)
       @file_list = file_list
       super(
         name: "file.info",
@@ -20,9 +20,9 @@ module Tools
           properties: {
             path: { type: "string", description: "Path to the file (relative to the working directory)" }
           },
-          required: ["path"]
-        }
-      )
+          required: ["path"],
+        },
+        logger:)
     end
 
     def execute(args)

@@ -9,7 +9,14 @@ require_relative "system_saver"
 
 # Build harness
 class HarnessFactory
-  def initialize(registry:, locator:, settings:, file_list:, system_saver:, logger: nil)
+  def initialize(
+    registry:,
+    locator:,
+    settings:,
+    file_list:,
+    system_saver:,
+    logger:
+  )
     @registry     = registry
     @locator      = locator
     @settings     = settings
@@ -24,11 +31,12 @@ class HarnessFactory
     kind:,
     dependencies: [],
     requested_by: nil,
+    launch: nil,
     resume_data: nil,
     base_file_list: nil,
     id: nil
   )
-    job = @registry.add_job(kind:, dependencies:, requested_by:, id:)
+    job = @registry.add_job(kind:, dependencies:, requested_by:, launch:, id:)
     build_for(job, resume_data:, base_file_list:) && job
   end
 
@@ -47,6 +55,13 @@ class HarnessFactory
     harness.model_config.active_profile_id ||= @settings.resolved_profile_id
     harness.model_config.active_profile_name ||= @settings.resolved_profile_name
     harness.model_config.model ||= @settings.active_profile&.model
+
+    # The job's own harness reads its own job id, so a mid-loop save writes
+    # THIS job's session file and not the foreground's.
+    harness.session_manager.job_id = job.id
+    # Only the run's first agent is given the registry: the job-spawning half
+    # of agent.explore is foreground-only until a peer-to-peer API exists.
+    harness.registry = @registry if job.kind == :main
 
     attach(harness, job)
 
@@ -68,7 +83,8 @@ class HarnessFactory
     FileList.new(
       [],
       workdir: @locator.workdir,
-      protected_dirs: @settings.protected_dirs)
+      protected_dirs: @settings.protected_dirs,
+      logger:)
   end
 
   def attach(harness, job)

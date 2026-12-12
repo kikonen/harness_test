@@ -10,11 +10,39 @@ class Job
   # job-to-job DAG is not enough.
   KINDS = %i[main sub_agent command timed].freeze
 
-  STATUSES = %i[pending running finished].freeze
+  # HOW a job was launched (agent.explore -> :explore, agent.spawn -> :spawn, a
+  # plain CLI/command/timed job -> nil). Each launch maps to a row of lifecycle
+  # CAPABILITIES; the lifecycle code (JobRegistry#record and the agent tools)
+  # reads the capability PREDICATES below, never a raw flag and never the kind -
+  # so a new conversable sub-agent type or nesting is a NEW ROW here, not an edit
+  # to the lifecycle. closes_on_done is the axis Step B adds: false means a
+  # round's :done does NOT close the job (it stays open for another message, only
+  # an explicit close ends it), so it never becomes a finished/trim candidate by
+  # construction. A launch with no row (a legacy/CLI job) falls back to a job
+  # whose :done closes it - the behavior every job had before Step B.
+  LAUNCH_CAPS = {
+    # explore: agent.explore - one-off researcher (run once, answer, close)
+    # spawn:   agent.spawn - conversable peer (answer, stay open for another message)
+    explore: { closes_on_done: true },
+    spawn: { closes_on_done: false }
+  }.freeze
+  DEFAULT_CAPS = { closes_on_done: true }.freeze
+  LAUNCHES = LAUNCH_CAPS.keys.freeze
+
+  # :interrupted is a SAVED status only: SystemRecord writes it for a job that
+  # was :running with no live worker round when the save ran - work left
+  # mid-turn. A live job never holds it (its status stays :running until a
+  # round ends or a #finish closes it).
+  STATUSES = %i[pending running interrupted finished].freeze
+
+  # The header a peer's message carries in the receiving conversation. The
+  # sending job is named in it so a turn can tell WHICH peer answered.
+  PEER_MESSAGE_PREFIX = "Message from another agent"
 
   # Types the executor handles as control flow: they are never stored as
-  # output, so the registry's single writer must skip them.
-  CONTROL_TYPES = %i[error_ctrl __request__].freeze
+  # output, so the registry's single writer must skip them. :close is the
+  # parent's explicit-close request for a conversable peer (agent.close).
+  CONTROL_TYPES = %i[error_ctrl __request__ close].freeze
 
   # A background job cannot be shown a dialog, so its request is answered with a
   # value the tool can return to the model. Grant dialogs are never denied -
@@ -34,6 +62,13 @@ class Job
   # The ONE queue of this job's incoming events (QueuedEvent items).
   attr_reader :event_queue
 
+  # The id this job's requester is named by (nil when nobody asked for it).
+  attr_reader :requester_id
+
+  # HOW this job was launched (:main/:explore/:command/:timed/:spawn). Its
+  # lifecycle capabilities are derived from LAUNCH_CAPS, not stored here.
+  attr_reader :launch
+
   attr_accessor :worker
 
   # The half-typed mid-turn note the editor hands back for the NEXT read. It is
@@ -50,6 +85,7 @@ class Job
     dependencies: [],
     requested_by: nil,
     harness: nil,
+    launch: nil,
     worker: nil
   )
     raise ArgumentError, "unknown job kind: #{kind}" unless Job::KINDS.include?(kind)
@@ -62,9 +98,22 @@ class Job
     @dependencies = dependencies
     @requested_by = requested_by
     @harness      = harness
+    @launch       = launch
+    @requester_id = requested_by&.id
     @worker       = worker
     @status       = :pending
     @awaiting     = false
+    @peer_deliveries = 0
+    # The peer-delivery counter is incremented on the SENDER's thread (deliver)
+    # and decremented on THIS job's worker thread (take_*), and read by the main
+    # thread (retention's live_peer?). A plain += across those threads can lose an
+    # update, so every read/write of the count takes this lock.
+    @deliveries_lock = Mutex.new
+    # What THIS job asked each peer it started, keyed by the peer's id, so a
+    # peer's answer arrives in this conversation labelled with the ask it answers
+    # (see #note_asked / #delivery_text). Written by the tool that starts the peer
+    # and read when this job claims the answer, both on this job's worker thread.
+    @peer_asks = {}
   end
 
   def attach_harness(harness)
@@ -79,6 +128,18 @@ class Job
     harness
   end
 
+  # Re-link this job's requester AFTER construction. A resume rebuilds saved jobs
+  # in arbitrary id order, so a child can be rebuilt before the parent it names;
+  # the system owner (CLI#restore_jobs) links the saved edges once every job
+  # exists. Sets both the live reference and the id it is read by
+  # (#requester_id / agent.list's parent filter). +requested_by+ may be nil: a
+  # recorded id that names no retained job is a dropped edge (the record's rule).
+  def link_requester(requested_by)
+    @requested_by = requested_by
+    @requester_id = requested_by&.id
+    self
+  end
+
   def pending?
     @status == :pending
   end
@@ -91,11 +152,49 @@ class Job
     @status == :finished
   end
 
+  # The capability row for this job's launch. A job with no launch (a legacy or
+  # plain CLI job) falls back to DEFAULT_CAPS - a round's :done closes it, the
+  # behavior every job had before Step B.
+  def launch_caps
+    LAUNCH_CAPS.fetch(@launch, DEFAULT_CAPS)
+  end
+
+  # Does a round's :done CLOSE the job? A conversable peer (agent.spawn) does
+  # not: it stays open for another message and only an explicit close ends it,
+  # so it never enters the finished/trim set by construction - which is why the
+  # retention cap needs no conversable test (the reverted worker-liveness key
+  # was the wrong discriminator).
+  def closes_on_done?
+    launch_caps[:closes_on_done]
+  end
+
+  # Hand a value to the requester WITHOUT closing this job - the delivery half of
+  # #finish split out, so a conversable peer's answer still reaches its parent on
+  # a round that does not close the job (finish() already does this when it closes).
+  def deliver_to_requester(value)
+    requested_by&.deliver(value, from: id)
+  end
+
+  # Record what THIS job asked a peer it started, so that peer's answer arrives
+  # with the ask attached. An idle job answering a peer has no live turn to supply
+  # the context, and a small model answers a bare peer line lazily (issue #612's
+  # relay stub). Keyed by the sending job's id so a peer that answers several
+  # times keeps the latest ask and a parent that started several peers labels each
+  # answer with its own ask. Called by the tool that starts the peer.
+  def note_asked(peer_id, ask)
+    text = ask.to_s
+    @peer_asks[peer_id] = text unless text.strip.empty?
+  end
+
   # A worker round started on this job. A job a worker drives is NEVER
   # :finished: its turn's :done only ends the TURN, and the job stays open for
   # the next submit (an aborted turn included). Only an explicit #finish - a
   # job with no live worker, or one closed on purpose - ends the JOB and lets
   # the registry drop it.
+  # The claim is only made when a LIVE WORKER owns the job: a :running with no
+  # live worker is the stuck-resume shape - a turn nothing can ever end. A
+  # main-thread poster whose target has no reader must not mark it live; the
+  # submit stays queued for whoever drives the job next.
   def mark_running
     @status = :running
     reopen
@@ -105,6 +204,8 @@ class Job
   # next turn. Only a finished job re-opens, and only while a live worker still
   # owns it: that is what keeps Job#finish's retain rule meaningful for a job
   # nobody is driving anymore.
+  # #mark_running routes through it, so a finished-but-driven job re-opens
+  # before the :running claim lands.
   def reopen
     @status = :running if @status == :finished && @worker&.alive?
     @status
@@ -120,10 +221,19 @@ class Job
     event_queue.post(QueuedEvent.build(kind: :save, job_id: id))
   end
 
+  # A resumed run restores a job's SAVED status, but :running is a claim about
+  # a live worker round and a resume has no live rounds - the saved :running is
+  # what a killed or interrupted run left behind. Restoring it made the job
+  # look busy forever: the loop drained a turn nothing could ever end, and the
+  # status line froze at "N background job(s) working". :interrupted (a save's
+  # record of work left mid-turn) and the legacy :running both restore as
+  # :pending: the honest form of "this work can be re-run". :finished stays
+  # real - Job#finish already ran in that run.
   def restore_status(status)
     symbol = status.to_sym
     return nil unless Job::STATUSES.include?(symbol)
 
+    symbol = :pending if symbol == :running || symbol == :interrupted
     @status = symbol
   end
 
@@ -136,12 +246,49 @@ class Job
   end
 
   # The submits this job's queue is HOLDING: a submit the worker parked because
-  # a round was live (Worker#dispatch). ONE claim point reads them - TurnRunner,
-  # at the live turn's request boundary. A held submit never displaces the value
-  # queued beside it: the queue keeps arrival order.
+  # a round was live (Worker#dispatch), and a value a peer delivered that no
+  # reader has claimed yet. ONE claim point reads them - TurnRunner, at the live
+  # turn's request boundary, and the queue's arrival order is what it hands
+  # back. A held delivery arrives as the text the model reads, labelled with
+  # the SENDING job so a turn can tell which peer answered.
+  # Each entry is [text, kind]: kind :note is the user's own line, :peer is
+  # another agent's message - the turn injects them under different headers.
   def take_held_notes
     event_queue.admit_arrived
-    event_queue.take_staged(:submit).map(&:payload)
+    held = staged_held
+    @deliveries_lock.synchronize do
+      @peer_deliveries -= held.count { |event| event.kind == :deliver }
+    end
+    notes = held.map do |event|
+      event.kind == :submit ? [event.payload, :note] : [delivery_text(event), :peer]
+    end
+    event_queue.drop_staged(held)
+    notes
+  end
+
+  # The held DELIVERIES alone - the claim an IDLE job's worker uses. A turn
+  # claims everything at once (#take_held_notes), but a worker with no live turn
+  # must not swallow a submit the user typed: that submit is a TURN of its own
+  # and keeps its place in arrival order. This takes only what a peer sent.
+  # Returns the same [text, kind] pairs, all of kind :peer.
+  def take_peer_messages
+    event_queue.admit_arrived
+    held = event_queue.snapshot.select { |event| event.kind == :deliver }
+    return [] if held.empty?
+
+    @deliveries_lock.synchronize { @peer_deliveries -= held.size }
+    texts = held.map { |event| [delivery_text(event), :peer] }
+    event_queue.drop_staged(held)
+    texts
+  end
+
+  # The keep-open test a retention rule reads: a delivery this job RECEIVED that
+  # nobody has injected yet, plus a RESULT it OWES that has not been injected.
+  # Either way the conversation still needs this job. Counted on the job rather
+  # than off the staged window: that window belongs to this job's worker thread
+  # and retention is a main-thread act.
+  def pending_peer_deliveries
+    @deliveries_lock.synchronize { @peer_deliveries }
   end
 
   # Answer this job's outstanding request. A job whose worker is LIVE blocks in
@@ -171,12 +318,21 @@ class Job
     end
   end
 
+  # Close the job and hand its result to whoever asked for it. The requester is
+  # named by ID, not by a live Job reference: a job the registry has already
+  # dropped must still be answerable, and a peer that keeps talking must not be
+  # held open by a finished child's edge.
   def finish(result = nil)
     return nil if finished?
 
     @status = :finished
     @result = result
-    requested_by&.deliver(result)
+    # The result is a delivery like any other. It is counted on the RECEIVING
+    # job, and that job stays retained while it is unread: the rule is stated
+    # where the value sits, so a requester that was already dropped simply has
+    # no one left to read it and nothing keeps the child alive forever.
+    # (doc/task_model_design.md, keep-open lifecycle)
+    requested_by&.deliver(result, from: id)
     registry.retain(self)
     result
   end
@@ -185,12 +341,36 @@ class Job
     respond(Job::INTERRUPTED_ANSWER) if awaiting?
   end
 
+  # Retire a job the registry is dropping: its worker thread ends and its
+  # harness is released. A dropped job stays in the registry's retain list
+  # until the trim removes it, so without this its worker thread outlives the
+  # job that names it (the exit save's stop_all_workers would still reach it),
+  # and its harness keeps a live reference to the run. The thread is the
+  # resource; the harness is the memory. Main thread only.
+  def retire
+    @worker&.stop
+    @worker = nil
+    @harness = nil
+    self
+  end
+
   # A value delivered TO this job (a dialog answer, a finished dependency's
   # result). A text submit from main is NOT delivered here: it goes through
   # #submit whatever this job's state is, so nothing has to decide whether the
   # text is a prompt or a note.
-  def deliver(value)
-    event_queue.post(QueuedEvent.build(kind: :deliver, job_id: id, payload: value))
+  # +from+ names the sending job and +correlation+ the ask this value answers:
+  # both ride to the consumer so a conversation can route a reply to its ask.
+  def deliver(value, from: nil, correlation: nil)
+    event_queue.post(
+      QueuedEvent.build(
+        kind: :deliver,
+        job_id: id,
+        payload: value,
+        from: from || @requester_id,
+        correlation:))
+    # Counted here rather than read off the staged window: the window belongs to
+    # this job's worker thread and the retention rule is a main-thread reader.
+    @deliveries_lock.synchronize { @peer_deliveries += 1 }
     value
   end
 
@@ -208,6 +388,9 @@ class Job
   # and hand its payload back. A round or control event is NOT a value - it
   # stays staged for the worker's dispatcher, which owns this queue's staged
   # window, so the reader moves past it instead of returning it.
+  # A LIVE turn never uses it: its request boundary claims a held delivery as a
+  # message (#take_held_notes). This is the reader for a job that has no turn to
+  # claim with - a main-thread poll over a finished peer's answer.
   def take_value(timeout = DEFAULT_POLL_TIMEOUT)
     loop do
       event = event_queue.admit_next(timeout:)
@@ -225,6 +408,26 @@ class Job
   end
 
   private
+
+  # The staged events this claim point owns, in arrival order: the submits the
+  # worker parked and the peer answers nobody has read yet.
+  def staged_held
+    # The admit is what moves an arrival into the staged window; a delivery
+    # posted by another thread is only visible here once admitted.
+    event_queue.admit_arrived
+    event_queue.snapshot.select { |event|
+      event.kind == :submit || event.kind == :deliver
+    }
+  end
+
+  # The text a held delivery becomes in the receiving conversation: the sender
+  # is named so a model can tell which peer answered.
+  def delivery_text(event)
+    sender = event.from.nil? ? "unknown job" : "job ##{event.from}"
+    ask = event.from.nil? ? nil : @peer_asks[event.from]
+    label = ask.nil? ? sender : "#{sender}, answering: #{ask}"
+    "#{PEER_MESSAGE_PREFIX} (#{label}): #{event.payload}"
+  end
 
   # The value a queued event carries, or nil when it is not a value at all
   # (a submit, a block or a control signal).

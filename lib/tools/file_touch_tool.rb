@@ -9,7 +9,7 @@ require_relative "../file_list"
 # cache (issue #170; lifecycle: doc/session_file_cache_design.md).
 module Tools
   class FileTouchTool < Tool
-    def initialize(file_list, file_cache = nil)
+    def initialize(file_list, file_cache = nil, logger)
       @file_list  = file_list
       # Optional digest cache: the entry this tool re-baselines. nil only for
       # specs that never had a prior read in-session (nothing to reconcile).
@@ -30,8 +30,8 @@ module Tools
             }
           },
           required: ["path"]
-        }
-      )
+        },
+        logger:)
     end
 
     def execute(args)

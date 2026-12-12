@@ -28,7 +28,14 @@ class Compactor
   # chain of many small messages recovers in a few attempts, not hundreds.
   DROP_ROUND = 10
 
-  def initialize(client:, tools_payload:, max_words:, logger:)
+  attr_reader :logger
+
+  def initialize(
+    client:,
+    tools_payload:,
+    max_words:,
+    logger:
+  )
     @client        = client
     @tools_payload = tools_payload
     @max_words     = max_words
@@ -110,7 +117,7 @@ class Compactor
             "instead of a summary"
     end
     if calls.any?
-      @logger.info "summary call returned tool calls (#{calls.join(', ')}) - ignored"
+      logger.info "summary call returned tool calls (#{calls.join(', ')}) - ignored"
     end
 
     text.strip

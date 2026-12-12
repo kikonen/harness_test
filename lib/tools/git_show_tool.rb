@@ -16,7 +16,7 @@ module Tools
     # showing the root commit (which has no parent).
     EMPTY_TREE = "4b825dc642cb6eb9a060e54bf8d69288fbee4904".freeze
 
-    def initialize(file_list)
+    def initialize(file_list, logger:)
       @file_list = file_list
       super(
         name: "git.show",
@@ -30,9 +30,9 @@ module Tools
             revision: { type: "string", description: 'Commit hash, tag, branch name, or relative ref (e.g. "HEAD", "HEAD~1"). Defaults to HEAD' },
             path:     { type: "string", description: "Optional file path (relative to the working directory) to restrict the diff to one file" },
             limit:    { type: "integer", description: "Optional maximum number of output lines (default #{DEFAULT_LIMITS[:show]}, max #{MAX_LIMIT})" }
-          }
-        }
-      )
+          },
+        },
+      logger:)
     end
 
     def execute(args)

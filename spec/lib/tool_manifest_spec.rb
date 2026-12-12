@@ -8,8 +8,8 @@ require 'job'
 require 'harness_error'
 
 ManifestProbe = Class.new(Tool) do
-  def initialize(name)
-    super(name:, description: "the #{name} tool", parameters: {})
+  def initialize(name, logger: Logger.new(File::NULL))
+    super(name:, description: "the #{name} tool", parameters: {}, logger:)
   end
 
   def execute(args)

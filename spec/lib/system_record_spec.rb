@@ -14,14 +14,14 @@ require 'worker'
 # scheduling registry itself.
 RSpec.describe SystemRecord do
   def registry_with_tail(tail)
-    registry = JobRegistry.new
+    registry = JobRegistry.new(logger: Logger.new(File::NULL))
     registry.add_job(kind: :main)
     registry.foreground_buffer.restore(tail)
     registry
   end
 
   it 'reports the foreground job id the registry holds at read time' do
-    registry = JobRegistry.new
+    registry = JobRegistry.new(logger: Logger.new(File::NULL))
     registry.add_job(kind: :main)
     node = registry.add_job(kind: :command, requested_by: registry.jobs.first)
     registry.foreground = node.id
@@ -33,7 +33,7 @@ RSpec.describe SystemRecord do
   # jobs and switches the foreground after CLI#setup, and the save must record
   # the registry as it is at save time.
   it 'reads the registry live, not a snapshot taken at construction' do
-    registry = JobRegistry.new
+    registry = JobRegistry.new(logger: Logger.new(File::NULL))
     registry.add_job(kind: :main)
     record = described_class.new(registry)
 
@@ -55,7 +55,7 @@ RSpec.describe SystemRecord do
   end
 
   it 'returns an empty tail when the disabled window records nothing' do
-    registry = JobRegistry.new(max_saved: 0)
+    registry = JobRegistry.new(max_saved: 0, logger: Logger.new(File::NULL))
     registry.add_job(kind: :main)
 
     expect(described_class.new(registry).replay_tail).to eq([])
@@ -63,7 +63,7 @@ RSpec.describe SystemRecord do
   # issue #548 increment 2: the writer persists the system -> job map and the next
   # job id. next_id is read live so a resumed system continues numbering.
   it 'reports next_id so a resumed system never reuses a job id' do
-    registry = JobRegistry.new
+    registry = JobRegistry.new(logger: Logger.new(File::NULL))
     registry.add_job(kind: :main)
     registry.add_job(kind: :command)
 
@@ -74,7 +74,7 @@ RSpec.describe SystemRecord do
   # names each job (id/kind/status/dir/messages) and does NOT duplicate the per-job
   # detail (result, requested_by, dependencies) - those live only in job.json.
   it 'records the index as id/kind/status/dir/messages, with no per-job detail' do
-    registry = JobRegistry.new
+    registry = JobRegistry.new(logger: Logger.new(File::NULL))
     main = registry.add_job(kind: :main)
     registry.add_job(kind: :command, requested_by: main, dependencies: [main])
 
@@ -93,7 +93,7 @@ RSpec.describe SystemRecord do
   # a chain mid-mutation. A PARKED worker mutates nothing and is counted (a
   # resumed job has one, and its size must still be recorded).
   it 'reports no conversation size for a job whose worker has a live round' do
-    registry = JobRegistry.new
+    registry = JobRegistry.new(logger: Logger.new(File::NULL))
     main = registry.add_job(kind: :main)
     busy   = registry.add_job(kind: :sub_agent, requested_by: main)
     parked = registry.add_job(kind: :sub_agent, requested_by: main)
@@ -104,8 +104,8 @@ RSpec.describe SystemRecord do
         end
       end)
     end
-    parked_worker = Worker.new(registry: registry, job: parked).start
-    busy_worker   = Worker.new(registry: registry, job: busy).start
+    parked_worker = Worker.new(registry: registry, job: parked, logger: Logger.new(File::NULL)).start
+    busy_worker   = Worker.new(registry: registry, job: busy, logger: Logger.new(File::NULL)).start
     busy_worker.submit_block(kind: :compact, block: -> { sleep 2 })
     sleep 0.4
 
@@ -124,7 +124,7 @@ RSpec.describe SystemRecord do
     Dir.mktmpdir do |dir|
       id      = 'edededed-0000-0000-0000-000000000000'
       locator = SessionLocator.new(dir, session_id: id)
-      registry = JobRegistry.new
+      registry = JobRegistry.new(logger: Logger.new(File::NULL))
       main = registry.add_job(kind: :main)
       registry.add_job(kind: :command, requested_by: main, dependencies: [main])
       registry.add_job(kind: :timed, dependencies: [-> { true }])
@@ -188,7 +188,7 @@ RSpec.describe SystemRecord do
     Dir.mktmpdir do |dir|
       id       = 'dddddddd-0000-0000-0000-000000000000'
       locator  = SessionLocator.new(dir, session_id: id)
-      registry = JobRegistry.new
+      registry = JobRegistry.new(logger: Logger.new(File::NULL))
       main = registry.add_job(kind: :main)
       child = registry.add_job(kind: :sub_agent, requested_by: main)
       child.buffer.put(type: :response, origin: :session_manager, content: 'child shown')
@@ -210,7 +210,7 @@ RSpec.describe SystemRecord do
       id       = 'cccccccc-0000-0000-0000-000000000000'
       locator  = SessionLocator.new(dir, session_id: id)
       settings = SystemSettings.from_options({ yolo: true })
-      registry = JobRegistry.new(settings: settings)
+      registry = JobRegistry.new(settings: settings, logger: Logger.new(File::NULL))
       main = registry.add_job(kind: :main)
       registry.add_job(kind: :command, requested_by: main, dependencies: [main])
       registry.foreground_buffer.restore([{ type: 'user', origin: 'user', content: 'shown' }])
@@ -235,7 +235,7 @@ RSpec.describe SystemRecord do
     Dir.mktmpdir do |dir|
       id      = 'eeeeeeee-0000-0000-0000-000000000000'
       locator = SessionLocator.new(dir, session_id: id)
-      registry = JobRegistry.new
+      registry = JobRegistry.new(logger: Logger.new(File::NULL))
       main  = registry.add_job(kind: :main)
       child = registry.add_job(kind: :sub_agent, requested_by: main, dependencies: [main])
       child.finish('child answer')
@@ -247,7 +247,7 @@ RSpec.describe SystemRecord do
       job1 = locator.read_job_record(1)
       # The round trip is JSON: a Symbol value reads back as a String.
       expect(job0).to eq(id: 0, kind: 'main', status: 'pending', result: nil,
-                         requested_by: nil, dependencies: [])
+                         requested_by: nil, launch: nil, dependencies: [])
       expect(job1[:kind]).to eq('sub_agent')
       expect(job1[:status]).to eq('finished')
       expect(job1[:result]).to eq('child answer')
@@ -258,11 +258,86 @@ RSpec.describe SystemRecord do
     end
   end
 
+  # issue #286 Step B: how a job was launched (:spawn vs :explore) is a LAUNCH
+  # fact, so a save writes it into job.json and a resume READS it back as a symbol
+  # rather than re-deriving it from status churn.
+  it 'persists the launch fact into job.json and reads it back symbolized on resume' do
+    Dir.mktmpdir do |dir|
+      id      = 'c0c0c0c0-0000-0000-0000-000000000000'
+      locator = SessionLocator.new(dir, session_id: id)
+      registry = JobRegistry.new(logger: Logger.new(File::NULL))
+      main  = registry.add_job(kind: :main)
+      child = registry.add_job(kind: :sub_agent, requested_by: main, launch: :spawn)
+      registry.add_job(kind: :sub_agent, requested_by: main, id: child.id + 1)
+
+      described_class.new(registry).write_system_files(locator, session_h(id, dir))
+
+      expect(locator.read_job_record(child.id)[:launch]).to eq('spawn') # raw JSON
+      expect(locator.read_job_record(child.id + 1)[:launch]).to be_nil
+
+      # job_restores only lists a job that has a saved conversation file; seed one
+      # for the child so the restore reader (what CLI#restore_jobs consumes) runs.
+      File.write(locator.job_session_file_path(child.id), JSON.generate(messages: []))
+      # job_restores carries the fact so CLI#restore_jobs rebuilds it.
+      restored = locator.job_restores.find { |r| r[:id] == child.id }
+      expect(restored[:launch]).to eq(:spawn)
+    end
+  end
+
+  # The retriable evidence a save leaves: a :running job whose worker has no
+  # round live was left mid-turn, and the record must say so - a resume reads
+  # :interrupted back as :pending, and /sessions can name why the job never
+  # finished. A worker with a live round keeps :running (genuinely running).
+  it 'saves a running job with no live worker round as interrupted' do
+    Dir.mktmpdir do |dir|
+      id      = 'g1g1g1g1-0000-0000-0000-000000000000'
+      locator = SessionLocator.new(dir, session_id: id)
+      registry = JobRegistry.new(logger: Logger.new(File::NULL))
+      stale  = registry.add_job(kind: :main)
+      worker = Worker.new(registry: registry, job: stale, logger: Logger.new(File::NULL)).start
+      stale.mark_running
+      worker.submit_block(kind: :compact, block: -> { sleep 2 })
+      sleep 0.4
+      worker.stop
+      begin
+        described_class.new(registry).write_system_files(locator, session_h(id, dir))
+        expect(locator.read_job_record(0)[:status]).to eq('interrupted')
+      ensure
+        worker.stop
+      end
+    end
+  end
+
+  # The resume half of the pile-up fix (issue #286, the e63caae8 report): a
+  # job the save recorded as :finished must come back :finished - a resume
+  # that flipped it to :pending made a one-off unclosable and invisible to
+  # the retention cap, so resumed sub_agents piled up forever.
+  it 'restores a saved finished job as finished: a resume keeps the saved status' do
+    Dir.mktmpdir do |dir|
+      id      = 'h1h1h1h1-0000-0000-0000-000000000000'
+      locator = SessionLocator.new(dir, session_id: id)
+      registry = JobRegistry.new(logger: Logger.new(File::NULL))
+      main  = registry.add_job(kind: :main)
+      child = registry.add_job(kind: :sub_agent, requested_by: main)
+      child.finish('findings')
+      described_class.new(registry).write_system_files(locator, session_h(id, dir))
+
+      saved = JSON.parse(
+        File.read(locator.job_file_path(child.id)), symbolize_names: true)
+      expect(saved[:status]).to eq('finished')
+
+      rebuilt = JobRegistry.new(logger: Logger.new(File::NULL)).add_job(kind: :sub_agent, id: child.id)
+      rebuilt.restore_status(saved[:status])
+      expect(rebuilt.status).to eq(:finished)
+      expect(rebuilt.finished?).to be true
+    end
+  end
+
   it 'records a job result that is not JSON-representable as a labelled placeholder' do
     Dir.mktmpdir do |dir|
       id      = 'ffffffff-0000-0000-0000-000000000000'
       locator = SessionLocator.new(dir, session_id: id)
-      registry = JobRegistry.new
+      registry = JobRegistry.new(logger: Logger.new(File::NULL))
       registry.add_job(kind: :main).finish(->(x) { x })
 
       described_class.new(registry).write_system_files(
@@ -283,7 +358,13 @@ RSpec.describe SystemRecord do
       # A nil-registry save has no Job to take a result from, so it records an
       # unfinished job with the fields a live Job would supply.
       expect(locator.read_job_record(0)).to eq(
-        id: 0, kind: 'main', status: 'pending', result: nil, requested_by: nil, dependencies: []
+        id: 0,
+        kind: 'main',
+        status: 'pending',
+        result: nil,
+        requested_by: nil,
+        launch: nil,
+        dependencies: []
       )
     end
   end

@@ -17,7 +17,7 @@ RSpec.describe LLM::OllamaBackend do
   end
   # ModelConfig holds the SAME hash, so the per-example options[:x] mutations
   # below are still read by the backend on the next request (#286).
-  let(:backend) { described_class.new(ModelConfig.new(options), logger) }
+  let(:backend) { described_class.new(ModelConfig.new(options), logger: logger) }
 
   def body(messages, tools: nil, stream: false)
     backend.send(:build_body, messages, tools, stream: stream)
@@ -135,6 +135,25 @@ RSpec.describe LLM::OllamaBackend do
              tool_calls: [{ id: 'c1', function: { name: 'f', arguments: '{not json' } }] }]
       out = backend.send(:serialize_messages, m)
       expect(out.first[:tool_calls].first[:function][:arguments]).to eq({})
+    end
+
+    # A reasoning model's own thinking is stored on the chain under :reasoning
+    # and must return on the native wire under the field the endpoint reads
+    # (thinking), never under the chain's own key name.
+    it 'echoes a stored reasoning back as thinking' do
+      out = backend.send(:serialize_messages,
+        [{ role: 'assistant', content: 'c', reasoning: 'thinking...' }]).first
+      expect(out[:thinking]).to eq('thinking...')
+      expect(out).not_to have_key(:reasoning)
+    end
+
+    # The echo rides alongside the tool-call conversion on the same turn.
+    it 'echoes reasoning on a tool-call turn' do
+      msg = assistant_with_calls.merge(reasoning: 'plan')
+      out = backend.send(:serialize_messages, [msg]).first
+      expect(out[:thinking]).to eq('plan')
+      expect(out[:tool_calls].first[:function][:arguments]).to eq({ 'a' => 1 })
+      expect(out).not_to have_key(:reasoning)
     end
   end
 

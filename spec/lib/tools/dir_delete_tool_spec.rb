@@ -60,7 +60,7 @@ RSpec.describe Tools::DirDeleteTool do
     it 'deletes a non-empty directory with its whole tree' do
       Dir.mktmpdir do |dir|
         tree   = seed_tree(dir)
-        list   = FileList.new(workdir: dir)
+        list   = FileList.new(workdir: dir, logger: Logger.new(File::NULL))
         list.add_dir('tree', :d) # recursive DELETE grant, no dialog
 
         out = build(list).execute('path' => 'tree')
@@ -79,7 +79,7 @@ RSpec.describe Tools::DirDeleteTool do
     it 'revokes the delete grants on the deleted directory and its contents' do
       Dir.mktmpdir do |dir|
         seed_tree(dir)
-        list = FileList.new(workdir: dir)
+        list = FileList.new(workdir: dir, logger: Logger.new(File::NULL))
         list.add_dir('tree', :d)
         list.add_file('tree/a.txt', :d)
 
@@ -93,7 +93,7 @@ RSpec.describe Tools::DirDeleteTool do
     it 'deletes an empty directory exactly as before' do
       Dir.mktmpdir do |dir|
         FileUtils.mkdir_p(File.join(dir, 'gone'))
-        list = FileList.new(workdir: dir)
+        list = FileList.new(workdir: dir, logger: Logger.new(File::NULL))
         list.add_dir('gone', :d)
 
         out = build(list).execute('path' => 'gone')
@@ -112,7 +112,7 @@ RSpec.describe Tools::DirDeleteTool do
         link = File.join(dir, 'link')
         skip 'no link fixture buildable on this box' unless make_dir_link(link, target)
 
-        list = FileList.new(workdir: dir)
+        list = FileList.new(workdir: dir, logger: Logger.new(File::NULL))
         list.add_dir('link', :d)
 
         out = build(list).execute('path' => 'link')
@@ -135,7 +135,7 @@ RSpec.describe Tools::DirDeleteTool do
         File.write(File.join(tree, 'a.txt'), 'a')
         link = File.join(tree, 'sub', 'inner')
         skip 'no link fixture buildable on this box' unless make_dir_link(link, target)
-        list = FileList.new(workdir: dir)
+        list = FileList.new(workdir: dir, logger: Logger.new(File::NULL))
         list.add_dir('tree', :d)
 
         out = build(list).execute('path' => 'tree')
@@ -149,7 +149,7 @@ RSpec.describe Tools::DirDeleteTool do
 
     it 'refuses the working directory itself' do
       Dir.mktmpdir do |dir|
-        list = FileList.new(workdir: dir)
+        list = FileList.new(workdir: dir, logger: Logger.new(File::NULL))
         list.add_dir('.', :d)
 
         out = build(list).execute('path' => '.')
@@ -164,7 +164,7 @@ RSpec.describe Tools::DirDeleteTool do
         FileUtils.mkdir_p(File.join(dir, 'proj/.git'))
         File.write(File.join(dir, 'proj/.git/config'), 'x')
         File.write(File.join(dir, 'proj/keep.txt'), 'x')
-        list = FileList.new(workdir: dir)
+        list = FileList.new(workdir: dir, logger: Logger.new(File::NULL))
         list.add_dir('proj', :d)
 
         out = build(list).execute('path' => 'proj')
@@ -183,7 +183,7 @@ RSpec.describe Tools::DirDeleteTool do
     it 'deletes a scratch zone holding a nested .git (the #318 keep zone)' do
       Dir.mktmpdir do |dir|
         seed_scratch_zone(dir)
-        list = FileList.new(workdir: dir)
+        list = FileList.new(workdir: dir, logger: Logger.new(File::NULL))
         list.add_dir('tmp/keep/318', :d)
         logger, log = logger_with_log
 
@@ -200,7 +200,7 @@ RSpec.describe Tools::DirDeleteTool do
     it 'still refuses a scratch zone whose SIBLING holds the real .git' do
       Dir.mktmpdir do |dir|
         seed_scratch_zone(dir)
-        list = FileList.new(workdir: dir)
+        list = FileList.new(workdir: dir, logger: Logger.new(File::NULL))
         list.add_dir('tmp', :d)
 
         out = build(list).execute('path' => 'tmp')
@@ -214,7 +214,7 @@ RSpec.describe Tools::DirDeleteTool do
     it 'keeps the project own .git unremovable from inside a scratch zone path' do
       Dir.mktmpdir do |dir|
         seed_scratch_zone(dir)
-        list = FileList.new(workdir: dir)
+        list = FileList.new(workdir: dir, logger: Logger.new(File::NULL))
         list.add_dir('tmp/keep/318', :d)
 
         out = build(list).execute('path' => 'tmp/keep/318/../.git')
@@ -229,7 +229,7 @@ RSpec.describe Tools::DirDeleteTool do
     it 'asks once for the whole tree and deletes it after a recursive grant' do
       Dir.mktmpdir do |dir|
         tree = seed_tree(dir)
-        list = FileList.new(workdir: dir)
+        list = FileList.new(workdir: dir, logger: Logger.new(File::NULL))
         # issue #384 ladder for a directory: 1 = whole project, 2 = this dir and
         # all subdirs, 3 = direct children only, 4 = cancel. Pick the whole-tree grant.
         dialog_out = drive_dialog("2\n") # 'this dir and below' grant (covers the tree)
@@ -245,7 +245,7 @@ RSpec.describe Tools::DirDeleteTool do
     it 'refuses to delete half a tree when the grant does not cover the contents' do
       Dir.mktmpdir do |dir|
         tree = seed_tree(dir)
-        list = FileList.new(workdir: dir)
+        list = FileList.new(workdir: dir, logger: Logger.new(File::NULL))
         # Option 3 = direct children only: grants 'tree' but not its subdirs, so
         # the nested contents are NOT covered - the tool must refuse, not half-delete.
         drive_dialog("3\n")
@@ -262,7 +262,7 @@ RSpec.describe Tools::DirDeleteTool do
     it 'reports the denial and forwards the user note' do
       Dir.mktmpdir do |dir|
         tree = seed_tree(dir)
-        list = FileList.new(workdir: dir)
+        list = FileList.new(workdir: dir, logger: Logger.new(File::NULL))
         drive_dialog("4 nope, keep the scratch\n") # 4 = cancel (ladder) + reason
 
         out = build(list).execute('path' => 'tree')
@@ -280,7 +280,7 @@ RSpec.describe Tools::DirDeleteTool do
     it 'logs every deleted path plus the summary' do
       Dir.mktmpdir do |dir|
         seed_tree(dir)
-        list = FileList.new(workdir: dir)
+        list = FileList.new(workdir: dir, logger: Logger.new(File::NULL))
         list.add_dir('tree', :d)
         logger, log = logger_with_log
 
@@ -308,7 +308,7 @@ RSpec.describe Tools::DirDeleteTool do
         session = Session.new('sys', file_cache: SessionFileCache.new)
         session.file_cache.record(File.join(dir, 'tree/a.txt'), 'deadbeef',
                                   workdir: dir)
-        list = FileList.new(workdir: dir)
+        list = FileList.new(workdir: dir, logger: Logger.new(File::NULL))
         list.add_dir('tree', :d)
 
         build(list, file_cache: session.file_cache).execute('path' => 'tree')
@@ -322,7 +322,7 @@ RSpec.describe Tools::DirDeleteTool do
     it 'reports a path that is not a directory' do
       Dir.mktmpdir do |dir|
         File.write(File.join(dir, 'f.txt'), 'x')
-        list = FileList.new(workdir: dir)
+        list = FileList.new(workdir: dir, logger: Logger.new(File::NULL))
         list.add_dir('f.txt', :d)
 
         out = build(list).execute('path' => 'f.txt')
@@ -334,7 +334,7 @@ RSpec.describe Tools::DirDeleteTool do
     it 'blocks a sensitive directory outright' do
       Dir.mktmpdir do |dir|
         FileUtils.mkdir_p(File.join(dir, '.git'))
-        list = FileList.new(workdir: dir)
+        list = FileList.new(workdir: dir, logger: Logger.new(File::NULL))
 
         out = build(list).execute('path' => '.git')
 

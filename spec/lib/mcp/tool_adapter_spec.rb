@@ -24,7 +24,7 @@ RSpec.describe Mcp::ToolAdapter do
   end
 
   def adapter(tool = fake_tool, pool = fake_pool)
-    described_class.new(server_name: 'fs', mcp_tool: tool, pool: pool)
+    described_class.new(server_name: 'fs', mcp_tool: tool, pool: pool, logger: Logger.new(File::NULL))
   end
 
   describe '#initialize / namespacing' do

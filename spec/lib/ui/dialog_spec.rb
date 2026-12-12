@@ -19,8 +19,8 @@ RSpec.describe UI::Dialog do
   # An un-started Worker captures a task-thread request (#286: a worker always
   # runs on a registry + job). Build the smallest real registry.
   def emit_task
-    registry = JobRegistry.new
-    Worker.new(registry:, job: registry.add_job(kind: :main))
+    registry = JobRegistry.new(logger: Logger.new(File::NULL))
+    Worker.new(registry:, job: registry.add_job(kind: :main), logger: Logger.new(File::NULL))
   end
 
   let(:options) do

@@ -34,7 +34,7 @@ RSpec.describe Tools::GitShowTool do
   end
 
   def tool_for(dir)
-    described_class.new(FileList.new([], workdir: dir))
+    described_class.new(FileList.new([], workdir: dir, logger: Logger.new(File::NULL)), logger: Logger.new(File::NULL))
   end
 
   describe 'a commit without a path filter' do

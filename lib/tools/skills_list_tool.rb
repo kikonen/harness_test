@@ -7,7 +7,7 @@ require_relative "../skills"
 # is never listed here - that is skills.read's job (issue #12).
 module Tools
   class SkillsListTool < Tool
-    def initialize(skills)
+    def initialize(skills, logger:)
       @skills = skills
       super(
         name: "skills.list",
@@ -18,9 +18,9 @@ module Tools
         parameters: {
           type: "object",
           properties: {},
-          required: []
-        }
-      )
+          required: [],
+        },
+        logger:)
     end
 
     def execute(_args)

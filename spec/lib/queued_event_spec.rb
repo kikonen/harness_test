@@ -43,6 +43,23 @@ RSpec.describe QueuedEvent do
       expect(ev.block).to equal(blk)
       expect(ev.payload).to be_nil
     end
+    # A value that answers somebody else's ask names WHO sent it and WHICH ask
+    # it answers; the queue carries both and interprets neither.
+    it 'a delivered value can name its sender and the ask it answers' do
+      ev = described_class.build(kind: :deliver, job_id: 0, payload: 'findings',
+                                 from: 4, correlation: 'ask-2')
+
+      expect(ev.from).to eq(4)
+      expect(ev.correlation).to eq('ask-2')
+    end
+
+    it 'a plain event names no sender and answers no ask' do
+      ev = described_class.build(kind: :submit, job_id: 0, payload: 'text')
+
+      expect(ev.from).to be_nil
+      expect(ev.correlation).to be_nil
+    end
+
   end
 
   describe 'rejected shapes (programming errors, not runtime surprises)' do
@@ -102,6 +119,21 @@ RSpec.describe QueuedEvent do
       expect(described_class::SHAPES[:deliver]).to eq(:value)
       expect(described_class::SHAPES.slice(:compact, :retry).values).to eq(%i[block block])
       expect(described_class::SHAPES.slice(:stop, :shutdown).values).to eq(%i[none none])
+    end
+
+    # A round the run loop posted for a job it started: a block round, and the
+    # job's worker runs it as a turn (Worker#dispatch).
+    it 'a task round is a block kind' do
+      expect(described_class::SHAPES[:task]).to eq(:block)
+    end
+
+    # The idle relay round (a job answering a peer while it has no live turn)
+    # is a BLOCK kind, not a :deliver: a :deliver must carry the delivered
+    # VALUE, and a relay round carries none.
+    it 'a relay round is a block kind, so it carries no payload' do
+      expect(described_class::SHAPES[:relay]).to eq(:block)
+      expect { described_class.build(kind: :relay, job_id: 0) }
+        .to raise_error(ArgumentError, /needs a block/)
     end
   end
 end

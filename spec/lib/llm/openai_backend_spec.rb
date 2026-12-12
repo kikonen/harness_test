@@ -15,7 +15,7 @@ RSpec.describe LLM::OpenAIBackend do
       api: 'openai'
     }
   end
-  let(:backend) { described_class.new(ModelConfig.new(options), logger) }
+  let(:backend) { described_class.new(ModelConfig.new(options), logger: logger) }
 
   # build_body / parse_response are the backend's contract; test them
   # directly (no network layer). The subclass methods are private - that is
@@ -91,6 +91,23 @@ RSpec.describe LLM::OpenAIBackend do
       m = [{ role: 'assistant', content: nil,
              tool_calls: [{ id: 'c1', function: { name: 'f', arguments: '{"a":1}' } }] }]
       expect(backend.send(:serialize_messages, m)).to eq(m)
+    end
+
+    # A reasoning model's own thinking is stored on the chain under :reasoning
+    # and must come back on the wire under the field the endpoint reads
+    # (reasoning_content), never under the chain's own key name.
+    it 'echoes a stored reasoning back as reasoning_content' do
+      out = backend.send(:serialize_messages,
+        [{ role: 'assistant', content: 'c', reasoning: 'thinking...' }]).first
+      expect(out[:reasoning_content]).to eq('thinking...')
+      expect(out).not_to have_key(:reasoning)
+    end
+
+    # A non-reasoning model's turn has no :reasoning, so nothing is added and
+    # its wire message stays exactly the OpenAI schema.
+    it 'adds no reasoning_content when the message carries no reasoning' do
+      m = { role: 'assistant', content: 'c', tool_calls: [] }
+      expect(backend.send(:serialize_messages, [m]).first).to eq(m)
     end
   end
 

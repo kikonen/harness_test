@@ -13,45 +13,89 @@ class JobRegistry
   DEFAULT_POLL_TIMEOUT = 0.1
 
   attr_reader :max_memory, :max_saved, :tasks_kept, :jobs, :next_id
-  attr_reader :settings
+  attr_reader :settings, :logger
 
   def initialize(
     max_memory: OutputBuffer::DEFAULT_MAX_MEMORY,
     max_saved: OutputBuffer::DEFAULT_MAX_SAVED,
     tasks_kept: nil,
     settings: nil,
-    next_id: 0
+    next_id: 0,
+    logger:
   )
     @max_memory = max_memory
     @max_saved  = max_saved
     @tasks_kept = tasks_kept
     @inbox      = Thread::Queue.new
     @jobs       = []
+    # The job list is SHARED MUTABLE STATE: read by the main drain on every event
+    # AND written by the main thread (add/retain/remove) AND - via agent.spawn -
+    # by a job's worker thread. It is copy-on-write: writers replace @jobs with a
+    # NEW array under @jobs_lock (so two writers cannot clobber each other), while
+    # readers take the current array reference and iterate that stable snapshot,
+    # so no read needs a lock and no reader can see a half-applied mutation.
+    @jobs_lock  = Mutex.new
     @next_id    = next_id
+    @logger = logger
     @foreground = nil
     @settings = settings
+    # The run's job builder (HarnessFactory), injected by its owner. A job that
+    # starts another job asks the registry for it - the registry is the run's
+    # job list, so it is the one place allowed to add one, and no tool ever
+    # assembles a Harness.
+    @job_factory = nil
+  end
+
+  attr_accessor :job_factory
+
+  # Start a job of +kind+ for +requester+ and hand back its handle. The registry
+  # is the only place that adds a job, so a running job can ask for a peer
+  # without owning a factory. Returns nil when the run has no builder (a
+  # registry built without the CLI).
+  #
+  # The work is posted as a :task round on the new job's OWN worker: the
+  # requester's turn keeps running while the peer reads, and the round's return
+  # value is what the worker's :done hands back here - the registry finishes the
+  # job with it, and Job#finish delivers it into the requester's inbox. +launch+
+  # names how the job was started (:explore one-off, :spawn conversable peer) so
+  # its lifecycle capabilities are fixed at launch.
+  def spawn_job(kind:, requester:, launch: nil, &task)
+    return nil if @job_factory.nil?
+
+    job = @job_factory.add_harness_job(kind:, requested_by: requester, launch:)
+    job.worker&.submit_block(kind: :task, block: task)
+    job
   end
 
   def add_job(
     kind:,
     dependencies: [],
     requested_by: nil,
+    launch: nil,
     harness: nil,
     id: nil
   )
-    job_id = id || @next_id
-    job = Job.new(
-      id: job_id,
-      kind:,
-      registry: self,
-      buffer: OutputBuffer.new(max_memory:, max_saved:),
-      dependencies:,
-      requested_by:,
-      harness:)
-    # An explicit id (a rebuilt saved job) keeps next_id ahead of every id in use.
-    @next_id = job_id + 1 if job_id >= @next_id
-    @jobs << job
-    @foreground ||= job.id
+    job = nil
+    @jobs_lock.synchronize do
+      # next_id is assigned under the lock so two concurrent adds - a worker
+      # thread (agent.spawn) and the main drain - never take the same id.
+      job_id = id || @next_id
+      # An explicit id (a rebuilt saved job) keeps next_id ahead of every id in use.
+      @next_id = job_id + 1 if job_id >= @next_id
+      job = Job.new(
+        id: job_id,
+        kind:,
+        registry: self,
+        buffer: OutputBuffer.new(max_memory:, max_saved:),
+        dependencies:,
+        requested_by:,
+        launch:,
+        harness:)
+      # Copy-on-write: a NEW array, so a reader mid-iteration on the old array is
+      # never disturbed by this append.
+      @jobs = @jobs + [job]
+      @foreground = job.id if @foreground.nil?
+    end
     job
   end
 
@@ -75,7 +119,7 @@ class JobRegistry
   end
 
   def worker_for(job)
-    worker = Worker.new(registry: self, job:)
+    worker = Worker.new(registry: self, job:, logger:)
     # A worker needs its harness and nothing else: the console, the renderer,
     # the spinner and the note editor belong to the MainLoop.
     worker.prepare(harness: job.harness)
@@ -109,9 +153,39 @@ class JobRegistry
 
     target = job(event[:job])
     return nil if target.nil?
-    # :done carries the job's result, so it finishes the job (the drain loop
-    # handles it as control flow, but the finish is the registry's).
-    return target.finish(event[:result]) if event[:type] == :done
+
+    # :done carries a round's result. Whether it CLOSES the job is the launch
+    # capability (Job#closes_on_done?), never a guess from status.
+    if event[:type] == :done
+      # A :relay round is an idle job answering a peer - not a completion, so the
+      # job never closes on it. A job that keeps a conversation open sends the
+      # reply back to the peer it is answering (a foreground relay has no
+      # requester, so deliver_to_requester is a no-op there).
+      if event[:round] == :relay
+        target.deliver_to_requester(event[:result]) unless target.closes_on_done?
+        return nil
+      end
+
+      # A one-off job's round answer finishes it (deliver to requester + close).
+      return target.finish(event[:result]) if target.closes_on_done?
+
+      # A stays-open peer (agent.spawn): deliver the round's answer to the
+      # requester so the reply lands, but keep the job open for the next message.
+      target.deliver_to_requester(event[:result])
+      return nil
+    end
+
+    # :close is the parent's explicit-close request (agent.close). It is handled
+    # HERE, on the main thread the drain loop runs record on, so finishing the
+    # job (retain mutates @jobs) and retiring its worker (ends another thread)
+    # - both main-only acts - never race that drain. finish hands the requester
+    # the nil close; retire ends the peer's worker thread and releases its
+    # harness at once, so a later send cannot re-open it.
+    if event[:type] == :close
+      target.finish(nil)
+      target.retire
+      return nil
+    end
 
     return nil if Job::CONTROL_TYPES.include?(event[:type])
 
@@ -123,7 +197,6 @@ class JobRegistry
     # The window is the buffer's own limit (max_saved), so it belongs with the
     # store and not with whoever happens to render the event.
     target.buffer.keep_window
-    target.finish(event[:result]) if event[:type] == :done
     entry
   end
 
@@ -142,7 +215,8 @@ class JobRegistry
   def foreground=(id)
     raise ArgumentError, "job ##{id} is not retained" if job(id).nil?
 
-    @foreground = id
+    # All @foreground writes (here and add_job's default) take the lock.
+    @jobs_lock.synchronize { @foreground = id }
   end
 
   def foreground?(id)
@@ -224,18 +298,45 @@ class JobRegistry
   def retain(job)
     return job if @tasks_kept.nil?
 
-    finished = @jobs.select(&:finished?)
-    droppable = finished.reject { |j| j.id == @foreground }
-    drop = finished.size - @tasks_kept
-    droppable.first(drop).each { |old| @jobs.delete(old) } if drop.positive?
+    dropped = []
+    @jobs_lock.synchronize do
+      finished = @jobs.select(&:finished?)
+      # A CONVERSABLE job is never :finished (record never closes it on its own
+      # :done), so it is never in this `finished` set and never a trim candidate -
+      # that is why retention needs no conversable/liveness test here: the launch
+      # decision keeps it out of the set by construction (the wrong key, tried and
+      # reverted, was a worker-liveness predicate).
+      # A finished job that still owes a delivery to someone is a LIVE peer: it
+      # answered one ask and is kept for the next. Dropping it would strand the
+      # value it posted and trim a conversant mid-conversation.
+      # The owed result is counted where it sits: the requester's own queue. A
+      # finished child whose answer nobody has injected yet is not trimmable.
+      droppable = finished.reject { |j| j.id == @foreground || live_peer?(j) }
+      drop = finished.size - @tasks_kept
+      if drop.positive?
+        dropped = droppable.first(drop)
+        @jobs = @jobs - dropped
+      end
+    end
+    # Retire OUTSIDE the lock: Worker#stop reads the job list (answer_owed_requests)
+    # and ends another thread - keep both off the writer lock to avoid reentry.
+    dropped.each(&:retire)
     job
+  end
+
+  # A job is a live peer while a value delivered TO it is still unclaimed - a
+  # finished child's answer the turn has not injected yet counts, because the
+  # value sits in the receiving queue - or while it is waiting for one.
+  def live_peer?(job)
+    job.pending_peer_deliveries.positive? || job.awaiting?
   end
 
   # Take one job off @jobs; the disk half is SystemSaver#remove_job's.
   def remove_job(job)
     return nil if job.nil?
 
-    @jobs.delete(job)
+    job.retire
+    @jobs_lock.synchronize { @jobs = @jobs - [job] }
     job
   end
 

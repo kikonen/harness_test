@@ -7,7 +7,7 @@ require 'tools/memory_read_tool'
 
 RSpec.describe Tools::MemoryReadTool do
   def tool_with(dir)
-    described_class.new(Memories.new(dir))
+    described_class.new(Memories.new(dir), logger: Logger.new(File::NULL))
   end
 
   it 'has the memory.read name and one required name parameter' do

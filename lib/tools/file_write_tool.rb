@@ -10,7 +10,7 @@ require "fileutils"
 module Tools
 
   class FileWriteTool < Tool
-    def initialize(file_list, file_cache = nil)
+    def initialize(file_list, file_cache = nil, logger)
       @file_list = file_list
       # issue #170: optional digest cache - when given, writes are checked
       # against it (external-change detection) and record the new digest on
@@ -34,8 +34,8 @@ module Tools
             content: { type: "string", description: "Complete content to write to the file" }
           },
           required: ["path", "content"]
-        }
-      )
+        },
+          logger:)
     end
 
     def execute(args)

@@ -28,10 +28,18 @@ require_relative "../command_runner"
 module Tools
 
   class RunCommandTool < Tool
-    def initialize(file_list, settings, harness: nil)
-      # harness: gives the runner access to the session logger so FAILED
-      # commands are traced in harness.log (issue #185).
-      @runner = CommandRunner.new(file_list, settings, harness:)
+    def initialize(
+      file_list,
+      settings,
+      harness: nil,
+      logger:
+    )
+      @runner = CommandRunner.new(
+        file_list,
+        settings,
+        harness:,
+        logger:)
+
       super(
         name: "run.command",
         description: "Executes a shell command in the harness working directory. " \
@@ -68,8 +76,8 @@ module Tools
             }
           },
           required: ["command"]
-        }
-      )
+        },
+        logger:)
     end
 
     def execute(args)

@@ -307,6 +307,18 @@ conversation. Then:
    job's own `replay.json` redraws the shown tail. Assigning it LAST is what lets
    step 2 rebuild every job: nothing is foreground while the system is being rebuilt.
 
+**The requester edge is re-linked in a second pass.** `job_record` writes a job's
+`requested_by` as the requester's **id** (an edge is an id in `job.json`, never a live
+reference); `job_restores` reads that id back, and `CLI#restore_jobs` links it to the
+live Job only **after every saved job exists** (`Job#link_requester`) - a child can be
+rebuilt before the parent it names, so the link cannot ride in the first creation pass.
+A recorded id that names no retained job stays a dropped edge. This is what keeps a
+conversable (`:spawn`) peer - never `:finished`, so always retained and reloaded -
+under its parent across a resume: `agent.list` is parent-scoped, so an un-linked peer
+came back as "no peer jobs of your own" and the open peer looked gone (issue #286).
+Dependency edges (`dependencies`) are still NOT restored: their `ready?` predicate
+re-resolution stays open (see "Open decisions" and the edge constraint below).
+
 Step 2 also **seeds every job's buffer with its own `replay.json`**, not just the
 foreground one. The rule that makes this necessary: a save writes what a job's
 **buffer** holds, so a restored job whose tail was never read back has an empty
@@ -319,6 +331,18 @@ A saved job whose `session.json` is gone (the drop rule removed it) is not rebui
 at all and is reported by `dropped_job_ids` - stated, not silently stubbed. A #207
 flat session has no `jobs/` tree, so it is rebuilt as the degenerate one-job case
 from its own inline conversation.
+
+**The saved status is honest about the run that ended (the stuck-resume fix).**
+`:running` claims a live worker round. A save that finds a `:running` job whose
+worker has NO round running (the exit save always; a mid-run save after an abort)
+writes `:interrupted` instead - `SystemRecord#saved_status`. A resume can never
+restore `:running`: no thread of the new run is running anything, and a resumed
+run that believed the saved claim drained a turn nothing could end and froze the
+status line at "N background job(s) working" (session e63caae8). `Job#restore_status`
+maps `:interrupted` (and a legacy saved `:running`) back to `:pending` - the honest
+"this work can be re-run" state - while `:finished` stays real: `Job#finish` already
+ran in that run. The interrupted record is the retriable evidence: the job's chain,
+tail and record survive, and `/jobs` on the resumed run shows a plain pending job.
 
 ### MCP when a run has several jobs: one manager per run, shared (DECIDED)
 
@@ -458,9 +482,17 @@ scratch/keep zone.
 
 `Job#finish` hands the job to the registry's retention decision. `retain` plus
 `tasks_kept` drop **finished** jobs only - never a running job, never the foreground
-job - and a drop is two actions in one step:
+job - and a drop is two actions in one step. `tasks_kept` has a **built-in default
+of 20** (`HarnessConfig::TASKS_KEPT_DEFAULT`, 2026-12 after the owner's pile-up
+report): a run with no config line still trims, so a finished one-off sub_agent
+cannot accumulate worker threads and job dirs forever. `0` is the explicit
+keep-all setting.
 
-1. remove the job's entry from `system.json`'s `jobs:` list,
+1. `Job#retire` the dropped job: its worker thread stops and its harness is
+   released, so a long run does not accumulate a live thread per one-off
+   (the owner's pile-up report); `/jobs delete` reaches the same retire
+   through `JobRegistry#remove_job`. Then remove the job's entry from
+   `system.json`'s `jobs:` list,
 2. `FileUtils.rm_rf` the job's directory.
 
 Unlink **before** deleting, so a crash between the two leaves an orphan directory

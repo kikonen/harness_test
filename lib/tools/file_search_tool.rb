@@ -14,7 +14,7 @@ module Tools
     MAX_RESULTS = 200
     MAX_FILES   = 5000
 
-    def initialize(file_list)
+    def initialize(file_list, logger:)
       @file_list = file_list
       super(
         name: "file.search",
@@ -29,9 +29,9 @@ module Tools
             glob:    { type: "string", description: "Optional glob to limit which files to search (e.g. `lib/**/*.rb`). Defaults to all files." },
             context: { type: "integer", description: "Optional number of context lines before/after each match (default 0)" }
           },
-          required: ["pattern"]
-        }
-      )
+          required: ["pattern"],
+        },
+      logger:)
     end
 
     def execute(args)

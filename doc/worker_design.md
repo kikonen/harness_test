@@ -52,11 +52,17 @@ A worker runs for its JOB's whole life: `#start` spawns ONE thread per job, and 
 thread loops over its own `EventQueue` - `:prompt` runs a turn (`run_round`),
 `:note` on an idle worker REPORTS the note (no live turn can fold it),
 `:compact`/`:retry` run as mini-turns inside a live turn,
+`:relay` is the round an IDLE worker posts for itself to claim a held peer
+delivery (see the claim-point section),
+`:task` runs the work a started job was given and its `:done` carries the result,
 `:stop` unwinds a live round and the loop CONTINUES, `:shutdown` ends the loop. An
 IDLE worker is simply a thread pending in the pop: there is no park state, no revive
 and no kill-and-respawn (the increment-2/3 "parked worker" was replaced by this in
 step 4 - the park had no safe point, and a parked thread costs nothing worth saving).
 A turn ends with a `:done` event; the THREAD ends only on `:shutdown`.
+The `:done` carries the round's `round:` kind: `JobRegistry#record` finishes a job on a
+plain `:done` (a `:task` round's value is the job's result) but a `:relay` round is exempt -
+it owes no result, and closing the job on it would end a conversation that is still open.
 
 ONE queue per job, ONE reader: `Job#event_queue` is shared by the job and its
 worker, and the worker thread is its only reader - it admits, peeks, dispatches
@@ -113,6 +119,9 @@ occurred. The event is pushed FIRST: a logger that cannot write must not swallow
 the error line the user is owed. A harness with no logger (a spec double, a worker
 run with `harness: nil`) still yields the one-line error - logging is additive,
 never load-bearing on the error path.
+The logger is a REQUIRED kwarg now (issue #286): every Worker, registry and
+tool is built with one, so `record_worker_error` calls it directly - no
+`respond_to?` probe, no stderr fallback.
 
 ## Structured log
 
@@ -340,6 +349,17 @@ in flight cannot steer that answer; it is reported by the NEXT
 `#note` warn line naming the case AND the text, so the user knows WHICH line to
 resend (issue #430; #450). `/retry` deliberately keeps a held submit - it
 continues the same turn.
+
+A PEER delivery has the same two-sided claim. A live turn claims it at its request
+boundary like a note (`Job#take_held_notes`, injected as `Message from another agent`).
+The IDLE half is a `:relay` round: when the worker is idle and
+`Job#pending_peer_deliveries` is positive, the loop posts itself a `:relay` event and
+`SessionManager#run_peer_messages` claims the texts (`Job#take_peer_messages` -
+deliveries ONLY, so a held submit the user typed keeps its place as a turn of its own)
+and injects them into a turn of their own. Without that claim a delivery that arrives
+between turns sits staged until the NEXT prompt throws it away (the Step A field-test
+failure: a child answered and nothing reached the model). A leftover PEER message is
+reported by `Harness#report_unread_peer_message` - never as a discarded user note.
 
 A submit with NO live turn is a TURN, not steering. The worker reads its own
 state: `@turn_live` is false, so `Worker#dispatch` runs the text through

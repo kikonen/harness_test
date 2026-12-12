@@ -10,7 +10,7 @@ require_relative "../git_runner"
 module Tools
 
   class GitDiffTool < GitRunner
-    def initialize(file_list)
+    def initialize(file_list, logger:)
       @file_list = file_list
       super(
         name: "git.diff",
@@ -24,9 +24,9 @@ module Tools
             path:    { type: "string", description: "Optional file path (relative to the working directory) to restrict the diff to one file" },
             revision: { type: "string", description: 'Optional revision to diff against (e.g. "HEAD~1", a commit hash, or a tag). Defaults to the working tree vs HEAD' },
             limit:   { type: "integer", description: "Optional maximum number of output lines (default #{DEFAULT_LIMITS[:diff]}, max #{MAX_LIMIT})" }
-          }
-        }
-      )
+          },
+        },
+      logger:)
     end
 
     def execute(args)

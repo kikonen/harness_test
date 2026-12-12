@@ -34,7 +34,8 @@ class Worker
   class NoteAbort < StandardError; end
 
   # Event types the drain loop treats as control flow (never stored or rendered).
-  CONTROL_EVENTS = %i[error_ctrl __request__].freeze
+  # :close is a lifecycle request handled in JobRegistry#record, not output.
+  CONTROL_EVENTS = %i[error_ctrl __request__ close].freeze
 
   # A round the user did not name (a :submit turn) keeps the loop's own default
   # wording rather than announcing itself.
@@ -44,10 +45,13 @@ class Worker
   ROUND_MESSAGES = {
     prompt: DEFAULT_ROUND_MESSAGE,
     compact: "Compacting session",
-    retry: "Re-sending the message chain"
+    retry: "Re-sending the message chain",
+    task: "Running a job",
+    relay: "Relaying a peer message"
   }.freeze
 
   attr_reader :thread, :job, :registry
+  attr_reader :logger
   # The job's event queue (QueuedEvent items); see #start.
   attr_reader :event_queue
 
@@ -55,7 +59,11 @@ class Worker
 
   # A worker built for a job pushes onto the registry's ONE inbox and reads its
   # poll there; its own EventQueue is the worker's own inbox (see #start).
-  def initialize(registry:, job:)
+  def initialize(
+    registry:,
+    job:,
+    logger:
+  )
     # A worker has NO turn block of its own: every round arrives as a QueuedEvent
     # and #dispatch builds that round's block (see #start).
 
@@ -67,6 +75,7 @@ class Worker
     @pending_reply = nil
     @registry = registry
     @job = job
+    @logger = logger
 
     @thread  = nil
 
@@ -104,7 +113,10 @@ class Worker
   #
   # The loop admits QueuedEvents and dispatches them by kind: :submit runs a
   # turn when the worker is idle and is HELD as steering when a round is live,
-  # :deliver is a value held for Job#take_value, :compact/:retry run as
+  # :deliver is a value held for the turn's claim point (Job#take_held_notes);
+  # a value that is still held when the worker idles gets a round of its own
+  # (SessionManager#run_peer_messages), which is the idle half of that claim,
+  # :task runs a round the run loop posted, :compact/:retry run as
   # mini-turns inside a live turn, :stop unwinds a live turn and the loop
   # CONTINUES, :shutdown ends the loop. A turn ends with a :done event; the
   # thread ends only on :shutdown.
@@ -129,7 +141,18 @@ class Worker
         # this worker's work, and #dispatch runs a staged submit as a turn.
         event = event_queue.admit_next(timeout: DEFAULT_POLL_TIMEOUT)
         event ||= event_queue.take_next_staged(:submit)
+        # A peer's held answer is NOT a round, so the pop above can never run
+        # it: without this claim a delivery that arrives while the job idles
+        # stays staged until the NEXT prompt throws it away as a leftover note.
+        # The idle half of the claim point: the delivery gets a relay round, and
+        # the round claims the texts on THIS thread. A held submit stays a turn
+        # of its own, so it is never swept into a peer's turn.
+        event ||= relay_round_event if harness && @job.pending_peer_deliveries.positive?
         break if dispatch(event) == :shutdown
+        # A worker with nothing live that finds its job claiming :running
+        # repairs the stale claim: an idle job must not look busy to the loop
+        # (the stuck-running shape, e63caae8).
+        repair_stale_status if event.nil?
       end
       @thread = nil
     rescue StopSignal, Interrupt
@@ -198,6 +221,22 @@ class Worker
       event_queue.dispatch(event)
       run_round(event.kind, &event.block)
       :park
+    when :task
+      # A round the run loop posted for a job it started: the block is the
+      # whole task and its return value is this round's :done result, so the
+      # registry finishes the job with it and delivers to the requester.
+      event_queue.dispatch(event)
+      run_round(:task, &event.block)
+      :park
+    when :relay
+      # The idle half of the claim point (see #start): a peer's answer arrived
+      # while this job had no live turn, so it gets a turn of its own whose
+      # only work is to put the messages in the chain and answer them. The
+      # claim runs HERE, on the thread that owns the staged window, so a
+      # claimed text cannot be stranded between claim and injection.
+      event_queue.dispatch(event)
+      run_round(:relay) { harness.session_manager.run_peer_messages }
+      :park
     when :save
       # A save is not a round: it writes this job's own session on THIS thread
       # and owes no :done. A :save staged behind a live round is taken by
@@ -206,11 +245,22 @@ class Worker
       perform_save
       :park
     else
-      # A delivered value is not a round: it stays HELD in the staged window
-      # (never executed, never re-posted - a re-post is a busy-loop) until the
-      # job's own reader takes it with Job#take_value.
+      # A delivered value is not a round and its VALUE is never executed: it
+      # stays HELD in the staged window (never re-posted - a re-post is a
+      # busy-loop) until a turn claims it. A live turn claims it at its request
+      # boundary (Job#take_held_notes); an IDLE worker rounds it with a :relay
+      # instead (see #start), which is the same claim point seen from the idle
+      # side. A job with no turn at all is read with Job#take_value.
       :park
     end
+  end
+
+  # The round the idle worker posts for itself to relay a held peer answer.
+  def relay_round_event
+    QueuedEvent.build(
+      kind: :relay,
+      job_id: @job.id,
+      block: -> { harness.session_manager.run_peer_messages })
   end
 
   # Admit what arrived and take the work this worker owes while a round is live:
@@ -218,7 +268,7 @@ class Worker
   # picked from WHEREVER it sits in the staged window (a save is wanted sooner
   # than later, so it does not wait behind the events queued before it). A
   # submit is NOT claimed here - the live turn claims it at its own request
-  # boundary (TurnRunner), and a delivered value waits for Job#take_value.
+  # boundary (TurnRunner), and a delivered value waits for that same claim point.
   def service_block_events
     event_queue.admit_arrived
     loop do
@@ -242,7 +292,7 @@ class Worker
   # save still writes the job.
   def perform_save
     harness&.session_manager&.save_job_session
-    @harness&.logger&.info("job #{@job.id} saved on request")
+    logger.info("job #{@job.id} saved on request")
   rescue StandardError => e
     push_event(type: :error_ctrl, content: ErrorText.label(e))
     record_worker_error(e, "job #{@job.id} save failed")
@@ -271,7 +321,9 @@ class Worker
       @turn_live = false
       @turn_done = true
       @round_kind = nil
-      push_event(type: :done, result: value)
+      # The kind travels: the registry finishes a job only on a round that owes
+      # a result (a :task), not on a relay or a prompt round.
+      push_event(type: :done, result: value, round: kind)
     end
     self
   end
@@ -324,6 +376,19 @@ class Worker
   # still reach the model (Job#turn_live? reads it to route a note to the inbox).
   def turn_live?
     @turn_live
+  end
+
+  # The worker-thread half of the stale-claim repair (MainLoop repairs the
+  # shown job from the main side): no round of mine is live, so a :running on
+  # my job is a claim nothing backs - a round whose :done was drained before
+  # any tick could read it, or a claim made while I was not yet its worker.
+  # A repair never re-opens: a finished one-off stays finished (reopen belongs
+  # to mark_running, when a round actually starts on it), and a claim with no
+  # round behind it goes back to :pending.
+  def repair_stale_status
+    return if @turn_live
+
+    @job.restore_status(:pending) if @job.running?
   end
 
   # Mid-run Ctrl+C: abort the TURN, not the worker. Answer what the turn owes,
@@ -414,18 +479,13 @@ class Worker
 
   # -- Worker-thread side (called from inside the block) -----------------------
 
-  # A worker failure is ALWAYS traced: the detailed text (message + backtrace)
-  # goes to the harness logger, and the round's own rescue is the single owner
-  # of the one-line `:error_ctrl` the console shows.
   def record_worker_error(error, msg = "worker thread raised")
-    @harness&.logger&.error(ErrorText.detailed(error, msg))
+    logger.error(ErrorText.detailed(error, msg))
   end
 
   # The worker loop's own last resort (see #start).
   def report_loop_error(error)
     record_worker_error(error, "worker thread for job #{@job.id} died")
-  rescue StandardError
-    warn ErrorText.detailed(error, "worker thread for job #{@job.id} died")
   end
 
   def push_event(type:, origin: nil, content: nil, **extra)

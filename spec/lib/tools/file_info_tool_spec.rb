@@ -20,13 +20,13 @@ RSpec.describe Tools::FileInfoTool do
   # File.write on Windows rewrites "\n" as CRLF and changes the size the tool
   # reports (issue #318's line-ending rule applies to the fixtures too).
   def granted_list(dir)
-    list = FileList.new([], workdir: dir)
+    list = FileList.new([], workdir: dir, logger: Logger.new(File::NULL))
     list.add_file('a.txt', :r)
     list
   end
 
   def info_for(dir, name = 'a.txt', list: nil)
-    described_class.new(list || granted_list(dir)).execute('path' => name)
+    described_class.new(list || granted_list(dir), logger: Logger.new(File::NULL)).execute('path' => name)
   end
 
   describe 'the metadata block' do
@@ -103,7 +103,7 @@ RSpec.describe Tools::FileInfoTool do
     # no-op and File.stat reports whatever the filesystem decides (measured: always
     # rw-r--r--), so a fixture cannot produce an executable mode there.
     it 'renders the mode bits as three rwx groups' do
-      tool = described_class.new(FileList.new([], workdir: Dir.pwd))
+      tool = described_class.new(FileList.new([], workdir: Dir.pwd, logger: Logger.new(File::NULL)), logger: Logger.new(File::NULL))
       expect(tool.send(:format_permissions, 0o644)).to eq('rw-r--r--')
       expect(tool.send(:format_permissions, 0o755)).to eq('rwxr-xr-x')
       expect(tool.send(:format_permissions, 0o600)).to eq('rw-------')
@@ -113,7 +113,7 @@ RSpec.describe Tools::FileInfoTool do
     # The mode is masked to 0o777 and left-padded, so a one-digit mode is the
     # OTHERS bits only: 0o7 -> "007" -> ------rwx.
     it 'masks and left-pads a short mode' do
-      tool = described_class.new(FileList.new([], workdir: Dir.pwd))
+      tool = described_class.new(FileList.new([], workdir: Dir.pwd, logger: Logger.new(File::NULL)), logger: Logger.new(File::NULL))
       expect(tool.send(:format_permissions, 0o7)).to eq('------rwx')
     end
 
@@ -131,7 +131,7 @@ RSpec.describe Tools::FileInfoTool do
         File.binwrite(File.join(dir, 'a.txt'), "x\n")
         drive_dialog(['3 I did not ask for that'])
 
-        result = described_class.new(FileList.new([], workdir: dir)).execute('path' => 'a.txt')
+        result = described_class.new(FileList.new([], workdir: dir, logger: Logger.new(File::NULL)), logger: Logger.new(File::NULL)).execute('path' => 'a.txt')
         expect(result).to start_with("error: access denied for 'a.txt'")
         expect(result).to include(%{(user's note: "I did not ask for that")})
       end
@@ -140,11 +140,11 @@ RSpec.describe Tools::FileInfoTool do
     it 'answers from a write grant alone (write implies read on the same path)' do
       Dir.mktmpdir do |dir|
         File.binwrite(File.join(dir, 'a.txt'), "x\n")
-        list = FileList.new([], workdir: dir)
+        list = FileList.new([], workdir: dir, logger: Logger.new(File::NULL))
         list.add_file('a.txt', :w)
 
         expect(UI::Dialog).not_to receive(:new)
-        expect(described_class.new(list).execute('path' => 'a.txt')).to include('lines: 1')
+        expect(described_class.new(list, logger: Logger.new(File::NULL)).execute('path' => 'a.txt')).to include('lines: 1')
       end
     end
 
@@ -154,11 +154,11 @@ RSpec.describe Tools::FileInfoTool do
     it 'refuses a sensitive path without opening any dialog' do
       Dir.mktmpdir do |dir|
         File.binwrite(File.join(dir, '.env'), "SECRET=1\n")
-        list = FileList.new([], workdir: dir)
+        list = FileList.new([], workdir: dir, logger: Logger.new(File::NULL))
         list.add_dir('.', :r)
 
         expect(UI::Dialog).not_to receive(:new)
-        expect(described_class.new(list).execute('path' => '.env'))
+        expect(described_class.new(list, logger: Logger.new(File::NULL)).execute('path' => '.env'))
           .to eq("error: access denied for '.env'")
       end
     end
@@ -174,10 +174,10 @@ RSpec.describe Tools::FileInfoTool do
     it 'reports a directory as not found' do
       Dir.mktmpdir do |dir|
         FileUtils.mkdir_p(File.join(dir, 'sub'))
-        list = FileList.new([], workdir: dir)
+        list = FileList.new([], workdir: dir, logger: Logger.new(File::NULL))
         list.add_dir('sub', :r)
 
-        expect(described_class.new(list).execute('path' => 'sub'))
+        expect(described_class.new(list, logger: Logger.new(File::NULL)).execute('path' => 'sub'))
           .to eq('error: file not found: sub')
       end
     end
@@ -192,7 +192,7 @@ RSpec.describe Tools::FileInfoTool do
 
   it 'advertises a required path' do
     Dir.mktmpdir do |dir|
-      schema = described_class.new(FileList.new([], workdir: dir)).to_openai[:function][:parameters]
+      schema = described_class.new(FileList.new([], workdir: dir, logger: Logger.new(File::NULL)), logger: Logger.new(File::NULL)).to_openai[:function][:parameters]
       expect(schema[:properties].keys).to contain_exactly(:path)
       expect(schema[:required]).to eq(['path'])
     end

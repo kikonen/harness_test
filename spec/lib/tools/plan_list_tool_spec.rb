@@ -7,7 +7,7 @@ require 'tools/plan_list_tool'
 
 RSpec.describe Tools::PlanListTool do
   def tool_with(dir)
-    described_class.new(Plans.new(dir))
+    described_class.new(Plans.new(dir), logger: Logger.new(File::NULL))
   end
 
   def add(dir, name, text = 'a stored plan')

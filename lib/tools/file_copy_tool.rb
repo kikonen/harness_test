@@ -9,7 +9,7 @@ require "fileutils"
 module Tools
 
   class FileCopyTool < Tool
-    def initialize(file_list)
+    def initialize(file_list, logger:)
       @file_list = file_list
       super(
         name: "file.copy",
@@ -22,9 +22,9 @@ module Tools
             src: { type: "string", description: "Source path of the file (relative to the working directory)" },
             dst: { type: "string", description: "Destination path for the copy (relative to the working directory); must not already exist" }
           },
-          required: ["src", "dst"]
-        }
-      )
+          required: ["src", "dst"],
+        },
+        logger:)
     end
 
     def execute(args)

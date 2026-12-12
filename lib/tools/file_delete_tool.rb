@@ -8,7 +8,7 @@ require_relative "../file_list"
 module Tools
 
   class FileDeleteTool < Tool
-    def initialize(file_list, file_cache = nil)
+    def initialize(file_list, file_cache = nil, logger)
       @file_list = file_list
       # issue #170: optional digest cache - when given, its entry is dropped
       # when the file is deleted.
@@ -24,8 +24,8 @@ module Tools
             path: { type: "string", description: "Path of the file to delete (relative to the working directory)" }
           },
           required: ["path"]
-        }
-      )
+        },
+        logger:)
     end
 
     def execute(args)

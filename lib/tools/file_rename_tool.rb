@@ -7,7 +7,7 @@ require "fileutils"
 module Tools
 
   class FileRenameTool < Tool
-    def initialize(file_list, file_cache = nil)
+    def initialize(file_list, file_cache = nil, logger)
       @file_list = file_list
       # issue #170: optional digest cache - when given, the cache entry
       # travels with the file (contents unchanged).
@@ -25,8 +25,8 @@ module Tools
             new_path: { type: "string", description: "New path for the file (relative to the working directory)" }
           },
           required: ["old_path", "new_path"]
-        }
-      )
+        },
+        logger:)
     end
 
     def execute(args)

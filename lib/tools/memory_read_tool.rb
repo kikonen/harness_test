@@ -8,7 +8,7 @@ require_relative "../memories"
 # reading it needs no FileList grant. doc/memory_design.md.
 module Tools
   class MemoryReadTool < Tool
-    def initialize(memories)
+    def initialize(memories, logger:)
       @memories = memories
       super(
         name: "memory.read",
@@ -25,9 +25,9 @@ module Tools
               description: "Memory name (as listed by memory.list)"
             }
           },
-          required: ["name"]
-        }
-      )
+          required: ["name"],
+        },
+        logger:)
     end
 
     def execute(args)

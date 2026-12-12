@@ -11,7 +11,7 @@ RSpec.describe Harness, 'emit and tool-execution display (issues #131, #40, #138
     # A steering submit is a :submit event on the job the turn runs on; the
     # turn claims it at its own request boundary (SessionManager#take_held_notes).
     def held_note_job(harness, text)
-      JobRegistry.new.add_job(kind: :main).tap do |job|
+      JobRegistry.new(logger: Logger.new(File::NULL)).add_job(kind: :main).tap do |job|
         job.submit(text)
         harness.session_manager.owner_job = job
       end
@@ -51,7 +51,7 @@ RSpec.describe Harness, 'emit and tool-execution display (issues #131, #40, #138
 
     it 'ignores blank notes (the setter clears the slot)' do
       # The input path never posts a blank submit: an empty line is not a note.
-      held = JobRegistry.new.add_job(kind: :main)
+      held = JobRegistry.new(logger: Logger.new(File::NULL)).add_job(kind: :main)
       harness.session_manager.owner_job = held
       harness.session.add_user('original prompt')
       notes = []
@@ -180,6 +180,26 @@ RSpec.describe Harness, 'emit and tool-execution display (issues #131, #40, #138
         expect(line).to include('stale steering')
         expect(File.read(harness.locator.session_log_path))
           .to include('user mid-turn note discarded (leftover): stale steering')
+      end
+
+      # A message another agent sent is not the user's line: the line says what
+      # was missed and never asks the user to resend it.
+      it 'a peer message nobody read is stated as a peer message' do
+        task = emit_task
+        old_current = Thread.current[:harness_worker]
+        Thread.current[:harness_worker] = task
+        begin
+          harness.report_unread_peer_message('Message from another agent (job #7): 32')
+        ensure
+          Thread.current[:harness_worker] = old_current
+        end
+
+        event = drained_status_events(task).first
+        expect(event[:origin]).to eq('agent')
+        expect(event[:content]).to include('another agent')
+        expect(event[:content]).not_to include('Send it again')
+        expect(File.read(harness.locator.session_log_path))
+          .to include('peer message unread (leftover)')
       end
 
       it 'a submit a dead turn left held is dropped and reported by the next prompt' do

@@ -19,7 +19,7 @@ RSpec.describe Commands::ReplayCommand do
   end
 
   def recorded_registry
-    JobRegistry.new(max_saved: 30).tap do |registry|
+    JobRegistry.new(max_saved: 30, logger: Logger.new(File::NULL)).tap do |registry|
       main = registry.add_job(kind: :main)
       registry.record_user_prompt('do the thing')
       registry.record_report_output(type: :response, origin: 'session_manager',
@@ -58,7 +58,7 @@ RSpec.describe Commands::ReplayCommand do
     end
 
     it 'caps at the saved window the record holds' do
-      registry = JobRegistry.new(max_saved: 4)
+      registry = JobRegistry.new(max_saved: 4, logger: Logger.new(File::NULL))
       registry.add_job(kind: :main)
       6.times { |i| registry.record_report_output(type: :text, origin: 'c', content: "l#{i}") }
 
@@ -68,7 +68,7 @@ RSpec.describe Commands::ReplayCommand do
     end
 
     it 'reports an empty record instead of an empty block' do
-      registry = JobRegistry.new
+      registry = JobRegistry.new(logger: Logger.new(File::NULL))
       registry.add_job(kind: :main)
 
       expect(run('', registry)).to include('nothing recorded')
@@ -112,7 +112,7 @@ RSpec.describe Commands::ReplayCommand do
     end
 
     it 'reports an id the registry does not retain' do
-      registry = JobRegistry.new
+      registry = JobRegistry.new(logger: Logger.new(File::NULL))
       registry.add_job(kind: :main)
 
       expect(run('job 7', registry)).to include('job 7 is not retained')
@@ -122,7 +122,7 @@ RSpec.describe Commands::ReplayCommand do
   # A structured :list report is stored AS a structure (issue #146), so replaying
   # it redraws the report rather than a string of it.
   it 'redraws a recorded list report as a report' do
-    registry = JobRegistry.new
+    registry = JobRegistry.new(logger: Logger.new(File::NULL))
     registry.add_job(kind: :main)
     registry.record_report_output(
       type: :list,

@@ -2,6 +2,7 @@
 
 require 'spec_helper'
 require 'output_buffer'
+require 'logger'
 require 'job'
 require 'job_registry'
 
@@ -9,7 +10,7 @@ RSpec.describe Job do
   # The job's buffer and queue always come from a registry, so a spec that
   # asserts on a job must add it to one - a job the registry does not retain
   # cannot be answered or recorded into.
-  let(:registry) { JobRegistry.new }
+  let(:registry) { JobRegistry.new(logger: Logger.new(File::NULL)) }
 
   def add(node_kind, **kwargs)
     registry.add_job(kind: node_kind, **kwargs)
@@ -55,6 +56,17 @@ RSpec.describe Job do
       job.mark_running
       expect(job.running?).to be true
       expect(job.pending?).to be false
+    end
+
+    # The launch decision (issue #286 Step B): how a job was launched fixes its
+    # lifecycle capabilities. A :spawn launch stays open (does not close on its
+    # round's :done); every other launch - and the nil default - closes on done.
+    it 'is one-off (closes on done) by default and stays open for a :spawn launch' do
+      expect(add(:sub_agent).closes_on_done?).to be true
+      expect(add(:sub_agent, launch: :explore).closes_on_done?).to be true
+      expect(add(:sub_agent, launch: :spawn).closes_on_done?).to be false
+      expect(add(:sub_agent).launch).to be_nil
+      expect(add(:sub_agent, launch: :spawn).launch).to eq(:spawn)
     end
   end
 
@@ -144,8 +156,29 @@ RSpec.describe Job do
     it 'accepts a Symbol too' do
       job = add(:main)
 
-      expect(job.restore_status(:running)).to eq(:running)
-      expect(job.status).to eq(:running)
+      expect(job.restore_status(:finished)).to eq(:finished)
+      expect(job.status).to eq(:finished)
+    end
+
+    # A resumed run has no live rounds: a saved :running is what a killed or
+    # interrupted run left behind, and restoring it makes the job look busy
+    # forever (the stuck "running" resume report).
+    it 'restores a saved :running as :pending - a resume has no live round' do
+      job = add(:main)
+
+      expect(job.restore_status('running')).to eq(:pending)
+      expect(job.status).to eq(:pending)
+      expect(job.running?).to be false
+    end
+
+    # :interrupted is the save's honest record of work left mid-turn; a resume
+    # restores it as re-runnable (:pending), not as a live turn.
+    it 'restores a saved :interrupted as :pending' do
+      job = add(:main)
+
+      expect(job.restore_status('interrupted')).to eq(:pending)
+      expect(job.status).to eq(:pending)
+      expect(job.running?).to be false
     end
 
     it 'leaves the status alone for a value that is not a status' do
@@ -183,6 +216,41 @@ RSpec.describe Job do
       expect { job.attach_harness(stand_in_harness) }
         .to raise_error(HarnessError, /job 0 already has a harness/)
       expect(job.harness.name).to eq('harness')
+    end
+  end
+
+  # issue #286: a resume rebuilds saved jobs in arbitrary id order, so a peer can
+  # be built before the parent it names. link_requester sets the saved edge after
+  # construction, so agent.list's parent filter still finds the peer.
+  describe '#link_requester (issue #286 resume re-link)' do
+    it 'sets the live requester and the id it is read by' do
+      parent = add(:main)
+      peer   = add(:sub_agent, launch: :spawn) # built with no requester
+
+      expect(peer.requester_id).to be_nil
+      expect(peer.link_requester(parent)).to be(peer)
+      expect(peer.requested_by).to be(parent)
+      expect(peer.requester_id).to eq(parent.id)
+    end
+
+    # A recorded id naming no retained job is a dropped edge: linking nil leaves
+    # the job orphaned rather than pointing it at a stale reference.
+    it 'a nil link leaves the job orphaned (a dropped edge)' do
+      peer = add(:sub_agent)
+      peer.link_requester(nil)
+
+      expect(peer.requested_by).to be_nil
+      expect(peer.requester_id).to be_nil
+    end
+
+    # A re-linked edge is a real edge: the peer's finish answers its parent.
+    it 'a re-linked peer answers its requester on finish' do
+      parent = add(:main)
+      peer   = add(:sub_agent, launch: :spawn)
+      peer.link_requester(parent)
+
+      peer.finish('still here')
+      expect(parent.take_value(0)).to eq('still here')
     end
   end
 
@@ -326,6 +394,16 @@ RSpec.describe Job do
       expect(requester.take_value(0)).to be_nil
     end
 
+    # A requester the registry has already dropped must still be answerable:
+    # the finish routes through the registry by ID rather than a captured Job.
+    it 'a finish whose requester is gone delivers nothing and raises nothing' do
+      requester = add(:main)
+      child = add(:sub_agent, requested_by: requester)
+      registry.remove_job(requester)
+
+      expect(child.finish('findings')).to eq('findings')
+    end
+
     it 'a job with no requester finishes without error' do
       expect(add(:main).finish('done')).to eq('done')
     end
@@ -359,15 +437,175 @@ RSpec.describe Job do
       job = add(:main)
       job.submit('steer me')
 
-      expect(job.take_held_notes).to eq(['steer me'])
+      expect(job.take_held_notes).to eq([['steer me', :note]])
 
       job.submit('first')
       job.submit('latest')
-      expect(job.take_held_notes).to eq(%w[first latest])
+      expect(job.take_held_notes).to eq([['first', :note], ['latest', :note]])
+    end
+
+    # A peer's answer is held for the SAME claim point a held submit uses: the
+    # live turn's request boundary. It reaches the model as a message naming
+    # the job that sent it, so out-of-order answers are still attributable.
+    it 'a held delivery is claimed as a message naming its sender' do
+      peer = add(:sub_agent)
+      job = add(:main)
+      job.deliver('findings', from: peer.id)
+
+      expect(job.take_held_notes).to eq(
+        [["#{described_class::PEER_MESSAGE_PREFIX} (job ##{peer.id}): findings", :peer]])
+      # Claimed once: a claimed value is not injected twice.
+      expect(job.take_held_notes).to eq([])
+    end
+
+    # A peer's answer reaches a turn that may have long forgotten what it asked
+    # that peer (an idle relay has no requesting turn at all). The ask recorded
+    # when the peer was started rides into the message, so the receiving model
+    # sees the question the answer answers, not a bare findings line (issue #612).
+    it 'a held delivery names the ask it answers when the receiver recorded one' do
+      peer = add(:sub_agent)
+      job = add(:main)
+      job.note_asked(peer.id, 'where is the parser defined')
+      job.deliver('lib/parser.rb:12', from: peer.id)
+
+      text, kind = job.take_held_notes.first
+      expect(kind).to eq(:peer)
+      expect(text).to eq(
+        "#{described_class::PEER_MESSAGE_PREFIX} " \
+        "(job ##{peer.id}, answering: where is the parser defined): lib/parser.rb:12")
+    end
+
+    # Each peer's answer carries ITS OWN ask, not the last one recorded: a parent
+    # that started several peers must not label them all with one question.
+    it 'labels each peer answer with its own ask, kept apart by id' do
+      job = add(:main)
+      job.note_asked(7, 'first question')
+      job.note_asked(8, 'second question')
+      job.deliver('answer a', from: 7)
+      job.deliver('answer b', from: 8)
+
+      texts = job.take_held_notes.map(&:first)
+      expect(texts).to eq(
+        ["#{described_class::PEER_MESSAGE_PREFIX} (job #7, answering: first question): answer a",
+         "#{described_class::PEER_MESSAGE_PREFIX} (job #8, answering: second question): answer b"])
+    end
+
+    it 'claims a held submit and a held delivery in the order they arrived' do
+      job = add(:main)
+      job.deliver('first answer', from: 7)
+      job.submit('steering note')
+      job.deliver('second answer', from: 8)
+
+      notes = job.take_held_notes
+      expect(notes.map { |text, _kind| text }).to eq(
+        ["#{described_class::PEER_MESSAGE_PREFIX} (job #7): first answer",
+         'steering note',
+         "#{described_class::PEER_MESSAGE_PREFIX} (job #8): second answer"])
+      expect(notes.map(&:last)).to eq(%i[peer note peer])
+    end
+
+    # The IDLE claim takes deliveries only. A submit the user typed while the
+    # job idled is a TURN of its own and keeps its place in arrival order;
+    # sweeping it into a peer's turn would make it a phantom mid-turn note.
+    describe '#take_peer_messages (the idle claim takes deliveries only)' do
+      it 'claims held deliveries in arrival order and leaves a held submit queued' do
+        job = add(:main)
+        job.deliver('first answer', from: 7)
+        job.submit('steering note')
+        job.deliver('second answer', from: 8)
+
+        messages = job.take_peer_messages
+
+        expect(messages).to eq(
+          [["#{described_class::PEER_MESSAGE_PREFIX} (job #7): first answer", :peer],
+           ["#{described_class::PEER_MESSAGE_PREFIX} (job #8): second answer", :peer]])
+        # The submit is untouched: the worker still runs it as its own turn.
+        expect(job.event_queue.pending_kinds).to eq([:submit])
+        expect(job.pending_peer_deliveries).to eq(0)
+      end
+
+      it 'returns nothing when no delivery is held' do
+        job = add(:main)
+        job.submit('a turn')
+
+        expect(job.take_peer_messages).to eq([])
+        expect(job.event_queue.pending_kinds).to eq([:submit])
+      end
+    end
+
+    # The keep-open test a retention rule reads: an unclaimed delivery means
+    # the conversation is not over.
+    it 'names itself a live peer while a delivery is unclaimed' do
+      job = add(:main)
+      expect(job.pending_peer_deliveries).to eq(0)
+
+      job.deliver('findings', from: 1)
+      expect(job.pending_peer_deliveries).to eq(1)
+
+      job.take_held_notes
+      expect(job.pending_peer_deliveries).to eq(0)
+    end
+
+    # issue #286 Step B threading: the counter is written on the SENDER's thread
+    # (deliver) and read/decremented on another. A plain += can lose an update
+    # under real contention, so every access takes @deliveries_lock. Concurrent
+    # delivers must each be counted exactly once.
+    it 'counts every concurrent delivery with no lost update' do
+      job = add(:main)
+      barrier = Queue.new
+      senders = 8.times.map do
+        Thread.new do
+          barrier.pop
+          50.times { |i| job.deliver("answer #{i}", from: 1) }
+        end
+      end
+      8.times { barrier << :go }
+      senders.each(&:join)
+
+      expect(job.pending_peer_deliveries).to eq(8 * 50)
+    end
+
+    it 'a delivery from a peer names the peer on the event' do
+      job = add(:main)
+      job.deliver('answer', from: 3, correlation: 'ask-1')
+
+      expect(job.take_value(0)).to eq('answer')
     end
 
     it 'take_value returns nil when nothing is waiting' do
       expect(add(:main).take_value(0)).to be_nil
+    end
+  end
+
+  # Cleanup for one-off jobs (the owner's pile-up report): a job the registry
+  # drops must take its worker thread and harness with it.
+  describe '#retire (a dropped job ends its worker)' do
+    def worker_harness
+      Class.new do
+        def logger = Logger.new(File::NULL)
+        def session_manager = self
+        def save_job_session = nil
+      end.new
+    end
+
+    it 'stops the worker thread and releases the harness' do
+      job = add(:sub_agent, harness: worker_harness)
+      job.worker = registry.worker_for(job)
+      job.finish('findings')
+      expect(job.worker.alive?).to be true
+
+      job.retire
+
+      expect(job.worker).to be_nil
+      expect(job.harness).to be_nil
+    end
+
+    it 'is safe on a job with no worker and no harness' do
+      job = add(:command)
+      job.finish
+
+      expect { job.retire }.not_to raise_error
+      expect(job.retire).to equal(job)
     end
   end
 

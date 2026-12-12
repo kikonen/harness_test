@@ -29,7 +29,7 @@ RSpec.describe Commands::ParamCommand do
 
   def run_command(args = '')
     io = StringIO.new
-    registry = JobRegistry.new
+    registry = JobRegistry.new(logger: Logger.new(File::NULL))
     registry.add_job(kind: :main, harness: harness)
     described_class.new(registry:, file_list: nil,
                         ui: UI::Console.new(stdout: io)).handle(args)

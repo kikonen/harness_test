@@ -485,14 +485,17 @@ end
       options.merge(model_profiles: [{ name: 'test-model', id: 'test-model' }])
     end
 
-    def seed_layered_system(id, job_ids, foreground: 0)
+    # requested_by / launch / statuses let a test seed a conversable (:spawn) peer
+    # still OPEN and linked to its parent, the shape issue #286's resume must keep.
+    def seed_layered_system(id, job_ids, foreground: 0, requested_by: {}, launch: {}, statuses: {})
       locator = SessionLocator.new(workdir, session_id: id)
+      status_for = ->(j) { statuses.fetch(j, 'finished') }
       FileUtils.mkdir_p(File.dirname(locator.system_file_path))
       File.write(locator.system_file_path, JSON.generate({
         session_id: id, workdir:, next_id: job_ids.max + 1, foreground_job: foreground,
         created_at: Time.now.iso8601,
         jobs: job_ids.map { |j| { id: j, kind: j.zero? ? 'main' : 'sub_agent',
-                                  status: 'finished', messages: 1, dir: "jobs/#{j}" } }
+                                  status: status_for.(j), messages: 1, dir: "jobs/#{j}" } }
       }))
       job_ids.each do |j|
         FileUtils.mkdir_p(locator.job_dir(j))
@@ -502,8 +505,9 @@ end
                                    messages: [{ role: 'user', content: "job#{j} prompt" }] }))
         File.write(locator.job_file_path(j),
                    JSON.generate({ id: j, kind: j.zero? ? 'main' : 'sub_agent',
-                                   status: 'finished', result: nil,
-                                   requested_by: nil, dependencies: [] }))
+                                   status: status_for.(j), result: nil,
+                                   requested_by: requested_by[j], launch: launch[j],
+                                   dependencies: [] }))
         File.write(locator.job_replay_file_path(j),
                    JSON.generate([{ type: 'response', origin: 'session_manager',
                                     content: "job#{j} shown" }]))
@@ -553,6 +557,51 @@ end
       # saved id (3 here: saved max was 2).
       expect(cli.registry.add_job(kind: :sub_agent).id).to eq(3)
       expect(cli.saved_jobs.map { |j| j[:id] }).to eq([0, 1, 2])
+    end
+
+    # The stuck-resume report (session e63caae8): a run interrupted mid-turn
+    # saved job 0 as :running. A resume cannot restore a live round - no
+    # thread of the new run is running anything - so the restored job must
+    # not claim to be working.
+    it 'a saved :running job resumes not running: a resume has no live round' do
+      id = 'd4d4d4d4-1111-2222-3333-444444444444'
+      seed_layered_system(id, [0, 1])
+      system_path = SessionLocator.new(workdir, session_id: id).system_file_path
+      system = JSON.parse(File.read(system_path), symbolize_names: true)
+      system[:jobs].first[:status] = 'running'
+      File.write(system_path, JSON.generate(system))
+      allow(ui).to receive(:puts)
+
+      cli = described_class.new(layered_options.merge(resume: id), ui)
+      cli.setup
+
+      expect(cli.registry.job(0).running?).to be false
+      expect(cli.registry.job(0).status).not_to eq(:running)
+      expect(cli.registry.job(1).status).to eq(:finished)
+    end
+
+    # issue #286: a conversable (:spawn) peer is never :finished, so the
+    # retention rule always keeps and reloads it - but agent.list is
+    # PARENT-SCOPED (requester_id == the parent). A resume that dropped the
+    # requested_by edge orphaned the peer: its roster came back "no peer jobs
+    # of your own" and the open peer looked gone. The saved edge must re-link.
+    it 'restores the requested_by edge so a resumed peer stays its parent child' do
+      id = 'e5e5e5e5-1111-2222-3333-444444444444'
+      seed_layered_system(
+        id, [0, 1], requested_by: { 1 => 0 }, launch: { 1 => 'spawn' },
+        statuses: { 1 => 'pending' })
+      allow(ui).to receive(:puts)
+
+      cli = described_class.new(layered_options.merge(resume: id), ui)
+      cli.setup
+
+      peer = cli.registry.job(1)
+      expect(peer.launch).to eq(:spawn)
+      expect(peer.requested_by).to be(cli.registry.job(0))
+      expect(peer.requester_id).to eq(0)
+      # agent.list's parent filter, run as the main job, now finds the peer.
+      children = cli.registry.jobs.select { |j| j.requester_id == cli.registry.job(0).id }
+      expect(children.map(&:id)).to eq([1])
     end
 
     it 'restores nothing for a #207 flat session (no jobs/ tree to read)' do

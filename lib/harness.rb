@@ -76,10 +76,22 @@ class Harness
 
   attr_accessor :history
 
+  # The run's JobRegistry, injected by the run's job builder (HarnessFactory)
+  # for the agent that may start another job - a sub-agent's own harness gets
+  # none, so nesting is a wiring decision, not a tool's guess. Harness itself
+  # still holds no registry reference of its own (doc/harness_job_design.md).
+  attr_accessor :registry
+
   # The console line naming WHY a steering submit was not applied: the turn that
   # received it ended before any request could take it.
   NOTE_DISCARD_MESSAGE = "was left over from your previous turn and never reached " \
     "the model - it is NOT applied. Send it again if you still mean it."
+
+  # The same case for a message another agent sent: nobody can resend it on the
+  # user's behalf, so the line says what was missed rather than telling the user
+  # to repeat a line they never typed.
+  PEER_UNREAD_MESSAGE = "arrived from another agent while no turn of yours was " \
+    "running and was not answered - it is NOT in your conversation."
 
   # A steering submit the previous turn left unclaimed. The submit is already off
   # the job's queue; this only states the case, so the user knows which line to
@@ -87,12 +99,26 @@ class Harness
   def report_discarded_note(note)
     return nil if note.nil?
 
-    @logger.warn "user mid-turn note discarded (leftover): #{note}"
+    logger.warn "user mid-turn note discarded (leftover): #{note}"
+
     Tool.push_status(
       label: "note",
       verdict: :warn,
       message: "#{NOTE_DISCARD_MESSAGE} The note was: #{note}")
     note
+  end
+
+  # A peer message the receiving job never got a turn to read. Main thread only.
+  def report_unread_peer_message(text)
+    return nil if text.nil?
+
+    logger.warn "peer message unread (leftover): #{text}"
+
+    Tool.push_status(
+      label: "agent",
+      verdict: :warn,
+      message: "#{PEER_UNREAD_MESSAGE} The message was: #{text}")
+    text
   end
 
   def initialize(
@@ -120,38 +146,43 @@ class Harness
 
     StateMigrator.run(@file_list.workdir, HARNESS_DIR)
 
-    @sandbox_gemfile = SandboxGemfile.new(@file_list.workdir).setup!(@logger)
+    @sandbox_gemfile = SandboxGemfile.new(
+      @file_list.workdir,
+      logger:).setup!
+
+    # A live lambda so a mid-turn /yolo flip applies to the next call and off
+    # removes coverage at once; never stored, so a resume can't persist it.
+    @file_list.posture = -> { @settings.yolo? }
 
     builder = ToolRegistryBuilder.new(
       file_list: @file_list,
       file_cache: @file_cache,
       settings: @settings,
-      logger: @logger,
+      logger:,
       locator: @locator,
       # A spill belongs to the job running NOW, so the reader resolves it live.
       # The lambda is bound to THIS Harness on purpose: a spill read must use the
       # reading agent's own ResultSpill, never another agent's.
       result_spill: -> { result_spill },
       harness: self,
-      manifest: @manifest
-    )
+      manifest: @manifest)
+
     @tool_registry = builder.build
     @mcp           = builder.mcp
     @text_tool_call_parser = TextToolCallParser.new(@tool_registry)
+
     # Per-Harness model state (not shared settings): writing the model there
     # would switch every sub-agent's model at once. doc/harness_job_design.md.
     @model_config = ModelConfig.from_settings(settings)
-    @client = LLMClient.new(@model_config, @logger)
-    @session_manager = SessionManager.new(self, file_list)
+    @client = LLMClient.new(@model_config, logger:)
+    @session_manager = SessionManager.new(
+      self,
+      file_list,
+      logger:)
 
     # The planning posture is per-conversation Harness state, not run-wide
     # settings: a foreground [PLAN] toggle must not drag a sub-agent into planning.
     @plan = settings.plan_seed?
-
-    # A live lambda so a mid-turn /yolo flip applies to the next call and off
-    # removes coverage at once; never stored, so a resume can't persist it.
-    @file_list.posture      = -> { @settings.yolo? }
-    @file_list.audit_logger = @logger
 
     # A dir under this session id, so a saved path still resolves on resume.
     @image_store = ImageStore.new(
@@ -160,7 +191,7 @@ class Harness
 
     # The tool-call half of a turn (issue #582): it sees the ports below and
     # never reads back into Harness.
-    @tool_call_runner = ToolCallRunner.new
+    @tool_call_runner = ToolCallRunner.new(logger:)
     @tool_call_ports  = build_tool_call_ports
 
     # The last completed request's rate lives here, for the spinner; nil until
@@ -171,10 +202,11 @@ class Harness
       window_source: -> { model_config.num_ctx || LLMClient::NUM_CTX }
     )
     @turn_stats = TurnStats.new(-> { @session_manager.job_id })
-    @request_log = RequestLog.new(client_source: -> { @client },
-                                  tools_source: -> { tools_payload },
-                                  settings: @settings,
-                                  context_lines: @context_lines)
+    @request_log = RequestLog.new(
+      client_source: -> { @client },
+      tools_source: -> { tools_payload },
+      settings: @settings,
+      context_lines: @context_lines)
 
     apply_resume_state(resume_data) if resume_data
   end
@@ -190,6 +222,7 @@ class Harness
     content = TextNormalizer.normalize(source).strip
 
     @rules_repair_note = byte_repair_note(source)
+
     logger.info "harness.md read: #{@rules_repair_note}" if @rules_repair_note
     return base if content.empty?
 
@@ -286,7 +319,7 @@ class Harness
     TurnContext.new(
       session: @session,
       session_manager: @session_manager,
-      logger: @logger,
+      logger:,
       tool_calls: @tool_call_runner,
       ports: @tool_call_ports,
       delivery: image_delivery,
@@ -395,7 +428,7 @@ class Harness
   # that changes mid-run arrives as a callable so a port reads the live value.
   def build_tool_call_ports
     ToolCallPorts.new(
-      logger: @logger,
+      logger:,
       settings: @settings,
       tool_registry: @tool_registry,
       session: @session,
@@ -448,6 +481,7 @@ class Harness
     # A key the session does not carry keeps its config value, so a session
     # saved before the posture existed falls back to the default.
     @settings.restore_persisted(data)
+
     logger.info "yolo posture restored: #{@settings.yolo? ? 'ON' : 'OFF'}"
     logger.info "streaming posture restored: #{@settings.stream? ? 'ON' : 'OFF'}"
     logger.info "markdown posture restored: #{@settings.markdown? ? 'ON' : 'OFF'}"

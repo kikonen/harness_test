@@ -22,7 +22,7 @@ RSpec.describe Tools::FileCopyTool do
   end
 
   def file_list(dir)
-    FileList.new([], workdir: dir)
+    FileList.new([], workdir: dir, logger: Logger.new(File::NULL))
   end
 
   it 'copies a file once both grants are given' do
@@ -32,7 +32,7 @@ RSpec.describe Tools::FileCopyTool do
       list.add_file('a.txt', :r)
       list.add_file('b.txt', :w)
 
-      out = described_class.new(list).execute('src' => 'a.txt', 'dst' => 'b.txt')
+      out = described_class.new(list, logger: Logger.new(File::NULL)).execute('src' => 'a.txt', 'dst' => 'b.txt')
       expect(out).to eq('ok: copied a.txt to b.txt')
       expect(File.read(File.join(dir, 'b.txt'))).to eq("content\n")
       # The source survives: a copy is not a move.
@@ -47,7 +47,7 @@ RSpec.describe Tools::FileCopyTool do
       list.add_file('a.txt', :r)
       list.add_dir('sub/deep', :w)
 
-      out = described_class.new(list).execute('src' => 'a.txt', 'dst' => 'sub/deep/b.txt')
+      out = described_class.new(list, logger: Logger.new(File::NULL)).execute('src' => 'a.txt', 'dst' => 'sub/deep/b.txt')
       expect(out).to eq('ok: copied a.txt to sub/deep/b.txt')
       expect(File.file?(File.join(dir, 'sub/deep/b.txt'))).to be true
     end
@@ -58,7 +58,7 @@ RSpec.describe Tools::FileCopyTool do
       File.write(File.join(dir, 'a.txt'), "x\n")
       drive_dialog(["3 not the source I wanted"])
 
-      result = described_class.new(file_list(dir)).execute('src' => 'a.txt', 'dst' => 'b.txt')
+      result = described_class.new(file_list(dir), logger: Logger.new(File::NULL)).execute('src' => 'a.txt', 'dst' => 'b.txt')
       expect(result).to start_with("error: access denied for 'a.txt'")
       expect(result).to include(%{(user's note: "not the source I wanted")})
     end
@@ -73,7 +73,7 @@ RSpec.describe Tools::FileCopyTool do
       list.add_file('a.txt', :r)
 
       out = drive_dialog(['4'])
-      result = described_class.new(list).execute('src' => 'a.txt', 'dst' => 'b.txt')
+      result = described_class.new(list, logger: Logger.new(File::NULL)).execute('src' => 'a.txt', 'dst' => 'b.txt')
 
       expect(result).to start_with("error: write access denied for 'b.txt'")
       expect(out.string).not_to include('already exists')
@@ -89,7 +89,7 @@ RSpec.describe Tools::FileCopyTool do
       list.add_file('a.txt', :rw)
 
       expect(UI::Dialog).not_to receive(:new)
-      result = described_class.new(list).execute('src' => 'a.txt', 'dst' => '.env')
+      result = described_class.new(list, logger: Logger.new(File::NULL)).execute('src' => 'a.txt', 'dst' => '.env')
 
       expect(result).to eq("error: destination '.env' is blocked and can never be written")
       expect(File.exist?(File.join(dir, '.env'))).to be false
@@ -102,7 +102,7 @@ RSpec.describe Tools::FileCopyTool do
       list = file_list(dir)
       list.add_dir('.', :rw)
 
-      result = described_class.new(list).execute('src' => 'a.txt', 'dst' => '.git/HOOKS')
+      result = described_class.new(list, logger: Logger.new(File::NULL)).execute('src' => 'a.txt', 'dst' => '.git/HOOKS')
       expect(result).to start_with('error: destination')
       expect(result).to include('blocked and can never be written')
     end
@@ -114,7 +114,7 @@ RSpec.describe Tools::FileCopyTool do
       list.add_file('a.txt', :r)
       list.add_file('b.txt', :w)
 
-      result = described_class.new(list).execute('src' => 'a.txt', 'dst' => 'b.txt')
+      result = described_class.new(list, logger: Logger.new(File::NULL)).execute('src' => 'a.txt', 'dst' => 'b.txt')
       expect(result).to eq("error: source file 'a.txt' does not exist on disk")
     end
   end
@@ -128,7 +128,7 @@ RSpec.describe Tools::FileCopyTool do
       list.add_file('a.txt', :r)
       list.add_file('b.txt', :w)
 
-      result = described_class.new(list).execute('src' => 'a.txt', 'dst' => 'b.txt')
+      result = described_class.new(list, logger: Logger.new(File::NULL)).execute('src' => 'a.txt', 'dst' => 'b.txt')
       expect(result).to eq("error: destination 'b.txt' already exists - choose a different path")
       expect(File.read(File.join(dir, 'b.txt'))).to eq("keep me\n")
     end
@@ -141,7 +141,7 @@ RSpec.describe Tools::FileCopyTool do
       list.add_dir('sub', :r)
       list.add_file('copy.txt', :w)
 
-      result = described_class.new(list).execute('src' => 'sub', 'dst' => 'copy.txt')
+      result = described_class.new(list, logger: Logger.new(File::NULL)).execute('src' => 'sub', 'dst' => 'copy.txt')
       expect(result).to eq("error: source file 'sub' does not exist on disk")
     end
   end
@@ -153,7 +153,7 @@ RSpec.describe Tools::FileCopyTool do
       list.add_file('a.txt', :r)
       list.add_file('b.txt', :w)
 
-      described_class.new(list).execute('src' => 'a.txt', 'dst' => 'b.txt')
+      described_class.new(list, logger: Logger.new(File::NULL)).execute('src' => 'a.txt', 'dst' => 'b.txt')
       expect(File.binread(File.join(dir, 'b.txt'))).to eq("crlf\r\nmixed\nlast")
     end
   end
@@ -167,14 +167,14 @@ RSpec.describe Tools::FileCopyTool do
       list.add_file('a.txt', :rw)
       list.add_file('b.txt', :w)
 
-      expect { described_class.new(list).execute('src' => 'a.txt', 'dst' => 'b.txt') }
+      expect { described_class.new(list, logger: Logger.new(File::NULL)).execute('src' => 'a.txt', 'dst' => 'b.txt') }
         .not_to output.to_stdout
     end
   end
 
   it 'advertises src and dst as required' do
     Dir.mktmpdir do |dir|
-      schema = described_class.new(file_list(dir)).to_openai[:function][:parameters]
+      schema = described_class.new(file_list(dir), logger: Logger.new(File::NULL)).to_openai[:function][:parameters]
       expect(schema[:properties].keys).to contain_exactly(:src, :dst)
       expect(schema[:required]).to contain_exactly('src', 'dst')
     end

@@ -1,0 +1,196 @@
+# frozen_string_literal: true
+
+require 'spec_helper'
+require 'tmpdir'
+require 'job_registry'
+require 'harness'
+require 'harness_factory'
+require 'file_list'
+require 'session_locator'
+require 'system_settings'
+require 'sub_agent'
+
+# SubAgent (issue #286 Phase 1): the read-only explore round a sub_agent job
+# runs. It owns no thread and no reply channel - it runs on the job's own worker
+# and its return value is the round's :done result, which the registry turns into
+# a delivery into the requester's inbox.
+SESSION_ID = 'aaaaaaaa-0000-0000-0000-000000000000'
+
+RSpec.describe SubAgent do
+  let(:workdir) { Dir.mktmpdir('sub-agent-spec') }
+  after { FileUtils.remove_entry(workdir) if File.directory?(workdir) }
+
+  before { allow_any_instance_of(SandboxGemfile).to receive(:lock_seeded?).and_return(true) }
+
+  def registry
+    @registry ||= JobRegistry.new(logger: Logger.new(File::NULL))
+  end
+
+  def factory
+    @factory ||= HarnessFactory.new(
+      registry:,
+      locator: SessionLocator.new(workdir, session_id: SESSION_ID),
+      settings: SystemSettings.from_options(
+        system_file: Harness::DEFAULT_SYSTEM_PROMPT_FILE, num_ctx: 65_536),
+      file_list: FileList.new([], workdir: workdir, logger: Logger.new(File::NULL)),
+      logger: Logger.new(File::NULL),
+      system_saver: nil)
+  end
+
+  # base_file_list: the factory builds a bare FileList for a job otherwise, and a
+  # bare one has no grant - a read would ask the MAIN thread for a dialog, which a
+  # spec has no main loop to serve.
+  def build_job(kind: :sub_agent, requested_by: nil)
+    factory.add_harness_job(kind:, requested_by:, base_file_list: granted_list)
+  end
+
+  def granted_list
+    FileList.new([], workdir: workdir, logger: Logger.new(File::NULL)).tap { |list| list.add_dir(workdir) }
+  end
+
+  # A canned LLM reply: one assistant message, no tool round.
+  def reply(content)
+    { choices: [{ message: { content:, reasoning: nil, tool_calls: nil } }] }
+  end
+
+  def tool_call_round(name, arguments)
+    { choices: [{ message: { content: nil, reasoning: nil,
+                             tool_calls: [{ id: 'c1', function: { name:, arguments: } }] } }] }
+  end
+
+  describe 'the round' do
+    it 'answers the requester through the job finish the registry drives' do
+      main  = build_job(kind: :main)
+      child = build_job(requested_by: main)
+      allow(child.harness.client).to receive(:chat).and_return(reply('the parser lives in lib/x.rb'))
+
+      findings = SubAgent.new(job: child, instruction: 'find the parser').run
+
+      expect(findings).to eq('the parser lives in lib/x.rb')
+    end
+
+    it 'runs its own bounded tool loop over its own chain' do
+      main  = build_job(kind: :main)
+      child = build_job(requested_by: main)
+      chains = []
+      allow(child.harness.client).to receive(:chat) do |messages, **_kwargs|
+        chains << messages.dup
+        chains.size == 1 ? tool_call_round('file.read', '{"path":"probe.txt"}') : reply('read it: a Job node')
+      end
+
+      File.write(File.join(workdir, 'probe.txt'), "job ##{child.id} node")
+      findings = SubAgent.new(job: child, instruction: 'read the job model').run
+
+      expect(findings).to eq('read it: a Job node')
+      # The tool round happened on THIS chain: the second request saw its result.
+      expect(chains.size).to eq(2)
+      expect(chains[1].map { |m| m[:role] }).to eq(%w[system user assistant tool])
+      # The tool answer is the read result, not an error: the manifest gave this
+      # job file.read, and the run's FileList grants it its own project.
+      expect(chains[1].last[:content]).to include('node')
+    end
+
+    it 'refuses a tool the manifest did not give it' do
+      main  = build_job(kind: :main)
+      child = build_job(requested_by: main)
+      chains = []
+      allow(child.harness.client).to receive(:chat) do |messages, **_kwargs|
+        chains << messages.dup
+        chains.size == 1 ? tool_call_round('file.write', '{"path":"x","content":"y"}') : reply('no write tool here')
+      end
+
+      findings = SubAgent.new(job: child, instruction: 'try to write').run
+
+      expect(findings).to eq('no write tool here')
+      expect(File).not_to exist(File.join(workdir, 'x'))
+      # The refused call still answers the chain, so the model learns WHY.
+      expect(chains[1].last[:content]).to include('no such tool')
+    end
+
+    it 'caps its own iterations rather than reusing the foreground limit' do
+      main  = build_job(kind: :main)
+      child = build_job(requested_by: main)
+      calls = 0
+      allow(child.harness.client).to receive(:chat) do |*_args, **_kwargs|
+        calls += 1
+        tool_call_round('file.info', '{"path":"lib"}')
+      end
+
+      round = SubAgent.new(job: child, instruction: 'loop forever', max_iterations: 3)
+      findings = round.run
+
+      expect(findings).to include('exceeded its iteration limit (3)')
+      expect(calls).to eq(3)
+    end
+
+    it 'truncates findings at its own cap' do
+      main  = build_job(kind: :main)
+      child = build_job(requested_by: main)
+      allow(child.harness.client).to receive(:chat).and_return(reply('x' * 100))
+
+      findings = SubAgent.new(job: child, instruction: 'be long',
+                              max_findings: 40).run
+
+      expect(findings).to include('truncated at 40 chars')
+      expect(findings.length).to be < 100
+    end
+
+    # Every exit path delivers: a requester waiting for a value must not be
+    # left waiting because the round raised.
+    it 'returns an error value when the request itself fails' do
+      main  = build_job(kind: :main)
+      child = build_job(requested_by: main)
+      allow(child.harness.client).to receive(:chat).and_raise(LLMError, 'server down')
+
+      findings = SubAgent.new(job: child, instruction: 'read').run
+
+      expect(findings).to start_with('error:')
+      expect(findings).to include('server down')
+    end
+
+    it 'hands back partial findings when the round dies after doing tool work' do
+      main  = build_job(kind: :main)
+      child = build_job(requested_by: main)
+      # The first round reads a file, the request after it dies: what was already
+      # read is still worth reporting to the requester.
+      calls = 0
+      allow(child.harness.client).to receive(:chat) do |*_args, **_kwargs|
+        calls += 1
+        raise LLMError, 'connection reset' if calls > 1
+
+        tool_call_round('file.info', '{"path":"lib/job.rb"}')
+      end
+
+      findings = SubAgent.new(job: child, instruction: 'inspect').run
+
+      expect(findings).to include('partial findings')
+    end
+
+    # The round's progress is an EVENT on the ONE queue, recorded into this
+    # job's own buffer: a background job's work is read through /jobs, never
+    # printed over the foreground turn.
+    it 'reports its iterations as events on the ONE queue, into its own buffer' do
+      main  = build_job(kind: :main)
+      child = build_job(requested_by: main)
+      allow(child.harness.client).to receive(:chat)
+        .and_return(tool_call_round('file.info', '{"path":"lib"}'), reply('done'))
+
+      SubAgent.new(job: child, instruction: 'look').run
+
+      event = registry.poll(0)
+      expect(event[:job]).to eq(child.id)
+      expect(event[:content]).to eq('iteration 1: file.info')
+
+      registry.record(event)
+      expect(child.buffer.tail.map(&:content)).to include('iteration 1: file.info')
+      expect(main.buffer.tail.map(&:content)).to be_empty
+    end
+
+    it 'refuses a job with no agent' do
+      job = registry.add_job(kind: :sub_agent)
+
+      expect { SubAgent.new(job:, instruction: 'x').run }
+        .to raise_error(HarnessError, /has no agent/)
+    end
+  end
+end

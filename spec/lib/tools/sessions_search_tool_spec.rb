@@ -16,7 +16,7 @@ RSpec.describe Tools::SessionsSearchTool do
   after { FileUtils.remove_entry(workdir) if File.directory?(workdir) }
 
   def tool
-    described_class.new(SessionLocator.new(workdir))
+    described_class.new(SessionLocator.new(workdir), logger: Logger.new(File::NULL))
   end
 
   def seed_session(id, contents:, saved_at: Time.now)

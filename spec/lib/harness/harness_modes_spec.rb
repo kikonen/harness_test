@@ -150,7 +150,7 @@ RSpec.describe Harness, 'settings, postures and mode labels' do
     it 'wires the session logger as the posture audit logger' do
       harness = build_harness(yolo: true)
 
-      expect(harness.file_list.audit_logger).to equal(harness.logger)
+      expect(harness.file_list.logger).to equal(harness.logger)
     end
 
     it 'never stores a grant from the posture (a resume cannot inherit it)' do

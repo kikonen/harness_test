@@ -12,7 +12,7 @@ module Tools
   class FilePatchTool < Tool
     SEARCH_WINDOW = 50 # lines to search above/below the declared position
 
-    def initialize(file_list, file_cache = nil)
+    def initialize(file_list, file_cache = nil, logger)
       @file_list = file_list
       # Optional digest cache: used for external-change detection and refreshed after a successful
       # patch. nil only for specs without a prior read (nothing to detect).
@@ -35,8 +35,8 @@ module Tools
             diff: { type: "string", description: "Unified diff to apply (standard format with --- / +++ / @@ hunks)" }
           },
           required: ["path", "diff"]
-        }
-      )
+        },
+          logger:)
     end
 
     def execute(args)

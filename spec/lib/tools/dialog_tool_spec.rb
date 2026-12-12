@@ -4,7 +4,7 @@ require 'spec_helper'
 require 'tools/dialog_tool'
 
 RSpec.describe Tools::DialogTool do
-  subject(:tool) { described_class.new }
+  subject(:tool) { described_class.new(logger: Logger.new(File::NULL)) }
 
   let(:base_args) do
     {

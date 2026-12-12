@@ -48,7 +48,8 @@ class CommandHandler
 
   attr_reader :file_list,
     :ui,
-    :settings
+    :settings,
+    :logger
 
   # Registry: command name (without slash) -> class
   COMMANDS = {
@@ -89,7 +90,8 @@ class CommandHandler
     registry: nil,
     system_saver: nil,
     harness_factory: nil,
-    locator: nil
+    locator: nil,
+    logger:
   )
     @file_list = file_list
     # The run-wide posture/consent state (#286): posture commands read and
@@ -97,6 +99,8 @@ class CommandHandler
     @settings  = settings
     @exiting   = false
     @ui        = ui
+    @logger = logger
+
     # One renderer for the whole run: it reads the registry this class owns,
     # so /help can never list a different set than /dispatch accepts.
     @help_renderer = UI::HelpRenderer.new(
@@ -264,7 +268,9 @@ class CommandHandler
       ui: @ui,
       list: :shell,
       # Default true: bang commands keep the confirmation dialog (issue #221).
-      auto_approve_all: @settings.bang_requires_confirmation == false)
+      auto_approve_all: @settings.bang_requires_confirmation == false,
+      logger:)
+
     result = runner.run(command).to_s
 
     if result.start_with?("error: user denied")

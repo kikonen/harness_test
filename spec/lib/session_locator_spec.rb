@@ -276,6 +276,25 @@ RSpec.describe SessionLocator do
       expect(restores.first[:status]).to eq('pending')
     end
 
+    # issue #286: the parent<->peer edge must survive a resume. The save writes
+    # the requester as an id in the peer's own job.json; job_restores reads it
+    # back so CLI#restore_jobs can re-link it to the live Job (agent.list is
+    # parent-scoped and orphaned a peer whose requester_id came back nil).
+    it 'carries the saved requested_by id (and launch) so a resumed edge re-links' do
+      id_locator = locator_for(sid_c)
+      seed_system(sid_c, jobs: [0, 1])
+      File.write(id_locator.job_file_path(1),
+                 JSON.generate({ id: 1, kind: 'sub_agent', status: 'pending',
+                                 result: nil, requested_by: 0, launch: 'spawn',
+                                 dependencies: [] }))
+
+      peer = id_locator.job_restores.find { |r| r[:id] == 1 }
+      expect(peer[:requested_by]).to eq(0)  # the id, not a Job
+      expect(peer[:launch]).to eq(:spawn)
+      # The main job was asked by nobody: its saved nil edge reads back as nil.
+      expect(id_locator.job_restores.first[:requested_by]).to be_nil
+    end
+
     it 'skips a job whose conversation file was dropped' do
       seed_system(sid_c, jobs: [0, 1])
       FileUtils.remove_entry(locator_for(sid_c).job_dir(1))

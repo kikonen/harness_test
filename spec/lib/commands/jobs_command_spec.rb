@@ -19,6 +19,7 @@ require 'commands/jobs_command'
 # NAME_RUN_ID: a top-level constant is global across the suite, and
 # harness_factory_spec.rb defines its own SESSION_ID with the same value.
 NAME_RUN_ID = 'aaaaaaaa-0000-0000-0000-000000000000'
+STATS_RUN_ID = 'eeeeeeee-0000-0000-0000-000000000000'
 
 RSpec.describe Commands::JobsCommand do
   def run(args, registry)
@@ -41,38 +42,91 @@ RSpec.describe Commands::JobsCommand do
 
   describe 'the flat-list report' do
     it 'lists every retained job and marks the foreground one' do
-      registry = JobRegistry.new
+      registry = JobRegistry.new(logger: Logger.new(File::NULL))
       main = registry.add_job(kind: :main)
       registry.add_job(kind: :command, requested_by: main)
 
       out = run('', registry)
-      rows = data_rows(out).map { |l| split_row(l) }
+      rows = data_rows(out).map { |l| split_row(l)[0, 4] }
 
       expect(rows).to eq([['*', '#0', 'main', 'pending'], ['', '#1', 'command', 'pending']])
     end
 
     it 'marks the job the foreground now points at' do
-      registry = JobRegistry.new
+      registry = JobRegistry.new(logger: Logger.new(File::NULL))
       main = registry.add_job(kind: :main)
       other = registry.add_job(kind: :command, requested_by: main)
       registry.foreground = other.id
 
-      rows = data_rows(run('', registry)).map { |l| split_row(l) }
+      rows = data_rows(run('', registry)).map { |l| split_row(l)[0, 4] }
 
       expect(rows).to eq([['', '#0', 'main', 'pending'], ['*', '#1', 'command', 'pending']])
     end
 
     it 'reports the help usage for a bare switch (no id given)' do
-      registry = JobRegistry.new
+      registry = JobRegistry.new(logger: Logger.new(File::NULL))
       registry.add_job(kind: :main)
 
       expect(run('switch', registry)).to include('jobs switch <id>')
     end
   end
 
+  # The per-job stats: model profile, reasoning effort and context use, read
+  # from each job's OWN agent (per-Harness ModelConfig / ParamOverrides), so a
+  # peer on a different profile shows its own values - exactly the reasoning=off
+  # main vs reasoning=low sibling the owner saw behaving differently.
+  describe 'the per-job stats columns' do
+    before { allow_any_instance_of(SandboxGemfile).to receive(:lock_seeded?).and_return(true) }
+
+    def stats_run
+      workdir  = Dir.mktmpdir('jobs-stats-spec')
+      registry = JobRegistry.new(logger: Logger.new(File::NULL))
+      factory  = HarnessFactory.new(
+        registry:,
+        locator: SessionLocator.new(workdir, session_id: STATS_RUN_ID),
+        settings: SystemSettings.from_options({}),
+        file_list: FileList.new([], workdir: workdir, logger: Logger.new(File::NULL)),
+        system_saver: nil,
+        logger: Logger.new(File::NULL))
+      main = factory.add_harness_job(kind: :main)
+      [registry, main, workdir]
+    end
+
+    it 'shows model, reasoning effort and ctx for a job that has run' do
+      registry, main, workdir = stats_run
+      main.harness.model_config.active_profile_name = 'qwen-low'
+      main.harness.model_config.num_ctx = 4096
+      main.harness.session_manager.param_overrides.set(:reasoning_effort, 'low')
+      main.harness.session.record_stats(usage: { prompt_tokens: 100, completion_tokens: 20, total_tokens: 120 })
+
+      io = StringIO.new
+      described_class.new(registry:, file_list: nil, ui: UI::Console.new(stdout: io)).handle('')
+
+      row = data_rows(io.string).map { |l| split_row(l) }.first
+      expect(row).to eq(['*', '#0', 'main', 'pending', 'qwen-low', 'low', '100/4096'])
+      FileUtils.remove_entry(workdir)
+    end
+
+    # A job whose agent has run no turn yet has no context to report - blank, not
+    # a fabricated zero (the model/effort are still known).
+    it 'leaves ctx blank for a job that has not run yet' do
+      registry, main, workdir = stats_run
+      main.harness.model_config.active_profile_name = 'plain'
+
+      io = StringIO.new
+      described_class.new(registry:, file_list: nil, ui: UI::Console.new(stdout: io)).handle('')
+
+      # A blank trailing cell is trimmed by the row split, so compare the six
+      # leading columns: model known, effort 'off', ctx empty.
+      row = data_rows(io.string).map { |l| split_row(l)[0, 6] }.first
+      expect(row).to eq(['*', '#0', 'main', 'pending', 'plain', 'off'])
+      FileUtils.remove_entry(workdir)
+    end
+  end
+
   describe 'switching the foreground job' do
     it 'moves the foreground to a retained id' do
-      registry = JobRegistry.new
+      registry = JobRegistry.new(logger: Logger.new(File::NULL))
       main = registry.add_job(kind: :main)
       other = registry.add_job(kind: :command, requested_by: main)
 
@@ -85,7 +139,7 @@ RSpec.describe Commands::JobsCommand do
     # The list is a read of registry state the main thread owns, so it works
     # while a turn is live (the owner watches job state mid-turn).
     it 'lists jobs while a turn is live' do
-      registry = JobRegistry.new
+      registry = JobRegistry.new(logger: Logger.new(File::NULL))
       main = registry.add_job(kind: :main)
       registry.add_job(kind: :sub_agent, requested_by: main).mark_running
       io = StringIO.new
@@ -99,7 +153,7 @@ RSpec.describe Commands::JobsCommand do
     # A dropped job has no buffer to show, so the registry's guard is what the
     # command reports - the command never mutates state by itself.
     it 'reports the registry error for an id it does not retain' do
-      registry = JobRegistry.new(tasks_kept: 1)
+      registry = JobRegistry.new(tasks_kept: 1, logger: Logger.new(File::NULL))
       fg = registry.add_job(kind: :command)
       dropped = registry.add_job(kind: :command, requested_by: fg)
       dropped.finish
@@ -133,13 +187,13 @@ RSpec.describe Commands::JobsCommand do
     # Nothing is written here: no save runs, and the sandbox Gemfile is gitignored.
     def add_run(extra = {})
       workdir   = File.expand_path(File.join(__dir__, '../../..'))
-      registry  = JobRegistry.new
+      registry  = JobRegistry.new(logger: Logger.new(File::NULL))
       factory   = HarnessFactory.new(
         registry:,
         locator: SessionLocator.new(workdir, session_id: NAME_RUN_ID),
         settings: SystemSettings.from_options({}),
-        file_list: FileList.new([], workdir: workdir),
-        system_saver: SystemSaver.new(SessionLocator.new(workdir, session_id: NAME_RUN_ID), registry),
+        file_list: FileList.new([], workdir: workdir, logger: Logger.new(File::NULL)),
+        system_saver: SystemSaver.new(SessionLocator.new(workdir, session_id: NAME_RUN_ID), registry, logger: Logger.new(File::NULL)),
         logger: Logger.new(File::NULL))
       main = factory.add_harness_job(kind: :main)
       io = StringIO.new
@@ -162,9 +216,19 @@ RSpec.describe Commands::JobsCommand do
       expect(registry.foreground).to eq(1)
       expect(added.requested_by).to be(main)
       expect(io.string).to include('job #1 (sub_agent) added')
-      rows = data_rows(io.string).map { |l| split_row(l) }
+      rows = data_rows(io.string).map { |l| split_row(l)[0, 4] }
       expect(rows).to eq([['', '#0', 'main', 'pending'],
                           ['*', '#1', 'sub_agent', 'pending']])
+    end
+
+    # The foreground is the only agent the run gives a JobRegistry to, so it is
+    # the only one whose tool set has agent.explore. A sub-agent the user added
+    # by hand must not be able to start peers of its own.
+    it 'does not give an added sub-agent the job-spawning tool' do
+      command, _io, registry, _main = add_run
+      command.handle('add')
+
+      expect(registry.job(1).harness.tool_registry.get('agent.explore')).to be_nil
     end
 
     # The record must land in the NEW job's own buffer (the one a resume redraws
@@ -214,7 +278,7 @@ RSpec.describe Commands::JobsCommand do
   # /jobs switch 1. The words still win, so a word is never read as an id.
   describe 'the bare-id short form' do
     it 'switches to an id given without the switch word' do
-      registry = JobRegistry.new
+      registry = JobRegistry.new(logger: Logger.new(File::NULL))
       registry.add_job(kind: :main)
       other = registry.add_job(kind: :sub_agent, requested_by: registry.job(0))
 
@@ -225,7 +289,7 @@ RSpec.describe Commands::JobsCommand do
     end
 
     it 'accepts the id in the list form too (/jobs #1)' do
-      registry = JobRegistry.new
+      registry = JobRegistry.new(logger: Logger.new(File::NULL))
       registry.add_job(kind: :main)
       registry.add_job(kind: :sub_agent, requested_by: registry.job(0))
 
@@ -235,7 +299,7 @@ RSpec.describe Commands::JobsCommand do
     end
 
     it 'names an id it does not retain instead of switching' do
-      registry = JobRegistry.new
+      registry = JobRegistry.new(logger: Logger.new(File::NULL))
       registry.add_job(kind: :main)
 
       out = run('99', registry)
@@ -247,7 +311,7 @@ RSpec.describe Commands::JobsCommand do
     # A word is a word: /jobs bogus (and a bare /jobs) is still the list report,
     # not a switch to a job nothing names.
     it 'lists when the first word is not an id' do
-      registry = JobRegistry.new
+      registry = JobRegistry.new(logger: Logger.new(File::NULL))
       registry.add_job(kind: :main)
 
       out = run('bogus', registry)
@@ -266,17 +330,17 @@ RSpec.describe Commands::JobsCommand do
     # tmpdir, plus the command wired with the real saver/factory/session id.
     def delete_run(saved:)
       workdir  = Dir.mktmpdir('jobs-delete-spec')
-      registry = JobRegistry.new
+      registry = JobRegistry.new(logger: Logger.new(File::NULL))
       factory  = HarnessFactory.new(
         registry:,
         locator: SessionLocator.new(workdir, session_id: NAME_RUN_ID),
         settings: SystemSettings.from_options({}),
-        file_list: FileList.new([], workdir: workdir),
-        system_saver: SystemSaver.new(SessionLocator.new(workdir, session_id: NAME_RUN_ID), registry),
+        file_list: FileList.new([], workdir: workdir, logger: Logger.new(File::NULL)),
+        system_saver: SystemSaver.new(SessionLocator.new(workdir, session_id: NAME_RUN_ID), registry, logger: Logger.new(File::NULL)),
         logger: Logger.new(File::NULL))
       main  = factory.add_harness_job(kind: :main)
       child = factory.add_harness_job(kind: :sub_agent, requested_by: main)
-      saver = SystemSaver.new(SessionLocator.new(workdir, session_id: NAME_RUN_ID), registry)
+      saver = SystemSaver.new(SessionLocator.new(workdir, session_id: NAME_RUN_ID), registry, logger: Logger.new(File::NULL))
       registry.foreground = main.id
       saver.save_run if saved
       io = StringIO.new
@@ -302,6 +366,19 @@ RSpec.describe Commands::JobsCommand do
       expect(system_data[:jobs].map { |j| j[:id] }).to eq([0])
       expect(registry.foreground).to eq(0)
       expect(io.string).to include("job ##{child.id} (sub_agent) deleted from the run")
+      FileUtils.remove_entry(workdir)
+    end
+
+    # Cleanup for one-off jobs: a factory-built job carries a real worker
+    # thread, and deleting the job must end that thread too (Job#retire).
+    it 'deleting a job ends its worker thread' do
+      command, _io, _registry, child, workdir = delete_run(saved: false)
+      child.finish('done')
+      expect(child.worker&.alive?).to be true
+
+      command.handle("delete #{child.id}")
+
+      expect(child.worker).to be_nil
       FileUtils.remove_entry(workdir)
     end
 
