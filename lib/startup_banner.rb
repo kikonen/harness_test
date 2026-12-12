@@ -8,11 +8,10 @@ require_relative "ui"
 # state and writes only through the injected UI; the resumed tail is drawn
 # BEFORE the banner so the facts stay one block. Rationale: doc/startup_banner_design.md
 class StartupBanner
-  def initialize(ui:, settings:, file_list:, harness:, registry:, resumed:, locator:)
+  def initialize(ui:, settings:, harness:, registry:, resumed:, locator:)
     @locator  = locator
     @ui       = ui
     @settings = settings
-    @file_list = file_list
     @harness  = harness
     @registry = registry
     @resumed  = resumed

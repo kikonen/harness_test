@@ -49,9 +49,22 @@ class CLI
       stdout: $stdout, stdin: $stdin,
       palette: -> { @settings.output_palette })
 
-    @file_list = build_file_list
-
     @locator = SessionLocator.new(@settings.workdir)
+
+    # A terminal --list-sessions / --delete-session run needs only where sessions
+    # live (the working directory, a settings value): it builds no logger and no
+    # FileList, so it neither mints a run id nor leaves a stray log behind.
+    return if terminal_mode?
+
+    # Identity first (#276): resolve the id, build the logger, and only THEN the
+    # FileList - so the FileList is always handed a real logger. Building it here
+    # before the logger existed left it nil, and every access grant/revoke logged
+    # through nil and raised (issue #623).
+    @locator.session_id = @locator.resolve_id(
+      resume: @resume,
+      newest: !!@continue)
+    @logger = SessionLogger.build(@locator.session_log_path)
+    @file_list = build_file_list
   end
 
   def foreground_harness
@@ -70,12 +83,7 @@ class CLI
 
     @setup_done = true
 
-    @locator.session_id = @locator.resolve_id(
-      resume: @resume,
-      newest: !!@continue)
     resume_data = resumed_run? ? @locator.read_session : nil
-
-    @logger = SessionLogger.build(@locator.session_log_path)
 
     @registry = JobRegistry.new(
       next_id: resume_data ? resume_data[:next_id].to_i : 0,
@@ -124,8 +132,7 @@ class CLI
     return unless @list_sessions
 
     Commands::SessionsCommand.new(
-      file_list: @file_list,
-      ui: @ui).handle("")
+      locator: @locator, ui: @ui).handle("")
 
     true
   end
@@ -194,9 +201,16 @@ class CLI
 
   private
 
+  # A --list-sessions / --delete-session run acts on saved sessions and exits: it
+  # needs only where sessions live (the locator), so #initialize returns before
+  # building a logger or FileList - no run id is minted, no stray log written.
+  def terminal_mode?
+    @list_sessions || !@delete_session.to_s.strip.empty?
+  end
+
   def startup_banner
     StartupBanner.new(
-      ui: @ui, settings: @settings, file_list: @file_list,
+      ui: @ui, settings: @settings,
       harness: foreground_harness, registry: @registry, resumed: resumed_run?,
       locator: @locator)
   end
@@ -223,7 +237,7 @@ class CLI
 
   def resume_cli_string(id)
     parts = ["bin/harness", "--resume #{id}"]
-    parts << "-d #{@file_list.workdir}" unless @file_list.workdir == Dir.pwd
+    parts << "-d #{@locator.workdir}" unless @locator.workdir == Dir.pwd
     parts.join(" ")
   end
 

@@ -43,7 +43,7 @@ class Command
   end
 
   def initialize(
-    file_list:,
+    file_list: nil,
     ui:,
     help_renderer: nil,
     settings: nil,
