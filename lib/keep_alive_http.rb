@@ -1,8 +1,6 @@
 # frozen_string_literal: true
 
 require "net/http"
-require "logger"
-
 require_relative "error_text"
 
 # Net::HTTP with TCP keepalive enabled on the underlying socket, so that
@@ -15,12 +13,11 @@ class KeepAliveHTTP < Net::HTTP
   KEEPALIVE_INTERVAL = 10   # seconds between keepalive probes
   KEEPALIVE_COUNT    = 6    # unanswered probes before the connection is dropped
 
-  # Optional logger for diagnostics (e.g. unsupported keepalive options).
-  attr_writer :logger
-
-  def logger
-    @logger || Logger.new(File::NULL)
-  end
+  # Net::HTTP.new is a positional factory that never forwards a kwarg, so the
+  # logger is assigned after construction like use_ssl/timeouts (build_http is
+  # the only builder). No fallback: it is always set, so apply_keepalive reads it
+  # straight through.
+  attr_accessor :logger
 
   def connect
     super
