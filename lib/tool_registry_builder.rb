@@ -53,6 +53,7 @@ require_relative "tools/agent_explore_tool"
 require_relative "tools/agent_spawn_tool"
 require_relative "tools/agent_list_tool"
 require_relative "tools/agent_send_tool"
+require_relative "tools/agent_close_tool"
 
 # Builds the run's ToolRegistry from collaborators handed in, not from Harness
 # state (#286): the file cache, the run settings, the logger and the session
@@ -189,6 +190,9 @@ class ToolRegistryBuilder
       # find your own peers, message them. Registry-gated like the launchers.
       registry.register(Tools::AgentListTool.new(@harness, logger:))
       registry.register(Tools::AgentSendTool.new(@harness, logger:))
+      # agent.close ends the explicit-close lifetime: the parent closes a peer it
+      # started. Registry-gated and parent-only like list/send.
+      registry.register(Tools::AgentCloseTool.new(@harness, logger:))
     end
 
     # MCP last, so a server tool whose name collides with a built-in is skipped
