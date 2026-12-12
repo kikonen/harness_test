@@ -8,7 +8,7 @@ require_relative "../tool"
 # writing a skill still goes through the normal file tools. doc/skills_design.md.
 module Tools
   class SkillsReadTool < Tool
-    def initialize(skills)
+    def initialize(skills, logger:)
       @skills = skills
       super(
         name: "skills.read",
@@ -21,9 +21,9 @@ module Tools
           properties: {
             name: { type: "string", description: "Skill name (as listed by skills.list)" }
           },
-          required: ["name"]
-        }
-      )
+          required: ["name"],
+        },
+        logger:)
     end
 
     def execute(args)

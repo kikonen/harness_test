@@ -8,7 +8,7 @@ require_relative "../memories"
 # removal is recorded in harness.log by the harness' own tool-call line.
 module Tools
   class MemoryDeleteTool < Tool
-    def initialize(memories)
+    def initialize(memories, logger:)
       @memories = memories
       super(
         name: "memory.delete",
@@ -22,9 +22,9 @@ module Tools
           properties: {
             name: { type: "string", description: "Name of the memory to remove" }
           },
-          required: ["name"]
-        }
-      )
+          required: ["name"],
+        },
+        logger:)
     end
 
     def execute(args)

@@ -8,9 +8,9 @@ require 'git_runner'
 # GitRunner is the shared base of the git.* tools: abstract execute, protected
 # helpers. The probe stands in for a concrete tool so the helpers are reachable.
 class ProbeGitRunner < GitRunner
-  def initialize(file_list)
+  def initialize(file_list, logger: Logger.new(File::NULL))
     @file_list = file_list
-    super(name: 'probe.git', description: 'probe git runner', parameters: {})
+    super(name: 'probe.git', description: 'probe git runner', parameters: {}, logger:)
   end
 end
 
@@ -33,7 +33,7 @@ RUNNER_GIT_ENV = {
 
 RSpec.describe GitRunner do
   def runner_for(dir)
-    ProbeGitRunner.new(FileList.new([], workdir: dir))
+    ProbeGitRunner.new(FileList.new([], workdir: dir, logger: Logger.new(File::NULL)))
   end
 
   def setup_repo(dir, file: 'hello.txt', content: "line1\nline2\nline3\n")

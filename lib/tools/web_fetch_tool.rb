@@ -77,8 +77,8 @@ module Tools
             }
           },
           required: ["url"]
-        }
-      )
+        },
+        logger:)
     end
 
     def execute(args)

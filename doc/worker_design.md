@@ -119,9 +119,9 @@ occurred. The event is pushed FIRST: a logger that cannot write must not swallow
 the error line the user is owed. A harness with no logger (a spec double, a worker
 run with `harness: nil`) still yields the one-line error - logging is additive,
 never load-bearing on the error path.
-The report itself must never be what kills the loop: `record_worker_error` reads the
-logger behind `respond_to?` and rescues its own failure into a stderr fallback, so a
-harness whose `logger` is missing or raises cannot take the worker thread down with it.
+The logger is a REQUIRED kwarg now (issue #286): every Worker, registry and
+tool is built with one, so `record_worker_error` calls it directly - no
+`respond_to?` probe, no stderr fallback.
 
 ## Structured log
 

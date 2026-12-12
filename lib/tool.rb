@@ -5,8 +5,6 @@ require_relative "worker"
 # -- Tool system ----------------------------------------------------------
 
 class Tool
-  attr_reader :name, :description, :parameters
-
   # The verdict IS the type the drain loop renders. Names are verdict-neutral
   # because the emitters are not only tools (shell runner, grant reports).
   STATUS_TYPES = {
@@ -18,10 +16,19 @@ class Tool
     info: :status_info
   }.freeze
 
-  def initialize(name:, description:, parameters:)
+  attr_reader :name, :description, :parameters
+  attr_reader :logger
+
+  def initialize(
+    name:,
+    description:,
+    parameters:,
+    logger:
+  )
     @name        = name
     @description = description
     @parameters  = parameters
+    @logger = logger
   end
 
   # Extract the namespace from a dot-notation tool name.

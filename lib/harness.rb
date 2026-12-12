@@ -148,14 +148,17 @@ class Harness
 
     @sandbox_gemfile = SandboxGemfile.new(
       @file_list.workdir,
-
       logger:).setup!
+
+    # A live lambda so a mid-turn /yolo flip applies to the next call and off
+    # removes coverage at once; never stored, so a resume can't persist it.
+    @file_list.posture = -> { @settings.yolo? }
 
     builder = ToolRegistryBuilder.new(
       file_list: @file_list,
       file_cache: @file_cache,
       settings: @settings,
-      logger: @logger,
+      logger:,
       locator: @locator,
       # A spill belongs to the job running NOW, so the reader resolves it live.
       # The lambda is bound to THIS Harness on purpose: a spill read must use the
@@ -171,8 +174,11 @@ class Harness
     # Per-Harness model state (not shared settings): writing the model there
     # would switch every sub-agent's model at once. doc/harness_job_design.md.
     @model_config = ModelConfig.from_settings(settings)
-    @client = LLMClient.new(@model_config, @logger)
-    @session_manager = SessionManager.new(self, file_list)
+    @client = LLMClient.new(@model_config, logger:)
+    @session_manager = SessionManager.new(
+      self,
+      file_list,
+      logger:)
 
     # The planning posture is per-conversation Harness state, not run-wide
     # settings: a foreground [PLAN] toggle must not drag a sub-agent into planning.
@@ -185,7 +191,7 @@ class Harness
 
     # The tool-call half of a turn (issue #582): it sees the ports below and
     # never reads back into Harness.
-    @tool_call_runner = ToolCallRunner.new
+    @tool_call_runner = ToolCallRunner.new(logger:)
     @tool_call_ports  = build_tool_call_ports
 
     # The last completed request's rate lives here, for the spinner; nil until
@@ -313,7 +319,7 @@ class Harness
     TurnContext.new(
       session: @session,
       session_manager: @session_manager,
-      logger: @logger,
+      logger:,
       tool_calls: @tool_call_runner,
       ports: @tool_call_ports,
       delivery: image_delivery,
@@ -422,7 +428,7 @@ class Harness
   # that changes mid-run arrives as a callable so a port reads the live value.
   def build_tool_call_ports
     ToolCallPorts.new(
-      logger: @logger,
+      logger:,
       settings: @settings,
       tool_registry: @tool_registry,
       session: @session,

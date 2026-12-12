@@ -8,7 +8,7 @@ require_relative "../plans"
 # needs no FileList grant. doc/planning_mode_design.md.
 module Tools
   class PlanReadTool < Tool
-    def initialize(plans)
+    def initialize(plans, logger:)
       @plans = plans
       super(
         name: "plan.read",
@@ -25,9 +25,9 @@ module Tools
               description: "Plan name (as listed by plan.list)"
             }
           },
-          required: ["name"]
-        }
-      )
+          required: ["name"],
+        },
+        logger:)
     end
 
     def execute(args)

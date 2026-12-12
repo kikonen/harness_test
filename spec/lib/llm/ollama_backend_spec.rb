@@ -17,7 +17,7 @@ RSpec.describe LLM::OllamaBackend do
   end
   # ModelConfig holds the SAME hash, so the per-example options[:x] mutations
   # below are still read by the backend on the next request (#286).
-  let(:backend) { described_class.new(ModelConfig.new(options), logger) }
+  let(:backend) { described_class.new(ModelConfig.new(options), logger: logger) }
 
   def body(messages, tools: nil, stream: false)
     backend.send(:build_body, messages, tools, stream: stream)

@@ -39,8 +39,8 @@ module Tools
             }
           },
           required: ["path"]
-        }
-      )
+        },
+        logger:)
     end
 
     def execute(args)

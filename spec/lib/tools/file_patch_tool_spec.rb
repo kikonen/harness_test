@@ -23,9 +23,9 @@ RSpec.describe Tools::FilePatchTool do
       Dir.mktmpdir do |dir|
         target = File.join(dir, 'hello.txt')
         File.write(target, "line1\nline2\nline3\n")
-        list   = FileList.new(workdir: dir)
+        list   = FileList.new(workdir: dir, logger: Logger.new(File::NULL))
         list.add_file('hello.txt', :rw)
-        tool   = described_class.new(list)
+        tool   = described_class.new(list, logger: Logger.new(File::NULL))
 
         diff = <<~DIFF
           --- a/hello.txt
@@ -47,10 +47,10 @@ RSpec.describe Tools::FilePatchTool do
       Dir.mktmpdir do |dir|
         target = File.join(dir, 'hello.txt')
         File.write(target, "line1\nline2\n")
-        list   = FileList.new(workdir: dir)
+        list   = FileList.new(workdir: dir, logger: Logger.new(File::NULL))
         list.add_file('hello.txt', :rw)
         file_cache = SessionFileCache.new
-        tool    = described_class.new(list, file_cache)
+        tool    = described_class.new(list, file_cache, logger: Logger.new(File::NULL))
 
         # Seed the cache as if we had just read the file at this state.
         file_cache.record(target, FileList.sha256(target), workdir: dir)
@@ -76,10 +76,10 @@ RSpec.describe Tools::FilePatchTool do
       Dir.mktmpdir do |dir|
         target = File.join(dir, 'hello.txt')
         File.write(target, "line1\nline2\n")
-        list   = FileList.new(workdir: dir)
+        list   = FileList.new(workdir: dir, logger: Logger.new(File::NULL))
         list.add_file('hello.txt', :rw)
         file_cache = SessionFileCache.new
-        tool    = described_class.new(list, file_cache)
+        tool    = described_class.new(list, file_cache, logger: Logger.new(File::NULL))
 
         # Simulate a file.read that records the current digest.
         file_cache.record(target, FileList.sha256(target), workdir: dir)
@@ -101,9 +101,9 @@ RSpec.describe Tools::FilePatchTool do
 
     it 'returns an error when the file does not exist' do
       Dir.mktmpdir do |dir|
-        list   = FileList.new(workdir: dir)
+        list   = FileList.new(workdir: dir, logger: Logger.new(File::NULL))
         list.add_file('missing.txt', :rw)
-        tool   = described_class.new(list)
+        tool   = described_class.new(list, logger: Logger.new(File::NULL))
 
         out = tool.execute('path' => 'missing.txt', 'diff' => '@@ -1 +1 @@')
         expect(out).to start_with("error: file 'missing.txt' does not exist")
@@ -114,9 +114,9 @@ RSpec.describe Tools::FilePatchTool do
       Dir.mktmpdir do |dir|
         target = File.join(dir, 'hello.txt')
         File.write(target, "line1\n")
-        list   = FileList.new(workdir: dir)
+        list   = FileList.new(workdir: dir, logger: Logger.new(File::NULL))
         list.add_file('hello.txt', :rw)
-        tool   = described_class.new(list)
+        tool   = described_class.new(list, logger: Logger.new(File::NULL))
 
         out = tool.execute('path' => 'hello.txt', 'diff' => 'no hunks here')
         expect(out).to include('no hunks')
@@ -127,9 +127,9 @@ RSpec.describe Tools::FilePatchTool do
       Dir.mktmpdir do |dir|
         target = File.join(dir, 'hello.txt')
         File.write(target, "line1\n")
-        list   = FileList.new(workdir: dir)
+        list   = FileList.new(workdir: dir, logger: Logger.new(File::NULL))
         list.add_file('hello.txt', :rw)
-        tool   = described_class.new(list)
+        tool   = described_class.new(list, logger: Logger.new(File::NULL))
 
         out = tool.execute('path' => 'hello.txt', 'diff' => "@@ -abc +def @@\n+new")
         expect(out).to start_with('error: could not parse the diff')
@@ -140,8 +140,8 @@ RSpec.describe Tools::FilePatchTool do
       Dir.mktmpdir do |dir|
         target = File.join(dir, 'hello.txt')
         File.write(target, "line1\n")
-        list   = FileList.new(workdir: dir)
-        tool   = described_class.new(list)
+        list   = FileList.new(workdir: dir, logger: Logger.new(File::NULL))
+        tool   = described_class.new(list, logger: Logger.new(File::NULL))
         # Existing file ladder: 1=project, 2=this file, 3=cancel. Cancel.
         drive_dialog("3\n")
 
@@ -154,9 +154,9 @@ RSpec.describe Tools::FilePatchTool do
       Dir.mktmpdir do |dir|
         target = File.join(dir, 'multi.txt')
         File.write(target, "a\nb\nc\nd\ne\n")
-        list   = FileList.new(workdir: dir)
+        list   = FileList.new(workdir: dir, logger: Logger.new(File::NULL))
         list.add_file('multi.txt', :rw)
-        tool   = described_class.new(list)
+        tool   = described_class.new(list, logger: Logger.new(File::NULL))
 
         diff = <<~DIFF
           --- a/multi.txt
@@ -181,9 +181,9 @@ RSpec.describe Tools::FilePatchTool do
       Dir.mktmpdir do |dir|
         target = File.join(dir, 'offset.txt')
         File.write(target, "x\ny\nz\nw\nv\nu\nt\ns\nr\nq\n")
-        list   = FileList.new(workdir: dir)
+        list   = FileList.new(workdir: dir, logger: Logger.new(File::NULL))
         list.add_file('offset.txt', :rw)
-        tool   = described_class.new(list)
+        tool   = described_class.new(list, logger: Logger.new(File::NULL))
 
         # Declared at line 2 but the actual match is at line 3 (off by one).
         diff = <<~DIFF
@@ -206,9 +206,9 @@ RSpec.describe Tools::FilePatchTool do
       Dir.mktmpdir do |dir|
         target = File.join(dir, 'crlf.txt')
         File.binwrite(target, "line1\r\nline2\r\nline3\r\n")
-        list   = FileList.new(workdir: dir)
+        list   = FileList.new(workdir: dir, logger: Logger.new(File::NULL))
         list.add_file('crlf.txt', :rw)
-        tool   = described_class.new(list)
+        tool   = described_class.new(list, logger: Logger.new(File::NULL))
 
         diff = <<~DIFF
           --- a/crlf.txt
@@ -231,9 +231,9 @@ RSpec.describe Tools::FilePatchTool do
       Dir.mktmpdir do |dir|
         target = File.join(dir, 'lf.txt')
         File.binwrite(target, "line1\nline2\nline3\n")
-        list   = FileList.new(workdir: dir)
+        list   = FileList.new(workdir: dir, logger: Logger.new(File::NULL))
         list.add_file('lf.txt', :rw)
-        tool   = described_class.new(list)
+        tool   = described_class.new(list, logger: Logger.new(File::NULL))
 
         diff = <<~DIFF
           --- a/lf.txt
@@ -254,9 +254,9 @@ RSpec.describe Tools::FilePatchTool do
       Dir.mktmpdir do |dir|
         target = File.join(dir, 'cr.txt')
         File.binwrite(target, "line1\r\r\nline2\r\nline3\r\n")
-        list   = FileList.new(workdir: dir)
+        list   = FileList.new(workdir: dir, logger: Logger.new(File::NULL))
         list.add_file('cr.txt', :rw)
-        tool   = described_class.new(list)
+        tool   = described_class.new(list, logger: Logger.new(File::NULL))
 
         diff = <<~DIFF
           --- a/cr.txt
@@ -279,9 +279,9 @@ RSpec.describe Tools::FilePatchTool do
       Dir.mktmpdir do |dir|
         target = File.join(dir, 'mixed.txt')
         File.binwrite(target, "line1\r\nline2\r\nline3\n")
-        list   = FileList.new(workdir: dir)
+        list   = FileList.new(workdir: dir, logger: Logger.new(File::NULL))
         list.add_file('mixed.txt', :rw)
-        tool   = described_class.new(list)
+        tool   = described_class.new(list, logger: Logger.new(File::NULL))
 
         diff = <<~DIFF
           --- a/mixed.txt
@@ -303,9 +303,9 @@ RSpec.describe Tools::FilePatchTool do
       Dir.mktmpdir do |dir|
         target = File.join(dir, 'trail.txt')
         File.binwrite(target, "a\nb\n\n")
-        list   = FileList.new(workdir: dir)
+        list   = FileList.new(workdir: dir, logger: Logger.new(File::NULL))
         list.add_file('trail.txt', :rw)
-        tool   = described_class.new(list)
+        tool   = described_class.new(list, logger: Logger.new(File::NULL))
 
         diff = <<~DIFF
           --- a/trail.txt
@@ -325,9 +325,9 @@ RSpec.describe Tools::FilePatchTool do
       Dir.mktmpdir do |dir|
         target = File.join(dir, 'nofin.txt')
         File.binwrite(target, "a\nb")
-        list   = FileList.new(workdir: dir)
+        list   = FileList.new(workdir: dir, logger: Logger.new(File::NULL))
         list.add_file('nofin.txt', :rw)
-        tool   = described_class.new(list)
+        tool   = described_class.new(list, logger: Logger.new(File::NULL))
 
         diff = <<~DIFF
           --- a/nofin.txt
@@ -347,9 +347,9 @@ RSpec.describe Tools::FilePatchTool do
       Dir.mktmpdir do |dir|
         target = File.join(dir, 'cp.txt')
         File.binwrite(target, ['a', "\xE4", "b\n"].join.b)
-        list   = FileList.new(workdir: dir)
+        list   = FileList.new(workdir: dir, logger: Logger.new(File::NULL))
         list.add_file('cp.txt', :rw)
-        tool   = described_class.new(list)
+        tool   = described_class.new(list, logger: Logger.new(File::NULL))
 
         out = tool.execute('path' => 'cp.txt', 'diff' => "@@ -1,1 +1,1 @@\n-ab\n+AB\n")
         expect(out).to start_with("error: 'cp.txt' is not valid UTF-8")
@@ -361,9 +361,9 @@ RSpec.describe Tools::FilePatchTool do
       Dir.mktmpdir do |dir|
         target = File.join(dir, 'nomatch.txt')
         File.write(target, "alpha\nbeta\ngamma\n")
-        list   = FileList.new(workdir: dir)
+        list   = FileList.new(workdir: dir, logger: Logger.new(File::NULL))
         list.add_file('nomatch.txt', :rw)
-        tool   = described_class.new(list)
+        tool   = described_class.new(list, logger: Logger.new(File::NULL))
 
         diff = <<~DIFF
           --- a/nomatch.txt
@@ -385,9 +385,9 @@ RSpec.describe Tools::FilePatchTool do
       Dir.mktmpdir do |dir|
         target = File.join(dir, 'insert.txt')
         File.write(target, "top\nbottom\n")
-        list   = FileList.new(workdir: dir)
+        list   = FileList.new(workdir: dir, logger: Logger.new(File::NULL))
         list.add_file('insert.txt', :rw)
-        tool   = described_class.new(list)
+        tool   = described_class.new(list, logger: Logger.new(File::NULL))
 
         diff = <<~DIFF
           --- a/insert.txt
@@ -408,9 +408,9 @@ RSpec.describe Tools::FilePatchTool do
       Dir.mktmpdir do |dir|
         target = File.join(dir, 'blank.txt')
         File.write(target, "a\n\nb\nc\n")
-        list   = FileList.new(workdir: dir)
+        list   = FileList.new(workdir: dir, logger: Logger.new(File::NULL))
         list.add_file('blank.txt', :rw)
-        tool   = described_class.new(list)
+        tool   = described_class.new(list, logger: Logger.new(File::NULL))
 
         # The blank line between "a" and "b" has no leading space (model quirk).
         diff = <<~DIFF

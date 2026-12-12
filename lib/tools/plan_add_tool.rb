@@ -11,7 +11,7 @@ require_relative "../plans"
 # tool-call line. Design and the open decisions: doc/planning_mode_design.md.
 module Tools
   class PlanAddTool < Tool
-    def initialize(plans)
+    def initialize(plans, logger:)
       @plans = plans
       super(
         name: "plan.add",
@@ -43,9 +43,9 @@ module Tools
                 "accident)"
             }
           },
-          required: %w[text]
-        }
-      )
+          required: %w[text],
+        },
+        logger:)
     end
 
     def execute(args)

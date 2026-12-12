@@ -8,7 +8,7 @@ require 'tools/memory_list_tool'
 
 RSpec.describe Tools::MemoryListTool do
   def tool_with(dir)
-    described_class.new(Memories.new(dir))
+    described_class.new(Memories.new(dir), logger: Logger.new(File::NULL))
   end
 
   def add(dir, name, text = 'a stored fact')

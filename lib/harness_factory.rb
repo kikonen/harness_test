@@ -15,7 +15,8 @@ class HarnessFactory
     settings:,
     file_list:,
     system_saver:,
-    logger:)
+    logger:
+  )
     @registry     = registry
     @locator      = locator
     @settings     = settings

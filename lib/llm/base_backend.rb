@@ -26,9 +26,11 @@ module LLM
   # server reported one; what the harness does with it: doc/truncation_design.md. A usage may
   # also carry the optional performance keys of LLM::UsageStats (doc/llm_stats.md).
   class BaseBackend
+    attr_reader :logger
+
     # config: this Harness' own ModelConfig - the per-connection live model / endpoint / sampling
     # / transport values. Read on every request.
-    def initialize(config, logger)
+    def initialize(config, logger:)
       @config  = config
       @logger  = logger
     end
@@ -45,15 +47,16 @@ module LLM
     # what is configured is what gets called.
     def base_url = @config.base_url
 
-    # No setter: a resume builds a NEW backend under the new session's logger rather than
-    # re-pointing this one.
-    attr_reader :logger
-
     # Sends one chat completion. The CALLER decides whether to stream: stream: false is the
     # buffered path unchanged, stream: true consumes the body chunk by chunk and hands each part
     # to on_delta as it arrives. Both return the identical normalized shape.
-    def chat(messages, tools: nil, timeout: LLM::DEFAULT_READ_TIMEOUT,
-             stream: false, on_delta: nil)
+    def chat(
+      messages,
+      tools: nil,
+      timeout: LLM::DEFAULT_READ_TIMEOUT,
+      stream: false,
+      on_delta: nil
+    )
       return chat_buffered(messages, tools, timeout) unless stream
 
       chat_streamed(messages, tools, timeout, on_delta)
@@ -93,7 +96,7 @@ module LLM
 
     def build_http(uri, timeout)
       http = KeepAliveHTTP.new(uri.host, uri.port)
-      http.logger             = @logger
+      http.logger             = logger
       http.use_ssl            = (uri.scheme == "https")
       http.open_timeout       = LLM::DEFAULT_OPEN_TIMEOUT
       http.read_timeout       = timeout
@@ -110,7 +113,7 @@ module LLM
 
       attempts = retry_count
       attempts.times do |attempt|
-        @logger.info "REQ: POST #{uri} (#{req.body.bytesize} bytes, " \
+        logger.info "REQ: POST #{uri} (#{req.body.bytesize} bytes, " \
           "attempt #{attempt + 1}/#{attempts})"
         started = Time.now
 
@@ -121,7 +124,7 @@ module LLM
             delay = retry_delay * (2 ** attempt)
             msg = "network error (attempt #{attempt + 1}/#{attempts}): " \
                   "#{ErrorText.label(e)} - retrying in #{delay}s"
-            @logger.warn msg
+            logger.warn msg
             sleep(delay)
             next
           end
@@ -131,14 +134,14 @@ module LLM
         unless resp.is_a?(Net::HTTPSuccess)
           if resp.code.to_i >= 500 && attempt < attempts - 1
             delay = retry_delay * (2 ** attempt)
-            @logger.warn "HTTP #{resp.code} (attempt #{attempt + 1}/" \
+            logger.warn "HTTP #{resp.code} (attempt #{attempt + 1}/" \
               "#{attempts}) - retrying in #{delay}s"
             sleep(delay)
             next
           end
           # A client error (4xx) is terminal for the request - log the server's body before
           # raising so the failure is in harness.log, not only on the console.
-          @logger.warn "LLM error (HTTP #{resp.code}):\n#{resp.body}"
+          logger.warn "LLM error (HTTP #{resp.code}):\n#{resp.body}"
           raise LLMError, "LLM error (HTTP #{resp.code}):\n#{resp.body}"
         end
 
@@ -160,9 +163,9 @@ module LLM
         # The raw API response body is troubleshooting-only: it goes to harness.log with --verbose,
         # while the parsed reasoning/content sections are ALWAYS logged by SessionManager#log_response.
         if @config.verbose
-          @logger.info "=" * 50
-          @logger.info resp.body
-          @logger.info "=" * 50
+          logger.info "=" * 50
+          logger.info resp.body
+          logger.info "=" * 50
         end
 
         return parse_response(parsed)
@@ -182,7 +185,7 @@ module LLM
 
       attempts = retry_count
       attempts.times do |attempt|
-        @logger.info "REQ: POST #{uri} (#{req.body.bytesize} bytes, " \
+        logger.info "REQ: POST #{uri} (#{req.body.bytesize} bytes, " \
           "attempt #{attempt + 1}/#{attempts}, streaming)"
         started  = Time.now
         acc      = StreamAccumulator.new
@@ -243,26 +246,26 @@ module LLM
     def retry_streamed_status(error, attempt, attempts)
       delay = retry_delay * (2**attempt)
       if error.code >= 500 && attempt < attempts - 1
-        @logger.warn "HTTP #{error.code} (attempt #{attempt + 1}/#{attempts}) - " \
+        logger.warn "HTTP #{error.code} (attempt #{attempt + 1}/#{attempts}) - " \
           "retrying in #{delay}s"
         sleep(delay)
         return
       end
-      @logger.warn "LLM error (HTTP #{error.code}):\n#{error.body}"
+      logger.warn "LLM error (HTTP #{error.code}):\n#{error.body}"
       raise LLMError, "LLM error (HTTP #{error.code}):\n#{error.body}"
     end
 
     def next_attempt_or_raise(acc, attempt, attempts, error, received)
       delay = retry_delay * (2**attempt)
       if acc.started?
-        @logger.warn "stream failed after #{received} bytes with a partial " \
+        logger.warn "stream failed after #{received} bytes with a partial " \
           "answer (#{error.class}: #{error.message}) - not retrying"
         raise StreamError, "stream lost after #{received} bytes: #{error.message}"
       end
       if attempt < attempts - 1
         msg = "stream error before any answer (attempt #{attempt + 1}/#{attempts}): " \
               "#{error.class}: #{error.message} - retrying in #{delay}s"
-        @logger.warn msg
+        logger.warn msg
         sleep(delay)
         return
       end
@@ -270,7 +273,7 @@ module LLM
     end
 
     def log_streamed_stats(resp, received, elapsed, usage)
-      @logger.info "RESP: HTTP #{resp.code} (#{received} streamed bytes) " \
+      logger.info "RESP: HTTP #{resp.code} (#{received} streamed bytes) " \
         "in #{format_seconds(elapsed)}s#{usage_note(usage)}"
     end
 
@@ -372,7 +375,7 @@ module LLM
 
     # One line per successful attempt: what was called, how big the answer was, how long it took, tokens.
     def log_response_stats(resp, parsed, elapsed)
-      @logger.info "RESP: HTTP #{resp.code} (#{resp.body.to_s.bytesize} bytes) " \
+      logger.info "RESP: HTTP #{resp.code} (#{resp.body.to_s.bytesize} bytes) " \
         "in #{format_seconds(elapsed)}s#{usage_note(usage_for(parsed))}"
     end
 

@@ -11,7 +11,7 @@ module Tools
     # Default number of commits to scan when searching history.
     DEFAULT_MAX_COUNT = 300
 
-    def initialize(file_list)
+    def initialize(file_list, logger:)
       @file_list = file_list
       super(
         name: "git.grep",
@@ -31,9 +31,9 @@ module Tools
             max_count:   { type: "integer", description: "Maximum number of commits to scan (default #{DEFAULT_MAX_COUNT})" },
             limit:       { type: "integer", description: "Optional maximum number of output lines (default #{DEFAULT_LIMITS[:grep]}, max #{MAX_LIMIT})" }
           },
-          required: ["pattern"]
-        }
-      )
+          required: ["pattern"],
+        },
+      logger:)
     end
 
     def execute(args)

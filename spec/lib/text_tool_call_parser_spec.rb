@@ -16,7 +16,7 @@ RSpec.describe TextToolCallParser do
   # are ambiguous, 'echo' is unique. Names are chosen only to exercise the
   # resolution rules; execute is never called (the parser only resolves names).
   def stub_tool(name)
-    Tool.new(name: name, description: "stub #{name}", parameters: {})
+    Tool.new(name: name, description: "stub #{name}", parameters: {}, logger: Logger.new(File::NULL))
   end
 
   def registry

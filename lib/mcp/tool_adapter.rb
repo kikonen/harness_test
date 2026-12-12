@@ -17,14 +17,15 @@ module Mcp
   # per-server ConnectionPool for the duration of each call, so a second concurrent
   # call to the same server waits while a call to a different server does not.
   class ToolAdapter < Tool
-    def initialize(server_name:, mcp_tool:, pool:)
+    def initialize(server_name:, mcp_tool:, pool:, logger:)
       @server_name = server_name
       @mcp_tool    = mcp_tool
       @pool        = pool
       super(
         name: "#{server_name}.#{mcp_tool.name}",
         description: mcp_tool.description.to_s,
-        parameters: normalize_parameters(mcp_tool.input_schema)
+        parameters: normalize_parameters(mcp_tool.input_schema),
+        logger:
       )
     end
 

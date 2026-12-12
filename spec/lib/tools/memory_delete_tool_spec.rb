@@ -7,7 +7,7 @@ require 'tools/memory_delete_tool'
 
 RSpec.describe Tools::MemoryDeleteTool do
   def tool_for(dir)
-    described_class.new(Memories.new(dir))
+    described_class.new(Memories.new(dir), logger: Logger.new(File::NULL))
   end
 
   it 'has the memory.delete name and one required name parameter' do

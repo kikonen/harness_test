@@ -11,7 +11,7 @@ RSpec.describe Harness, 'emit and tool-execution display (issues #131, #40, #138
     # A steering submit is a :submit event on the job the turn runs on; the
     # turn claims it at its own request boundary (SessionManager#take_held_notes).
     def held_note_job(harness, text)
-      JobRegistry.new.add_job(kind: :main).tap do |job|
+      JobRegistry.new(logger: Logger.new(File::NULL)).add_job(kind: :main).tap do |job|
         job.submit(text)
         harness.session_manager.owner_job = job
       end
@@ -51,7 +51,7 @@ RSpec.describe Harness, 'emit and tool-execution display (issues #131, #40, #138
 
     it 'ignores blank notes (the setter clears the slot)' do
       # The input path never posts a blank submit: an empty line is not a note.
-      held = JobRegistry.new.add_job(kind: :main)
+      held = JobRegistry.new(logger: Logger.new(File::NULL)).add_job(kind: :main)
       harness.session_manager.owner_job = held
       harness.session.add_user('original prompt')
       notes = []

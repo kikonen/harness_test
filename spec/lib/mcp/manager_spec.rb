@@ -33,7 +33,7 @@ RSpec.describe Mcp::Manager do
   def build_manager(logger = instance_double('Logger'))
     allow(logger).to receive(:warn)
     allow(logger).to receive(:info)
-    described_class.new(logger)
+    described_class.new(logger: logger)
   end
 
   describe '#load' do
@@ -92,7 +92,7 @@ RSpec.describe Mcp::Manager do
       tools = [fake_tool('read', 'Would shadow file.read')]
       allow(Mcp::ServerConnection).to receive(:new).and_return(fake_connection(tools))
       registry = ToolRegistry.new
-      registry.register(Tool.new(name: 'file.read', description: 'built-in', parameters: {}))
+      registry.register(Tool.new(name: 'file.read', description: 'built-in', parameters: {}, logger: Logger.new(File::NULL)))
       manager = build_manager
 
       manager.load(registry, [server_entry(name: 'file')])
@@ -138,7 +138,7 @@ RSpec.describe Mcp::Manager do
       logger  = instance_double('Logger')
       allow(logger).to receive(:warn)
       allow(logger).to receive(:info)
-      manager = described_class.new(logger)
+      manager = described_class.new(logger: logger)
 
       manager.load(ToolRegistry.new, [server_entry(name: 'down')])
 
@@ -202,7 +202,7 @@ RSpec.describe Mcp::Manager do
   describe '#collision_notes' do
     it 'selects the skipped-tool notes apart from the server notes' do
       registry = ToolRegistry.new
-      registry.register(Tool.new(name: 'fs.read', description: 'built-in', parameters: {}))
+      registry.register(Tool.new(name: 'fs.read', description: 'built-in', parameters: {}, logger: Logger.new(File::NULL)))
       allow(Mcp::ServerConnection).to receive(:new).and_return(fake_connection([fake_tool('read')]))
       manager = build_manager
       manager.load(registry, [server_entry])
@@ -222,7 +222,7 @@ RSpec.describe Mcp::Manager do
       allow(logger).to receive(:warn)
       allow(logger).to receive(:info)
       allow(Mcp::ServerConnection).to receive(:new).and_return(fake_connection([fake_tool('ping')]))
-      manager = described_class.new(logger)
+      manager = described_class.new(logger: logger)
       manager.load(ToolRegistry.new, [server_entry(name: 'fs')])
 
       manager.report_saved_session([saved_entry('fs', ['fs.ping'])])
@@ -234,7 +234,7 @@ RSpec.describe Mcp::Manager do
       logger = instance_double('Logger')
       allow(logger).to receive(:warn)
       allow(logger).to receive(:info)
-      manager = described_class.new(logger)
+      manager = described_class.new(logger: logger)
       manager.report_saved_session([saved_entry('fs', ['fs.ping'])])
 
       expect(logger).to have_received(:warn)
@@ -246,7 +246,7 @@ RSpec.describe Mcp::Manager do
       logger = instance_double('Logger')
       allow(logger).to receive(:warn)
       allow(Mcp::ServerConnection).to receive(:new).and_return(failing_connection(Errno::ENOENT))
-      manager = described_class.new(logger)
+      manager = described_class.new(logger: logger)
       manager.load(ToolRegistry.new, [server_entry(name: 'fs')])
 
       manager.report_saved_session([saved_entry('fs', ['fs.ping'])])
@@ -260,7 +260,7 @@ RSpec.describe Mcp::Manager do
       allow(logger).to receive(:warn)
       allow(logger).to receive(:info)
       allow(Mcp::ServerConnection).to receive(:new).and_return(fake_connection([fake_tool('ping')]))
-      manager = described_class.new(logger)
+      manager = described_class.new(logger: logger)
       manager.load(ToolRegistry.new, [server_entry(name: 'fs')])
 
       manager.report_saved_session([saved_entry('fs', %w[fs.ping fs.gone])])

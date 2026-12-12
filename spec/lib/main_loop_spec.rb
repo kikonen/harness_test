@@ -21,26 +21,26 @@ RSpec.describe MainLoop do
   # loop builds the worker lazily. The commands double answers what the loop
   # dispatches.
   def spec_loop(input_path: nil, ui: nil, **kwargs)
-    registry = JobRegistry.new
+    registry = JobRegistry.new(logger: Logger.new(File::NULL))
     registry.add_job(kind: :main)
     ui ||= UI::Console.new(stdout: StringIO.new, stdin: StringIO.new)
     commands = kwargs.delete(:commands) { Object.new }
-    described_class.new(registry:, ui:, commands:,
-                        input_path: input_path || InputPath.new(ui:), **kwargs)
+    MainLoop.new(registry:, ui:, commands:,
+                        input_path: input_path || InputPath.new(ui:), **kwargs, logger: Logger.new(File::NULL))
   end
 
   # A loop over a registry whose foreground job ALREADY has a live worker
   # (the CLI's shape): the loop acts on that worker instead of building one.
   def worker_loop(ui:, registry: nil, job: nil, input_path: nil, commands: Object.new)
-    registry ||= JobRegistry.new
+    registry ||= JobRegistry.new(logger: Logger.new(File::NULL))
     job ||= registry.add_job(kind: :main)
     worker = registry.worker_for(job)
     # A worker is LIVE while its thread runs (idle included), and a request is
     # only outstanding while a live worker owes an answer - so the helper's
     # worker has to actually be started, the way registry#worker_for starts it.
     worker.start unless worker.alive?
-    [described_class.new(registry:, ui:, commands:,
-                         input_path: input_path || InputPath.new(ui:)), worker]
+    [MainLoop.new(registry:, ui:, commands:,
+                         input_path: input_path || InputPath.new(ui:), logger: Logger.new(File::NULL)), worker]
   end
 
   describe 'spinner head memory (issue #286)' do
@@ -141,11 +141,11 @@ RSpec.describe MainLoop do
     # than one agent. The badge carries it ahead of the posture tags.
     describe 'the job half of the badge (issue #548)' do
       def job_loop(kind, harness: nil)
-        registry = JobRegistry.new
+        registry = JobRegistry.new(logger: Logger.new(File::NULL))
         registry.add_job(kind: kind)
         ui = UI::Console.new(stdout: StringIO.new, stdin: StringIO.new)
-        loop_ = described_class.new(registry:, ui:, commands: Object.new,
-                                    input_path: InputPath.new(ui:))
+        loop_ = MainLoop.new(registry:, ui:, commands: Object.new,
+                                    input_path: InputPath.new(ui:), logger: Logger.new(File::NULL))
         loop_.worker.harness = harness
         loop_
       end
@@ -163,7 +163,7 @@ RSpec.describe MainLoop do
       end
 
       it 'names the main job too (every job reads the same way)' do
-        expect(described_class.job_tag(JobRegistry.new.add_job(kind: :main)))
+        expect(described_class.job_tag(JobRegistry.new(logger: Logger.new(File::NULL)).add_job(kind: :main)))
           .to eq('[job 0 main]')
       end
     end
@@ -309,12 +309,12 @@ RSpec.describe MainLoop do
     # A loop over a main job plus one BACKGROUND job, so a tick can be faced
     # with the registry inbox full of events the loop is NOT showing.
     def frame_loop
-      registry = JobRegistry.new
+      registry = JobRegistry.new(logger: Logger.new(File::NULL))
       main = registry.add_job(kind: :main)
       background = registry.add_job(kind: :command, requested_by: main)
       ui = UI::Console.new(stdout: frame_sink, stdin: StringIO.new)
-      loop_ = described_class.new(registry:, ui:, commands: Object.new,
-                                  input_path: InputPath.new(ui:))
+      loop_ = MainLoop.new(registry:, ui:, commands: Object.new,
+                                  input_path: InputPath.new(ui:), logger: Logger.new(File::NULL))
       [loop_, main, background]
     end
 
@@ -745,14 +745,14 @@ RSpec.describe MainLoop do
   # renders only the job it shows. doc/task_model_design.md.
   describe 'the loop polls all jobs and shows one (issue #286)' do
     def two_jobs
-      registry = JobRegistry.new
+      registry = JobRegistry.new(logger: Logger.new(File::NULL))
       main = registry.add_job(kind: :main)
       [registry, main, registry.add_job(kind: :command, requested_by: main)]
     end
 
     def loop_for(registry, _job, commands: Object.new)
       ui = UI::Console.new(stdout: StringIO.new, stdin: StringIO.new)
-      described_class.new(registry:, ui:, commands:, input_path: InputPath.new(ui:))
+      MainLoop.new(registry:, ui:, commands:, input_path: InputPath.new(ui:), logger: Logger.new(File::NULL))
     end
 
     # A finished drain hands the turn's error (nil when there was none) to the
@@ -819,8 +819,8 @@ RSpec.describe MainLoop do
       ui = UI::Console.new(stdout: StringIO.new, stdin: StringIO.new)
       main_worker = registry.worker_for(main)
       other_worker = registry.worker_for(other)
-      loop_ = described_class.new(registry:, ui:, commands: Object.new,
-                                  input_path: InputPath.new(ui:))
+      loop_ = MainLoop.new(registry:, ui:, commands: Object.new,
+                                  input_path: InputPath.new(ui:), logger: Logger.new(File::NULL))
 
       registry.foreground = other.id
 
@@ -836,15 +836,15 @@ RSpec.describe MainLoop do
   # answer VALUE the tool can return to the model; a grant dialog is excepted.
   describe 'MainLoop#handle_request and the background denial (issue #286)' do
     def denied_loop
-      registry = JobRegistry.new
+      registry = JobRegistry.new(logger: Logger.new(File::NULL))
       main = registry.add_job(kind: :main)
       background = registry.add_job(kind: :command, requested_by: main)
       ui = UI::Console.new(stdout: StringIO.new, stdin: StringIO.new)
       # The shown job is the MAIN job (the loop shows the foreground), and the
       # request names the background job: the denial answer lands on the
       # background job's inbox.
-      loop_ = described_class.new(registry:, ui:, commands: Object.new,
-                                  input_path: InputPath.new(ui:))
+      loop_ = MainLoop.new(registry:, ui:, commands: Object.new,
+                                  input_path: InputPath.new(ui:), logger: Logger.new(File::NULL))
       [loop_, background]
     end
 
@@ -865,11 +865,11 @@ RSpec.describe MainLoop do
     # note waits in the job's inbox and the resumed round takes it at its next
     # safe point (TurnRunner claims held notes at the top of every iteration).
     it 'holds a note submitted during a pending dialog in the job inbox' do
-      registry = JobRegistry.new
+      registry = JobRegistry.new(logger: Logger.new(File::NULL))
       main = registry.add_job(kind: :main)
       ui = UI::Console.new(stdout: StringIO.new, stdin: StringIO.new)
-      loop_ = described_class.new(registry:, ui:, commands: Object.new,
-                                  input_path: InputPath.new(ui:))
+      loop_ = MainLoop.new(registry:, ui:, commands: Object.new,
+                                  input_path: InputPath.new(ui:), logger: Logger.new(File::NULL))
       worker = loop_.worker # live, as in a real run
       main.mark_running
       main.mark_awaiting
@@ -892,12 +892,12 @@ RSpec.describe MainLoop do
   # run of #run does.
   describe 'MainLoop drain state (issue #286 steps 3-4)' do
     def turn_loop(harness: nil)
-      registry = JobRegistry.new
+      registry = JobRegistry.new(logger: Logger.new(File::NULL))
       registry.add_job(kind: :main, harness:)
       ui = UI::Console.new(stdout: StringIO.new, stdin: StringIO.new)
       commands = Object.new
       def commands.report_turn_error(_job, _error); end
-      described_class.new(registry:, ui:, commands:, input_path: InputPath.new(ui:))
+      MainLoop.new(registry:, ui:, commands:, input_path: InputPath.new(ui:), logger: Logger.new(File::NULL))
     end
 
     # The drain state as a spec drives it: submit, tick until the followed
@@ -928,14 +928,14 @@ RSpec.describe MainLoop do
 
     it 'reports a worker error through the handler and keeps the loop alive' do
       reported = nil
-      registry = JobRegistry.new
+      registry = JobRegistry.new(logger: Logger.new(File::NULL))
       registry.add_job(kind: :main)
       ui = UI::Console.new(stdout: StringIO.new, stdin: StringIO.new)
       commands = Object.new
       commands.define_singleton_method(:report_turn_error) do |job_, error|
         reported = [job_.id, error]
       end
-      loop_ = described_class.new(registry:, ui:, commands:, input_path: InputPath.new(ui:))
+      loop_ = MainLoop.new(registry:, ui:, commands:, input_path: InputPath.new(ui:), logger: Logger.new(File::NULL))
 
       drain_to(loop_, loop_.begin_turn(
         QueuedEvent.build(kind: :compact, job_id: 0, block: -> { raise 'boom' })))
@@ -1045,7 +1045,7 @@ RSpec.describe MainLoop do
   # submits the turn and returns the job the loop drains.
   describe 'MainLoop#run interrupt semantics (turn abort vs run exit, #286 4c)' do
     def interrupt_loop(mode)
-      registry = JobRegistry.new
+      registry = JobRegistry.new(logger: Logger.new(File::NULL))
       registry.add_job(kind: :main)
       ui = UI::Console.new(stdout: StringIO.new, stdin: StringIO.new)
       errors = []
@@ -1054,7 +1054,7 @@ RSpec.describe MainLoop do
       commands.define_singleton_method(:report_turn_error) { |_job, error| errors << error }
       input_path = InputPath.new(ui:)
       reads = 0
-      loop_ = described_class.new(registry:, ui:, commands:, input_path:)
+      loop_ = MainLoop.new(registry:, ui:, commands:, input_path:, logger: Logger.new(File::NULL))
       commands.define_singleton_method(:handle) do |_text|
         # The loop builds the shown job's worker lazily; give it a real turn
         # whose block raises Interrupt, the way a SIGINT landing on the worker
@@ -1109,7 +1109,7 @@ RSpec.describe MainLoop do
     # read_pending_note? reads the pending Ctrl+D, aborts the turn, reports it, and
     # the run keeps looping.
     it 'Ctrl+D during a live turn aborts the turn and keeps the run looping' do
-      registry = JobRegistry.new
+      registry = JobRegistry.new(logger: Logger.new(File::NULL))
       registry.add_job(kind: :main)
       ui = UI::Console.new(stdout: StringIO.new, stdin: StringIO.new)
       errors = []
@@ -1117,7 +1117,7 @@ RSpec.describe MainLoop do
       def commands.exiting? = false
       commands.define_singleton_method(:report_turn_error) { |_job, error| errors << error }
       input_path = InputPath.new(ui:)
-      loop_ = described_class.new(registry:, ui:, commands:, input_path:)
+      loop_ = MainLoop.new(registry:, ui:, commands:, input_path:, logger: Logger.new(File::NULL))
       # read_pending_note? only reads for a worker that HAS a harness; the real CLI
       # always builds one, so give the unit loop one too.
       loop_.worker.harness = Object.new
@@ -1176,14 +1176,14 @@ RSpec.describe MainLoop do
     end
 
     def dialog_loop
-      registry = JobRegistry.new
+      registry = JobRegistry.new(logger: Logger.new(File::NULL))
       registry.add_job(kind: :main)
       ui = UI::Console.new(stdout: StringIO.new, stdin: StringIO.new)
       commands = Object.new
       def commands.exiting? = false
       commands.define_singleton_method(:report_turn_error) { |_job, _error| nil }
       input_path = InputPath.new(ui:)
-      loop_ = described_class.new(registry:, ui:, commands:, input_path:)
+      loop_ = MainLoop.new(registry:, ui:, commands:, input_path:, logger: Logger.new(File::NULL))
       loop_.worker.harness = Object.new
       [loop_, registry, input_path]
     end
@@ -1226,7 +1226,7 @@ RSpec.describe MainLoop do
   # separator, re-prompted, and needed a SECOND submit to actually leave.
   describe 'MainLoop#run exit dispatch (#286)' do
     def exit_loop(exiting_after: nil)
-      registry = JobRegistry.new
+      registry = JobRegistry.new(logger: Logger.new(File::NULL))
       registry.add_job(kind: :main)
       ui = UI::Console.new(stdout: StringIO.new, stdin: StringIO.new)
       commands = Object.new
@@ -1234,8 +1234,8 @@ RSpec.describe MainLoop do
       def commands.exiting? = instance_variable_get(:@exiting)
       commands.define_singleton_method(:report_turn_error) { |job, error| [job, error] }
       reads = 0
-      loop_ = described_class.new(registry:, ui:, commands:,
-                                  input_path: InputPath.new(ui:))
+      loop_ = MainLoop.new(registry:, ui:, commands:,
+                                  input_path: InputPath.new(ui:), logger: Logger.new(File::NULL))
       commands.define_singleton_method(:handle) do |_text|
         reads += 1
         if exiting_after.nil? || reads >= exiting_after
@@ -1269,14 +1269,14 @@ RSpec.describe MainLoop do
   # at all, spinner included (issue #286).
   describe 'MainLoop#run drains a turn a command submitted (#286)' do
     def submit_loop
-      registry = JobRegistry.new
+      registry = JobRegistry.new(logger: Logger.new(File::NULL))
       registry.add_job(kind: :main)
       ui = UI::Console.new(stdout: StringIO.new, stdin: StringIO.new)
       commands = Object.new
       def commands.exiting? = false
       def commands.report_turn_error(_job, _error); end
-      loop_ = described_class.new(registry:, ui:, commands:,
-                                  input_path: InputPath.new(ui:))
+      loop_ = MainLoop.new(registry:, ui:, commands:,
+                                  input_path: InputPath.new(ui:), logger: Logger.new(File::NULL))
       commands.define_singleton_method(:handle) do |_text|
         # The command's own route: post the round through the loop, return nil.
         loop_.begin_turn(
@@ -1337,14 +1337,14 @@ RSpec.describe MainLoop do
     end
 
     def tick_loop(stdin)
-      registry = JobRegistry.new
+      registry = JobRegistry.new(logger: Logger.new(File::NULL))
       registry.add_job(kind: :main)
       ui = UI::Console.new(stdout: tick_sink, stdin: stdin)
       commands = Object.new
       def commands.exiting? = false
       def commands.report_turn_error(_job, _error); end
-      described_class.new(registry:, ui:, commands:,
-                          input_path: InputPath.new(ui:))
+      MainLoop.new(registry:, ui:, commands:,
+                          input_path: InputPath.new(ui:), logger: Logger.new(File::NULL))
     end
 
     # A stdin that answers the peek (a raw-held tty, or a test double): the tick
@@ -1489,14 +1489,14 @@ RSpec.describe MainLoop do
   # performs the write (worker_spec covers the write itself).
   describe 'the save heartbeat (issue #286)' do
     def beat_loop
-      registry = JobRegistry.new
+      registry = JobRegistry.new(logger: Logger.new(File::NULL))
       main = registry.add_job(kind: :main)
       main.attach_harness(Object.new)
       background = registry.add_job(kind: :command, requested_by: main)
       background.attach_harness(Object.new)
       ui = UI::Console.new(stdout: StringIO.new, stdin: StringIO.new)
-      loop_ = described_class.new(registry:, ui:, commands: Object.new,
-                                  input_path: InputPath.new(ui:))
+      loop_ = MainLoop.new(registry:, ui:, commands: Object.new,
+                                  input_path: InputPath.new(ui:), logger: Logger.new(File::NULL))
       [loop_, main, background]
     end
 

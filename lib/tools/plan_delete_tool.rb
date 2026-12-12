@@ -8,7 +8,7 @@ require_relative "../plans"
 # removal is recorded in harness.log by the harness' own tool-call line.
 module Tools
   class PlanDeleteTool < Tool
-    def initialize(plans)
+    def initialize(plans, logger:)
       @plans = plans
       super(
         name: "plan.delete",
@@ -21,9 +21,9 @@ module Tools
           properties: {
             name: { type: "string", description: "Name of the plan to remove" }
           },
-          required: ["name"]
-        }
-      )
+          required: ["name"],
+        },
+        logger:)
     end
 
     def execute(args)

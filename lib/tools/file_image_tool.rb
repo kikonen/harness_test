@@ -21,7 +21,7 @@ module Tools
   # points at the original instead of spilling a duplicate copy of bytes the model
   # can open directly. Disk only - a URL image is web.fetch's job.
   class FileImageTool < Tool
-    def initialize(file_list)
+    def initialize(file_list, logger:)
       @file_list = file_list
       super(
         name: "file.image",
@@ -40,9 +40,9 @@ module Tools
               description: "Path to the image file (relative to the working directory)"
             }
           },
-          required: ["path"]
-        }
-      )
+          required: ["path"],
+        },
+        logger:)
     end
 
     def execute(args)

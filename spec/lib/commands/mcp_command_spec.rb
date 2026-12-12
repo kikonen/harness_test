@@ -42,7 +42,7 @@ RSpec.describe Commands::McpCommand do
     allow(Mcp::ServerConnection).to receive(:new) do |**kwargs|
       stub_connection(Array(tools[kwargs[:name]]))
     end
-    manager = Mcp::Manager.new(logger)
+    manager = Mcp::Manager.new(logger: logger)
     manager.load(registry, servers)
     [manager, registry]
   end
@@ -53,7 +53,7 @@ RSpec.describe Commands::McpCommand do
     harness.define_singleton_method(:tool_registry) { registry }
     stdout = StringIO.new
     described_class.new(
-      registry: (JobRegistry.new.tap { |r| r.add_job(kind: :main, harness:) }),
+      registry: (JobRegistry.new(logger: Logger.new(File::NULL)).tap { |r| r.add_job(kind: :main, harness:) }),
       file_list: nil,
       ui: UI::Console.new(stdout: stdout)).handle('')
     stdout.string
@@ -127,9 +127,9 @@ RSpec.describe Commands::McpCommand do
   describe 'name collisions' do
     it 'reports a tool skipped because a built-in holds the name' do
       registry = ToolRegistry.new
-      registry.register(Tool.new(name: 'fs.read', description: 'built-in', parameters: {}))
+      registry.register(Tool.new(name: 'fs.read', description: 'built-in', parameters: {}, logger: Logger.new(File::NULL)))
       allow(Mcp::ServerConnection).to receive(:new).and_return(stub_connection(['read']))
-      manager = Mcp::Manager.new(logger)
+      manager = Mcp::Manager.new(logger: logger)
       manager.load(registry, [stdio_entry])
 
       out = run(manager, registry)
@@ -142,7 +142,7 @@ RSpec.describe Commands::McpCommand do
 
   describe 'no servers declared' do
     it 'says no MCP code ran and points at the config key' do
-      manager = Mcp::Manager.new(logger)
+      manager = Mcp::Manager.new(logger: logger)
       manager.load(ToolRegistry.new, [])
 
       out = run(manager, ToolRegistry.new)

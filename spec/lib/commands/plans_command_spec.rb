@@ -14,7 +14,7 @@ RSpec.describe Commands::PlansCommand do
   # (#286), so the harness double no longer answers .plans - the real FileList
   # carries the workdir instead.
   def file_list_with(dir)
-    FileList.new([], workdir: dir)
+    FileList.new([], workdir: dir, logger: Logger.new(File::NULL))
   end
 
   # The run's settings carry the palette (issue #286): the main-thread renderer
@@ -124,7 +124,7 @@ RSpec.describe Commands::PlansCommand do
         write_plan(dir, 'shared', "a\nb\n")
 
         command_out = run_command(dir, 'shared')
-        model_out   = Tools::PlanReadTool.new(Plans.new(dir)).execute('name' => 'shared')
+        model_out   = Tools::PlanReadTool.new(Plans.new(dir), logger: Logger.new(File::NULL)).execute('name' => 'shared')
 
         expect(command_out).to include(model_out)
       end

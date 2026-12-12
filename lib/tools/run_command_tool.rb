@@ -31,13 +31,14 @@ module Tools
     def initialize(
       file_list,
       settings,
-      harness: nil
+      harness: nil,
+      logger:
     )
       @runner = CommandRunner.new(
         file_list,
         settings,
         harness:,
-        logger: harness.logger)
+        logger:)
 
       super(
         name: "run.command",
@@ -75,8 +76,8 @@ module Tools
             }
           },
           required: ["command"]
-        }
-      )
+        },
+        logger:)
     end
 
     def execute(args)

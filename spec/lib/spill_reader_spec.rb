@@ -16,7 +16,7 @@ RSpec.describe SpillReader do
   after { FileUtils.remove_entry(@workdir) if @workdir && File.directory?(@workdir) }
 
   let(:locator) { SessionLocator.new(workdir, session_id: 'sess-1') }
-  let(:file_list) { FileList.new([], workdir: workdir) }
+  let(:file_list) { FileList.new([], workdir: workdir, logger: Logger.new(File::NULL)) }
   let(:limit) { 400 }
   let(:reader) do
     described_class.new(

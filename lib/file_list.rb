@@ -38,6 +38,8 @@ class FileList
 
   attr_reader :workdir
 
+  attr_accessor :logger
+
   def initialize(
     initial = [],
     workdir: Dir.pwd,
