@@ -244,9 +244,22 @@ relay round's `:done` result is the child's answer and `record` routes it back t
 it is answering (a foreground relay has no requester, so it is a no-op there).
 
 Lifetime is EXPLICIT-CLOSE-ONLY (owner, 2026-12): a conversable job stays open until an
-explicit close (a future `agent.close`) or the run ends - no idle timeout. A forgotten peer
+explicit close (`agent.close`) or the run ends - no idle timeout. A forgotten peer
 lives to end of run; that is the accepted cost, and it is why the launch capability, not a
 status guess, is the durable basis.
+
+**`agent.close` closes on the MAIN thread, not the caller's worker.** A tool call runs on
+the job's own `Worker` thread, but closing a peer is two main-thread-only acts: `Job#finish`
+runs `JobRegistry#retain` (mutates the flat `@jobs` list) and `Job#retire` ends ANOTHER job's
+worker thread (`doc/worker_design.md`: retire is main-thread-only). So `AgentCloseTool` does
+NOT finish the peer inline - it pushes a `:close` control event onto the ONE registry inbox,
+and the main drain (`JobRegistry#record`) answers it by `target.finish(nil)` (close + hand
+the requester the nil close) then `target.retire` (stop the worker at once, release its
+harness). Retiring rather than only finishing is deliberate: a finished-but-live peer would
+be RE-OPENED by a later `agent.send` (`Job#reopen` revives a finished job whose worker is
+alive), so the tool's promise "you can no longer send to it" would be false. `:close` is in
+`Job::CONTROL_TYPES` and `Worker::CONTROL_EVENTS`, so it is never buffered or rendered.
+
 
 ## Event channel: fan-in to the ONE registry inbox (owner, 2026-11-14)
 

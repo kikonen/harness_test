@@ -34,7 +34,8 @@ class Worker
   class NoteAbort < StandardError; end
 
   # Event types the drain loop treats as control flow (never stored or rendered).
-  CONTROL_EVENTS = %i[error_ctrl __request__].freeze
+  # :close is a lifecycle request handled in JobRegistry#record, not output.
+  CONTROL_EVENTS = %i[error_ctrl __request__ close].freeze
 
   # A round the user did not name (a :submit turn) keeps the loop's own default
   # wording rather than announcing itself.

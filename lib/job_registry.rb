@@ -161,6 +161,18 @@ class JobRegistry
       return nil
     end
 
+    # :close is the parent's explicit-close request (agent.close). It is handled
+    # HERE, on the main thread the drain loop runs record on, so finishing the
+    # job (retain mutates @jobs) and retiring its worker (ends another thread)
+    # - both main-only acts - never race that drain. finish hands the requester
+    # the nil close; retire ends the peer's worker thread and releases its
+    # harness at once, so a later send cannot re-open it.
+    if event[:type] == :close
+      target.finish(nil)
+      target.retire
+      return nil
+    end
+
     return nil if Job::CONTROL_TYPES.include?(event[:type])
 
     entry = target.buffer.put(

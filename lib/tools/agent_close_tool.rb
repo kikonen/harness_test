@@ -5,10 +5,11 @@ require_relative "../tool"
 module Tools
   # agent.close - close a conversable peer THIS job started (issue #286 Step B,
   # Increment 5). A :spawn peer stays open for another message (explicit-close-only
-  # lifetime), so SOMETHING must end it: this is that verb. It calls Job#finish,
-  # which closes the job (so it leaves the open set and becomes a retention trim
-  # candidate, releasing its worker thread when trimmed) and hands the requester
-  # the close as a nil delivery - the peer answering no more.
+  # lifetime), so SOMETHING must end it: this is that verb. It posts a :close event
+  # on the registry's single inbox; the MAIN drain handles it (JobRegistry#record)
+  # by finishing the job and RETIRING it, because finish (retain) mutates @jobs and
+  # retire ends another thread - both main-only. Retiring stops the worker at once,
+  # so a later send cannot re-open the closed peer.
   #
   # Parent-only, the counterpart to agent.list/agent.send: only the job that
   # started the peer may close it, so an agent cannot tear down a sibling or
@@ -48,12 +49,12 @@ module Tools
         return "error: job ##{id} is not your peer - close only jobs you started"
       end
 
-      # finish is the close: it ends the job, delivers the nil close to this
-      # requester, and hands the job to the retention rule (trimmable from now on,
-      # so its worker thread is released once it leaves the kept set).
-      target.finish(nil)
-      status(:info, "closed job ##{id}")
-      "closed job ##{id} - it is no longer open and cannot be sent to"
+      # Do not finish here: execute runs on THIS job's worker thread, and finishing
+      # (retain) + retiring (stopping the peer's worker) are main-thread-only. Post a
+      # :close control event onto the shared inbox; the drain applies it on main.
+      target.push_event(type: :close)
+      status(:info, "closing job ##{id}")
+      "closing job ##{id} - it stops answering and its worker is released"
     end
   end
 end
