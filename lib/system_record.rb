@@ -186,6 +186,7 @@ class SystemRecord
       status: saved_status(job),
       result: result_value(job),
       requested_by: job.requested_by&.id,
+      conversable: job.conversable?,
       dependencies: dependency_ids(job)
     }
   end
@@ -219,6 +220,7 @@ class SystemRecord
       status: :pending,
       result: nil,
       requested_by: nil,
+      conversable: false,
       dependencies: []
     }
   end

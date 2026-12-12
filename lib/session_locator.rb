@@ -263,6 +263,7 @@ class SessionLocator
         id: job_id,
         kind: record_data[:kind] || entry[:kind],
         status: record_data[:status] || entry[:status],
+        conversable: record_data[:conversable] == true,
         session: parse_json(job_session_file_path(job_id)) || {},
         replay_tail: Array(parse_json(job_replay_file_path(job_id)))
       }

@@ -62,6 +62,7 @@ class JobRegistry
     kind:,
     dependencies: [],
     requested_by: nil,
+    conversable: false,
     harness: nil,
     id: nil
   )
@@ -73,6 +74,7 @@ class JobRegistry
       buffer: OutputBuffer.new(max_memory:, max_saved:),
       dependencies:,
       requested_by:,
+      conversable:,
       harness:)
     # An explicit id (a rebuilt saved job) keeps next_id ahead of every id in use.
     @next_id = job_id + 1 if job_id >= @next_id
@@ -135,12 +137,17 @@ class JobRegistry
 
     target = job(event[:job])
     return nil if target.nil?
-    # :done carries the round's result, so it finishes the job - EXCEPT for a
-    # relay round (an idle job answering a peer): it owes no result, and closing
-    # the job on it would end a conversation that is still open. The drain loop
-    # handles :done as control flow; the finish is the registry's.
-    return nil if event[:type] == :done && event[:round] == :relay
-    return target.finish(event[:result]) if event[:type] == :done
+
+    # :done carries a round's result. It closes the job - EXCEPT when the job must
+    # stay open: a :relay round (an idle job answering a peer) owes no result, and a
+    # CONVERSABLE job is never closed by its own round's :done (only an explicit
+    # close ends it, so it stays a live target). Neither completion is stored as
+    # output. A non-conversable :done finishes; the drain loop treats :done as control.
+    if event[:type] == :done
+      return nil if event[:round] == :relay || target.conversable?
+
+      return target.finish(event[:result])
+    end
 
     return nil if Job::CONTROL_TYPES.include?(event[:type])
 
@@ -152,7 +159,6 @@ class JobRegistry
     # The window is the buffer's own limit (max_saved), so it belongs with the
     # store and not with whoever happens to render the event.
     target.buffer.keep_window
-    target.finish(event[:result]) if event[:type] == :done
     entry
   end
 
@@ -254,6 +260,11 @@ class JobRegistry
     return job if @tasks_kept.nil?
 
     finished = @jobs.select(&:finished?)
+    # A CONVERSABLE job is never :finished (record never closes it on its own
+    # :done), so it is never in this `finished` set and never a trim candidate -
+    # that is why retention needs no conversable/liveness test here: the launch
+    # decision keeps it out of the set by construction (the wrong key, tried and
+    # reverted, was a worker-liveness predicate).
     # A finished job that still owes a delivery to someone is a LIVE peer: it
     # answered one ask and is kept for the next. Dropping it would strand the
     # value it posted and trim a conversant mid-conversation.
