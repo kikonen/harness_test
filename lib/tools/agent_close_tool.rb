@@ -7,9 +7,10 @@ module Tools
   # Increment 5). A :spawn peer stays open for another message (explicit-close-only
   # lifetime), so SOMETHING must end it: this is that verb. It posts a :close event
   # on the registry's single inbox; the MAIN drain handles it (JobRegistry#record)
-  # by finishing the job and RETIRING it, because finish (retain) mutates @jobs and
-  # retire ends another thread - both main-only. Retiring stops the worker at once,
-  # so a later send cannot re-open the closed peer.
+  # by finishing the job and STOPPING its worker, because finish (retain) mutates
+  # @jobs and stopping another thread is main-only. The worker ends at once (a later
+  # send cannot re-open the closed peer), but the harness stays attached until trim,
+  # so the closed peer keeps readable stats in the roster's history. (issue #618)
   #
   # Parent-only, the counterpart to agent.list/agent.send: only the job that
   # started the peer may close it, so an agent cannot tear down a sibling or
@@ -50,8 +51,8 @@ module Tools
       end
 
       # Do not finish here: execute runs on THIS job's worker thread, and finishing
-      # (retain) + retiring (stopping the peer's worker) are main-thread-only. Post a
-      # :close control event onto the shared inbox; the drain applies it on main.
+      # (retain) + stopping the peer's worker are main-thread-only. Post a :close
+      # control event onto the shared inbox; the drain applies it on main.
       target.push_event(type: :close)
       status(:info, "closing job ##{id}")
       "closing job ##{id} - it stops answering and its worker is released"

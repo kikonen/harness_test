@@ -73,15 +73,18 @@ module Reporting
   # themselves (#146). UI::Renderer owns the row shape. Main-thread only (a
   # slash command runs with no active worker); the payload is recorded so resume
   # replay redraws the structure, not a pre-rendered string.
+  # :empty names the placeholder line the renderer draws when items is empty (a
+  # context-aware "no live jobs" instead of the default "(none)").
   def emit_list(title:, items:, columns: nil, kind: :bullet,
-                footer: nil, gap: false, origin: nil)
+                footer: nil, gap: false, empty: nil, origin: nil)
     payload = {
       title:,
       kind:,
       columns: Array(columns),
       items:,
       footer: Array(footer),
-      gap:
+      gap:,
+      empty:
     }
     ui.puts(main_thread_renderer.line(type: :list, content: payload))
     if registry

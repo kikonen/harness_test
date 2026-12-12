@@ -65,13 +65,15 @@ RSpec.describe Commands::ToolsCommand do
     )
   end
 
-  it 'prints a header with zero (and no tool rows) when the registry is empty' do
+  # An empty tool registry is the renderer's empty-list floor: a placeholder line,
+  # not a markdown header + rule with no rows under it (which reads as broken).
+  # /tools names no :empty, so the generic "(none)" shows under the count header.
+  it 'shows a placeholder instead of a header with no rows when the registry is empty' do
     out = run_command(ToolRegistry.new)
-    rows = out.lines.map(&:chomp)[3..]
 
     expect(out).to include('Available tools (0):')
-    expect(rows).to all(satisfy { |l| l.start_with?('|') }) # header + rule only
-    expect(rows.reject { |l| l.match?(/\A\| [-| ]+\|\z/) }).to be_empty
+    expect(out).to include('(none)')
+    expect(out).not_to include('| tool |') # no empty table header/rule drawn
   end
 
   it 'declares its HELP entry in the general group' do

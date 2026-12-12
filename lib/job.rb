@@ -354,6 +354,20 @@ class Job
     self
   end
 
+  # Stop a closed peer's worker thread WITHOUT releasing its harness. agent.close
+  # uses this: the thread must end now (so a later send cannot re-open the peer -
+  # #reopen only fires while a live worker owns the job), but a closed peer is a
+  # finished job the roster keeps under the cap, and its per-agent stats stay
+  # readable until trim - just like every other finished job. #retain snapshots
+  # those stats into a history entry and then calls #retire, the only place the
+  # harness is released. Releasing it here instead left a kept-but-closed peer
+  # showing blank model/reasoning/context in /jobs history. (issue #618)
+  def stop_worker
+    @worker&.stop
+    @worker = nil
+    self
+  end
+
   # A value delivered TO this job (a dialog answer, a finished dependency's
   # result). A text submit from main is NOT delivered here: it goes through
   # #submit whatever this job's state is, so nothing has to decide whether the

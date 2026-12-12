@@ -460,6 +460,42 @@ RSpec.describe UI::Renderer do
       )
     end
 
+    # An empty items list draws a placeholder line, not an empty table (a header
+    # and rule with no rows reads as broken). The default is a neutral "(none)";
+    # the payload's :empty names it for the emitter's context. This is generic, so
+    # any command that hands an empty list to the renderer is covered.
+    it 'draws a placeholder for an empty list instead of an empty table' do
+      out = renderer.line(
+        type: :list,
+        content: { title: 'Jobs:', kind: :table, columns: %i[job kind], items: [] }
+      )
+
+      expect(out).to eq("Jobs:\n  (none)")
+      expect(out).not_to include('| job |') # no header/rule without rows
+    end
+
+    it 'names the empty-list placeholder from the payload\'s :empty' do
+      out = renderer.line(
+        type: :list,
+        content: { title: 'Jobs:', kind: :table, columns: %i[job kind],
+                   items: [], empty: 'no live jobs' }
+      )
+
+      expect(out).to eq("Jobs:\n  no live jobs")
+      expect(out).not_to include('| job |')
+    end
+
+    # An empty placeholder coexists with the footer the emitter draws beneath it.
+    it 'keeps the footer when an empty list shows its placeholder' do
+      out = renderer.line(
+        type: :list,
+        content: { kind: :bullet, columns: [:value], items: [], empty: 'none',
+                   footer: ['nothing to see here'] }
+      )
+
+      expect(out).to eq("  none\nnothing to see here")
+    end
+
   end
 
   # issue #106: an opted-in :response is rendered as markdown; the default (off)

@@ -51,7 +51,7 @@ decoration that a renderer can produce itself.
 | `:kind` | the message after the kind | `  [LLM error] rate limited` (bracket names a kind, unpainted; #466) |
 | `:note` | ONE or MORE unwrapped paragraphs | each re-wrapped to the resolved width, indented (harness prose, unpainted; #470) |
 | `:body` | the RAW markdown of a stored file (a plan, a memory, a skill) | the render of that markdown (markers consumed); as stored when there is no palette; unpainted (the gem colors it); #474 |
-| `:list` | a structured payload `{ title:, kind:, columns:, items:, footer:, gap: }` | rows laid out from the FIELDS (bullet `  - v`, kv `  n - d`, table rendered as a markdown table via kramdown); footer indents from its LEVEL; unpainted; #474 |
+| `:list` | a structured payload `{ title:, kind:, columns:, items:, footer:, gap:, empty: }` | rows laid out from the FIELDS (bullet `  - v`, kv `  n - d`, table rendered as a markdown table via kramdown); an empty `items` draws the `:empty` placeholder line (default `(none)`) instead of an empty table; footer indents from its LEVEL; unpainted; #474 |
 | `:system`, `:stats`, `:compact` | the note as DATA: `{ label:, message: }`, or the message alone (its label is then the event's origin) | `  [label] message` - the indent and the bracket are built here; painted with the type's role; an empty message renders nothing (see below) |
 | `:text` | unchanged | verbatim (see below) |
 | `:rule` | the rule line the emitter drew | content verbatim, painted with the palette `rule` role (see below) |
@@ -279,6 +279,16 @@ array by position - so a payload that lists its columns in a different order
 renders the same row. The `columns` array is only checked to confirm it NAMES the
 kind's required fields; an unknown kind or missing field is a loud diagnostic,
 never a garbled or field-dropping row (the same #146 rule ` [untyped:...]` follows).
+
+An empty `items` list is the renderer's decision, not each command's. A `:table`
+with no rows would otherwise draw its header and rule with nothing under them,
+which reads as a broken table; `#list_line` instead draws one placeholder line,
+`  (none)` by default or the payload's `:empty` text when the emitter names it (so
+`/jobs` with only finished jobs says `no live jobs` and `/jobs history` with none
+says `no job history`). A command that has a store-wide empty message to give
+(`/memory` "no memories stored") still states its own note instead of calling
+`emit_list` empty; the placeholder is the floor, so an unguarded empty list never
+renders a header with no rows.
 
 A footer line carries an indent LEVEL, not baked leading spaces: a footer entry
 is `{ text:, indent: n }` (or a plain String at level 0) and `#footer_line` turns

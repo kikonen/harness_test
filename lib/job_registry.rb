@@ -231,13 +231,15 @@ class JobRegistry
 
     # :close is the parent's explicit-close request (agent.close). It is handled
     # HERE, on the main thread the drain loop runs record on, so finishing the
-    # job (retain mutates @jobs) and retiring its worker (ends another thread)
+    # job (retain mutates @jobs) and stopping its worker (ends another thread)
     # - both main-only acts - never race that drain. finish hands the requester
-    # the nil close; retire ends the peer's worker thread and releases its
-    # harness at once, so a later send cannot re-open it.
+    # the nil close; stop_worker ends the peer's worker thread at once (a later
+    # send cannot re-open it) but keeps its harness, so the closed peer keeps
+    # readable stats while the roster retains it - the harness is released at
+    # trim, the same point a history entry snapshots them. (issue #618)
     if event[:type] == :close
       target.finish(nil)
-      target.retire
+      target.stop_worker
       return nil
     end
 

@@ -609,6 +609,42 @@ RSpec.describe Job do
     end
   end
 
+  # The close half of the lifecycle (issue #618): agent.close ends the peer's
+  # worker thread NOW (so a later send cannot re-open it) but keeps its harness,
+  # so a closed peer the roster still retains reads its model/reasoning/context
+  # in /jobs history. The harness is released only at trim, where the history
+  # entry snapshots it first. Retiring at close instead left blank cells.
+  describe '#stop_worker (close ends the thread, keeps the harness)' do
+    def worker_harness
+      Class.new do
+        def logger = Logger.new(File::NULL)
+        def session_manager = self
+        def save_job_session = nil
+      end.new
+    end
+
+    it 'ends the worker thread but keeps the harness until trim' do
+      job = add(:sub_agent, harness: worker_harness)
+      job.worker = registry.worker_for(job)
+      job.finish('findings')
+      expect(job.worker.alive?).to be true
+
+      job.stop_worker
+
+      expect(job.worker).to be_nil
+      expect(job.harness).not_to be_nil
+    end
+
+    it 'is safe on a job with no worker (nothing to stop, harness stays)' do
+      job = add(:sub_agent, harness: worker_harness)
+      job.finish
+
+      expect { job.stop_worker }.not_to raise_error
+      expect(job.stop_worker).to equal(job)
+      expect(job.harness).not_to be_nil
+    end
+  end
+
   describe '#to_s' do
     it 'names the job, its kind and its status' do
       expect(add(:main).to_s).to eq('job #0 main pending')

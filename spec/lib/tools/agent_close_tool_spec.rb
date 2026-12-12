@@ -139,5 +139,22 @@ RSpec.describe Tools::AgentCloseTool do
 
       expect(peer.finished?).to be true
     end
+
+    # The close ends the worker thread but does NOT retire the peer: a closed peer
+    # the roster still keeps (under the cap) holds its harness until trim, so
+    # /jobs history can still read its model/reasoning/context. Releasing the
+    # harness at close left the latest closed entry showing blank cells. (issue #618)
+    it 'keeps a retained closed peer harness so its stats stay readable' do
+      main = main_job
+      peer = factory.add_harness_job(kind: :sub_agent, requested_by: main, launch: :spawn)
+      expect(peer.harness).not_to be_nil # a real Harness-backed peer
+
+      tool.execute('to' => peer.id)
+      drain_close(peer)
+
+      expect(peer.finished?).to be true
+      expect(peer.worker).to be_nil       # thread ended at once
+      expect(peer.harness).not_to be_nil  # kept until trim, where history snapshots it
+    end
   end
 end
