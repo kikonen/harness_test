@@ -50,13 +50,30 @@ module Commands
     private
 
     def show_registry(registry)
-      items = registry.jobs.map { |job| job_row(registry, job) }
+      live    = registry.jobs.reject(&:finished?)
+      history = registry.jobs.select(&:finished?)
+
       emit_list(
-        title: "Jobs (foreground marked *)",
+        title: "Jobs - live (foreground marked *)",
         kind: :table,
         columns: %i[mark job kind status model reason ctx],
-        items:,
+        items: live.map { |job| job_row(registry, job) },
         origin: "jobs")
+
+      # Finished jobs stay on the registry (switch/delete/save still find them)
+      # but show as a compact history, not as live roster rows (issue #618).
+      return if history.empty?
+
+      emit_list(
+        title: "History (finished jobs, retained until trimmed)",
+        kind: :table,
+        columns: %i[job kind status],
+        items: history.map { |job| history_row(job) },
+        origin: "jobs")
+    end
+
+    def history_row(job)
+      { job: "##{job.id}", kind: job.kind.to_s, status: job.status.to_s }
     end
 
     # A row is the job's identity plus what its OWN agent is running: the model
