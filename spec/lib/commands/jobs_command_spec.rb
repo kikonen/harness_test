@@ -52,6 +52,26 @@ RSpec.describe Commands::JobsCommand do
       expect(rows).to eq([['*', '#0', 'main', 'pending'], ['', '#1', 'command', 'pending']])
     end
 
+    # Finished jobs stay retained (switch/delete/save still find them) but render
+    # as a compact History section, never as live roster rows (issue #618).
+    it 'splits finished jobs into a History section, not live rows' do
+      registry = JobRegistry.new(tasks_kept: 10, logger: Logger.new(File::NULL))
+      main = registry.add_job(kind: :main)
+      done = registry.add_job(kind: :sub_agent, requested_by: main, launch: :spawn)
+      done.finish(nil)
+
+      out = run('', registry)
+
+      expect(out).to include('Jobs - live (foreground marked *)')
+      expect(out).to include('History (finished jobs')
+      # The finished job (#1) is named only in the History chunk, never as a live row;
+      # the live (foreground) job (#0) is the only job the live chunk lists.
+      live_chunk, history_chunk = out.split('History', 2)
+      expect(live_chunk).to include('#0')
+      expect(live_chunk).not_to include('#1')
+      expect(history_chunk).to include('#1')
+    end
+
     it 'marks the job the foreground now points at' do
       registry = JobRegistry.new(logger: Logger.new(File::NULL))
       main = registry.add_job(kind: :main)
@@ -147,7 +167,7 @@ RSpec.describe Commands::JobsCommand do
 
       command.handle('')
 
-      expect(io.string).to include('Jobs (foreground marked *)')
+      expect(io.string).to include('Jobs - live (foreground marked *)')
     end
 
     # A dropped job has no buffer to show, so the registry's guard is what the
@@ -317,7 +337,7 @@ RSpec.describe Commands::JobsCommand do
       out = run('bogus', registry)
 
       expect(registry.foreground).to eq(0)
-      expect(out).to include('Jobs (foreground marked *)')
+      expect(out).to include('Jobs - live (foreground marked *)')
     end
   end
 

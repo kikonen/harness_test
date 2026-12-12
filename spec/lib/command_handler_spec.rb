@@ -272,7 +272,7 @@ logger: Logger.new(File::NULL),
       stdout = StringIO.new
       mid_handler(stdout).run_mid_turn('/jobs')
 
-      expect(stdout.string).to include('Jobs (foreground marked *)')
+      expect(stdout.string).to include('Jobs - live (foreground marked *)')
     end
 
     it 'refuses a run-ending command (exit) while a turn runs' do

@@ -47,7 +47,7 @@ RSpec.describe Tools::AgentListTool do
   end
 
   describe 'the roster is parent-scoped' do
-    it 'lists the peers this job started, with kind, status and lifetime' do
+    it 'lists the open peers this job started, with kind, status and lifetime' do
       main = main_job
       one_off  = registry.add_job(kind: :sub_agent, requested_by: main, launch: :explore)
       convers  = registry.add_job(kind: :sub_agent, requested_by: main, launch: :spawn)
@@ -57,7 +57,23 @@ RSpec.describe Tools::AgentListTool do
       expect(out).to include("job ##{one_off.id}")
       expect(out).to include('one-off')
       expect(out).to include("job ##{convers.id}")
-      expect(out).to include('stays open')
+      expect(out).to include('conversable')
+    end
+
+    # A finished peer is closed: it is named in the compact hint, not rendered as
+    # an open (messageable) row (issue #618).
+    it 'lists finished peers as closed, not as open rows' do
+      main = main_job
+      live = registry.add_job(kind: :sub_agent, requested_by: main, launch: :spawn)
+      dead = registry.add_job(kind: :sub_agent, requested_by: main, launch: :spawn)
+      dead.finish(nil)
+
+      out = tool.execute({})
+
+      expect(out).to include("job ##{live.id} (")          # still an open row
+      expect(out).to include('closed/finished peers')
+      expect(out).to include("##{dead.id}")
+      expect(out).not_to include("job ##{dead.id} (")      # not an open row
     end
 
     # A job started by ANOTHER parent is not this job's peer: the roster must not

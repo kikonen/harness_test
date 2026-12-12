@@ -14,10 +14,11 @@ module Tools
       @harness = harness
       super(
         name: "agent.list",
-        description: "Lists the sub-agent jobs THIS agent started and their " \
-          "state (id, kind, status, lifetime), so you can find a conversable peer " \
-          "to send a follow-up to. It shows only your own peers - never another " \
-          "agent's. Re-queries the run, so it is correct even after compaction.",
+        description: "Lists the peer jobs THIS agent started, split into those " \
+          "still open (messageable with agent.send) and those already " \
+          "closed/finished (not messageable). It shows only your own peers - " \
+          "never another agent's. Re-queries the run, so it is correct even after " \
+          "compaction.",
         parameters: {
           type: "object",
           properties: {},
@@ -35,11 +36,28 @@ module Tools
       children = registry.jobs.select { |job| job.requester_id == me.id }
       return "you have no peer jobs of your own" if children.empty?
 
-      lines = children.map do |job|
-        lifetime = job.closes_on_done? ? "one-off" : "stays open"
-        "job ##{job.id} (#{job.kind}, #{job.status}, #{lifetime})"
+      # Live vs terminal: an open peer is one you can still send to; a finished
+      # one is closed and only named, so the roster no longer calls a dead peer
+      # "stays open" (issue #618).
+      open   = children.reject(&:finished?)
+      closed = children.select(&:finished?)
+
+      out = +""
+      if open.empty?
+        out << "no open peer jobs"
+      else
+        lines = open.map do |job|
+          lifetime = job.closes_on_done? ? "one-off" : "conversable"
+          "job ##{job.id} (#{job.kind}, #{job.status}, #{lifetime})"
+        end
+        body = "your open peer jobs (message these with agent.send):\n" + lines.join("\n")
+        out << body
       end
-      "your peer jobs:\n" + lines.join("\n")
+      unless closed.empty?
+        ids = closed.map { |job| "##{job.id}" }.join(", ")
+        out << "\nclosed/finished peers (not messageable): #{ids}"
+      end
+      out
     end
   end
 end

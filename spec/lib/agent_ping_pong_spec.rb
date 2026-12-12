@@ -97,7 +97,7 @@ RSpec.describe 'the agent ping-pong round trip (issue #286 Step B)' do
     # 3) list: the parent finds its own open peer.
     roster = list_tool(main).execute({})
     expect(roster).to include("job ##{peer.id}")
-    expect(roster).to include('stays open')
+    expect(roster).to include('conversable')
 
     # 4) send: the live peer takes a :relay round and a second answer comes back;
     #    the peer is still open (a follow-up did not close it).
