@@ -72,6 +72,43 @@ RSpec.describe JobRegistry do
     end
   end
 
+  # issue #286 Step B threading: the job list is shared mutable state - the main
+  # drain reads it every tick while a worker thread (agent.spawn) and the main
+  # thread write it. It is copy-on-write under @jobs_lock: a writer swaps in a
+  # NEW array so a reader iterating a snapshot never sees a half-applied change,
+  # and concurrent writers never clobber each other or collide on an id.
+  describe 'concurrent writes are copy-on-write under @jobs_lock' do
+    it 'leaves a reader snapshot undisturbed by a concurrent add' do
+      registry.add_job(kind: :main)
+      snapshot = registry.jobs
+
+      8.times.map { Thread.new { registry.add_job(kind: :sub_agent) } }.each(&:join)
+
+      # The snapshot is the OLD array reference: every add copied-on-write, so
+      # the captured array still holds only the one job it saw.
+      expect(snapshot.size).to eq(1)
+      expect(registry.jobs.size).to eq(9)
+    end
+
+    it 'never reuses an id and never loses a job under concurrent adds' do
+      registry.add_job(kind: :main)
+      barrier = Queue.new
+      handles = 16.times.map do
+        Thread.new do
+          barrier.pop
+          registry.add_job(kind: :sub_agent).id
+        end
+      end
+      16.times { barrier << :go }
+      ids = handles.map(&:value)
+
+      # 16 distinct ids, none of them the main job's 0, and every one retained.
+      expect(ids.uniq.size).to eq(16)
+      expect(ids).not_to include(0)
+      expect(registry.jobs.size).to eq(17)
+    end
+  end
+
   describe 'the ONE fan-in queue' do
     it 'is the only place cross-job order is defined' do
       first = registry.add_job(kind: :main)

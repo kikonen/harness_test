@@ -261,6 +261,40 @@ alive), so the tool's promise "you can no longer send to it" would be false. `:c
 `Job::CONTROL_TYPES` and `Worker::CONTROL_EVENTS`, so it is never buffered or rendered.
 
 
+## Thread ownership: the shared job list and the delivery counter (Step B, 2026-12)
+
+The registry's `@jobs` list is the one piece of state BOTH the main drain and a
+job's worker thread touch, so it was a real race (the owner flagged threading
+violations as mandatory to fix). The main drain reads `@jobs` on every event
+(`#job(id)`, `#retain`, `any_job_has_session_state?`, `#to_s`). It is written by
+the main thread (`add_job`/`retain`/`remove_job`/`foreground=`) AND, once a tool
+can start a peer, by a job's worker thread: `agent.spawn`/`agent.explore` reach
+`JobRegistry#spawn_job`, and the run builder it calls does `add_job` - a write to
+`@jobs` and `@next_id` from that worker thread, mid-drain.
+
+Chosen: **copy-on-write under a `@jobs_lock` writer mutex.** The writers
+(`add_job`/`retain`/`remove_job`/`foreground=`) hold `@jobs_lock` and REPLACE
+`@jobs` with a NEW array (`@jobs = @jobs + [job]`, `@jobs - dropped`) instead of
+mutating in place; `@next_id` is assigned under the same lock so two concurrent
+adds never take one id. Readers take the current `@jobs` reference and iterate
+that STABLE snapshot, so no read needs a lock and no reader ever sees a
+half-applied mutation. The lock is writers-only: it is never held across a
+reader, and a writer cannot block a drain that already captured the array.
+`#retain` retires the dropped jobs OUTSIDE the lock - `Worker#stop` ends another
+thread and re-reads the job list (`answer_owed_requests`), and neither belongs
+under the writer lock (reentry).
+
+The per-job `@peer_deliveries` counter is the second cross-thread count: it is
+`+=` on the SENDER's thread (`Job#deliver`), `-=` on THIS job's worker thread
+(`take_held_notes`/`take_peer_messages`), and read by the main thread
+(`#pending_peer_deliveries`, which `#retain`/`live_peer?` call). A plain `+=`
+across those threads can lose an update, so every read and write of the count
+takes the job's own `@deliveries_lock`. Only the counter is wrapped: the queue
+`post` is already a thread-safe `Thread::Queue`, and the staged-window steps
+(`admit_arrived`/`snapshot`/`drop_staged`) stay on the worker's own thread, where
+`EventQueue#claim_worker_step` already enforces single-thread ownership.
+
+
 ## Event channel: fan-in to the ONE registry inbox (owner, 2026-11-14)
 
 Jobs have an inbox (registry -> job) but no sender-side queue of their own - there is
