@@ -347,10 +347,27 @@ RSpec.describe SessionManager do
 
       manager.run_peer_messages
 
-      contents = session.messages.map { |m| m[:content] }
-      expect(contents).to include("#{Job::PEER_MESSAGE_PREFIX} (job #7): 4 * 8 = 32")
+      relay = session.messages.last[:content]
+      expect(relay).to include("#{Job::PEER_MESSAGE_PREFIX} (job #7): 4 * 8 = 32")
       expect(client).to have_received(:chat)
       expect(held.pending_peer_deliveries).to eq(0)
+    end
+
+    # The e63caae8 relay returned a lazy 2-token stub ("From") and stopped: a
+    # bare peer line at the tail of a long tool trail gives a small model
+    # nothing framing the ask. The relay turn states its job so the answer
+    # arrives whole, not as a fragment the user must continue.
+    it 'frames the message with the relay instruction so the answer comes whole' do
+      held = JobRegistry.new(logger: Logger.new(File::NULL)).add_job(kind: :main)
+      held.deliver('the finding', from: 7)
+      manager.owner_job = held
+      allow(client).to receive(:chat)
+
+      manager.run_peer_messages
+
+      relay = session.messages.last[:content]
+      expect(relay).to include("#{Job::PEER_MESSAGE_PREFIX} (job #7): the finding")
+      expect(relay).to include(SessionManager::RELAY_INSTRUCTION)
     end
 
     it 'sends nothing when no peer message is held' do
