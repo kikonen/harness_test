@@ -219,6 +219,41 @@ RSpec.describe Job do
     end
   end
 
+  # issue #286: a resume rebuilds saved jobs in arbitrary id order, so a peer can
+  # be built before the parent it names. link_requester sets the saved edge after
+  # construction, so agent.list's parent filter still finds the peer.
+  describe '#link_requester (issue #286 resume re-link)' do
+    it 'sets the live requester and the id it is read by' do
+      parent = add(:main)
+      peer   = add(:sub_agent, launch: :spawn) # built with no requester
+
+      expect(peer.requester_id).to be_nil
+      expect(peer.link_requester(parent)).to be(peer)
+      expect(peer.requested_by).to be(parent)
+      expect(peer.requester_id).to eq(parent.id)
+    end
+
+    # A recorded id naming no retained job is a dropped edge: linking nil leaves
+    # the job orphaned rather than pointing it at a stale reference.
+    it 'a nil link leaves the job orphaned (a dropped edge)' do
+      peer = add(:sub_agent)
+      peer.link_requester(nil)
+
+      expect(peer.requested_by).to be_nil
+      expect(peer.requester_id).to be_nil
+    end
+
+    # A re-linked edge is a real edge: the peer's finish answers its parent.
+    it 'a re-linked peer answers its requester on finish' do
+      parent = add(:main)
+      peer   = add(:sub_agent, launch: :spawn)
+      peer.link_requester(parent)
+
+      peer.finish('still here')
+      expect(parent.take_value(0)).to eq('still here')
+    end
+  end
+
   # issue #548 F: a save request reaches the job's own queue, where its worker
   # acts on it. The job never saves a chain itself (it would be a cross-thread
   # read) and the main thread never flips worker-side state - it only posts.

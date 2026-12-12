@@ -307,6 +307,18 @@ conversation. Then:
    job's own `replay.json` redraws the shown tail. Assigning it LAST is what lets
    step 2 rebuild every job: nothing is foreground while the system is being rebuilt.
 
+**The requester edge is re-linked in a second pass.** `job_record` writes a job's
+`requested_by` as the requester's **id** (an edge is an id in `job.json`, never a live
+reference); `job_restores` reads that id back, and `CLI#restore_jobs` links it to the
+live Job only **after every saved job exists** (`Job#link_requester`) - a child can be
+rebuilt before the parent it names, so the link cannot ride in the first creation pass.
+A recorded id that names no retained job stays a dropped edge. This is what keeps a
+conversable (`:spawn`) peer - never `:finished`, so always retained and reloaded -
+under its parent across a resume: `agent.list` is parent-scoped, so an un-linked peer
+came back as "no peer jobs of your own" and the open peer looked gone (issue #286).
+Dependency edges (`dependencies`) are still NOT restored: their `ready?` predicate
+re-resolution stays open (see "Open decisions" and the edge constraint below).
+
 Step 2 also **seeds every job's buffer with its own `replay.json`**, not just the
 foreground one. The rule that makes this necessary: a save writes what a job's
 **buffer** holds, so a restored job whose tail was never read back has an empty

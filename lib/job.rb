@@ -122,6 +122,18 @@ class Job
     harness
   end
 
+  # Re-link this job's requester AFTER construction. A resume rebuilds saved jobs
+  # in arbitrary id order, so a child can be rebuilt before the parent it names;
+  # the system owner (CLI#restore_jobs) links the saved edges once every job
+  # exists. Sets both the live reference and the id it is read by
+  # (#requester_id / agent.list's parent filter). +requested_by+ may be nil: a
+  # recorded id that names no retained job is a dropped edge (the record's rule).
+  def link_requester(requested_by)
+    @requested_by = requested_by
+    @requester_id = requested_by&.id
+    self
+  end
+
   def pending?
     @status == :pending
   end
