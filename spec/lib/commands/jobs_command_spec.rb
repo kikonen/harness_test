@@ -54,22 +54,40 @@ RSpec.describe Commands::JobsCommand do
 
     # Finished jobs stay retained (switch/delete/save still find them) but render
     # as a compact History section, never as live roster rows (issue #618).
-    it 'splits finished jobs into a History section, not live rows' do
+    it 'shows only a history count on /jobs; /jobs history lists the finished jobs' do
       registry = JobRegistry.new(tasks_kept: 10, logger: Logger.new(File::NULL))
       main = registry.add_job(kind: :main)
       done = registry.add_job(kind: :sub_agent, requested_by: main, launch: :spawn)
       done.finish(nil)
 
       out = run('', registry)
-
       expect(out).to include('Jobs - live (foreground marked *)')
-      expect(out).to include('History (finished jobs')
-      # The finished job (#1) is named only in the History chunk, never as a live row;
-      # the live (foreground) job (#0) is the only job the live chunk lists.
-      live_chunk, history_chunk = out.split('History', 2)
+      expect(out).to include('1 finished job(s) in history')
+      # the live table lists only the foreground job, never the finished one
+      live_chunk = out.split('in history').first
       expect(live_chunk).to include('#0')
       expect(live_chunk).not_to include('#1')
-      expect(history_chunk).to include('#1')
+
+      hist = run('history', registry)
+      expect(hist).to include('Job history')
+      expect(hist).to include('#1')
+    end
+
+    # A finished job trimmed PAST the cap leaves @jobs but survives as a history
+    # record, so /jobs history still names it (issue #618).
+    it 'lists a finished job trimmed past the cap under /jobs history' do
+      registry = JobRegistry.new(tasks_kept: 1, logger: Logger.new(File::NULL))
+      fg = registry.add_job(kind: :command)
+      older = registry.add_job(kind: :command, requested_by: fg)
+      older.finish(nil)
+      registry.add_job(kind: :command, requested_by: fg).finish(nil)
+
+      expect(registry.job(older.id)).to be_nil
+      expect(registry.history.map(&:id)).to eq([older.id])
+
+      out = run('history', registry)
+      expect(out).to include("##{older.id}")
+      expect(out).to include('command')
     end
 
     it 'marks the job the foreground now points at' do

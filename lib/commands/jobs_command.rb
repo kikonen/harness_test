@@ -9,18 +9,24 @@ module Commands
   class JobsCommand < Command
     HELP = CommandHelp.new(
       usage: "jobs",
-      summary: "List every job on the registry's flat list and mark the " \
-        "foreground one; 'switch <id>' makes another retained job foreground; " \
-        "'add' gives the run a new agent; 'delete <id>' removes one",
+      summary: "List the live jobs and mark the foreground one; 'history' lists " \
+        "finished jobs (only their count shows on the plain list); 'switch <id>' " \
+        "makes another retained job foreground; 'add' gives the run a new agent; " \
+        "'delete <id>' removes one",
       group: :session,
-      forms: ["jobs", "jobs <id>", "jobs switch <id>", "jobs add", "jobs delete <id>"],
+      forms: [
+        "jobs", "jobs <id>", "jobs switch <id>", "jobs add", "jobs delete <id>",
+        "jobs history"
+],
       form_notes: {
         "jobs <id>" => "short form of 'switch <id>': /job 1 style switching",
         "jobs switch <id>" => "switch the foreground job to an id the registry retains",
         "jobs add [prompt]" => "add a sub-agent job built through the run's " \
           "HarnessFactory and make it foreground, so the next prompt goes to it",
         "jobs delete <id>" => "remove a job from the run and its saved dir; the " \
-          "foreground job cannot be deleted, a running job cannot be interrupted here"
+          "foreground job cannot be deleted, a running job cannot be interrupted here",
+        "jobs history" => "list finished jobs: those still retained on the live " \
+          "list plus those trimmed past the cap (the oldest roll off past it)"
       },
       see_also: %w[help session])
 
@@ -39,6 +45,7 @@ module Commands
       return add(arg.to_s) if name == "add"
       return delete(arg) if name == "delete"
       return switch(registry, arg) if name == "switch"
+      return show_history(registry) if name == "history"
       # A bare id is the short form of a switch: /jobs 1 (or /jobs #1) reaches the
       # job the next prompt should go to without the word. Checked AFTER the words
       # so a word is never mistaken for an id.
@@ -50,30 +57,56 @@ module Commands
     private
 
     def show_registry(registry)
-      live    = registry.jobs.reject(&:finished?)
-      history = registry.jobs.select(&:finished?)
-
       emit_list(
         title: "Jobs - live (foreground marked *)",
         kind: :table,
         columns: %i[mark job kind status model reason ctx],
-        items: live.map { |job| job_row(registry, job) },
+        items: registry.jobs.reject(&:finished?).map { |job| job_row(registry, job) },
         origin: "jobs")
 
-      # Finished jobs stay on the registry (switch/delete/save still find them)
-      # but show as a compact history, not as live roster rows (issue #618).
-      return if history.empty?
+      # Live roster stays lean: finished jobs are only a count here; `/jobs history`
+      # lists them. (issue #618)
+      count = finished_count(registry)
+      return if count.zero?
+
+      emit_role(:note, "#{count} finished job(s) in history - see /jobs history")
+    end
+
+    # /jobs history - the finished jobs, both those still retained on @jobs and
+    # those trimmed past the cap into the registry's bounded history (issue #618).
+    def show_history(registry)
+      # Jobs still on @jobs keep their live agent, so their stats read live; jobs
+      # trimmed past the cap had their harness retired, so their stats come from
+      # what the history record captured at trim time (issue #618).
+      kept = registry.jobs.select(&:finished?).map do |job|
+        history_row(
+          job.id,
+          job.kind,
+          job.status,
+          cell_model(job.harness),
+          cell_reason(job.harness),
+          cell_ctx(job.harness))
+      end
+      trimmed = registry.history.map do |h|
+        history_row(h.id, h.kind, h.status, h.model, h.reason, h.ctx)
+      end
+      items = kept + trimmed
+      return emit_role(:note, "No job history.") if items.empty?
 
       emit_list(
-        title: "History (finished jobs, retained until trimmed)",
+        title: "Job history (finished jobs; oldest trimmed past the cap roll off)",
         kind: :table,
-        columns: %i[job kind status],
-        items: history.map { |job| history_row(job) },
+        columns: %i[job kind status model reason ctx],
+        items:,
         origin: "jobs")
     end
 
-    def history_row(job)
-      { job: "##{job.id}", kind: job.kind.to_s, status: job.status.to_s }
+    def finished_count(registry)
+      registry.jobs.count(&:finished?) + registry.history.size
+    end
+
+    def history_row(id, kind, status, model, reason, ctx)
+      { job: "##{id}", kind: kind.to_s, status: status.to_s, model:, reason:, ctx: }
     end
 
     # A row is the job's identity plus what its OWN agent is running: the model

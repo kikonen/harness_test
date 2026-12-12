@@ -175,6 +175,51 @@ RSpec.describe JobRegistry do
     end
   end
 
+  # Retention now moves a finished job trimmed past the cap into a bounded,
+  # run-only history instead of silently dropping it (issue #618).
+  describe 'retention keeps trimmed finished jobs as history (issue #618)' do
+    it 'a finished job past the cap leaves @jobs and gains a history record' do
+      r = JobRegistry.new(tasks_kept: 1, logger: Logger.new(File::NULL))
+      fg = r.add_job(kind: :command)
+      older = r.add_job(kind: :command, requested_by: fg)
+      older.finish(nil)
+      r.add_job(kind: :command, requested_by: fg).finish(nil)
+
+      expect(r.job(older.id)).to be_nil
+      expect(r.history.map(&:id)).to eq([older.id])
+      expect(r.history.first.requester_id).to eq(fg.id)
+      expect(r.history.first.kind).to eq(:command)
+    end
+
+    it 'history is bounded at tasks_kept: the oldest entries roll off' do
+      r = JobRegistry.new(tasks_kept: 1, logger: Logger.new(File::NULL))
+      fg = r.add_job(kind: :command)
+      Array.new(3) { r.add_job(kind: :command, requested_by: fg).finish(nil) }
+
+      expect(r.history.size).to eq(1)
+    end
+
+    # The per-agent stats are read out at trim time, while the harness is still
+    # attached - after retire the harness is gone.
+    it 'HistoryEntry.from_job captures model/reason/ctx from the harness' do
+      model = Struct.new(:active_profile_name, :num_ctx).new('qwen-low', 4096)
+      reason = Struct.new(:reasoning_effort_display).new('low')
+      session = Object.new
+      session.define_singleton_method(:context_used) { { tokens: 120 } }
+      harness = Struct.new(:model_config, :session_manager, :session).new(
+        model, Struct.new(:param_overrides).new(reason), session)
+      job = Struct.new(:id, :kind, :launch, :requester_id, :status, :harness)
+                  .new(5, :sub_agent, :spawn, 0, :finished, harness)
+
+      entry = JobRegistry::HistoryEntry.from_job(job)
+
+      expect(entry.id).to eq(5)
+      expect(entry.model).to eq('qwen-low')
+      expect(entry.reason).to eq('low')
+      expect(entry.ctx).to eq('120/4096')
+    end
+  end
+
   # Increment 3 dissolved the registry executor (registry.run / await_turn):
   # the drain is MainLoop#run_turn. What the registry still owns is handing a
   # job its parked worker - the queue's single reader stays the loop.
