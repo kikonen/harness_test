@@ -30,7 +30,7 @@ RSpec.describe HarnessFactory do
   end
 
   def registry_with(*kinds)
-    JobRegistry.new.tap do |registry|
+    JobRegistry.new(logger: Logger.new(File::NULL)).tap do |registry|
       kinds.each { |kind| registry.add_job(kind:) }
     end
   end
@@ -40,7 +40,7 @@ RSpec.describe HarnessFactory do
       registry:,
       locator: SessionLocator.new(workdir, session_id: SESSION_ID),
       settings:,
-      file_list: FileList.new([], workdir: workdir),
+      file_list: FileList.new([], workdir: workdir, logger: Logger.new(File::NULL)),
       logger: Logger.new(File::NULL),
       system_saver:)
   end
@@ -91,7 +91,7 @@ RSpec.describe HarnessFactory do
   # SAME for the main turn and for a second agent - only `kind` differs.
   describe '#add_harness_job (a job and its agent in one step)' do
     it 'adds the job to the registry and gives it its own harness' do
-      registry = JobRegistry.new
+      registry = JobRegistry.new(logger: Logger.new(File::NULL))
       job      = factory(registry: registry)
                    .add_harness_job(kind: :main)
 
@@ -103,7 +103,7 @@ RSpec.describe HarnessFactory do
     end
 
     it 'adds a second harness job of its own kind under the SAME session id' do
-      registry = JobRegistry.new
+      registry = JobRegistry.new(logger: Logger.new(File::NULL))
       build    = factory(registry: registry)
       main     = build.add_harness_job(kind: :main)
       child    = build.add_harness_job(kind: :sub_agent)
@@ -124,7 +124,7 @@ RSpec.describe HarnessFactory do
     # the project, and its own saved dir is reached through the locator + job id
     # (SessionManager#write_own_job_session), not by being rooted there.
     it 'builds a job harness over the run workdir, not over a saved dir' do
-      registry = JobRegistry.new
+      registry = JobRegistry.new(logger: Logger.new(File::NULL))
       build    = factory(registry: registry)
       main     = build.add_harness_job(kind: :main)
       child    = build.add_harness_job(kind: :sub_agent)
@@ -137,7 +137,7 @@ RSpec.describe HarnessFactory do
     end
 
     it 'hands the job its own resume data, never the system record' do
-      registry = JobRegistry.new
+      registry = JobRegistry.new(logger: Logger.new(File::NULL))
       resume   = { created_at: Time.now.iso8601,
                    messages: [{ role: 'user', content: 'job chain' }] }
       job      = factory(registry: registry)
@@ -155,7 +155,7 @@ RSpec.describe HarnessFactory do
   # the tool was built the run's way, not a separate restricted build.
   describe 'the tool manifest a job agent gets' do
     it 'restricts a kind the YAML names to exactly its list' do
-      registry = JobRegistry.new
+      registry = JobRegistry.new(logger: Logger.new(File::NULL))
       build    = factory(registry: registry)
       main     = build.add_harness_job(kind: :main)
       child    = build.add_harness_job(kind: :sub_agent)
@@ -167,7 +167,7 @@ RSpec.describe HarnessFactory do
     end
 
     it 'narrows the registry rather than rebuilding the tools' do
-      registry = JobRegistry.new
+      registry = JobRegistry.new(logger: Logger.new(File::NULL))
       job      = factory(registry: registry).add_harness_job(kind: :sub_agent)
 
       expect(job.harness.tool_registry.get('file.read').class)
@@ -177,7 +177,7 @@ RSpec.describe HarnessFactory do
     end
 
     it 'gives a kind marked full everything the run built' do
-      registry = JobRegistry.new
+      registry = JobRegistry.new(logger: Logger.new(File::NULL))
       job      = factory(registry: registry).add_harness_job(kind: :command)
 
       expect(job.harness.tool_registry.names).to include('run.command', 'file.write')
@@ -193,7 +193,7 @@ RSpec.describe HarnessFactory do
         registry:,
         locator: SessionLocator.new(workdir, session_id: SESSION_ID),
         settings: SystemSettings.from_options(options),
-        file_list: FileList.new([], workdir: workdir),
+        file_list: FileList.new([], workdir: workdir, logger: Logger.new(File::NULL)),
         logger: Logger.new(File::NULL),
         system_saver: nil)
     end
@@ -211,12 +211,37 @@ RSpec.describe HarnessFactory do
     end
   end
 
+  # #274 regression: the posture reached FileList by a SETTER the production
+  # wiring never called, so YOLO covered nothing while the specs (which called
+  # the setter) stayed green. The wiring is a constructor kwarg now - the
+  # posture a built agent's file list reads must be the live settings flag.
+  describe 'the posture the job agent file list is wired with (#274 regression)' do
+    it 'a built harness file list carries the posture, live off the settings' do
+      registry = registry_with(:main)
+      settings = SystemSettings.from_options(
+        system_file: Harness::DEFAULT_SYSTEM_PROMPT_FILE)
+      factory  = described_class.new(
+        registry:,
+        locator: SessionLocator.new(workdir, session_id: SESSION_ID),
+        settings:,
+        file_list: FileList.new([], workdir: workdir, logger: Logger.new(File::NULL)),
+        logger: Logger.new(File::NULL),
+        system_saver: nil)
+      harness  = factory.build_for(registry.jobs.first)
+
+      expect(harness.file_list.posture).not_to be_nil
+      expect(harness.file_list.posture_active?).to be(false)
+      settings.yolo = true
+      expect(harness.file_list.posture_active?).to be(true)
+    end
+  end
+
   # The system half is written once by the run owner (the CLI) over the run
   # registry; a job SessionManager holds no saver of its own (#548).
   describe 'the system writer the factory holds' do
     it 'keeps the saver the caller passed over its own registry' do
       registry = registry_with(:main)
-      saver    = SystemSaver.new(SessionLocator.new(workdir, session_id: SESSION_ID), registry)
+      saver    = SystemSaver.new(SessionLocator.new(workdir, session_id: SESSION_ID), registry, logger: Logger.new(File::NULL))
       built    = factory(registry: registry, system_saver: saver)
 
       expect(built.system_saver).to be(saver)
@@ -234,7 +259,7 @@ RSpec.describe HarnessFactory do
   describe 'the run system saver the factory holds' do
     it 'is the single saver the caller passed over the run registry' do
       registry = registry_with(:main)
-      saver    = SystemSaver.new(SessionLocator.new(workdir, session_id: SESSION_ID), registry)
+      saver    = SystemSaver.new(SessionLocator.new(workdir, session_id: SESSION_ID), registry, logger: Logger.new(File::NULL))
       build    = factory(registry: registry, system_saver: saver)
       build.add_harness_job(kind: :main)
       build.add_harness_job(kind: :sub_agent)

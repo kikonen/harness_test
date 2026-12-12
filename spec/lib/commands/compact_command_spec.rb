@@ -54,7 +54,7 @@ RSpec.describe Commands::CompactCommand do
   # A real registry whose main job carries the harness (#286): the command reads
   # the harness through registry.foreground_job.harness.
   def registry_with_harness
-    JobRegistry.new.tap { |r| r.add_job(kind: :main, harness:) }
+    JobRegistry.new(logger: Logger.new(File::NULL)).tap { |r| r.add_job(kind: :main, harness:) }
   end
 
   # A MainLoop stand-in for the drain STATE (#286 step 3): begin_turn only POSTS

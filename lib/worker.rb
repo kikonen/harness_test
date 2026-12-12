@@ -478,8 +478,14 @@ class Worker
 
   # -- Worker-thread side (called from inside the block) -----------------------
 
+  # A worker failure is ALWAYS traced: the detailed text (message + backtrace)
+  # goes to the run's logger, and the round's own rescue is the single owner
+  # of the one-line `:error_ctrl` the console shows. The stderr fallback stays:
+  # a failure INSIDE the logger must not swallow the backtrace.
   def record_worker_error(error, msg = "worker thread raised", io = $stderr)
     logger.error(ErrorText.detailed(error, msg))
+  rescue StandardError
+    io.puts ErrorText.detailed(error, msg)
   end
 
   # The worker loop's own last resort (see #start).

@@ -21,7 +21,7 @@ RSpec.describe Tools::DirCreateTool do
 
   it 'forwards the user\'s denial note for the new-dir grant' do
     Dir.mktmpdir do |dir|
-      list = FileList.new(workdir: dir)
+      list = FileList.new(workdir: dir, logger: Logger.new(File::NULL))
       tool = described_class.new(list)
       # target-first prompt (issue #54): 1=target, 2=parent flat,
       # 3=parent recursive, 4=cancel
@@ -35,7 +35,7 @@ RSpec.describe Tools::DirCreateTool do
 
   it 'offers the new directory itself first in the grant prompt (issue #54)' do
     Dir.mktmpdir do |dir|
-      list = FileList.new(workdir: dir)
+      list = FileList.new(workdir: dir, logger: Logger.new(File::NULL))
       tool = described_class.new(list)
       drive_dialog("1\n")
 
@@ -50,7 +50,7 @@ RSpec.describe Tools::DirCreateTool do
 
   it 'creates the dir without prompting when the target itself is granted (issue #54)' do
     Dir.mktmpdir do |dir|
-      list = FileList.new(workdir: dir)
+      list = FileList.new(workdir: dir, logger: Logger.new(File::NULL))
       list.add_file('newdir', :w) # grant on the target itself
       tool = described_class.new(list)
 
@@ -62,7 +62,7 @@ RSpec.describe Tools::DirCreateTool do
 
   it 'creates the dir without prompting when the parent is granted' do
     Dir.mktmpdir do |dir|
-      list = FileList.new(workdir: dir)
+      list = FileList.new(workdir: dir, logger: Logger.new(File::NULL))
       list.add_flat_dir('.', :w)
       tool = described_class.new(list)
 

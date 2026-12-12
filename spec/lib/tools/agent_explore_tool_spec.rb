@@ -27,7 +27,7 @@ RSpec.describe Tools::AgentExploreTool do
   # The run's ONE registry: the CLI hands it the factory that can add jobs, so a
   # job can ask for a peer. The factory is built over the SAME registry.
   def registry
-    @registry ||= JobRegistry.new
+    @registry ||= JobRegistry.new(logger: Logger.new(File::NULL))
   end
 
   def factory
@@ -36,7 +36,7 @@ RSpec.describe Tools::AgentExploreTool do
       locator: SessionLocator.new(workdir, session_id: SESSION_ID),
       settings: SystemSettings.from_options(
         system_file: Harness::DEFAULT_SYSTEM_PROMPT_FILE, num_ctx: 65_536),
-      file_list: FileList.new([], workdir: workdir),
+      file_list: FileList.new([], workdir: workdir, logger: Logger.new(File::NULL)),
       logger: Logger.new(File::NULL),
       system_saver: nil)
   end

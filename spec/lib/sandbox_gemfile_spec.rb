@@ -9,7 +9,7 @@ require 'sandbox_gemfile'
 
 RSpec.describe SandboxGemfile do
   def sandbox_in(dir)
-    described_class.new(dir)
+    described_class.new(dir, logger: Logger.new(File::NULL))
   end
 
   # A Gemfile listing ONLY a gem guaranteed present on every box, so a real
@@ -235,11 +235,11 @@ RSpec.describe SandboxGemfile do
     # startup instead of surfacing later as a mid-run LoadError.
     it 'seeds a fresh sandbox and logs the locked branch' do
       Dir.mktmpdir do |dir|
-        s = sandbox_in(dir)
-        allow(s).to receive(:lock_seeded?).and_return(true)
         log = Logger.new(StringIO.new)
+        s   = described_class.new(dir, logger: log)
+        allow(s).to receive(:lock_seeded?).and_return(true)
 
-        expect(s.setup!(log)).to be(s)
+        expect(s.setup!).to be(s)
         expect(s.exist?).to be true
         expect(log.instance_variable_get(:@logdev).dev.string)
           .to include('ruby sandbox seeded and locked offline')
@@ -251,7 +251,7 @@ RSpec.describe SandboxGemfile do
         s = sandbox_in(dir)
         allow(s).to receive(:lock_seeded?).and_return(true)
 
-        expect(s.setup!(nil)).to be(s)
+        expect(s.setup!).to be(s)
         expect(s.exist?).to be true
       end
     end

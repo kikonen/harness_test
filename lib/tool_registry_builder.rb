@@ -171,7 +171,7 @@ class ToolRegistryBuilder
     # agent.explore is registered only for an agent the run gave a JobRegistry
     # to (HarnessFactory wires it for the main job): a sub-agent's harness has
     # no registry, so a peer cannot nest a peer of its own.
-    if @harness.respond_to?(:registry)
+    if @harness&.registry
       registry.register(Tools::AgentExploreTool.new(@harness))
     end
 

@@ -17,7 +17,7 @@ RSpec.describe Commands::ToolsCommand do
     harness = Object.new
     harness.define_singleton_method(:tool_registry) { registry }
     stdout = StringIO.new
-    job_registry = JobRegistry.new
+    job_registry = JobRegistry.new(logger: Logger.new(File::NULL))
     job_registry.add_job(kind: :main, harness:)
     described_class.new(registry: job_registry, file_list: nil,
                         ui: UI::Console.new(stdout: stdout)).handle('')

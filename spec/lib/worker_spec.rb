@@ -22,9 +22,9 @@ RSpec.describe Worker do
   # executor and the home of the run record. These stand-ins build the smallest
   # real one (a single main job) so every Worker here is a genuine registry task.
   def new_task
-    registry = JobRegistry.new
+    registry = JobRegistry.new(logger: Logger.new(File::NULL))
     job = registry.add_job(kind: :main)
-    described_class.new(registry:, job:)
+    described_class.new(registry:, job:, logger: Logger.new(File::NULL))
   end
 
   # A worker has no turn block of its own (#286 step 4): a round is a QUEUED
@@ -48,9 +48,9 @@ RSpec.describe Worker do
     end.new
 
     def first_event(kind)
-      registry = JobRegistry.new
+      registry = JobRegistry.new(logger: Logger.new(File::NULL))
       job = registry.add_job(kind: :main)
-      task = described_class.new(registry:, job:)
+      task = described_class.new(registry:, job:, logger: Logger.new(File::NULL))
       task.prepare(harness: PROMPT_HARNESS)
       if kind == :submit
         task.submit_prompt('go')
@@ -193,13 +193,13 @@ RSpec.describe Worker do
     # request's answer. A dedicated per-request reply channel keeps the answer
     # apart from queue-resident submits, so the request gets the real answer.
     it 'does not consume a queued submit as the answer' do
-      registry = JobRegistry.new
+      registry = JobRegistry.new(logger: Logger.new(File::NULL))
       main     = registry.add_job(kind: :main)
       # The submit lands in the queue BEFORE the request is posted.
       main.submit('a steering note')
 
       harness = Class.new { def logger = Logger.new(File::NULL) }.new
-      task = described_class.new(registry:, job: main)
+      task = described_class.new(registry:, job: main, logger: Logger.new(File::NULL))
       task.prepare(harness:)
       round(task) do
         Worker.current.push_event(type: :result, origin: :task, content: Worker.current.request(:dialog))
@@ -255,9 +255,9 @@ RSpec.describe Worker do
   describe 'a submit held during a request stays held for the next request' do
     it 'stays in the queue when the request is answered' do
       harness = note_harness
-      registry = JobRegistry.new
+      registry = JobRegistry.new(logger: Logger.new(File::NULL))
       main     = registry.add_job(kind: :main)
-      task = described_class.new(registry:, job: main)
+      task = described_class.new(registry:, job: main, logger: Logger.new(File::NULL))
       task.prepare(harness:)
       round(task) do
         Worker.current.push_event(type: :result, origin: :task, content: Worker.current.request(:dialog))
@@ -294,9 +294,9 @@ RSpec.describe Worker do
   describe 'a submit on an idle worker runs a turn' do
     it 'runs it as a turn on the worker that already exists' do
       harness = note_harness
-      registry = JobRegistry.new
+      registry = JobRegistry.new(logger: Logger.new(File::NULL))
       main = registry.add_job(kind: :main)
-      task = described_class.new(registry:, job: main)
+      task = described_class.new(registry:, job: main, logger: Logger.new(File::NULL))
       task.prepare(harness:)
       task.start
       thread = task.thread
@@ -330,9 +330,9 @@ RSpec.describe Worker do
   # round's :done result - which is how a peer's findings reach the registry.
   describe 'a :task round (the work a started job was given)' do
     def task_round_worker
-      registry = JobRegistry.new
+      registry = JobRegistry.new(logger: Logger.new(File::NULL))
       job = registry.add_job(kind: :sub_agent)
-      task = described_class.new(registry:, job:)
+      task = described_class.new(registry:, job:, logger: Logger.new(File::NULL))
       task.prepare(harness: note_harness)
       task.start
       task.submit_block(kind: :task, block: -> { 'findings from the peer' })
@@ -400,9 +400,9 @@ RSpec.describe Worker do
     end
 
     def idle_peer_job
-      registry = JobRegistry.new
+      registry = JobRegistry.new(logger: Logger.new(File::NULL))
       main = registry.add_job(kind: :main)
-      task = described_class.new(registry:, job: main)
+      task = described_class.new(registry:, job: main, logger: Logger.new(File::NULL))
       task.prepare(harness: peer_harness)
       task.start
       [task, registry, main]
@@ -442,9 +442,9 @@ RSpec.describe Worker do
   # the loop would drain a turn nothing can ever end.
   describe 'an idle worker repairs a stale :running claim' do
     def idle_status_job
-      registry = JobRegistry.new
+      registry = JobRegistry.new(logger: Logger.new(File::NULL))
       main = registry.add_job(kind: :main)
-      task = described_class.new(registry:, job: main)
+      task = described_class.new(registry:, job: main, logger: Logger.new(File::NULL))
       task.prepare(harness: PROMPT_HARNESS)
       task.start
       [task, main]
@@ -503,10 +503,10 @@ RSpec.describe Worker do
     # must NOT close it as finished again - a round's :done ends the TURN,
     # only a #finish closes the job.
     it 're-opens a resumed finished job and keeps it open across a relay round' do
-      registry = JobRegistry.new
+      registry = JobRegistry.new(logger: Logger.new(File::NULL))
       main = registry.add_job(kind: :main)
       stale = registry.add_job(kind: :sub_agent, requested_by: main)
-      task = described_class.new(registry:, job: stale)
+      task = described_class.new(registry:, job: stale, logger: Logger.new(File::NULL))
       task.prepare(harness: relay_harness)
       task.start
       stale.restore_status('finished')
@@ -554,10 +554,10 @@ RSpec.describe Worker do
     # round), so it is answered and the stopping worker still gets its own
     # :shutdown on its EventQueue.
     it 'answers another job owed request and posts :shutdown on its own queue' do
-      registry = JobRegistry.new
+      registry = JobRegistry.new(logger: Logger.new(File::NULL))
       main = registry.add_job(kind: :main)
       background = registry.add_job(kind: :command, requested_by: main)
-      task = described_class.new(registry:, job: main)
+      task = described_class.new(registry:, job: main, logger: Logger.new(File::NULL))
       background.mark_awaiting
 
       task.stop(0.1)
@@ -573,9 +573,9 @@ RSpec.describe Worker do
     # stopping worker's own queue is not drained by anyone after the stop, so
     # the answer is read from the job's queue by its reader (Job#take_value).
     it 'delivers the interrupted answer to its own inbox once' do
-      registry = JobRegistry.new
+      registry = JobRegistry.new(logger: Logger.new(File::NULL))
       main = registry.add_job(kind: :main)
-      task = described_class.new(registry:, job: main)
+      task = described_class.new(registry:, job: main, logger: Logger.new(File::NULL))
       main.mark_awaiting
 
       task.stop(0.1)
@@ -653,9 +653,9 @@ RSpec.describe Worker do
     # starts after the aborted round's own :error_ctrl + :done have been read,
     # which is what MainLoop does between turns.
     it 'leaves the same worker running the next turn' do
-      registry = JobRegistry.new
+      registry = JobRegistry.new(logger: Logger.new(File::NULL))
       main = registry.add_job(kind: :main)
-      task = described_class.new(registry:, job: main)
+      task = described_class.new(registry:, job: main, logger: Logger.new(File::NULL))
       task.start
       round(task) { sleep 5 }
       thread = task.thread
@@ -676,10 +676,10 @@ RSpec.describe Worker do
 
     # An aborted turn answers what it owes, exactly like #stop does.
     it 'answers a request the aborted turn still owes' do
-      registry = JobRegistry.new
+      registry = JobRegistry.new(logger: Logger.new(File::NULL))
       main = registry.add_job(kind: :main)
       background = registry.add_job(kind: :command, requested_by: main)
-      task = described_class.new(registry:, job: main)
+      task = described_class.new(registry:, job: main, logger: Logger.new(File::NULL))
       background.mark_awaiting
 
       task.abort(0.1)
@@ -844,12 +844,12 @@ RSpec.describe Worker do
   # the caller awaits on :done.
   describe 'a worker built for a job (the registry is the executor)' do
     def registry_task(registry, job)
-      task = described_class.new(registry:, job:)
+      task = described_class.new(registry:, job:, logger: Logger.new(File::NULL))
       task
     end
 
     it 'a response with no live request is delivered to its job' do
-      registry = JobRegistry.new
+      registry = JobRegistry.new(logger: Logger.new(File::NULL))
       job = registry.add_job(kind: :main)
       task = registry_task(registry, job)
       task.respond('answer')
@@ -862,7 +862,7 @@ RSpec.describe Worker do
     # event whatever job it names. Deciding which job's events to show - and
     # recording the rest - is the drain loop's (main_loop_spec).
     it 'poll returns a foreign-job event without recording it' do
-      registry = JobRegistry.new
+      registry = JobRegistry.new(logger: Logger.new(File::NULL))
       main = registry.add_job(kind: :main)
       other = registry.add_job(kind: :command, requested_by: main)
       task = registry_task(registry, main)
@@ -893,13 +893,13 @@ RSpec.describe Worker do
       end
 
       it 'the worker writes the job own session when it takes the event' do
-        registry = JobRegistry.new
+        registry = JobRegistry.new(logger: Logger.new(File::NULL))
         job      = save_job(registry)
         manager  = recording_manager
         harness = Object.new
         harness.define_singleton_method(:session_manager) { manager }
         harness.define_singleton_method(:logger) { Logger.new(File::NULL) }
-        task = described_class.new(registry:, job:).prepare(harness: harness)
+        task = described_class.new(registry:, job:, logger: Logger.new(File::NULL)).prepare(harness: harness)
 
         task.dispatch(job.event_queue.admit_next(timeout: 0))
 
@@ -907,9 +907,9 @@ RSpec.describe Worker do
       end
 
       it 'a job with no harness saves nothing and raises nothing' do
-        registry = JobRegistry.new
+        registry = JobRegistry.new(logger: Logger.new(File::NULL))
         job      = save_job(registry)
-        task     = described_class.new(registry:, job:)
+        task     = described_class.new(registry:, job:, logger: Logger.new(File::NULL))
 
         expect { task.dispatch(job.event_queue.admit_next(timeout: 0)) }.not_to raise_error
         expect(drain_outbox(task).map { |e| e[:type] }).to eq([])
@@ -919,7 +919,7 @@ RSpec.describe Worker do
     # #run_round pushes :done with the block's value; JobRegistry#record is
     # what turns that event into the job's finish + result.
     it 'the block value lands as the :done result record finishes the job with' do
-      registry = JobRegistry.new
+      registry = JobRegistry.new(logger: Logger.new(File::NULL))
       job = registry.add_job(kind: :main)
 
       registry.record(job.push_event(type: :done, result: :turn_value))
@@ -933,7 +933,7 @@ RSpec.describe Worker do
     # that kills the thread (the round's own rescue already owns the console
     # line; the trace falls back to stderr).
     it 'a round failure on a harness with no logger keeps the worker alive' do
-      registry = JobRegistry.new
+      registry = JobRegistry.new(logger: Logger.new(File::NULL))
       job = registry.add_job(kind: :main)
       task = registry_task(registry, job).prepare(harness: Object.new)
       task.start
@@ -945,11 +945,12 @@ RSpec.describe Worker do
     end
 
     it 'record_worker_error falls back to the io when the logger raises' do
-      registry = JobRegistry.new
+      registry = JobRegistry.new(logger: Logger.new(File::NULL))
       job = registry.add_job(kind: :main)
-      harness = Object.new
-      harness.define_singleton_method(:logger) { raise "logger itself broken" }
-      task = registry_task(registry, job).prepare(harness:)
+      # The worker's own logger is the required kwarg now, so the broken reader
+      # is stubbed on the worker, not on its harness.
+      task = registry_task(registry, job).prepare(harness: Object.new)
+      task.define_singleton_method(:logger) { raise "logger itself broken" }
       err = StringIO.new
       task.record_worker_error(RuntimeError.new("boom"), "round failed", err)
 

@@ -15,7 +15,8 @@ class HarnessFactory
     settings:,
     file_list:,
     system_saver:,
-    logger:)
+    logger:
+  )
     @registry     = registry
     @locator      = locator
     @settings     = settings
@@ -82,6 +83,7 @@ class HarnessFactory
       [],
       workdir: @locator.workdir,
       protected_dirs: @settings.protected_dirs,
+      posture: -> { @settings.yolo? },
       logger:)
   end
 

@@ -14,7 +14,7 @@ RSpec.describe Commands::PlansCommand do
   # (#286), so the harness double no longer answers .plans - the real FileList
   # carries the workdir instead.
   def file_list_with(dir)
-    FileList.new([], workdir: dir)
+    FileList.new([], workdir: dir, logger: Logger.new(File::NULL))
   end
 
   # The run's settings carry the palette (issue #286): the main-thread renderer

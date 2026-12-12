@@ -18,7 +18,7 @@ RSpec.describe Tools::FileDeleteTool do
   end
 
   def file_list(dir)
-    FileList.new([], workdir: dir)
+    FileList.new([], workdir: dir, logger: Logger.new(File::NULL))
   end
 
   def cache

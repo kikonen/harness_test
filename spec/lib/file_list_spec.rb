@@ -24,7 +24,7 @@ RSpec.describe FileList do
   describe '#grant_access denial' do
     it 'returns { status: :denied, note: nil } for a plain cancel' do
       Dir.mktmpdir do |dir|
-        list = described_class.new(workdir: dir)
+        list = described_class.new(workdir: dir, logger: Logger.new(File::NULL))
         @grant_args = ['secret.txt', :r]
         # issue #384 ladder for a file at the project root:
         # 1=whole project, 2=only this file, 3=cancel
@@ -35,7 +35,7 @@ RSpec.describe FileList do
 
     it 'carries the user\'s note on a noted cancel' do
       Dir.mktmpdir do |dir|
-        list = described_class.new(workdir: dir)
+        list = described_class.new(workdir: dir, logger: Logger.new(File::NULL))
         @grant_args = ['secret.txt', :r]
         result, _out = drive_grant_dialog(list, "3 no, and because X\n")
         expect(result).to eq({ status: :denied, note: 'no, and because X' })
@@ -44,7 +44,7 @@ RSpec.describe FileList do
 
     it 'still returns :granted when the user allows just this file' do
       Dir.mktmpdir do |dir|
-        list = described_class.new(workdir: dir)
+        list = described_class.new(workdir: dir, logger: Logger.new(File::NULL))
         @grant_args = ['secret.txt', :r]
         # ladder option 2 = allow only this file
         result, _out = drive_grant_dialog(list, "2\n")
@@ -72,8 +72,8 @@ RSpec.describe FileList do
     def base_for(pattern)
       Dir.mktmpdir do |dir|
         tree(dir)
-        described_class.new(workdir: dir).display_path(
-          described_class.new(workdir: dir).glob_base_dir(pattern)
+        described_class.new(workdir: dir, logger: Logger.new(File::NULL)).display_path(
+          described_class.new(workdir: dir, logger: Logger.new(File::NULL)).glob_base_dir(pattern)
         )
       end
     end
@@ -106,8 +106,8 @@ RSpec.describe FileList do
     it 'never leaves the workdir for a pattern inside it' do
       Dir.mktmpdir do |dir|
         tree(dir)
-        base = described_class.new(workdir: dir).glob_base_dir('**/*')
-        expect(described_class.new(workdir: dir).within_workdir?(base)).to be true
+        base = described_class.new(workdir: dir, logger: Logger.new(File::NULL)).glob_base_dir('**/*')
+        expect(described_class.new(workdir: dir, logger: Logger.new(File::NULL)).within_workdir?(base)).to be true
       end
     end
   end
@@ -115,7 +115,7 @@ RSpec.describe FileList do
   describe '#grant_access for a new directory (issue #54)' do
     it 'offers the target directory itself as the first option' do
       Dir.mktmpdir do |dir|
-        list = described_class.new(workdir: dir)
+        list = described_class.new(workdir: dir, logger: Logger.new(File::NULL))
         @grant_args = ['newdir', :w]
         result, _out = drive_grant_dialog(list, "1\n")
         expect(result).to eq(:granted)
@@ -128,7 +128,7 @@ RSpec.describe FileList do
 
     it 'still allows a parent-dir grant when the user prefers one' do
       Dir.mktmpdir do |dir|
-        list = described_class.new(workdir: dir)
+        list = described_class.new(workdir: dir, logger: Logger.new(File::NULL))
         @grant_args = ['newdir', :w]
         # issue #384 ladder: 1=new dir only, 2=whole parent directory,
         # 3=parent direct children only. Picking the whole-parent grant.
@@ -143,7 +143,7 @@ RSpec.describe FileList do
   describe '#deletable? (issue #92)' do
     it 'is independent of read and write grants' do
       Dir.mktmpdir do |dir|
-        list = described_class.new(workdir: dir)
+        list = described_class.new(workdir: dir, logger: Logger.new(File::NULL))
         list.add_file('a.txt', :rw)
         expect(list.readable?('a.txt')).to be(true)
         expect(list.writable?('a.txt')).to be(true)
@@ -153,7 +153,7 @@ RSpec.describe FileList do
 
     it 'grants delete on a file and does not imply read/write' do
       Dir.mktmpdir do |dir|
-        list = described_class.new(workdir: dir)
+        list = described_class.new(workdir: dir, logger: Logger.new(File::NULL))
         list.add_file('a.txt', :d)
         expect(list.deletable?('a.txt')).to be(true)
         expect(list.readable?('a.txt')).to be(false)
@@ -163,11 +163,11 @@ RSpec.describe FileList do
 
     it 'honours recursive and flat directory delete grants' do
       Dir.mktmpdir do |dir|
-        list = described_class.new(workdir: dir)
+        list = described_class.new(workdir: dir, logger: Logger.new(File::NULL))
         list.add_dir('sub', :d)
         expect(list.deletable?('sub/nested/x.txt')).to be(true)
 
-        flat = described_class.new(workdir: dir)
+        flat = described_class.new(workdir: dir, logger: Logger.new(File::NULL))
         flat.add_flat_dir('sub', :d)
         expect(flat.deletable?('sub/top.txt')).to be(true)
         expect(flat.deletable?('sub/nested/x.txt')).to be(false)
@@ -176,7 +176,7 @@ RSpec.describe FileList do
 
     it 'exposes delete grants in accessible_paths under a delete section' do
       Dir.mktmpdir do |dir|
-        list = described_class.new(workdir: dir)
+        list = described_class.new(workdir: dir, logger: Logger.new(File::NULL))
         list.add_file('a.txt', :d)
         access = list.accessible_paths
         expect(access[:delete][:files]).to include(list.resolve('a.txt'))
@@ -193,7 +193,7 @@ RSpec.describe FileList do
   describe '#revoke_grants (issue #105)' do
     it 'drops every mode and tier grant on the exact path' do
       Dir.mktmpdir do |dir|
-        list = described_class.new(workdir: dir)
+        list = described_class.new(workdir: dir, logger: Logger.new(File::NULL))
         list.add_file('a.txt', :r)
         list.add_file('a.txt', :w)
         list.add_file('a.txt', :d)
@@ -207,7 +207,7 @@ RSpec.describe FileList do
 
     it 'leaves an ancestor recursive grant covering OTHER paths intact' do
       Dir.mktmpdir do |dir|
-        list = described_class.new(workdir: dir)
+        list = described_class.new(workdir: dir, logger: Logger.new(File::NULL))
         list.add_dir('sub', :d)
         list.add_file('sub/gone.txt', :d)
 
@@ -219,7 +219,7 @@ RSpec.describe FileList do
 
     it 'returns 0 and changes nothing for a path with no grant' do
       Dir.mktmpdir do |dir|
-        list = described_class.new(workdir: dir)
+        list = described_class.new(workdir: dir, logger: Logger.new(File::NULL))
         expect(list.revoke_grants('never.txt')).to eq(0)
       end
     end
@@ -230,7 +230,7 @@ RSpec.describe FileList do
     # the directory the scratch rule says must be deletable.
     it 'lets a zone grant cover a nested .git, .harness and .env' do
       Dir.mktmpdir do |dir|
-        list = described_class.new(workdir: dir)
+        list = described_class.new(workdir: dir, logger: Logger.new(File::NULL))
         list.add_dir('tmp/keep/318', :d)
         %w[
           tmp/keep/318
@@ -248,7 +248,7 @@ RSpec.describe FileList do
 
     it 'keeps the guard everywhere else - a bare .git is never grantable' do
       Dir.mktmpdir do |dir|
-        list = described_class.new(workdir: dir)
+        list = described_class.new(workdir: dir, logger: Logger.new(File::NULL))
         expect(list.sensitive?('.git/config')).to be(true)
         expect(list.sensitive?('lib/.git/config')).to be(true)
         expect(list.sensitive?('tmp/.git/config')).to be(true)
@@ -263,7 +263,7 @@ RSpec.describe FileList do
 
     it 'is decided on the RESOLVED path, so ".." cannot smuggle a name out of the zone' do
       Dir.mktmpdir do |dir|
-        list = described_class.new(workdir: dir)
+        list = described_class.new(workdir: dir, logger: Logger.new(File::NULL))
         expect(list.scratch_zone?('tmp/keep/318/repo/.git/config')).to be(true)
         expect(list.scratch_zone?('tmp/keep/318/../.git/config')).to be(false)
         expect(list.sensitive?('tmp/keep/318/../.git/config')).to be(true)
@@ -274,7 +274,7 @@ RSpec.describe FileList do
       Dir.mktmpdir do |dir|
         root = File.join(dir, 'keep')
         FileUtils.mkdir_p(File.join(root, 'tmp/keep/318/.git'))
-        list = described_class.new(workdir: root)
+        list = described_class.new(workdir: root, logger: Logger.new(File::NULL))
         expect(list.sensitive?('tmp/keep/318/.git/config')).to be(false)
         expect(list.sensitive?('.git/config')).to be(true)
       end
@@ -287,7 +287,7 @@ RSpec.describe FileList do
     # logs, allowlists) stays blocked, and a .env* NAME inside skills stays blocked.
     it 'lets a grant cover the skills directory and its files' do
       Dir.mktmpdir do |dir|
-        list = described_class.new(workdir: dir)
+        list = described_class.new(workdir: dir, logger: Logger.new(File::NULL))
         list.add_dir('.harness/skills', :rw)
 
         expect(list.sensitive?('.harness/skills')).to be(false)
@@ -300,7 +300,7 @@ RSpec.describe FileList do
 
     it 'lets a DELETE grant cover a skill file (a skill is editable content)' do
       Dir.mktmpdir do |dir|
-        list = described_class.new(workdir: dir)
+        list = described_class.new(workdir: dir, logger: Logger.new(File::NULL))
         list.add_file('.harness/skills/old.md', :d)
 
         expect(list.deletable?('.harness/skills/old.md')).to be(true)
@@ -309,7 +309,7 @@ RSpec.describe FileList do
 
     it 'keeps the rest of .harness/ blocked' do
       Dir.mktmpdir do |dir|
-        list = described_class.new(workdir: dir)
+        list = described_class.new(workdir: dir, logger: Logger.new(File::NULL))
         expect(list.sensitive?('.harness/config.yml')).to be(true)
         expect(list.sensitive?('.harness/sessions/id/session.json')).to be(true)
         # The memory store (issue #10) is harness state like the rest of
@@ -330,7 +330,7 @@ RSpec.describe FileList do
     # still a secret file wherever it sits.
     it 'keeps a .env* name blocked inside the skills directory' do
       Dir.mktmpdir do |dir|
-        list = described_class.new(workdir: dir)
+        list = described_class.new(workdir: dir, logger: Logger.new(File::NULL))
         list.add_dir('.harness/skills', :rw)
 
         expect(list.sensitive?('.harness/skills/.env')).to be(true)
@@ -348,7 +348,7 @@ RSpec.describe FileList do
   describe 'the sandbox-zone exemption (issue #340)' do
     it 'lets a grant cover the sandbox directory and its files' do
       Dir.mktmpdir do |dir|
-        list = described_class.new(workdir: dir)
+        list = described_class.new(workdir: dir, logger: Logger.new(File::NULL))
         list.add_dir(SensitiveFiles::SANDBOX_DIR, :rw)
 
         expect(list.sensitive?(SensitiveFiles::SANDBOX_DIR)).to be(false)
@@ -360,7 +360,7 @@ RSpec.describe FileList do
 
     it 'lets a DELETE grant cover a sandbox file' do
       Dir.mktmpdir do |dir|
-        list = described_class.new(workdir: dir)
+        list = described_class.new(workdir: dir, logger: Logger.new(File::NULL))
         list.add_file("#{SensitiveFiles::SANDBOX_DIR}/Gemfile.lock", :d)
 
         expect(list.deletable?("#{SensitiveFiles::SANDBOX_DIR}/Gemfile.lock")).to be(true)
@@ -371,7 +371,7 @@ RSpec.describe FileList do
     # and a resolved path that leaves the zone is refused too.
     it 'keeps the rest of .harness/ blocked' do
       Dir.mktmpdir do |dir|
-        list = described_class.new(workdir: dir)
+        list = described_class.new(workdir: dir, logger: Logger.new(File::NULL))
         expect(list.add_dir(SensitiveFiles::SANDBOX_DIR, :rw)).to eq(:added)
         expect(list.sensitive?('.harness')).to be(true)
         expect(list.add_dir('.harness', :rw)).to eq(:blocked)
@@ -385,7 +385,7 @@ RSpec.describe FileList do
 
     it 'keeps a .env* name blocked inside the sandbox directory' do
       Dir.mktmpdir do |dir|
-        list = described_class.new(workdir: dir)
+        list = described_class.new(workdir: dir, logger: Logger.new(File::NULL))
         list.add_dir(SensitiveFiles::SANDBOX_DIR, :rw)
 
         expect(list.sensitive?("#{SensitiveFiles::SANDBOX_DIR}/.env")).to be(true)
@@ -404,15 +404,14 @@ RSpec.describe FileList do
   describe 'YOLO posture coverage (issue #274)' do
     # The posture is read live through a lambda, exactly as Harness wires it.
     def list_with_posture(dir, active)
-      list    = described_class.new(workdir: dir)
       state   = { on: active }
-      list.posture = -> { state[:on] }
+      list    = described_class.new(workdir: dir, posture: -> { state[:on] }, logger: Logger.new(File::NULL))
       [list, state]
     end
 
     it 'is off when no posture is wired (the default, unchanged behaviour)' do
       Dir.mktmpdir do |dir|
-        list = described_class.new(workdir: dir)
+        list = described_class.new(workdir: dir, logger: Logger.new(File::NULL))
         expect(list.posture_active?).to be(false)
         expect(list.readable?('lib/foo.rb')).to be(false)
       end
@@ -447,8 +446,7 @@ RSpec.describe FileList do
     # longer special unless named.
     it 'honours a configured protected_dirs list instead of the default' do
       Dir.mktmpdir do |dir|
-        list = described_class.new(workdir: dir, protected_dirs: %w[secrets private])
-        list.posture = -> { true }
+        list = described_class.new(workdir: dir, protected_dirs: %w[secrets private], posture: -> { true }, logger: Logger.new(File::NULL))
         expect(list.readable?('secrets/key.txt')).to be(false)
         expect(list.writable?('private/a/b.md')).to be(false)
         # local/ is no longer protected unless named - it is covered now.
@@ -460,15 +458,14 @@ RSpec.describe FileList do
 
     it 'an explicit empty protected_dirs list protects nothing (posture covers all)' do
       Dir.mktmpdir do |dir|
-        list = described_class.new(workdir: dir, protected_dirs: [])
-        list.posture = -> { true }
+        list = described_class.new(workdir: dir, protected_dirs: [], posture: -> { true }, logger: Logger.new(File::NULL))
         expect(list.readable?('local/handover.md')).to be(true)
       end
     end
 
     it 'a human grant still covers a protected dir (the veto is posture-only)' do
       Dir.mktmpdir do |dir|
-        list = described_class.new(workdir: dir, protected_dirs: %w[local])
+        list = described_class.new(workdir: dir, protected_dirs: %w[local], logger: Logger.new(File::NULL))
         list.add_file(File.join(dir, 'local', 'notes.md'), :rw)
         expect(list.readable?('local/notes.md')).to be(true)
         expect(list.writable?('local/notes.md')).to be(true)
@@ -529,11 +526,10 @@ RSpec.describe FileList do
     # every entry, so a per-access line would bury the log.
     it 'logs the coverage to harness.log, once per mode' do
       Dir.mktmpdir do |dir|
-        list, = list_with_posture(dir, true)
         logged = []
         logger = double('logger')
         allow(logger).to receive(:info) { |m| logged << m }
-        list.audit_logger = logger
+        list    = described_class.new(workdir: dir, posture: -> { true }, logger:)
 
         5.times { list.readable?('lib/a.rb') }
         list.writable?('lib/b.rb')
@@ -549,11 +545,11 @@ RSpec.describe FileList do
 
     it 're-announces after the posture is flipped back on' do
       Dir.mktmpdir do |dir|
-        list, state = list_with_posture(dir, true)
         logged = []
         logger = double('logger')
         allow(logger).to receive(:info) { |m| logged << m }
-        list.audit_logger = logger
+        state = { on: true }
+        list  = described_class.new(workdir: dir, posture: -> { state[:on] }, logger:)
 
         list.readable?('lib/a.rb')
         state[:on] = false
@@ -588,7 +584,7 @@ RSpec.describe FileList do
 
     it 'colors the outside-workdir WARNING and leaves the purpose plain' do
       Dir.mktmpdir do |dir|
-        list = described_class.new(workdir: dir)
+        list = described_class.new(workdir: dir, logger: Logger.new(File::NULL))
         @grant_args = ['../outside.txt', :r]
         out = drive_colored_grant(list, "2\n", purpose: 'to read the config')
 
@@ -612,7 +608,7 @@ RSpec.describe FileList do
 
     it 'an inside-workdir grant has no warn line to color' do
       Dir.mktmpdir do |dir|
-        list = described_class.new(workdir: dir)
+        list = described_class.new(workdir: dir, logger: Logger.new(File::NULL))
         @grant_args = ['secret.txt', :r]
         out = drive_colored_grant(list, "4\n", purpose: 'to patch it')
 

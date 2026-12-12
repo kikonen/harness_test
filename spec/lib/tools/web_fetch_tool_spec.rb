@@ -52,7 +52,7 @@ RSpec.describe Tools::WebFetchTool do
   end
 
   def tool_in(dir, options = {})
-    described_class.new(FileList.new(workdir: dir),
+    described_class.new(FileList.new(workdir: dir, logger: Logger.new(File::NULL)),
                         SystemSettings.from_options(options),
                         logger: Logger.new(File::NULL))
   end

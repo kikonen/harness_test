@@ -25,15 +25,15 @@ SESSION_ID = 'aaaaaaaa-0000-0000-0000-000000000000'
 # swallow the user's answer as a cancel.
 RSpec.describe SessionManager do
   let(:session) { Session.new('system prompt', file_cache: SessionFileCache.new) }
-  let(:file_list) { FileList.new([], workdir: Dir.pwd) }
+  let(:file_list) { FileList.new([], workdir: Dir.pwd, logger: Logger.new(File::NULL)) }
   let(:logger) { Logger.new(File::NULL) }
 
   # A worker always runs on a registry + job (#286); an un-started one is
   # enough to capture Worker.emit events. Build the smallest real registry.
   def emit_task
-    registry = JobRegistry.new
+    registry = JobRegistry.new(logger: Logger.new(File::NULL))
     job = registry.add_job(kind: :main)
-    Worker.new(registry:, job:)
+    Worker.new(registry:, job:, logger: Logger.new(File::NULL))
   end
 
   # A minimal stand-in for Harness providing only what SessionManager uses.
@@ -75,7 +75,7 @@ RSpec.describe SessionManager do
         @settings = SystemSettings.from_options(
           { num_ctx: 65_536, auto_save: false })
         @model_config = ModelConfig.new({ num_ctx: 65_536, auto_save: false })
-        @file_list = FileList.new([], workdir: Dir.pwd)
+        @file_list = FileList.new([], workdir: Dir.pwd, logger: Logger.new(File::NULL))
       end
 
       attr_accessor :settings, :model_config, :logger
@@ -308,7 +308,7 @@ RSpec.describe SessionManager do
   # line) instead of injecting it as a phantom mid-turn note into a new prompt.
   describe 'a note left over from an earlier turn (issue #430)' do
     it 'is dropped at the start of the send, not injected into the new prompt' do
-      held = JobRegistry.new.add_job(kind: :main)
+      held = JobRegistry.new(logger: Logger.new(File::NULL)).add_job(kind: :main)
       held.submit('stale steering')
       manager.owner_job = held
       allow(client).to receive(:chat)
@@ -322,7 +322,7 @@ RSpec.describe SessionManager do
     # A peer's message is not the user's line: the honest line says what was
     # missed, and never tells the user to resend something they never typed.
     it 'reports an unread peer message as a peer message, not as a discarded note' do
-      held = JobRegistry.new.add_job(kind: :main)
+      held = JobRegistry.new(logger: Logger.new(File::NULL)).add_job(kind: :main)
       held.deliver('4 * 8 = 32', from: 7)
       manager.owner_job = held
       allow(client).to receive(:chat)
@@ -340,7 +340,7 @@ RSpec.describe SessionManager do
   # user prompt - the peer's message IS the input.
   describe '#run_peer_messages (a peer message gets a turn of its own)' do
     it 'puts the message in the chain as a user message and sends it' do
-      held = JobRegistry.new.add_job(kind: :main)
+      held = JobRegistry.new(logger: Logger.new(File::NULL)).add_job(kind: :main)
       held.deliver('4 * 8 = 32', from: 7)
       manager.owner_job = held
       allow(client).to receive(:chat)
@@ -354,7 +354,7 @@ RSpec.describe SessionManager do
     end
 
     it 'sends nothing when no peer message is held' do
-      manager.owner_job = JobRegistry.new.add_job(kind: :main)
+      manager.owner_job = JobRegistry.new(logger: Logger.new(File::NULL)).add_job(kind: :main)
       allow(client).to receive(:chat)
 
       expect(manager.run_peer_messages).to be_nil
@@ -397,12 +397,12 @@ RSpec.describe SessionManager do
   end
 
   def save_system(manager, file_list, registry = nil)
-    registry ||= JobRegistry.new(settings: harness.settings)
+    registry ||= JobRegistry.new(settings: harness.settings, logger: Logger.new(File::NULL))
     job = registry.add_job(kind: :main, harness: harness)
     registry.foreground = job.id
     harness.file_list = file_list
     harness.session_manager = manager
-    SystemSaver.new(SessionLocator.new(Dir.pwd, session_id: SESSION_ID), registry).save_run
+    SystemSaver.new(SessionLocator.new(Dir.pwd, session_id: SESSION_ID), registry, logger: Logger.new(File::NULL)).save_run
   end
 
   describe 'auto-save at prompt boundaries (issue #107)' do
@@ -411,7 +411,7 @@ RSpec.describe SessionManager do
     # real project state.
     def with_tmp_manager(auto_save: true)
       Dir.mktmpdir do |dir|
-        file_list = FileList.new([], workdir: dir)
+        file_list = FileList.new([], workdir: dir, logger: Logger.new(File::NULL))
         manager   = described_class.new(harness, file_list)
         harness.settings = SystemSettings.from_options({ num_ctx: 65_536, auto_save: auto_save })
         yield manager, file_list, dir
@@ -482,7 +482,7 @@ RSpec.describe SessionManager do
 
     it '#session_file_path points inside the session dir' do
       Dir.mktmpdir do |dir|
-        file_list = FileList.new([], workdir: dir)
+        file_list = FileList.new([], workdir: dir, logger: Logger.new(File::NULL))
         manager   = described_class.new(harness, file_list)
 
         expect(manager.session_file_path)
@@ -492,7 +492,7 @@ RSpec.describe SessionManager do
 
     it '#save_session writes into the session dir (no stray <id>.json)' do
       Dir.mktmpdir do |dir|
-        file_list = FileList.new([], workdir: dir)
+        file_list = FileList.new([], workdir: dir, logger: Logger.new(File::NULL))
         manager   = described_class.new(harness, file_list)
         session.add_user('hello')
 
@@ -513,7 +513,7 @@ RSpec.describe SessionManager do
   # Harness#apply_resume_state, covered in spec/lib/harness/harness_initialize_spec.rb.
   describe 'YOLO posture round trip (issue #221)' do
     def save_with_yolo(dir, on)
-      file_list = FileList.new([], workdir: dir)
+      file_list = FileList.new([], workdir: dir, logger: Logger.new(File::NULL))
       manager   = described_class.new(harness, file_list)
       harness.yolo = on
       session.add_user('hello')
@@ -539,7 +539,7 @@ RSpec.describe SessionManager do
   describe 'output palette round trip (issue #303)' do
     it 'saves the palette name' do
       Dir.mktmpdir do |dir|
-        file_list = FileList.new([], workdir: dir)
+        file_list = FileList.new([], workdir: dir, logger: Logger.new(File::NULL))
         manager   = described_class.new(harness, file_list)
         session.add_user('hello')
         save_system(manager, file_list)
@@ -558,7 +558,7 @@ RSpec.describe SessionManager do
   # is tested in harness_initialize_spec.rb and manager_spec.rb.
   describe 'MCP connected servers round trip (issue #405)' do
     def save_with_mcp(dir, summary)
-      file_list = FileList.new([], workdir: dir)
+      file_list = FileList.new([], workdir: dir, logger: Logger.new(File::NULL))
       manager   = described_class.new(harness, file_list)
       harness.mcp_connected_summary = summary
       session.add_user('hello')
@@ -606,15 +606,15 @@ RSpec.describe SessionManager do
         def stream? = false
         def markdown? = false
       end.new(session)
-      fl = FileList.new([], workdir: dir)
+      fl = FileList.new([], workdir: dir, logger: Logger.new(File::NULL))
       manager = described_class.new(harness_double, fl)
-      registry = JobRegistry.new
+      registry = JobRegistry.new(logger: Logger.new(File::NULL))
       job = registry.add_job(kind: :main, harness: harness_double)
       harness_double.file_list = fl
       harness_double.session_manager = manager
       registry.foreground_buffer.restore(tail)
       session.add_user('hello')
-      SystemSaver.new(SessionLocator.new(Dir.pwd, session_id: SESSION_ID), registry).save_run
+      SystemSaver.new(SessionLocator.new(Dir.pwd, session_id: SESSION_ID), registry, logger: Logger.new(File::NULL)).save_run
       JSON.parse(File.read(File.join(Dir.pwd, '.harness', 'sessions', SESSION_ID,
                                      'jobs', '0', 'replay.json')), symbolize_names: true)
     end
@@ -641,10 +641,10 @@ RSpec.describe SessionManager do
   describe 'per-job session save (issue #548 increment 4b)' do
     it 'writes the job OWN dir when job_id is not the foreground' do
       Dir.mktmpdir do |dir|
-        registry = JobRegistry.new
+        registry = JobRegistry.new(logger: Logger.new(File::NULL))
         registry.add_job(kind: :main)
         registry.add_job(kind: :sub_agent)
-        file_list = FileList.new([], workdir: dir)
+        file_list = FileList.new([], workdir: dir, logger: Logger.new(File::NULL))
         mgr = described_class.new(harness, file_list)
         mgr.job_id = 1 # this manager is the sub-agent job
         session.add_user('sub-agent work')
@@ -661,7 +661,7 @@ RSpec.describe SessionManager do
 
     it 'save_job_session writes under the locator session id' do
       Dir.mktmpdir do |dir|
-        file_list = FileList.new([], workdir: dir)
+        file_list = FileList.new([], workdir: dir, logger: Logger.new(File::NULL))
         mgr = described_class.new(harness, file_list)
         mgr.job_id = 2
         session.add_user('chain')
@@ -699,19 +699,19 @@ RSpec.describe SessionManager do
       double.define_singleton_method(:stream?) { false }
       double.define_singleton_method(:markdown?) { false }
 
-      fl = FileList.new([], workdir: dir)
+      fl = FileList.new([], workdir: dir, logger: Logger.new(File::NULL))
       manager = described_class.new(double, fl)
       registry.foreground_job.attach_harness(double)
       double.file_list = fl
       double.session_manager = manager
-      SystemSaver.new(SessionLocator.new(Dir.pwd, session_id: SESSION_ID), registry).save_run
+      SystemSaver.new(SessionLocator.new(Dir.pwd, session_id: SESSION_ID), registry, logger: Logger.new(File::NULL)).save_run
       JSON.parse(File.read(File.join(Dir.pwd, '.harness', 'sessions', SESSION_ID,
                                      'system.json')), symbolize_names: true)
     end
 
     it 'writes the foreground as the retained job id' do
       Dir.mktmpdir do |dir|
-        registry = JobRegistry.new(settings: harness.settings)
+        registry = JobRegistry.new(settings: harness.settings, logger: Logger.new(File::NULL))
         registry.add_job(kind: :main)
         node = registry.add_job(kind: :command, requested_by: registry.jobs.first)
         registry.foreground = node.id
@@ -727,7 +727,7 @@ RSpec.describe SessionManager do
   # RESUME side is Harness#apply_resume_state, covered in harness_initialize_spec.rb.
   describe 'streaming posture round trip (issue #28)' do
     def save_with_stream(dir, on)
-      file_list = FileList.new([], workdir: dir)
+      file_list = FileList.new([], workdir: dir, logger: Logger.new(File::NULL))
       manager   = described_class.new(harness, file_list)
       harness.stream = on
       session.add_user('hello')
@@ -747,7 +747,7 @@ RSpec.describe SessionManager do
   # before the feature simply has no key. RESUME side: Harness#apply_resume_state.
   describe 'markdown posture round trip (issue #106)' do
     def save_with_markdown(dir, on)
-      file_list = FileList.new([], workdir: dir)
+      file_list = FileList.new([], workdir: dir, logger: Logger.new(File::NULL))
       manager   = described_class.new(harness, file_list)
       harness.markdown = on
       session.add_user('hello')
@@ -789,7 +789,7 @@ end
 
 RSpec.describe SessionManager, 'session-level param overrides (issue #219)' do
   let(:session) { Session.new('system prompt', file_cache: SessionFileCache.new) }
-  let(:file_list) { FileList.new([], workdir: Dir.pwd) }
+  let(:file_list) { FileList.new([], workdir: Dir.pwd, logger: Logger.new(File::NULL)) }
   let(:backend) { double('backend', api_type: :openai, endpoint_path: '/chat/completions') }
   let(:client) { double('client', chat: nil, backend: backend) }
   let(:options) do
@@ -861,7 +861,7 @@ RSpec.describe SessionManager, 'session-level param overrides (issue #219)' do
 
   it 'save_session includes param_overrides in the JSON' do
     Dir.mktmpdir do |dir|
-      fl = FileList.new([], workdir: dir)
+      fl = FileList.new([], workdir: dir, logger: Logger.new(File::NULL))
       mgr = described_class.new(harness, fl)
       mgr.param_overrides.set('reasoning_effort', 'low')
       session.add_user('hello')
@@ -877,14 +877,14 @@ RSpec.describe SessionManager, 'session-level param overrides (issue #219)' do
 end
 RSpec.describe SessionManager, 'in-loop compaction (issue #108)' do
   let(:session) { Session.new('system prompt', file_cache: SessionFileCache.new) }
-  let(:file_list) { FileList.new([], workdir: Dir.pwd) }
+  let(:file_list) { FileList.new([], workdir: Dir.pwd, logger: Logger.new(File::NULL)) }
   let(:backend) { double('backend', api_type: :openai, endpoint_path: '/chat/completions') }
   let(:client) { double('client', chat: nil, backend: backend) }
 
   def emit_task
-    registry = JobRegistry.new
+    registry = JobRegistry.new(logger: Logger.new(File::NULL))
     job = registry.add_job(kind: :main)
-    Worker.new(registry:, job:)
+    Worker.new(registry:, job:, logger: Logger.new(File::NULL))
   end
 
   let(:harness) do
@@ -1141,7 +1141,7 @@ RSpec.describe SessionManager, '#log_response (issue #131)' do
     double('harness', logger: Logger.new(File::NULL),
            locator: SessionLocator.new(Dir.pwd, session_id: SESSION_ID))
   end
-  let(:manager) { described_class.new(harness, FileList.new([], workdir: Dir.pwd)) }
+  let(:manager) { described_class.new(harness, FileList.new([], workdir: Dir.pwd, logger: Logger.new(File::NULL))) }
 
   it 'logs the reasoning and content sections to harness.log' do
     expect(harness.logger).to receive(:info).with("--- reasoning ---\nlet me think...")
@@ -1177,7 +1177,7 @@ RSpec.describe SessionManager, 'retained-window logging (issue #139)' do
              context_indicator: 'ctx 1/65536 (0%)',
              locator: SessionLocator.new(Dir.pwd, session_id: SESSION_ID))
     end
-    let(:manager) { described_class.new(harness, FileList.new([], workdir: Dir.pwd)) }
+    let(:manager) { described_class.new(harness, FileList.new([], workdir: Dir.pwd, logger: Logger.new(File::NULL))) }
 
     it 'logs the retained tail to harness.log' do
       4.times { |i| session.add_user("msg #{i}"); session.add_assistant("reply #{i}") }
@@ -1207,7 +1207,7 @@ RSpec.describe SessionManager, 'retained-window logging (issue #139)' do
              tools_payload: nil,
              locator: SessionLocator.new(Dir.pwd, session_id: SESSION_ID))
     end
-    let(:manager) { described_class.new(harness, FileList.new([], workdir: Dir.pwd)) }
+    let(:manager) { described_class.new(harness, FileList.new([], workdir: Dir.pwd, logger: Logger.new(File::NULL))) }
 
     it 'logs the fresh post-compaction chain to harness.log' do
       messages = [
@@ -1242,7 +1242,7 @@ end
 # from zero ("give continue and figure out what you were doing yourself").
 RSpec.describe SessionManager, '#retry (issue #208)' do
   let(:session) { Session.new('system prompt', file_cache: SessionFileCache.new) }
-  let(:file_list) { FileList.new([], workdir: Dir.pwd) }
+  let(:file_list) { FileList.new([], workdir: Dir.pwd, logger: Logger.new(File::NULL)) }
   let(:backend) { double('backend', api_type: :openai, endpoint_path: '/chat/completions') }
   let(:client) { double('client', chat: nil, backend: backend) }
   let(:sent_chains) { [] }
@@ -1350,7 +1350,7 @@ RSpec.describe SessionManager, '#retry (issue #208)' do
   # prompt, which discards a leftover.
   it 'keeps a pending note across a retry (the same turn continues)' do
     seed_midloop_failure
-    held = JobRegistry.new.add_job(kind: :main)
+    held = JobRegistry.new(logger: Logger.new(File::NULL)).add_job(kind: :main)
     held.submit('steer the retry')
     manager.owner_job = held
     allow(session).to receive(:auto_compact_due?).and_return(false)
@@ -1368,7 +1368,7 @@ end
 # the harness knows nothing about = text-only (the safe reading of an unknown).
 RSpec.describe SessionManager, 'vision and image limits (issue #449)' do
   let(:session) { Session.new('system prompt', file_cache: SessionFileCache.new) }
-  let(:file_list) { FileList.new([], workdir: Dir.pwd) }
+  let(:file_list) { FileList.new([], workdir: Dir.pwd, logger: Logger.new(File::NULL)) }
   let(:backend) { double('backend', api_type: :openai, endpoint_path: '/chat/completions') }
   let(:client) { double('client', chat: nil, backend: backend) }
 
@@ -1500,7 +1500,7 @@ RSpec.describe SessionManager, 'spill-window pruning (issue #595)' do
                        compact_trigger_tokens: 1,
                        result_spill: spill,
                        locator: SessionLocator.new(dir, session_id: SESSION_ID))
-      yield described_class.new(harness, FileList.new([], workdir: dir)), spill, dir
+      yield described_class.new(harness, FileList.new([], workdir: dir, logger: Logger.new(File::NULL))), spill, dir
     end
   end
 
@@ -1553,7 +1553,7 @@ RSpec.describe SessionManager, 'spill-window pruning (issue #595)' do
                      settings: SystemSettings.from_options({ compact_recent: 2 }),
                      tools_payload: nil, context_indicator: nil,
                      locator: SessionLocator.new(Dir.pwd, session_id: SESSION_ID))
-    manager = described_class.new(harness, FileList.new([], workdir: Dir.pwd))
+    manager = described_class.new(harness, FileList.new([], workdir: Dir.pwd, logger: Logger.new(File::NULL)))
     4.times { |i| session.add_user("msg #{i}") }
 
     expect { manager.compact_session }.not_to raise_error

@@ -20,7 +20,7 @@ RSpec.describe Tools::FileSearchTool do
       Dir.mktmpdir do |dir|
         File.binwrite(File.join(dir, 'sample.txt'), "line1 ok\nline2 " + bad_bytes + "\n")
 
-        list = FileList.new([], workdir: dir)
+        list = FileList.new([], workdir: dir, logger: Logger.new(File::NULL))
         list.add_dir(dir, :r)
 
         # Control: the raw read is what the tool's split/regex used to choke on.
@@ -39,7 +39,7 @@ RSpec.describe Tools::FileSearchTool do
       Dir.mktmpdir do |dir|
         File.binwrite(File.join(dir, 'bin.dat'), [0xE2, 0x90, 0x00, 0x61].pack('C*'))
 
-        list = FileList.new([], workdir: dir)
+        list = FileList.new([], workdir: dir, logger: Logger.new(File::NULL))
         list.add_dir(dir, :r)
 
         expect(described_class.new(list).execute('pattern' => 'a'))
@@ -54,7 +54,7 @@ RSpec.describe Tools::FileSearchTool do
   # indistinguishable from a harness failure, so it retried the same pattern.
   describe 'invalid pattern (issue #346)' do
     def tool_for(dir)
-      list = FileList.new([], workdir: dir)
+      list = FileList.new([], workdir: dir, logger: Logger.new(File::NULL))
       list.add_dir(dir, :r)
       described_class.new(list)
     end
@@ -124,7 +124,7 @@ RSpec.describe Tools::FileSearchTool do
         end
 
         # 1 = the project-wide option of the #384 ladder.
-        out = described_class.new(FileList.new([], workdir: dir))
+        out = described_class.new(FileList.new([], workdir: dir, logger: Logger.new(File::NULL)))
                              .execute('pattern' => 'needle',
                                       'glob' => '{README.md,lib/commands/*}')
 

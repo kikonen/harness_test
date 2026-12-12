@@ -20,7 +20,7 @@ RSpec.describe Tools::FileReadTool do
 
   it 'forwards the user\'s denial note to the model' do
     Dir.mktmpdir do |dir|
-      list = FileList.new(workdir: dir)
+      list = FileList.new(workdir: dir, logger: Logger.new(File::NULL))
       tool = described_class.new(list)
       # issue #384 ladder for a file at the project root: 1=project, 2=this
       # file, 3=cancel. Cancel picked with a reason attached.
@@ -34,7 +34,7 @@ RSpec.describe Tools::FileReadTool do
 
   it 'returns a plain denial when the user cancels without a note' do
     Dir.mktmpdir do |dir|
-      list = FileList.new(workdir: dir)
+      list = FileList.new(workdir: dir, logger: Logger.new(File::NULL))
       tool = described_class.new(list)
       drive_dialog("3\n") # cancel (issue #384 ladder)
 
@@ -58,7 +58,7 @@ RSpec.describe Tools::FileReadTool do
         path = File.join(dir, 'sample.txt')
         File.binwrite(path, "line1 ok\nline2 " + bad_bytes + "\n")
 
-        list = FileList.new([], workdir: dir)
+        list = FileList.new([], workdir: dir, logger: Logger.new(File::NULL))
         list.add_dir(dir, :r)
         out = described_class.new(list).execute('path' => 'sample.txt')
 

@@ -32,7 +32,7 @@ RSpec.describe Tools::GitGrepTool do
   end
 
   def tool_for(dir)
-    described_class.new(FileList.new([], workdir: dir))
+    described_class.new(FileList.new([], workdir: dir, logger: Logger.new(File::NULL)))
   end
 
   it 'finds the commit whose diff contains the pattern' do

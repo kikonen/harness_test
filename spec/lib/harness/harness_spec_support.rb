@@ -15,9 +15,9 @@ module HarnessSpecSupport
   # runs on a registry + job (#286), so build the smallest real one (one main job)
   # and drain its queue like the real drain loop does.
   def emit_task
-    registry = JobRegistry.new
+    registry = JobRegistry.new(logger: Logger.new(File::NULL))
     job = registry.add_job(kind: :main)
-    Worker.new(registry:, job:)
+    Worker.new(registry:, job:, logger: Logger.new(File::NULL))
   end
 
   let(:workdir) { Dir.mktmpdir('harness-spec') }
@@ -78,7 +78,6 @@ module HarnessSpecSupport
   end
 
   def build_harness(options = {})
-    file_list = FileList.new([], workdir: workdir)
     # system_file points at the built-in default so the base prompt file is
     # resolved (issue #223); num_ctx fixed so context indicators are stable.
     opts = { system_file: Harness::DEFAULT_SYSTEM_PROMPT_FILE,
@@ -99,12 +98,16 @@ module HarnessSpecSupport
     # seeds its ModelConfig exactly as a config-resolved run does. A spec that
     # already supplies model_profiles is left alone.
     add_seed_profile(opts)
+    settings = SystemSettings.from_options(opts)
+    # Mirror the run owner (the CLI / HarnessFactory#job_file_list): the file
+    # list carries the run's logger and a LIVE posture reader over its settings.
+    file_list = FileList.new([], workdir: workdir, posture: -> { settings.yolo? }, logger:)
     # Mirror CLI: SystemSettings is resolved from the run's options (the posture/
     # consent state lives there now) and passed to the Harness. For a resumed run
     # the four session-persisted postures are applied over it by
     # Harness#apply_resume_state (SystemSettings#restore_persisted), so the saved
     # choice wins over the config (#221); the config-only flags stay as resolved.
-    Harness.new(file_list, settings: SystemSettings.from_options(opts),
+    Harness.new(file_list, settings:,
                         locator: run_locator, logger:, resume_data:)
   end
 

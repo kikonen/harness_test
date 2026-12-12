@@ -13,7 +13,8 @@ RSpec.describe Commands::GrantCommand do
   let(:workdir) { Dir.mktmpdir }
   after { FileUtils.remove_entry(workdir) }
 
-  let(:file_list) { FileList.new([], workdir: workdir) }
+  let(:posture) { nil }
+  let(:file_list) { FileList.new([], workdir: workdir, posture:, logger: Logger.new(File::NULL)) }
 
   # Commands write to an explicit stream (TUI-ready), so the spec supplies a
   # StringIO and reads it back instead of swapping $stdout.
@@ -144,9 +145,7 @@ RSpec.describe Commands::GrantCommand do
   # reviews what a run may touch. It is a POSTURE line, never a grant entry -
   # a session saves grants, so a posture must not land in them.
   context 'with the YOLO posture on' do
-    before do
-      file_list.posture = -> { true }
-    end
+    let(:posture) { -> { true } }
 
     it 'shows the posture coverage line' do
       out = run_command

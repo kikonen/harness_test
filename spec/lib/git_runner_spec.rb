@@ -33,7 +33,7 @@ RUNNER_GIT_ENV = {
 
 RSpec.describe GitRunner do
   def runner_for(dir)
-    ProbeGitRunner.new(FileList.new([], workdir: dir))
+    ProbeGitRunner.new(FileList.new([], workdir: dir, logger: Logger.new(File::NULL)))
   end
 
   def setup_repo(dir, file: 'hello.txt', content: "line1\nline2\nline3\n")

@@ -26,7 +26,7 @@ RSpec.describe Tools::FileImageTool do
   # A workdir with a read grant on it, so the tool runs with no consent dialog
   # (the file tools' own consent is covered by file_list_spec / file_read specs).
   def tool_with_grant(dir)
-    list = FileList.new([], workdir: dir)
+    list = FileList.new([], workdir: dir, logger: Logger.new(File::NULL))
     list.add_dir(dir, :r)
     described_class.new(list)
   end
@@ -136,7 +136,7 @@ RSpec.describe Tools::FileImageTool do
     it 'runs the read grant/consent rule file.read uses' do
       Dir.mktmpdir do |dir|
         png(dir, 'secret.png')
-        tool = described_class.new(FileList.new([], workdir: dir))
+        tool = described_class.new(FileList.new([], workdir: dir, logger: Logger.new(File::NULL)))
         drive_dialog("3 not relevant\n")
 
         out = tool.execute('path' => 'secret.png')

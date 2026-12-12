@@ -34,7 +34,7 @@ RSpec.describe ToolCallRunner do
                           :session, :client, :model_config, :file_list, :result_spill,
                           :tools_payload).new(
       workdir, log_dir, logger, settings, registry, session, nil,
-      ModelConfig.new(options), FileList.new([], workdir: workdir), spill,
+      ModelConfig.new(options), FileList.new([], workdir: workdir, logger: Logger.new(File::NULL)), spill,
       registry.to_openai
     )
     ports = ToolCallPorts.new(
@@ -43,7 +43,7 @@ RSpec.describe ToolCallRunner do
       tool_registry: registry,
       session: session,
       model_config: ModelConfig.new(options),
-      file_list: FileList.new([], workdir: workdir),
+      file_list: FileList.new([], workdir: workdir, logger: Logger.new(File::NULL)),
       spill_reader: nil,
       result_spill: -> { spill },
       text_tool_call_parser: nil,
@@ -66,9 +66,9 @@ RSpec.describe ToolCallRunner do
   # A worker always runs on a registry + job (#286); an un-started one is enough
   # to capture Worker.emit events.
   def emit_task
-    registry = JobRegistry.new
+    registry = JobRegistry.new(logger: Logger.new(File::NULL))
     job = registry.add_job(kind: :main)
-    Worker.new(registry:, job:)
+    Worker.new(registry:, job:, logger: Logger.new(File::NULL))
   end
 
   def drain_outbox(task)

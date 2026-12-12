@@ -90,7 +90,7 @@ RSpec.describe Command do
     # registry's foreground job. A built-in registry exposes it; none gives nil.
     it 'reaches the Harness through the foreground job, never a stored reference' do
       harness = Object.new
-      registry = JobRegistry.new
+      registry = JobRegistry.new(logger: Logger.new(File::NULL))
       registry.add_job(kind: :main, harness:)
       cmd = build(described_class, registry: registry)
 
@@ -100,7 +100,7 @@ RSpec.describe Command do
     # The registry is always present (the dispatcher built it), but a fresh one
     # has NO foreground job yet - that is the only legitimate nil this reaches.
     it 'is nil for a registry with no foreground job yet' do
-      expect(build(described_class, registry: JobRegistry.new).foreground_harness).to be_nil
+      expect(build(described_class, registry: JobRegistry.new(logger: Logger.new(File::NULL))).foreground_harness).to be_nil
     end
 
     it 'defaults the CLI-only collaborator to nil' do

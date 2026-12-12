@@ -53,7 +53,7 @@ RSpec.describe Commands::McpCommand do
     harness.define_singleton_method(:tool_registry) { registry }
     stdout = StringIO.new
     described_class.new(
-      registry: (JobRegistry.new.tap { |r| r.add_job(kind: :main, harness:) }),
+      registry: (JobRegistry.new(logger: Logger.new(File::NULL)).tap { |r| r.add_job(kind: :main, harness:) }),
       file_list: nil,
       ui: UI::Console.new(stdout: stdout)).handle('')
     stdout.string

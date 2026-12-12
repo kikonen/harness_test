@@ -147,9 +147,8 @@ class Harness
     StateMigrator.run(@file_list.workdir, HARNESS_DIR)
 
     @sandbox_gemfile = SandboxGemfile.new(
-      @file_list.workdir,
-
-      logger:).setup!
+      @file_list.workdir, logger:
+    ).setup!
 
     builder = ToolRegistryBuilder.new(
       file_list: @file_list,

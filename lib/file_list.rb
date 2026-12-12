@@ -24,12 +24,10 @@ class FileList
   # The YOLO posture reader (Harness#yolo?). Read on EVERY check so a /yolo at the
   # idle prompt or a mid-turn flip applies to the next tool call, and switching it
   # off removes coverage at once. nil = no posture.
-  attr_accessor :posture
+  attr_reader :posture, :logger, :posture_announced
 
   # One audit line per MODE per session, not per access: file.list/file.search call
   # readable? on every candidate, so a covered workdir would print hundreds of duplicates.
-  attr_reader :posture_announced
-
   def self.sha256(path)
     return nil unless File.file?(path)
 
@@ -42,16 +40,19 @@ class FileList
     initial = [],
     workdir: Dir.pwd,
     protected_dirs: nil,
+    posture: nil,
     logger:
   )
     @logger = logger
+    # A live lambda (never a stored flag) so a mid-turn /yolo flip applies to
+    # the next call and a resume can never persist the posture.
+    @posture = posture
     @workdir = File.expand_path(workdir)
     # grants[mode] -> { files: [...], dirs: [...], flat_dirs: [...] } of canonical paths.
     # "dirs" grants are recursive, "flat_dirs" grants cover the dir + direct children only.
     @grants = { r: { files: [], dirs: [], flat_dirs: [] },
                 w: { files: [], dirs: [], flat_dirs: [] },
                 d: { files: [], dirs: [], flat_dirs: [] } }
-    @posture = nil
     @posture_announced = { r: false, w: false, d: false }
     # Workdir-relative dirs the posture never auto-covers: a human grant may still cover
     # them, but an auto-approval must not quietly remove the veto kept there. nil = the

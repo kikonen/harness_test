@@ -22,7 +22,7 @@ RSpec.describe ToolCallRunner, 'tool-result byte budget (issue #551)' do
     session_id  = opts.delete(:session_id) || SessionLocator.new(workdir).fresh_id
     run_locator = SessionLocator.new(workdir, session_id:)
     logger      = SessionLogger.build(run_locator.session_log_path)
-    Harness.new(FileList.new([], workdir: workdir),
+    Harness.new(FileList.new([], workdir: workdir, logger: Logger.new(File::NULL)),
                 settings: SystemSettings.from_options(opts),
                 locator: run_locator, logger:)
   end

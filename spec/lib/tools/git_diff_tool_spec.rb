@@ -34,7 +34,7 @@ RSpec.describe Tools::GitDiffTool do
   end
 
   def tool_for(dir)
-    described_class.new(FileList.new([], workdir: dir))
+    described_class.new(FileList.new([], workdir: dir, logger: Logger.new(File::NULL)))
   end
 
   describe 'the whole working tree' do

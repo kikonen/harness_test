@@ -206,6 +206,10 @@ class CLI
       [],
       workdir: @settings.workdir,
       protected_dirs: @settings.protected_dirs,
+      # A live lambda (never a stored flag) so a /yolo at the idle prompt or a
+      # mid-turn flip applies to the next tool call, and a resume can never
+      # persist the posture.
+      posture: -> { @settings.yolo? },
       logger:)
     seed_standing_grant(file_list)
     file_list

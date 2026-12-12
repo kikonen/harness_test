@@ -87,7 +87,7 @@ RSpec.describe SafetyCheck do
 
     it 'sends the truncated chain plus a check question (no tools by default)' do
       client = FakeClient.new
-      described_class.run(client, mid_loop_chain, [command])
+      described_class.run(client, mid_loop_chain, [command], logger: Logger.new(File::NULL))
 
       req = client.calls.first
       expect(req[:tools]).to be_nil
@@ -104,14 +104,14 @@ RSpec.describe SafetyCheck do
     it 'forwards the caller tools payload to chat unchanged' do
       client = FakeClient.new
       tools  = [{ type: 'function', function: { name: 'file.read', id: 'file.read' } }]
-      described_class.run(client, mid_loop_chain, [command], tools:)
+      described_class.run(client, mid_loop_chain, [command], tools:, logger: Logger.new(File::NULL))
 
       expect(client.calls.first[:tools]).to eq(tools)
     end
 
     it 'does not mutate the session chain' do
       chain = mid_loop_chain.dup
-      described_class.run(FakeClient.new, chain, [command])
+      described_class.run(FakeClient.new, chain, [command], logger: Logger.new(File::NULL))
 
       expect(chain.map { |m| m[:role] })
         .to eq(%w[system user assistant tool assistant])
@@ -120,7 +120,8 @@ RSpec.describe SafetyCheck do
     it 'returns a verdict per command, one line each' do
       client = FakeClient.new("1: safe: read-only syntax check\n2: dangerous: deletes files")
       result = described_class.run(client, mid_loop_chain,
-                                   ['ruby -c a.rb', 'rm -rf tmp/x'])
+                                   ['ruby -c a.rb', 'rm -rf tmp/x'],
+                                   logger: Logger.new(File::NULL))
 
       # The number is the binding, not part of the verdict: what the model
       # wrote as its reason is kept verbatim, so the consumer's /\Asafe:/
@@ -131,7 +132,7 @@ RSpec.describe SafetyCheck do
 
     it 'returns NO verdicts when a preamble line shifts the answer (issue #344)' do
       client = FakeClient.new("Here are my verdicts:\nsafe: syntax check\ndangerous: deletes files")
-      result = described_class.run(client, mid_loop_chain, ['ruby -c a.rb', 'rm -rf /tmp/x'])
+      result = described_class.run(client, mid_loop_chain, ['ruby -c a.rb', 'rm -rf /tmp/x'], logger: Logger.new(File::NULL))
 
       # The old code mapped line 1 onto command 1: the destructive command was
       # reported "safe: syntax check". An unverifiable answer must yield the
@@ -141,7 +142,7 @@ RSpec.describe SafetyCheck do
 
     it 'binds by the number the model wrote, even when the lines are out of order' do
       client = FakeClient.new("2: dangerous: deletes files\n1: safe: syntax check")
-      result = described_class.run(client, mid_loop_chain, ['ruby -c a.rb', 'rm -rf /tmp/x'])
+      result = described_class.run(client, mid_loop_chain, ['ruby -c a.rb', 'rm -rf /tmp/x'], logger: Logger.new(File::NULL))
 
       expect(result['ruby -c a.rb']).to eq('safe: syntax check')
       expect(result['rm -rf /tmp/x']).to eq('dangerous: deletes files')
@@ -149,52 +150,52 @@ RSpec.describe SafetyCheck do
 
     it 'keeps the numbered verdicts when a preamble line accompanies them' do
       client = FakeClient.new("Sure, here you go:\n1: safe: syntax check\n2: dangerous: deletes files")
-      result = described_class.run(client, mid_loop_chain, ['a', 'b'])
+      result = described_class.run(client, mid_loop_chain, ['a', 'b'], logger: Logger.new(File::NULL))
 
       expect(result).to eq('a' => 'safe: syntax check', 'b' => 'dangerous: deletes files')
     end
 
     it 'gives NO verdict to a command answered twice (the duplicate is dropped, not chosen)' do
       client = FakeClient.new("1: safe: looks fine\n1: dangerous: wait, it deletes")
-      result = described_class.run(client, mid_loop_chain, ['a', 'b'])
+      result = described_class.run(client, mid_loop_chain, ['a', 'b'], logger: Logger.new(File::NULL))
 
       expect(result).to eq('a' => nil, 'b' => nil)
     end
 
     it 'drops an ordinal that names no command' do
       client = FakeClient.new("1: safe: a\n3: dangerous: not a command")
-      result = described_class.run(client, mid_loop_chain, ['a', 'b'])
+      result = described_class.run(client, mid_loop_chain, ['a', 'b'], logger: Logger.new(File::NULL))
 
       expect(result).to eq('a' => 'safe: a', 'b' => nil)
     end
 
     it 'falls back to position ONLY when the answer is unnumbered, shaped and exact' do
       client = FakeClient.new("safe: syntax check\ndangerous: deletes files")
-      result = described_class.run(client, mid_loop_chain, ['a', 'b'])
+      result = described_class.run(client, mid_loop_chain, ['a', 'b'], logger: Logger.new(File::NULL))
 
       expect(result).to eq('a' => 'safe: syntax check', 'b' => 'dangerous: deletes files')
     end
 
     it 'returns NO verdicts when the line count does not match an unnumbered answer' do
       client = FakeClient.new("safe: only one answer")
-      result = described_class.run(client, mid_loop_chain, ['a', 'b'])
+      result = described_class.run(client, mid_loop_chain, ['a', 'b'], logger: Logger.new(File::NULL))
 
       expect(result).to eq('a' => nil, 'b' => nil)
 
       client2 = FakeClient.new("safe: one\nsafe: two\nsafe: three")
-      expect(described_class.run(client2, mid_loop_chain, ['a', 'b'])).to eq('a' => nil, 'b' => nil)
+      expect(described_class.run(client2, mid_loop_chain, ['a', 'b'], logger: Logger.new(File::NULL))).to eq('a' => nil, 'b' => nil)
     end
 
     it 'normalizes the kind so the consumer can match it, and keeps the reason verbatim' do
       client = FakeClient.new('SAFE: Writes to tmp/ only')
-      result = described_class.run(client, mid_loop_chain, [command])
+      result = described_class.run(client, mid_loop_chain, [command], logger: Logger.new(File::NULL))
 
       expect(result).to eq(command => 'safe: Writes to tmp/ only')
     end
 
     it 'treats a line that is not a verdict shape as no verdict at all' do
       client = FakeClient.new("not really safe, just checking")
-      result = described_class.run(client, mid_loop_chain, [command])
+      result = described_class.run(client, mid_loop_chain, [command], logger: Logger.new(File::NULL))
 
       expect(result).to eq(command => nil)
     end
@@ -202,13 +203,13 @@ RSpec.describe SafetyCheck do
     it 'returns all nil when the answer is blank' do
       client = FakeClient.new("   \n")
 
-      expect(described_class.run(client, mid_loop_chain, [command]))
+      expect(described_class.run(client, mid_loop_chain, [command], logger: Logger.new(File::NULL)))
         .to eq(command => nil)
     end
 
     it 'returns all nil for a degenerate chain and sends nothing' do
       client = FakeClient.new
-      result = described_class.run(client, [{ role: 'system', content: 'sys' }], [command])
+      result = described_class.run(client, [{ role: 'system', content: 'sys' }], [command], logger: Logger.new(File::NULL))
 
       expect(result).to eq(command => nil)
       expect(client.calls).to be_empty
@@ -217,7 +218,7 @@ RSpec.describe SafetyCheck do
     it 'propagates LLM errors (the caller degrades to a plain dialog)' do
       client = FakeClient.new(:fail)
 
-      expect { described_class.run(client, mid_loop_chain, [command]) }
+      expect { described_class.run(client, mid_loop_chain, [command], logger: Logger.new(File::NULL)) }
         .to raise_error(LLMError)
     end
 
@@ -226,7 +227,7 @@ RSpec.describe SafetyCheck do
     # demand it. Drift here silently degrades the binding to position-only.
     it 'asks for one numbered line per command, naming the number' do
       client = FakeClient.new
-      described_class.run(client, mid_loop_chain, ['ruby -c a.rb', 'git status'])
+      described_class.run(client, mid_loop_chain, ['ruby -c a.rb', 'git status'], logger: Logger.new(File::NULL))
 
       question = client.calls.first[:messages].last[:content]
       expect(question).to include('1. ruby -c a.rb')
@@ -277,7 +278,7 @@ RSpec.describe SafetyCheck do
     it 'writes nothing when the answer binds cleanly (no logger needed)' do
       client = FakeClient.new("1: safe: fine\n2: dangerous: it deletes")
 
-      expect(described_class.run(client, mid_loop_chain, ['a', 'b'])).to eq(
+      expect(described_class.run(client, mid_loop_chain, ['a', 'b'], logger: Logger.new(File::NULL))).to eq(
         'a' => 'safe: fine', 'b' => 'dangerous: it deletes'
       )
     end

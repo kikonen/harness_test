@@ -22,7 +22,7 @@ RSpec.describe Tools::FileCopyTool do
   end
 
   def file_list(dir)
-    FileList.new([], workdir: dir)
+    FileList.new([], workdir: dir, logger: Logger.new(File::NULL))
   end
 
   it 'copies a file once both grants are given' do
