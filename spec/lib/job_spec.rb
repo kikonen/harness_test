@@ -58,11 +58,15 @@ RSpec.describe Job do
       expect(job.pending?).to be false
     end
 
-    # The launch decision (issue #286 Step B): a job built conversable stays open
-    # and answerable; the default (agent.explore / every existing job) is one-off.
-    it 'is one-off by default and conversable when launched as such' do
-      expect(add(:sub_agent).conversable?).to be false
-      expect(add(:sub_agent, conversable: true).conversable?).to be true
+    # The launch decision (issue #286 Step B): how a job was launched fixes its
+    # lifecycle capabilities. A :spawn launch stays open (does not close on its
+    # round's :done); every other launch - and the nil default - closes on done.
+    it 'is one-off (closes on done) by default and stays open for a :spawn launch' do
+      expect(add(:sub_agent).closes_on_done?).to be true
+      expect(add(:sub_agent, launch: :explore).closes_on_done?).to be true
+      expect(add(:sub_agent, launch: :spawn).closes_on_done?).to be false
+      expect(add(:sub_agent).launch).to be_nil
+      expect(add(:sub_agent, launch: :spawn).launch).to eq(:spawn)
     end
   end
 

@@ -112,8 +112,8 @@ RSpec.describe Tools::AgentExploreTool do
       allow(main.harness.client).to receive(:chat)
       allow(main.harness.client).to receive(:tools_payload).and_return(nil)
       peer = nil
-      allow(registry).to receive(:spawn_job) do |kind:, requester:, &task|
-        peer = factory.add_harness_job(kind:, requested_by: requester)
+      allow(registry).to receive(:spawn_job) do |kind:, requester:, launch:, &task|
+        peer = factory.add_harness_job(kind:, requested_by: requester, launch:)
         peer.worker.submit_block(kind: :task, block: task)
         peer
       end
@@ -138,8 +138,8 @@ RSpec.describe Tools::AgentExploreTool do
       main.mark_running
       allow(main.harness.client).to receive(:chat)
       peer = nil
-      allow(registry).to receive(:spawn_job) do |kind:, requester:, &task|
-        peer = factory.add_harness_job(kind:, requested_by: requester)
+      allow(registry).to receive(:spawn_job) do |kind:, requester:, launch:, &task|
+        peer = factory.add_harness_job(kind:, requested_by: requester, launch:)
         peer.worker.submit_block(kind: :task, block: task)
         peer
       end

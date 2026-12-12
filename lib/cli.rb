@@ -249,7 +249,7 @@ class CLI
       job       = @harness_factory.add_harness_job(
         kind: restore[:kind].to_sym,
         resume_data: resume,
-        conversable: restore[:conversable] == true,
+        launch: restore[:launch],
         base_file_list: main_turn ? @file_list : nil,
         id: restore[:id])
       job.restore_status(restore[:status])

@@ -49,11 +49,13 @@ class JobRegistry
   # The work is posted as a :task round on the new job's OWN worker: the
   # requester's turn keeps running while the peer reads, and the round's return
   # value is what the worker's :done hands back here - the registry finishes the
-  # job with it, and Job#finish delivers it into the requester's inbox.
-  def spawn_job(kind:, requester:, &task)
+  # job with it, and Job#finish delivers it into the requester's inbox. +launch+
+  # names how the job was started (:explore one-off, :spawn conversable peer) so
+  # its lifecycle capabilities are fixed at launch.
+  def spawn_job(kind:, requester:, launch: nil, &task)
     return nil if @job_factory.nil?
 
-    job = @job_factory.add_harness_job(kind:, requested_by: requester)
+    job = @job_factory.add_harness_job(kind:, requested_by: requester, launch:)
     job.worker&.submit_block(kind: :task, block: task)
     job
   end
@@ -62,7 +64,7 @@ class JobRegistry
     kind:,
     dependencies: [],
     requested_by: nil,
-    conversable: false,
+    launch: nil,
     harness: nil,
     id: nil
   )
@@ -74,7 +76,7 @@ class JobRegistry
       buffer: OutputBuffer.new(max_memory:, max_saved:),
       dependencies:,
       requested_by:,
-      conversable:,
+      launch:,
       harness:)
     # An explicit id (a rebuilt saved job) keeps next_id ahead of every id in use.
     @next_id = job_id + 1 if job_id >= @next_id
@@ -138,15 +140,25 @@ class JobRegistry
     target = job(event[:job])
     return nil if target.nil?
 
-    # :done carries a round's result. It closes the job - EXCEPT when the job must
-    # stay open: a :relay round (an idle job answering a peer) owes no result, and a
-    # CONVERSABLE job is never closed by its own round's :done (only an explicit
-    # close ends it, so it stays a live target). Neither completion is stored as
-    # output. A non-conversable :done finishes; the drain loop treats :done as control.
+    # :done carries a round's result. Whether it CLOSES the job is the launch
+    # capability (Job#closes_on_done?), never a guess from status.
     if event[:type] == :done
-      return nil if event[:round] == :relay || target.conversable?
+      # A :relay round is an idle job answering a peer - not a completion, so the
+      # job never closes on it. A job that keeps a conversation open sends the
+      # reply back to the peer it is answering (a foreground relay has no
+      # requester, so deliver_to_requester is a no-op there).
+      if event[:round] == :relay
+        target.deliver_to_requester(event[:result]) unless target.closes_on_done?
+        return nil
+      end
 
-      return target.finish(event[:result])
+      # A one-off job's round answer finishes it (deliver to requester + close).
+      return target.finish(event[:result]) if target.closes_on_done?
+
+      # A stays-open peer (agent.spawn): deliver the round's answer to the
+      # requester so the reply lands, but keep the job open for the next message.
+      target.deliver_to_requester(event[:result])
+      return nil
     end
 
     return nil if Job::CONTROL_TYPES.include?(event[:type])

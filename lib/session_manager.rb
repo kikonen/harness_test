@@ -82,6 +82,10 @@ class SessionManager
     return nil if messages.empty?
 
     messages.each { |text, _kind| @harness.session.add_user(text) }
+    # The reply is returned so the worker's relay round hands it back as the
+    # round's value: a stays-open peer routes it to the peer it is answering
+    # (JobRegistry#record), which is how a conversable sub-agent's follow-up
+    # answer reaches its parent.
     send_session
   end
 
@@ -392,12 +396,14 @@ class SessionManager
     reason = [response[:reasoning]].map { |m| m.to_s.strip }.reject(&:empty?).first
     Worker.emit(:plan, origin: :session_manager, content: reason) if reason
 
-    Worker.emit(:response, origin: :session_manager, content: response[:content].to_s)
+    content = response[:content].to_s
+    Worker.emit(:response, origin: :session_manager, content:)
 
     @harness.emit_stats(response[:stats])
 
     # Persist the reply too, so a crash right after the response loses nothing.
     maybe_auto_save("post-turn")
+    content
   end
 
   # Best-effort: a failure here must not break the prompt flow.

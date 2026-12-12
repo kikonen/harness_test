@@ -31,12 +31,12 @@ class HarnessFactory
     kind:,
     dependencies: [],
     requested_by: nil,
-    conversable: false,
+    launch: nil,
     resume_data: nil,
     base_file_list: nil,
     id: nil
   )
-    job = @registry.add_job(kind:, dependencies:, requested_by:, conversable:, id:)
+    job = @registry.add_job(kind:, dependencies:, requested_by:, launch:, id:)
     build_for(job, resume_data:, base_file_list:) && job
   end
 
