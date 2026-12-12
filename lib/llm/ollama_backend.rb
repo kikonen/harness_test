@@ -28,8 +28,12 @@ module LLM
     def serialize_messages(messages)
       messages.map do |m|
         # The canonical `images:` key is this harness' chain shape, not a
-        # wire field: it must never reach the body unconverted.
-        out = m.reject { |key, _| key == :images }
+        # wire field: it must never reach the body unconverted. The chain's
+        # `reasoning:` key is likewise echoed back under the native field the
+        # endpoint reads (thinking), not the chain's own name.
+        out = m.reject { |key, _| key == :images || key == :reasoning }
+        reasoning = echo_reasoning(m)
+        out = out.merge(thinking: reasoning) if reasoning
         out = out.merge(tool_calls: tool_call_args(out)) if out[:tool_calls]
         payloads = image_payloads(m)
         next out if payloads.nil?

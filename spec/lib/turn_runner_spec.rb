@@ -31,6 +31,39 @@ RSpec.describe TurnRunner do
       expect(harness.session.pending?).to be(true)
     end
 
+  # A reasoning model's own thinking must ride on the tool-call turn it produced
+  # it with, so the next request can echo it back to a server that expects its
+  # own reasoning_content on a tool_calls turn (issue #612: a tool_calls turn
+  # with no reasoning reads as a discontinuity and a small model answers the
+  # follow-up with a fragment).
+  describe 'a tool-call turn stores its reasoning on the chain (reasoning echo)' do
+    class ReasoningClient
+      def initialize(responses)
+        @responses = responses
+      end
+
+      def chat(_messages, tools: nil, timeout: nil, stream: false, on_delta: nil)
+        @responses.shift
+      end
+    end
+
+    it 'keeps the model reasoning on the assistant tool_calls message' do
+      h = build_harness
+      h.instance_variable_set(:@client, ReasoningClient.new([
+        { choices: [{ message: { role: 'assistant', content: nil, reasoning: 'I should echo.',
+                                 tool_calls: [{ id: 'c1', function: { name: 'test.echo',
+                                                                     arguments: '{"text":"hi"}' } }] } }] },
+        { choices: [{ message: { role: 'assistant', content: 'done', reasoning: nil } }] }
+      ]))
+      h.session.add_user('go')
+
+      h.call_llm
+
+      assistant = h.session.messages.find { |m| m[:role] == 'assistant' && m[:tool_calls] }
+      expect(assistant[:reasoning]).to eq('I should echo.')
+    end
+  end
+
     it 'keeps only the pending prompt when the failure hits before any tool round' do
       harness = build_harness_with_responses([:fail])
       harness.session.add_user('implement feature X')

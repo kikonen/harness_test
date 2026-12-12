@@ -30,9 +30,13 @@ module LLM
     def serialize_messages(messages)
       messages.map do |m|
         payloads = image_payloads(m)
-        # The canonical `images:` key is this harness' chain shape, not a wire
-        # field: it must never reach the body unconverted.
-        out = m.reject { |key, _| key == :images }
+        # The canonical `images:` and `reasoning:` keys are this harness' chain
+        # shape, not wire fields: images must never reach the body unconverted,
+        # and a stored reasoning is re-sent under the OpenAI-compat field the
+        # endpoint reads (reasoning_content), not the chain's own name.
+        out = m.reject { |key, _| key == :images || key == :reasoning }
+        reasoning = echo_reasoning(m)
+        out = out.merge(reasoning_content: reasoning) if reasoning
         next out if payloads.nil?
 
         parts = [{ type: "text", text: m[:content].to_s }]

@@ -160,6 +160,12 @@ class TurnRunner
 
         assistant_msg = { role: "assistant", content: message[:content] }
         assistant_msg[:tool_calls] = message[:tool_calls]
+        # Keep the model's own thinking on the tool-call turn it produced it
+        # with, so the next request can echo it back: a tool_calls turn with no
+        # reasoning beside it reads as a discontinuity to a reasoning server and
+        # the model answers the follow-up lazily. Only the tool-call turn (a
+        # final answer has no turn after it to confuse).
+        assistant_msg[:reasoning] = message[:reasoning] if message[:reasoning]
         session.add_assistant_message(assistant_msg)
 
         # Single run.command calls check themselves inside CommandRunner.

@@ -293,6 +293,18 @@ module LLM
     # Messages are plain hashes; they return unchanged, so this is safe for both backends.
     def serialize_messages(messages) = messages
 
+    # A reasoning model's own thinking from a prior turn, stored on the chain
+    # message under the canonical `:reasoning` key. Most reasoning servers
+    # (Qwen/vLLM/Ollama thinking models) expect it echoed back on the next
+    # request: a tool-call turn that shows no reasoning reads as a
+    # discontinuity and the model answers the follow-up lazily. Returns nil
+    # when the message carries none, so a non-reasoning model's wire message is
+    # left untouched. Each backend maps it to its own echo field name.
+    def echo_reasoning(message)
+      value = message[:reasoning].to_s
+      value.strip.empty? ? nil : value
+    end
+
     # The tool-call arguments of one message, converted to this endpoint's expected shape (nil when
     # the message carries none). Shared by the backend overrides of #serialize_messages.
     def tool_call_args(message)
