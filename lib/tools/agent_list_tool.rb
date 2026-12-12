@@ -33,14 +33,14 @@ module Tools
       me = registry.job(@harness.session_manager.job_id)
       return "error: no job runs this call" if me.nil?
 
-      children = registry.jobs.select { |job| job.requester_id == me.id }
-      return "you have no peer jobs of your own" if children.empty?
-
-      # Live vs terminal: an open peer is one you can still send to; a finished
-      # one is closed and only named, so the roster no longer calls a dead peer
-      # "stays open" (issue #618).
-      open   = children.reject(&:finished?)
-      closed = children.select(&:finished?)
+      mine  = registry.jobs.select { |job| job.requester_id == me.id }
+      open  = mine.reject(&:finished?)
+      # A finished peer still on @jobs, plus one already trimmed into history: both
+      # are real peers the model had, just no longer messageable (issue #618).
+      dead  = mine.select { |job| job.finished? }.map(&:id)
+      dead += registry.history.select { |h| h.requester_id == me.id }.map(&:id)
+      dead  = dead.uniq
+      return "you have no peer jobs of your own" if open.empty? && dead.empty?
 
       out = +""
       if open.empty?
@@ -53,8 +53,8 @@ module Tools
         body = "your open peer jobs (message these with agent.send):\n" + lines.join("\n")
         out << body
       end
-      unless closed.empty?
-        ids = closed.map { |job| "##{job.id}" }.join(", ")
+      unless dead.empty?
+        ids = dead.map { |id| "##{id}" }.join(", ")
         out << "\nclosed/finished peers (not messageable): #{ids}"
       end
       out

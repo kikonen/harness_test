@@ -76,6 +76,19 @@ RSpec.describe Tools::AgentListTool do
       expect(out).not_to include("job ##{dead.id} (")      # not an open row
     end
 
+    # A peer already trimmed past the retention cap is gone from the job list,
+    # but the registry's bounded history still names it (issue #618).
+    it 'names a trimmed peer from history in the closed hint' do
+      main = main_job
+      registry.history << JobRegistry::HistoryEntry.new(
+        42, :sub_agent, :spawn, main.id, :finished, '', '', '')
+
+      out = tool.execute({})
+
+      expect(out).to include('closed/finished peers')
+      expect(out).to include('#42')
+    end
+
     # A job started by ANOTHER parent is not this job's peer: the roster must not
     # leak a sibling or another parent's child.
     it 'excludes another parent child and a bare sibling job' do

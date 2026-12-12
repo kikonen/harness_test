@@ -12,7 +12,58 @@ class JobRegistry
   # Same timeout as the drain loop, so a poll costs the same everywhere.
   DEFAULT_POLL_TIMEOUT = 0.1
 
-  attr_reader :max_memory, :max_saved, :tasks_kept, :jobs, :next_id
+  # A finished job that has left @jobs (trimmed past the retention cap), kept as a
+  # lightweight record so the roster can still name it instead of silently losing
+  # it (issue #618). Holds no harness/buffer - those were retired with the job - so
+  # the per-agent stats (model / reasoning / context) are read out here, at trim
+  # time, while the harness is still attached, and kept for the history listing.
+  HistoryEntry = Struct.new(
+    :id,
+    :kind,
+    :launch,
+    :requester_id,
+    :status,
+    :model,
+    :reason,
+    :ctx) do
+    def self.from_job(job)
+      harness = job.harness
+      new(
+        job.id,
+        job.kind,
+        job.launch,
+        job.requester_id,
+        job.status,
+        model_of(harness),
+        reason_of(harness),
+        ctx_of(harness))
+    end
+
+    def self.model_of(harness)
+      return "" unless harness.respond_to?(:model_config) && harness.model_config
+
+      harness.model_config.active_profile_name.to_s
+    end
+
+    def self.reason_of(harness)
+      return "" unless harness.respond_to?(:session_manager) &&
+        harness.session_manager.respond_to?(:param_overrides)
+
+      harness.session_manager.param_overrides.reasoning_effort_display.to_s
+    end
+
+    def self.ctx_of(harness)
+      return "" unless harness.respond_to?(:session) && harness.respond_to?(:model_config)
+
+      used = harness.session&.context_used
+      return "" if used.nil?
+
+      window = harness.model_config.num_ctx.to_i
+      window.positive? ? "#{used[:tokens]}/#{window}" : used[:tokens].to_s
+    end
+  end
+
+  attr_reader :max_memory, :max_saved, :tasks_kept, :jobs, :history, :next_id
   attr_reader :settings, :logger
 
   def initialize(
@@ -28,6 +79,9 @@ class JobRegistry
     @tasks_kept = tasks_kept
     @inbox      = Thread::Queue.new
     @jobs       = []
+    # Finished jobs trimmed past the cap leave @jobs but stay here (bounded, run-
+    # only) so agent.list / /jobs can still name them (issue #618).
+    @history    = []
     # The job list is SHARED MUTABLE STATE: read by the main drain on every event
     # AND written by the main thread (add/retain/remove) AND - via agent.spawn -
     # by a job's worker thread. It is copy-on-write: writers replace @jobs with a
@@ -315,6 +369,11 @@ class JobRegistry
       drop = finished.size - @tasks_kept
       if drop.positive?
         dropped = droppable.first(drop)
+        # Replaces the old silent drop: a finished job leaving @jobs becomes a
+        # lightweight history record (bounded at tasks_kept, oldest evicted), so
+        # past the cap finished jobs are still named by the roster (issue #618).
+        dropped.each { |j| @history << HistoryEntry.from_job(j) }
+        @history = @history.last(@tasks_kept)
         @jobs = @jobs - dropped
       end
     end
