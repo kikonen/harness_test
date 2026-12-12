@@ -28,6 +28,13 @@ class JobRegistry
     @tasks_kept = tasks_kept
     @inbox      = Thread::Queue.new
     @jobs       = []
+    # The job list is SHARED MUTABLE STATE: read by the main drain on every event
+    # AND written by the main thread (add/retain/remove) AND - via agent.spawn -
+    # by a job's worker thread. It is copy-on-write: writers replace @jobs with a
+    # NEW array under @jobs_lock (so two writers cannot clobber each other), while
+    # readers take the current array reference and iterate that stable snapshot,
+    # so no read needs a lock and no reader can see a half-applied mutation.
+    @jobs_lock  = Mutex.new
     @next_id    = next_id
     @logger = logger
     @foreground = nil
@@ -68,20 +75,27 @@ class JobRegistry
     harness: nil,
     id: nil
   )
-    job_id = id || @next_id
-    job = Job.new(
-      id: job_id,
-      kind:,
-      registry: self,
-      buffer: OutputBuffer.new(max_memory:, max_saved:),
-      dependencies:,
-      requested_by:,
-      launch:,
-      harness:)
-    # An explicit id (a rebuilt saved job) keeps next_id ahead of every id in use.
-    @next_id = job_id + 1 if job_id >= @next_id
-    @jobs << job
-    @foreground ||= job.id
+    job = nil
+    @jobs_lock.synchronize do
+      # next_id is assigned under the lock so two concurrent adds - a worker
+      # thread (agent.spawn) and the main drain - never take the same id.
+      job_id = id || @next_id
+      # An explicit id (a rebuilt saved job) keeps next_id ahead of every id in use.
+      @next_id = job_id + 1 if job_id >= @next_id
+      job = Job.new(
+        id: job_id,
+        kind:,
+        registry: self,
+        buffer: OutputBuffer.new(max_memory:, max_saved:),
+        dependencies:,
+        requested_by:,
+        launch:,
+        harness:)
+      # Copy-on-write: a NEW array, so a reader mid-iteration on the old array is
+      # never disturbed by this append.
+      @jobs = @jobs + [job]
+      @foreground = job.id if @foreground.nil?
+    end
     job
   end
 
@@ -201,7 +215,8 @@ class JobRegistry
   def foreground=(id)
     raise ArgumentError, "job ##{id} is not retained" if job(id).nil?
 
-    @foreground = id
+    # All @foreground writes (here and add_job's default) take the lock.
+    @jobs_lock.synchronize { @foreground = id }
   end
 
   def foreground?(id)
@@ -283,22 +298,29 @@ class JobRegistry
   def retain(job)
     return job if @tasks_kept.nil?
 
-    finished = @jobs.select(&:finished?)
-    # A CONVERSABLE job is never :finished (record never closes it on its own
-    # :done), so it is never in this `finished` set and never a trim candidate -
-    # that is why retention needs no conversable/liveness test here: the launch
-    # decision keeps it out of the set by construction (the wrong key, tried and
-    # reverted, was a worker-liveness predicate).
-    # A finished job that still owes a delivery to someone is a LIVE peer: it
-    # answered one ask and is kept for the next. Dropping it would strand the
-    # value it posted and trim a conversant mid-conversation.
-    # The owed result is counted where it sits: the requester's own queue. A
-    # finished child whose answer nobody has injected yet is not trimmable.
-    droppable = finished.reject { |j| j.id == @foreground || live_peer?(j) }
-    drop = finished.size - @tasks_kept
-    # A dropped one-off retires as it leaves: its worker thread ends and its
-    # harness is released, so a long run does not accumulate a live thread per explore.
-    droppable.first(drop).each { |old| old.retire && @jobs.delete(old) } if drop.positive?
+    dropped = []
+    @jobs_lock.synchronize do
+      finished = @jobs.select(&:finished?)
+      # A CONVERSABLE job is never :finished (record never closes it on its own
+      # :done), so it is never in this `finished` set and never a trim candidate -
+      # that is why retention needs no conversable/liveness test here: the launch
+      # decision keeps it out of the set by construction (the wrong key, tried and
+      # reverted, was a worker-liveness predicate).
+      # A finished job that still owes a delivery to someone is a LIVE peer: it
+      # answered one ask and is kept for the next. Dropping it would strand the
+      # value it posted and trim a conversant mid-conversation.
+      # The owed result is counted where it sits: the requester's own queue. A
+      # finished child whose answer nobody has injected yet is not trimmable.
+      droppable = finished.reject { |j| j.id == @foreground || live_peer?(j) }
+      drop = finished.size - @tasks_kept
+      if drop.positive?
+        dropped = droppable.first(drop)
+        @jobs = @jobs - dropped
+      end
+    end
+    # Retire OUTSIDE the lock: Worker#stop reads the job list (answer_owed_requests)
+    # and ends another thread - keep both off the writer lock to avoid reentry.
+    dropped.each(&:retire)
     job
   end
 
@@ -314,7 +336,7 @@ class JobRegistry
     return nil if job.nil?
 
     job.retire
-    @jobs.delete(job)
+    @jobs_lock.synchronize { @jobs = @jobs - [job] }
     job
   end
 

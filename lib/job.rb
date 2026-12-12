@@ -104,6 +104,11 @@ class Job
     @status       = :pending
     @awaiting     = false
     @peer_deliveries = 0
+    # The peer-delivery counter is incremented on the SENDER's thread (deliver)
+    # and decremented on THIS job's worker thread (take_*), and read by the main
+    # thread (retention's live_peer?). A plain += across those threads can lose an
+    # update, so every read/write of the count takes this lock.
+    @deliveries_lock = Mutex.new
     # What THIS job asked each peer it started, keyed by the peer's id, so a
     # peer's answer arrives in this conversation labelled with the ask it answers
     # (see #note_asked / #delivery_text). Written by the tool that starts the peer
@@ -251,7 +256,9 @@ class Job
   def take_held_notes
     event_queue.admit_arrived
     held = staged_held
-    @peer_deliveries -= held.count { |event| event.kind == :deliver }
+    @deliveries_lock.synchronize do
+      @peer_deliveries -= held.count { |event| event.kind == :deliver }
+    end
     notes = held.map do |event|
       event.kind == :submit ? [event.payload, :note] : [delivery_text(event), :peer]
     end
@@ -269,7 +276,7 @@ class Job
     held = event_queue.snapshot.select { |event| event.kind == :deliver }
     return [] if held.empty?
 
-    @peer_deliveries -= held.size
+    @deliveries_lock.synchronize { @peer_deliveries -= held.size }
     texts = held.map { |event| [delivery_text(event), :peer] }
     event_queue.drop_staged(held)
     texts
@@ -281,7 +288,7 @@ class Job
   # than off the staged window: that window belongs to this job's worker thread
   # and retention is a main-thread act.
   def pending_peer_deliveries
-    @peer_deliveries
+    @deliveries_lock.synchronize { @peer_deliveries }
   end
 
   # Answer this job's outstanding request. A job whose worker is LIVE blocks in
@@ -363,7 +370,7 @@ class Job
         correlation:))
     # Counted here rather than read off the staged window: the window belongs to
     # this job's worker thread and the retention rule is a main-thread reader.
-    @peer_deliveries += 1
+    @deliveries_lock.synchronize { @peer_deliveries += 1 }
     value
   end
 

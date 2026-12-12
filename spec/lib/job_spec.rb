@@ -546,6 +546,25 @@ RSpec.describe Job do
       expect(job.pending_peer_deliveries).to eq(0)
     end
 
+    # issue #286 Step B threading: the counter is written on the SENDER's thread
+    # (deliver) and read/decremented on another. A plain += can lose an update
+    # under real contention, so every access takes @deliveries_lock. Concurrent
+    # delivers must each be counted exactly once.
+    it 'counts every concurrent delivery with no lost update' do
+      job = add(:main)
+      barrier = Queue.new
+      senders = 8.times.map do
+        Thread.new do
+          barrier.pop
+          50.times { |i| job.deliver("answer #{i}", from: 1) }
+        end
+      end
+      8.times { barrier << :go }
+      senders.each(&:join)
+
+      expect(job.pending_peer_deliveries).to eq(8 * 50)
+    end
+
     it 'a delivery from a peer names the peer on the event' do
       job = add(:main)
       job.deliver('answer', from: 3, correlation: 'ask-1')
