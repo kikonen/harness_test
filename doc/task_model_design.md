@@ -196,6 +196,58 @@ peer messages (must stay bounded or the design defeats its own compaction-reduct
 goal), and dialogs raised by a live peer (issue #609). The blocking-vs-handle question
 is decided: `agent.explore` returns a handle and never waits (see Phase 1 below).
 
+## Launch: how a job was started is a CAPABILITY, not a flag (Step B, 2026-12)
+
+A job carries THREE orthogonal facts about itself. They were easy to collapse into one
+another, and that collapse is the mistake this section rules out - it is what makes a
+future sub-agent TYPE or nesting an addition rather than a rewrite of the lifecycle.
+
+1. **kind** (`Job::KINDS`: main/sub_agent/command/timed) - the job's ROLE, which selects
+   its tool manifest (`config/tool_manifests.yml`). `sub_agent` means "restricted,
+   read-only tool set". It answers *what the job may do*.
+2. **launch** (`Job::LAUNCH_CAPS` keys: explore/spawn, or nil) - HOW the job was
+   started, which fixes its lifecycle CAPABILITIES. It answers *how long the job lives*.
+3. **type** - a reserved seam (for `agent.spawn`'s different conversable sub-agent kinds).
+   Not stored yet; when it is, it selects a persona/manifest variant, consulted in one
+   table, never scattered through the lifecycle.
+
+"A sub agent" and "a conversable job" are therefore NOT two kinds of thing - they are two
+of these three properties of the same job. `agent.explore` makes a `sub_agent` (role) that
+is one-off (launch); `agent.spawn` will make a `sub_agent` that is conversable. Same role,
+different lifetime. The extension the owner wants - "different TYPES of sub agents, more
+come later" - is a new row in `LAUNCH_CAPS` (and, for type, a new row in the type->manifest
+table), never an edit to `JobRegistry#record`/`retain` or to the kind axis.
+
+**capabilities are read as PREDICATES, never as a raw flag or the kind.** Today the only
+capability the lifecycle branches on is `closes_on_done?`:
+
+```ruby
+LAUNCH_CAPS = {
+  explore: { closes_on_done: true },   # agent.explore: run once, answer, close
+  spawn:   { closes_on_done: false }   # agent.spawn:  answer, stay open for the next msg
+}
+```
+
+A launch with no row (a legacy/CLI job) falls back to `closes_on_done: true` - the behavior
+every job had before Step B. A stays-open job is never `:finished` by its own round, so it
+never enters the finished/trim set, which is why the retention cap needs NO conversable or
+liveness test (the earlier worker-liveness key was the wrong discriminator and was reverted).
+
+**deliver is NOT close - they are separate, and conflating them dropped an answer.** A
+round's answer reaches the requester via `Job#finish`'s delivery (`requested_by&.deliver`).
+If a stays-open job simply skipped `finish`, its first answer would be silently lost. So
+the two are split: `Job#deliver_to_requester(value)` hands the value back WITHOUT closing;
+`JobRegistry#record` uses it for a stays-open job's `:task`/`:relay` `:done`, and uses
+`Job#finish` (deliver + close) for a one-off. The relay path also had to carry the reply:
+`SessionManager#send_session` returns its content, `run_peer_messages` returns it, so the
+relay round's `:done` result is the child's answer and `record` routes it back to the peer
+it is answering (a foreground relay has no requester, so it is a no-op there).
+
+Lifetime is EXPLICIT-CLOSE-ONLY (owner, 2026-12): a conversable job stays open until an
+explicit close (a future `agent.close`) or the run ends - no idle timeout. A forgotten peer
+lives to end of run; that is the accepted cost, and it is why the launch capability, not a
+status guess, is the durable basis.
+
 ## Event channel: fan-in to the ONE registry inbox (owner, 2026-11-14)
 
 Jobs have an inbox (registry -> job) but no sender-side queue of their own - there is

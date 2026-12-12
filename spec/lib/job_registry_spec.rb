@@ -202,30 +202,50 @@ RSpec.describe JobRegistry do
     end
   end
 
-  # Issue #286 Step B: a CONVERSABLE job is never closed by its own round's
-  # :done - only an explicit close ends it - so it stays a live target for a
-  # follow-up. A one-off keeps today's finish-on-:done.
-  describe 'record does not close a conversable job on :done' do
-    it 'leaves a conversable job running after its task round finishes' do
-      conversable = registry.add_job(kind: :sub_agent, conversable: true)
-      conversable.mark_running
+  # Issue #286 Step B: the launch capability decides what a round's :done does.
+  # A stays-open peer (agent.spawn, launch: :spawn) answers its requester but is
+  # never closed by its own :done - only an explicit close ends it - so it stays
+  # a live target for a follow-up. A one-off (launch: :explore or nil) still
+  # finishes on its :done.
+  describe 'record routes a stays-open job :done without closing it' do
+    let(:main) { registry.add_job(kind: :main) }
 
-      done = { type: :done, origin: :task, content: 'first answer', job: conversable.id,
+    it 'delivers the first answer to the requester but leaves the peer open' do
+      peer = registry.add_job(kind: :sub_agent, requested_by: main, launch: :spawn)
+      peer.mark_running
+
+      done = { type: :done, origin: :task, content: 'first answer', job: peer.id,
                result: 'first answer', round: :task }
       expect(registry.record(done)).to be_nil
 
-      expect(conversable.finished?).to be false
-      expect(conversable.running?).to be true
+      expect(peer.finished?).to be false
+      # The reply is not dropped: it lands in the requester's inbox.
+      expect(main.take_value(0)).to eq('first answer')
     end
 
-    it 'still closes a one-off job on its task round :done' do
-      one_off = registry.add_job(kind: :sub_agent)
+    it 'still closes a one-off (:explore) job on its task round :done' do
+      one_off = registry.add_job(kind: :sub_agent, requested_by: main, launch: :explore)
       one_off.mark_running
 
       done = { type: :done, origin: :task, content: 'findings', job: one_off.id,
                result: 'findings', round: :task }
       registry.record(done)
       expect(one_off.finished?).to be true
+      expect(main.take_value(0)).to eq('findings')
+    end
+
+    # A :relay round is an idle peer answering a follow-up: it never closes the
+    # job, and a stays-open peer routes its reply back to the requester.
+    it 'routes a stays-open relay reply to the requester and stays open' do
+      peer = registry.add_job(kind: :sub_agent, requested_by: main, launch: :spawn)
+      peer.mark_running
+
+      relay = { type: :done, origin: :relay, content: 'follow-up', job: peer.id,
+                result: 'follow-up', round: :relay }
+      expect(registry.record(relay)).to be_nil
+
+      expect(peer.finished?).to be false
+      expect(main.take_value(0)).to eq('follow-up')
     end
   end
 

@@ -49,7 +49,7 @@ module Tools
       # batch would overwrite a shared slot. spawn_job adds the job BEFORE
       # posting the round, so it is set by the time the peer's thread calls.
       peer = nil
-      job = registry.spawn_job(kind: :sub_agent, requester:) do
+      job = registry.spawn_job(kind: :sub_agent, requester:, launch: :explore) do
         SubAgent.new(job: peer, instruction:).run
       end
       return "error: this run has no job builder" if job.nil?

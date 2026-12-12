@@ -10,6 +10,25 @@ class Job
   # job-to-job DAG is not enough.
   KINDS = %i[main sub_agent command timed].freeze
 
+  # HOW a job was launched (agent.explore -> :explore, agent.spawn -> :spawn, a
+  # plain CLI/command/timed job -> nil). Each launch maps to a row of lifecycle
+  # CAPABILITIES; the lifecycle code (JobRegistry#record and the agent tools)
+  # reads the capability PREDICATES below, never a raw flag and never the kind -
+  # so a new conversable sub-agent type or nesting is a NEW ROW here, not an edit
+  # to the lifecycle. closes_on_done is the axis Step B adds: false means a
+  # round's :done does NOT close the job (it stays open for another message, only
+  # an explicit close ends it), so it never becomes a finished/trim candidate by
+  # construction. A launch with no row (a legacy/CLI job) falls back to a job
+  # whose :done closes it - the behavior every job had before Step B.
+  LAUNCH_CAPS = {
+    # explore: agent.explore - one-off researcher (run once, answer, close)
+    # spawn:   agent.spawn - conversable peer (answer, stay open for another message)
+    explore: { closes_on_done: true },
+    spawn: { closes_on_done: false }
+  }.freeze
+  DEFAULT_CAPS = { closes_on_done: true }.freeze
+  LAUNCHES = LAUNCH_CAPS.keys.freeze
+
   # :interrupted is a SAVED status only: SystemRecord writes it for a job that
   # was :running with no live worker round when the save ran - work left
   # mid-turn. A live job never holds it (its status stays :running until a
@@ -45,10 +64,9 @@ class Job
   # The id this job's requester is named by (nil when nobody asked for it).
   attr_reader :requester_id
 
-  # Whether this job was LAUNCHED to stay open and answer again (agent.spawn),
-  # as opposed to a one-off (agent.explore) that closes on its first answer.
-  # Read at launch and persisted so a resume reads the fact, never re-derives it.
-  attr_reader :conversable
+  # HOW this job was launched (:main/:explore/:command/:timed/:spawn). Its
+  # lifecycle capabilities are derived from LAUNCH_CAPS, not stored here.
+  attr_reader :launch
 
   attr_accessor :worker
 
@@ -66,7 +84,7 @@ class Job
     dependencies: [],
     requested_by: nil,
     harness: nil,
-    conversable: false,
+    launch: nil,
     worker: nil
   )
     raise ArgumentError, "unknown job kind: #{kind}" unless Job::KINDS.include?(kind)
@@ -79,7 +97,7 @@ class Job
     @dependencies = dependencies
     @requested_by = requested_by
     @harness      = harness
-    @conversable  = conversable
+    @launch       = launch
     @requester_id = requested_by&.id
     @worker       = worker
     @status       = :pending
@@ -111,11 +129,27 @@ class Job
     @status == :finished
   end
 
-  # The launch decision read by record/retain/close: a conversable job is NEVER
-  # closed by its own round's :done (only an explicit close ends it), so it stays
-  # a live target for another message and never becomes a retention trim candidate.
-  def conversable?
-    @conversable
+  # The capability row for this job's launch. A job with no launch (a legacy or
+  # plain CLI job) falls back to DEFAULT_CAPS - a round's :done closes it, the
+  # behavior every job had before Step B.
+  def launch_caps
+    LAUNCH_CAPS.fetch(@launch, DEFAULT_CAPS)
+  end
+
+  # Does a round's :done CLOSE the job? A conversable peer (agent.spawn) does
+  # not: it stays open for another message and only an explicit close ends it,
+  # so it never enters the finished/trim set by construction - which is why the
+  # retention cap needs no conversable test (the reverted worker-liveness key
+  # was the wrong discriminator).
+  def closes_on_done?
+    launch_caps[:closes_on_done]
+  end
+
+  # Hand a value to the requester WITHOUT closing this job - the delivery half of
+  # #finish split out, so a conversable peer's answer still reaches its parent on
+  # a round that does not close the job (finish() already does this when it closes).
+  def deliver_to_requester(value)
+    requested_by&.deliver(value, from: id)
   end
 
   # A worker round started on this job. A job a worker drives is NEVER
