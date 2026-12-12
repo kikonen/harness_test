@@ -247,7 +247,7 @@ RSpec.describe SystemRecord do
       job1 = locator.read_job_record(1)
       # The round trip is JSON: a Symbol value reads back as a String.
       expect(job0).to eq(id: 0, kind: 'main', status: 'pending', result: nil,
-                         requested_by: nil, dependencies: [])
+                         requested_by: nil, conversable: false, dependencies: [])
       expect(job1[:kind]).to eq('sub_agent')
       expect(job1[:status]).to eq('finished')
       expect(job1[:result]).to eq('child answer')
@@ -255,6 +255,32 @@ RSpec.describe SystemRecord do
       expect(job1[:dependencies]).to eq([main.id])
       # A job record carries no run UUID: the directory name and system.json own it.
       expect(job1).not_to have_key(:session_id)
+    end
+  end
+
+  # issue #286 Step B: one-off vs conversable is a LAUNCH fact, so a save writes
+  # it into job.json and a resume READS it back rather than re-deriving it from
+  # status churn.
+  it 'persists the conversable launch fact into job.json and reads it back on resume' do
+    Dir.mktmpdir do |dir|
+      id      = 'c0c0c0c0-0000-0000-0000-000000000000'
+      locator = SessionLocator.new(dir, session_id: id)
+      registry = JobRegistry.new(logger: Logger.new(File::NULL))
+      main  = registry.add_job(kind: :main)
+      child = registry.add_job(kind: :sub_agent, requested_by: main, conversable: true)
+      registry.add_job(kind: :sub_agent, requested_by: main, id: child.id + 1)
+
+      described_class.new(registry).write_system_files(locator, session_h(id, dir))
+
+      expect(locator.read_job_record(child.id)[:conversable]).to be(true)
+      expect(locator.read_job_record(child.id + 1)[:conversable]).to be(false)
+
+      # job_restores only lists a job that has a saved conversation file; seed one
+      # for the child so the restore reader (what CLI#restore_jobs consumes) runs.
+      File.write(locator.job_session_file_path(child.id), JSON.generate(messages: []))
+      # job_restores carries the fact so CLI#restore_jobs rebuilds it.
+      restored = locator.job_restores.find { |r| r[:id] == child.id }
+      expect(restored[:conversable]).to be(true)
     end
   end
 
@@ -332,7 +358,13 @@ RSpec.describe SystemRecord do
       # A nil-registry save has no Job to take a result from, so it records an
       # unfinished job with the fields a live Job would supply.
       expect(locator.read_job_record(0)).to eq(
-        id: 0, kind: 'main', status: 'pending', result: nil, requested_by: nil, dependencies: []
+        id: 0,
+        kind: 'main',
+        status: 'pending',
+        result: nil,
+        requested_by: nil,
+        conversable: false,
+        dependencies: []
       )
     end
   end

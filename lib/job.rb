@@ -45,6 +45,11 @@ class Job
   # The id this job's requester is named by (nil when nobody asked for it).
   attr_reader :requester_id
 
+  # Whether this job was LAUNCHED to stay open and answer again (agent.spawn),
+  # as opposed to a one-off (agent.explore) that closes on its first answer.
+  # Read at launch and persisted so a resume reads the fact, never re-derives it.
+  attr_reader :conversable
+
   attr_accessor :worker
 
   # The half-typed mid-turn note the editor hands back for the NEXT read. It is
@@ -61,6 +66,7 @@ class Job
     dependencies: [],
     requested_by: nil,
     harness: nil,
+    conversable: false,
     worker: nil
   )
     raise ArgumentError, "unknown job kind: #{kind}" unless Job::KINDS.include?(kind)
@@ -73,6 +79,7 @@ class Job
     @dependencies = dependencies
     @requested_by = requested_by
     @harness      = harness
+    @conversable  = conversable
     @requester_id = requested_by&.id
     @worker       = worker
     @status       = :pending
@@ -102,6 +109,13 @@ class Job
 
   def finished?
     @status == :finished
+  end
+
+  # The launch decision read by record/retain/close: a conversable job is NEVER
+  # closed by its own round's :done (only an explicit close ends it), so it stays
+  # a live target for another message and never becomes a retention trim candidate.
+  def conversable?
+    @conversable
   end
 
   # A worker round started on this job. A job a worker drives is NEVER

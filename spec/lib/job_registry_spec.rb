@@ -202,6 +202,33 @@ RSpec.describe JobRegistry do
     end
   end
 
+  # Issue #286 Step B: a CONVERSABLE job is never closed by its own round's
+  # :done - only an explicit close ends it - so it stays a live target for a
+  # follow-up. A one-off keeps today's finish-on-:done.
+  describe 'record does not close a conversable job on :done' do
+    it 'leaves a conversable job running after its task round finishes' do
+      conversable = registry.add_job(kind: :sub_agent, conversable: true)
+      conversable.mark_running
+
+      done = { type: :done, origin: :task, content: 'first answer', job: conversable.id,
+               result: 'first answer', round: :task }
+      expect(registry.record(done)).to be_nil
+
+      expect(conversable.finished?).to be false
+      expect(conversable.running?).to be true
+    end
+
+    it 'still closes a one-off job on its task round :done' do
+      one_off = registry.add_job(kind: :sub_agent)
+      one_off.mark_running
+
+      done = { type: :done, origin: :task, content: 'findings', job: one_off.id,
+               result: 'findings', round: :task }
+      registry.record(done)
+      expect(one_off.finished?).to be true
+    end
+  end
+
   # The spinner check reads the ONE inbox, so a job with no waiting event is
   # the quiet case everywhere.
   describe '#inbox_empty?' do

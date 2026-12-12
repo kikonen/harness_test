@@ -57,6 +57,13 @@ RSpec.describe Job do
       expect(job.running?).to be true
       expect(job.pending?).to be false
     end
+
+    # The launch decision (issue #286 Step B): a job built conversable stays open
+    # and answerable; the default (agent.explore / every existing job) is one-off.
+    it 'is one-off by default and conversable when launched as such' do
+      expect(add(:sub_agent).conversable?).to be false
+      expect(add(:sub_agent, conversable: true).conversable?).to be true
+    end
   end
 
   describe 'the awaiting flag (issue #198 FIFO rule)' do
