@@ -63,7 +63,7 @@ module Commands
       emit_list(
         title: "Jobs - live (foreground marked *)",
         kind: :table,
-        columns: %i[mark job kind status model reason ctx],
+        columns: %i[mark job kind parent status model reason ctx],
         items: registry.jobs.reject(&:finished?).map { |job| job_row(registry, job) },
         empty: "no live jobs",
         origin: "jobs")
@@ -87,17 +87,25 @@ module Commands
           job.id,
           job.kind,
           job.status,
+          parent_cell(job.requester_id),
           cell_model(job.harness),
           cell_reason(job.harness),
           cell_ctx(job.harness))
       end
       trimmed = registry.history.map do |h|
-        history_row(h.id, h.kind, h.status, h.model, h.reason, h.ctx)
+        history_row(
+          h.id,
+          h.kind,
+          h.status,
+          parent_cell(h.requester_id),
+          h.model,
+          h.reason,
+          h.ctx)
       end
       emit_list(
         title: "Job history (finished jobs; oldest trimmed past the cap roll off)",
         kind: :table,
-        columns: %i[job kind status model reason ctx],
+        columns: %i[job kind status parent model reason ctx],
         items: kept + trimmed,
         empty: "no job history",
         origin: "jobs")
@@ -107,8 +115,16 @@ module Commands
       registry.jobs.count(&:finished?) + registry.history.size
     end
 
-    def history_row(id, kind, status, model, reason, ctx)
-      { job: "##{id}", kind: kind.to_s, status: status.to_s, model:, reason:, ctx: }
+    def history_row(id, kind, status, parent, model, reason, ctx)
+      {
+        job: "##{id}",
+        kind: kind.to_s,
+        status: status.to_s,
+        parent:,
+        model:,
+        reason:,
+        ctx:
+      }
     end
 
     # A row is the job's identity plus what its OWN agent is running: the model
@@ -122,11 +138,19 @@ module Commands
         mark: registry.foreground?(job.id) ? "*" : "",
         job: "##{job.id}",
         kind: job.kind.to_s,
+        parent: parent_cell(job.requester_id),
         status: job.status.to_s,
         model: cell_model(harness),
         reason: cell_reason(harness),
         ctx: cell_ctx(harness)
       }
+    end
+
+    # The parent a job points back to (the job that started it), or "-" for a job
+    # with no requester (the run's main job). The id matches the `job` column, so a
+    # sub-tree is read straight off the roster.
+    def parent_cell(requester_id)
+      requester_id.nil? ? "-" : "##{requester_id}"
     end
 
     # Each stat is read only from a harness that actually carries the source

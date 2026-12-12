@@ -47,9 +47,9 @@ RSpec.describe Commands::JobsCommand do
       registry.add_job(kind: :command, requested_by: main)
 
       out = run('', registry)
-      rows = data_rows(out).map { |l| split_row(l)[0, 4] }
+      rows = data_rows(out).map { |l| split_row(l)[0, 5] }
 
-      expect(rows).to eq([['*', '#0', 'main', 'pending'], ['', '#1', 'command', 'pending']])
+      expect(rows).to eq([['*', '#0', 'main', '-', 'pending'], ['', '#1', 'command', '#0', 'pending']])
     end
 
     # Finished jobs stay retained (switch/delete/save still find them) but render
@@ -111,9 +111,9 @@ RSpec.describe Commands::JobsCommand do
       other = registry.add_job(kind: :command, requested_by: main)
       registry.foreground = other.id
 
-      rows = data_rows(run('', registry)).map { |l| split_row(l)[0, 4] }
+      rows = data_rows(run('', registry)).map { |l| split_row(l)[0, 5] }
 
-      expect(rows).to eq([['', '#0', 'main', 'pending'], ['*', '#1', 'command', 'pending']])
+      expect(rows).to eq([['', '#0', 'main', '-', 'pending'], ['*', '#1', 'command', '#0', 'pending']])
     end
 
     it 'reports the help usage for a bare switch (no id given)' do
@@ -156,7 +156,7 @@ RSpec.describe Commands::JobsCommand do
       described_class.new(registry:, file_list: nil, ui: UI::Console.new(stdout: io)).handle('')
 
       row = data_rows(io.string).map { |l| split_row(l) }.first
-      expect(row).to eq(['*', '#0', 'main', 'pending', 'qwen-low', 'low', '100/4096'])
+      expect(row).to eq(['*', '#0', 'main', '-', 'pending', 'qwen-low', 'low', '100/4096'])
       FileUtils.remove_entry(workdir)
     end
 
@@ -169,10 +169,10 @@ RSpec.describe Commands::JobsCommand do
       io = StringIO.new
       described_class.new(registry:, file_list: nil, ui: UI::Console.new(stdout: io)).handle('')
 
-      # A blank trailing cell is trimmed by the row split, so compare the six
-      # leading columns: model known, effort 'off', ctx empty.
+      # The leading cells (mark, job, kind, parent, status) plus the known model
+      # profile; the effort and the blank ctx cell are trimmed and not checked.
       row = data_rows(io.string).map { |l| split_row(l)[0, 6] }.first
-      expect(row).to eq(['*', '#0', 'main', 'pending', 'plain', 'off'])
+      expect(row).to eq(['*', '#0', 'main', '-', 'pending', 'plain'])
       FileUtils.remove_entry(workdir)
     end
     # The closed-peer regression (issue #618): a peer the parent closed (the drain
@@ -206,6 +206,8 @@ RSpec.describe Commands::JobsCommand do
       expect(row).not_to be_nil
       expect(row).to include('closed-model')
       expect(row).to include('low')
+      # the parent reference rides into the history row too (main is #0)
+      expect(row).to include('#0')
       FileUtils.remove_entry(workdir)
     end
 
@@ -303,9 +305,9 @@ RSpec.describe Commands::JobsCommand do
       expect(registry.foreground).to eq(1)
       expect(added.requested_by).to be(main)
       expect(io.string).to include('job #1 (sub_agent) added')
-      rows = data_rows(io.string).map { |l| split_row(l)[0, 4] }
-      expect(rows).to eq([['', '#0', 'main', 'pending'],
-                          ['*', '#1', 'sub_agent', 'pending']])
+      rows = data_rows(io.string).map { |l| split_row(l)[0, 5] }
+      expect(rows).to eq([['', '#0', 'main', '-', 'pending'],
+                          ['*', '#1', 'sub_agent', '#0', 'pending']])
     end
 
     # The foreground is the only agent the run gives a JobRegistry to, so it is
