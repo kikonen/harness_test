@@ -423,6 +423,38 @@ RSpec.describe Job do
       expect(job.take_held_notes).to eq([])
     end
 
+    # A peer's answer reaches a turn that may have long forgotten what it asked
+    # that peer (an idle relay has no requesting turn at all). The ask recorded
+    # when the peer was started rides into the message, so the receiving model
+    # sees the question the answer answers, not a bare findings line (issue #612).
+    it 'a held delivery names the ask it answers when the receiver recorded one' do
+      peer = add(:sub_agent)
+      job = add(:main)
+      job.note_asked(peer.id, 'where is the parser defined')
+      job.deliver('lib/parser.rb:12', from: peer.id)
+
+      text, kind = job.take_held_notes.first
+      expect(kind).to eq(:peer)
+      expect(text).to eq(
+        "#{described_class::PEER_MESSAGE_PREFIX} " \
+        "(job ##{peer.id}, answering: where is the parser defined): lib/parser.rb:12")
+    end
+
+    # Each peer's answer carries ITS OWN ask, not the last one recorded: a parent
+    # that started several peers must not label them all with one question.
+    it 'labels each peer answer with its own ask, kept apart by id' do
+      job = add(:main)
+      job.note_asked(7, 'first question')
+      job.note_asked(8, 'second question')
+      job.deliver('answer a', from: 7)
+      job.deliver('answer b', from: 8)
+
+      texts = job.take_held_notes.map(&:first)
+      expect(texts).to eq(
+        ["#{described_class::PEER_MESSAGE_PREFIX} (job #7, answering: first question): answer a",
+         "#{described_class::PEER_MESSAGE_PREFIX} (job #8, answering: second question): answer b"])
+    end
+
     it 'claims a held submit and a held delivery in the order they arrived' do
       job = add(:main)
       job.deliver('first answer', from: 7)

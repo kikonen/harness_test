@@ -56,6 +56,11 @@ module Tools
 
       peer = job
 
+      # Record the ask so the answer arrives in the parent labelled with the
+      # question it answers. Without it an idle parent's relay turn sees only a
+      # bare findings line and a small model answers it lazily (issue #612).
+      requester.note_asked(job.id, instruction)
+
       status(:info, "job ##{job.id} exploring: #{instruction[0, 60]}")
       "job ##{job.id} started (read-only sub-agent, its own tool loop). Its " \
         "findings arrive as a message from job ##{job.id} - do not wait for them here."

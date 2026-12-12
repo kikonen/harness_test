@@ -103,6 +103,11 @@ class Job
     @status       = :pending
     @awaiting     = false
     @peer_deliveries = 0
+    # What THIS job asked each peer it started, keyed by the peer's id, so a
+    # peer's answer arrives in this conversation labelled with the ask it answers
+    # (see #note_asked / #delivery_text). Written by the tool that starts the peer
+    # and read when this job claims the answer, both on this job's worker thread.
+    @peer_asks = {}
   end
 
   def attach_harness(harness)
@@ -150,6 +155,17 @@ class Job
   # a round that does not close the job (finish() already does this when it closes).
   def deliver_to_requester(value)
     requested_by&.deliver(value, from: id)
+  end
+
+  # Record what THIS job asked a peer it started, so that peer's answer arrives
+  # with the ask attached. An idle job answering a peer has no live turn to supply
+  # the context, and a small model answers a bare peer line lazily (issue #612's
+  # relay stub). Keyed by the sending job's id so a peer that answers several
+  # times keeps the latest ask and a parent that started several peers labels each
+  # answer with its own ask. Called by the tool that starts the peer.
+  def note_asked(peer_id, ask)
+    text = ask.to_s
+    @peer_asks[peer_id] = text unless text.strip.empty?
   end
 
   # A worker round started on this job. A job a worker drives is NEVER
@@ -388,7 +404,9 @@ class Job
   # is named so a model can tell which peer answered.
   def delivery_text(event)
     sender = event.from.nil? ? "unknown job" : "job ##{event.from}"
-    "#{PEER_MESSAGE_PREFIX} (#{sender}): #{event.payload}"
+    ask = event.from.nil? ? nil : @peer_asks[event.from]
+    label = ask.nil? ? sender : "#{sender}, answering: #{ask}"
+    "#{PEER_MESSAGE_PREFIX} (#{label}): #{event.payload}"
   end
 
   # The value a queued event carries, or nil when it is not a value at all
