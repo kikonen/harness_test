@@ -30,9 +30,9 @@ RSpec.describe ToolCallRunner do
     registry = ToolRegistry.new
     session  = Session.new("system prompt", file_cache: SessionFileCache.new)
     spill    = ResultSpill.new(SessionLocator.new(workdir, session_id: "spec"), job_id: 0)
-    flist    = FileList.new([], workdir: workdir)
+    flist    = FileList.new([], workdir: workdir, logger: Logger.new(File::NULL))
     fixture  = Struct.new(:workdir, :log_path, :settings, :session, :client,
-                          :tool_registry).new(workdir, log_path, settings, session, nil, registry)
+                          :tool_registry, :logger).new(workdir, log_path, settings, session, nil, registry, logger)
     ports = ToolCallPorts.new(
       logger: logger,
       settings: settings,
@@ -54,7 +54,7 @@ RSpec.describe ToolCallRunner do
   end
 
   let(:precheck_fixture) { build_fixture(command_safety_check: true) }
-  let(:runner) { ToolCallRunner.new }
+  let(:runner) { ToolCallRunner.new(logger: fixture.logger) }
 
   describe '#precheck_batch_safety (issue #224)' do
     def run_command_calls(*commands)
@@ -81,7 +81,7 @@ RSpec.describe ToolCallRunner do
       on.client = client
       on.session.add_user('go')
 
-      expect(ToolCallRunner.new.precheck_batch_safety(run_command_calls('echo a', 'echo b'), on_ports))
+      expect(ToolCallRunner.new(logger: on.logger).precheck_batch_safety(run_command_calls('echo a', 'echo b'), on_ports))
         .to be_nil
       expect(on.settings.safety_verdicts).to be_nil
       expect(client).not_to have_received(:chat)
@@ -91,7 +91,7 @@ RSpec.describe ToolCallRunner do
 
     it 'is a no-op when the option is disabled' do
       _, off_ports = build_fixture(command_safety_check: false)
-      expect(ToolCallRunner.new.precheck_batch_safety(run_command_calls('a', 'b'), off_ports))
+      expect(runner.precheck_batch_safety(run_command_calls('a', 'b'), off_ports))
         .to be_nil
     end
 
@@ -147,7 +147,7 @@ RSpec.describe ToolCallRunner do
 
     it 'sends one check request with the live tool payload, forked from the chain' do
       ports.tool_registry.register(
-        Tool.new(name: "test.echo", description: "echo", parameters: {})
+        Tool.new(name: "test.echo", description: "echo", parameters: {}, logger: Logger.new(File::NULL))
       )
       client = instance_double('client')
       captured = []

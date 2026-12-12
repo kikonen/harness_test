@@ -15,7 +15,7 @@ module Tools
     # a spill read (issue #551).
     # byte_budget: the largest file returned whole; a bigger one comes back as a
     # head+tail byte slice. nil = OutputBudget::DEFAULT_RESULT_BYTES.
-    def initialize(file_list, file_cache = nil, spill_reader: nil, byte_budget: nil)
+    def initialize(file_list, file_cache = nil, spill_reader: nil, byte_budget: nil, logger:)
       @file_list = file_list
       # issue #170: optional digest cache - when given, files read by the model
       # are recorded in it (external-change detection for later write/patch).
@@ -37,8 +37,8 @@ module Tools
             path: { type: "string", description: "Path to the file to read (relative to the working directory)" }
           },
           required: ["path"]
-        }
-      )
+        },
+        logger:)
     end
 
     def execute(args)

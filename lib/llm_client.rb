@@ -21,6 +21,8 @@ class LLMClient
   RETRY_DELAY          = LLM::RETRY_DELAY
   NUM_CTX              = LLM::NUM_CTX
 
+  attr_reader :logger
+
   # The backend currently selected for options[:api]. Public so the specs
   # (and /model switching) can observe which API type is active.
   def backend = current_backend
@@ -30,9 +32,10 @@ class LLMClient
   # sampling/retry parameters. They are read on every request so a live /model
   # or /param change takes effect without rebuilding the client. Per-Harness,
   # not the shared settings (a sub-agent may use a different model).
-  def initialize(config, logger)
-    @config  = config
-    @backend = build_backend(logger)
+  def initialize(config, logger:)
+    @config = config
+    @logger = logger
+    @backend = build_backend
   end
 
   # Sends one chat completion request. Returns the normalized response
@@ -56,12 +59,12 @@ class LLMClient
   def current_backend
     return @backend if LLM.backend_type(@config.api) == @backend.api_type
 
-    @backend = build_backend(@backend.logger)
+    @backend = build_backend
   end
 
-  def build_backend(logger)
+  def build_backend
     LLM.backend_type(@config.api) == LLM::OLLAMA ?
-      LLM::OllamaBackend.new(@config, logger) :
-      LLM::OpenAIBackend.new(@config, logger)
+      LLM::OllamaBackend.new(@config, logger:) :
+      LLM::OpenAIBackend.new(@config, logger:)
   end
 end

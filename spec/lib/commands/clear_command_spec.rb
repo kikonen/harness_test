@@ -28,7 +28,7 @@ RSpec.describe Commands::ClearCommand do
   describe 'the bare form (access)' do
     it 'removes every access grant' do
       Dir.mktmpdir do |dir|
-        list = FileList.new([], workdir: dir)
+        list = FileList.new([], workdir: dir, logger: Logger.new(File::NULL))
         list.add_file('lib/a.rb', :rw)
         list.add_dir('spec', :r)
         list.add_file('tmp/x.txt', :d)
@@ -46,7 +46,7 @@ RSpec.describe Commands::ClearCommand do
 
     it 'is a no-op on an already empty list (no error, still confirms)' do
       Dir.mktmpdir do |dir|
-        list = FileList.new([], workdir: dir)
+        list = FileList.new([], workdir: dir, logger: Logger.new(File::NULL))
         expect(list.empty?).to be true
         # An empty store is not a verdict about an operation, so :info (no glyph).
         expect(run_command(list)).to eq("  [clear] Access list cleared.\n")
@@ -58,7 +58,7 @@ RSpec.describe Commands::ClearCommand do
     it 'leaves the command allowlists alone' do
       Dir.mktmpdir do |dir|
         seed_lists(dir, tool: ['git status'], shell: ['ls'], hosts: ['api.example.com'])
-        list = FileList.new([], workdir: dir)
+        list = FileList.new([], workdir: dir, logger: Logger.new(File::NULL))
         list.add_file('a.rb', :r)
 
         run_command(list)
@@ -71,7 +71,7 @@ RSpec.describe Commands::ClearCommand do
 
     it 'accepts "access" as the explicit form of the bare one' do
       Dir.mktmpdir do |dir|
-        list = FileList.new([], workdir: dir)
+        list = FileList.new([], workdir: dir, logger: Logger.new(File::NULL))
         list.add_file('a.rb', :r)
 
         expect(run_command(list, 'access')).to eq("  [clear] ✓ Access list cleared.\n")
@@ -87,7 +87,7 @@ RSpec.describe Commands::ClearCommand do
       Dir.mktmpdir do |dir|
         seed_lists(dir, tool: ['git status', 'ls'], shell: ['echo'],
                    hosts: ['api.example.com'])
-        expect(run_command(FileList.new([], workdir: dir), 'commands'))
+        expect(run_command(FileList.new([], workdir: dir, logger: Logger.new(File::NULL)), 'commands'))
           .to eq("  [clear] ✓ Cleared 2 run.command prefixes.\n")
 
         expect(read_list(dir, 'allowed_commands.yml')).to eq([])
@@ -99,7 +99,7 @@ RSpec.describe Commands::ClearCommand do
     it 'clears the shell (!) prefixes only' do
       Dir.mktmpdir do |dir|
         seed_lists(dir, tool: ['git status'], shell: ['ls -la'])
-        expect(run_command(FileList.new([], workdir: dir), 'shell'))
+        expect(run_command(FileList.new([], workdir: dir, logger: Logger.new(File::NULL)), 'shell'))
           .to eq("  [clear] ✓ Cleared 1 shell (!) prefix.\n")
 
         expect(read_list(dir, 'shell_commands.yml')).to eq([])
@@ -110,7 +110,7 @@ RSpec.describe Commands::ClearCommand do
     it 'clears the web.fetch hosts only' do
       Dir.mktmpdir do |dir|
         seed_lists(dir, tool: ['git status'], hosts: ['api.example.com'])
-        out = run_command(FileList.new([], workdir: dir), 'hosts')
+        out = run_command(FileList.new([], workdir: dir, logger: Logger.new(File::NULL)), 'hosts')
 
         expect(out).to eq("  [clear] ✓ Cleared 1 web.fetch host grant.\n")
         expect(read_list(dir, 'allowed_hosts.yml')).to eq([])
@@ -120,7 +120,7 @@ RSpec.describe Commands::ClearCommand do
 
     it 'says so when a list has nothing to clear and writes no file' do
       Dir.mktmpdir do |dir|
-        out = run_command(FileList.new([], workdir: dir), 'commands')
+        out = run_command(FileList.new([], workdir: dir, logger: Logger.new(File::NULL)), 'commands')
 
         expect(out).to eq("  [clear] No run.command prefixes to clear.\n")
         expect(File.exist?(File.join(dir, '.harness', 'allowed_commands.yml'))).to be false
@@ -130,7 +130,7 @@ RSpec.describe Commands::ClearCommand do
     it 'clears every list with "all"' do
       Dir.mktmpdir do |dir|
         seed_lists(dir, tool: ['git status'], shell: ['ls'], hosts: ['api.example.com'])
-        list = FileList.new([], workdir: dir)
+        list = FileList.new([], workdir: dir, logger: Logger.new(File::NULL))
         list.add_file('a.rb', :r)
 
         out = run_command(list, 'all')
@@ -149,7 +149,7 @@ RSpec.describe Commands::ClearCommand do
     it 'reports an unknown form without clearing anything' do
       Dir.mktmpdir do |dir|
         seed_lists(dir, tool: ['git status'])
-        list = FileList.new([], workdir: dir)
+        list = FileList.new([], workdir: dir, logger: Logger.new(File::NULL))
         list.add_file('a.rb', :r)
 
         out = run_command(list, 'prefixes')
@@ -164,7 +164,7 @@ RSpec.describe Commands::ClearCommand do
     it 'applies immediately to a runner built earlier in the run' do
       Dir.mktmpdir do |dir|
         seed_lists(dir, tool: ['echo hi'])
-        list = FileList.new([], workdir: dir)
+        list = FileList.new([], workdir: dir, logger: Logger.new(File::NULL))
         allowlist = CommandAllowlist.new(dir)
         expect(allowlist.allowed?('echo hi')).to be true
 

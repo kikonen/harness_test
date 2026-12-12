@@ -7,7 +7,7 @@ require 'tools/memory_add_tool'
 
 RSpec.describe Tools::MemoryAddTool do
   def tool_for(dir)
-    described_class.new(Memories.new(dir))
+    described_class.new(Memories.new(dir), logger: Logger.new(File::NULL))
   end
 
   it 'has the memory.add name and name+text required' do

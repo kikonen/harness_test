@@ -13,7 +13,7 @@ require 'commands/sessions_command'
 # id on the way to reading a few files).
 RSpec.describe Commands::SessionsCommand do
   let(:workdir) { Dir.mktmpdir('sessions-cmd-spec') }
-  let(:file_list) { FileList.new([], workdir: workdir) }
+  let(:file_list) { FileList.new([], workdir: workdir, logger: Logger.new(File::NULL)) }
   let(:sid) { 'f7931611-30b4-4b4b-aec6-f7083ef2942a' }
   let(:fixed_saved_at) { Time.new(2026, 1, 1, 10, 0, 0) }
 

@@ -52,7 +52,7 @@ RSpec.describe Commands::RetryCommand do
   end
 
   def command(main_loop = loop_double)
-    registry = JobRegistry.new
+    registry = JobRegistry.new(logger: Logger.new(File::NULL))
     registry.add_job(kind: :main, harness:)
     described_class.new(registry:, file_list: nil, ui:, main_loop:)
   end

@@ -45,7 +45,7 @@ RSpec.describe TurnRunner do
     it 'keeps a mid-turn steering note in the trail across the failure' do
       harness = build_harness_with_responses([echo_tool_round, :fail])
       harness.session.add_user('implement feature X')
-      held = JobRegistry.new.add_job(kind: :main)
+      held = JobRegistry.new(logger: Logger.new(File::NULL)).add_job(kind: :main)
       held.submit('fix the naming first')
       harness.session_manager.owner_job = held
 
@@ -70,7 +70,7 @@ RSpec.describe TurnRunner do
     end
 
     it 'injects the held note into the request after the tool round' do
-      registry = JobRegistry.new
+      registry = JobRegistry.new(logger: Logger.new(File::NULL))
       job = registry.add_job(kind: :main)
       harness = build_harness_with_responses([echo_round, { content: 'done' }])
       job.attach_harness(harness)
@@ -91,7 +91,7 @@ RSpec.describe TurnRunner do
     # tool blocks on it, and the message names the job that sent it
     # (agent.explore, doc/task_model_design.md).
     it 'injects a peer delivery as a message naming the sending job' do
-      registry = JobRegistry.new
+      registry = JobRegistry.new(logger: Logger.new(File::NULL))
       job = registry.add_job(kind: :main)
       peer = registry.add_job(kind: :sub_agent, requested_by: job)
       harness = build_harness_with_responses([echo_round, { content: 'done' }])
@@ -476,8 +476,8 @@ RSpec.describe TurnRunner do
                              cached_tokens: 768, prompt_eval_ms: 1160.0, eval_ms: 1310.2 })
       # A PRIVATE registry: emit_task's job shares the process-wide inbox, and a
       # parallel worker's events drained into this example and filled the line.
-      registry = JobRegistry.new
-      task = Worker.new(registry:, job: registry.add_job(kind: :main))
+      registry = JobRegistry.new(logger: Logger.new(File::NULL))
+      task = Worker.new(registry:, job: registry.add_job(kind: :main), logger: Logger.new(File::NULL))
       old_current = Thread.current[:harness_worker]
       Thread.current[:harness_worker] = task
       begin

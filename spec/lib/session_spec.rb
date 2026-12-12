@@ -352,10 +352,10 @@ RSpec.describe Session do
   # not conversation content, so it is not persisted and a resume rebuilds it.
   describe '#to_h / #restore (issue #464)' do
     def round_trip(saved_from, new_prompt)
-      saved = JSON.parse(JSON.generate(saved_from.to_h(FileList.new([], workdir: '.'))),
+      saved = JSON.parse(JSON.generate(saved_from.to_h(FileList.new([], workdir: '.', logger: Logger.new(File::NULL)))),
                          symbolize_names: true)
       [saved, described_class.new(new_prompt, file_cache: SessionFileCache.new)
-        .restore(saved, FileList.new([], workdir: "."))]
+        .restore(saved, FileList.new([], workdir: ".", logger: Logger.new(File::NULL)))]
     end
 
     it 'does not store the system prompt in the serialized session' do
@@ -382,7 +382,7 @@ RSpec.describe Session do
                  messages: [{ role: 'system', content: 'OLD' },
                             { role: 'user', content: 'a' }] }
       restored = described_class.new('rebuilt prompt', file_cache: SessionFileCache.new)
-                                .restore(legacy, FileList.new([], workdir: '.'))
+                                .restore(legacy, FileList.new([], workdir: '.', logger: Logger.new(File::NULL)))
 
       expect(restored.system_prompt).to eq('rebuilt prompt')
       expect(restored.messages.map { |m| m[:content] }).to eq(['rebuilt prompt', 'a'])
@@ -501,9 +501,9 @@ RSpec.describe Session do
       )
       workdir = Dir.mktmpdir('session-spec')
       begin
-        saved = JSON.parse(JSON.generate(session.to_h(FileList.new([], workdir: workdir))),
+        saved = JSON.parse(JSON.generate(session.to_h(FileList.new([], workdir: workdir, logger: Logger.new(File::NULL)))),
                            symbolize_names: true)
-        restored = described_class.new('sys', file_cache: SessionFileCache.new).restore(saved, FileList.new([], workdir: workdir))
+        restored = described_class.new('sys', file_cache: SessionFileCache.new).restore(saved, FileList.new([], workdir: workdir, logger: Logger.new(File::NULL)))
       ensure
         FileUtils.remove_entry(workdir)
       end
@@ -521,7 +521,7 @@ RSpec.describe Session do
           created_at: Time.now.iso8601,
           messages:   [{ role: 'system' }, { role: 'user', content: 'go' }] }
       ), symbolize_names: true)
-      restored = described_class.new('sys', file_cache: SessionFileCache.new).restore(saved, FileList.new([], workdir: Dir.mktmpdir))
+      restored = described_class.new('sys', file_cache: SessionFileCache.new).restore(saved, FileList.new([], workdir: Dir.mktmpdir, logger: Logger.new(File::NULL)))
 
       expect(value_for(restored.summary, 'Last request')).not_to include('tok/s')
     end

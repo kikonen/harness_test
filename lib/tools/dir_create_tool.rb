@@ -11,7 +11,7 @@ require "fileutils"
 module Tools
 
   class DirCreateTool < Tool
-    def initialize(file_list)
+    def initialize(file_list, logger:)
       @file_list = file_list
       super(
         name: "dir.create",
@@ -24,9 +24,9 @@ module Tools
           properties: {
             path: { type: "string", description: "Path of the directory to create (relative to the working directory)" }
           },
-          required: ["path"]
-        }
-      )
+          required: ["path"],
+        },
+        logger:)
     end
 
     def execute(args)

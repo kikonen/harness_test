@@ -34,7 +34,8 @@ class Compactor
     client:,
     tools_payload:,
     max_words:,
-    logger:)
+    logger:
+  )
     @client        = client
     @tools_payload = tools_payload
     @max_words     = max_words

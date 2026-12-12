@@ -7,7 +7,7 @@ require 'tools/plan_add_tool'
 
 RSpec.describe Tools::PlanAddTool do
   def tool_for(dir)
-    described_class.new(Plans.new(dir))
+    described_class.new(Plans.new(dir), logger: Logger.new(File::NULL))
   end
 
   it 'has the plan.add name and text required (name optional)' do

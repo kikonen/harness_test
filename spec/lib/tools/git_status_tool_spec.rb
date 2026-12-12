@@ -28,7 +28,7 @@ RSpec.describe Tools::GitStatusTool do
   end
 
   def tool_for(dir)
-    described_class.new(FileList.new([], workdir: dir))
+    described_class.new(FileList.new([], workdir: dir, logger: Logger.new(File::NULL)), logger: Logger.new(File::NULL))
   end
 
   # --short --branch is what makes the output self-describing: the branch header

@@ -13,7 +13,7 @@ RSpec.describe Commands::SessionClearCommand do
     harness = Object.new
     harness.define_singleton_method(:session) { session }
     stdout = StringIO.new
-    registry = JobRegistry.new
+    registry = JobRegistry.new(logger: Logger.new(File::NULL))
     registry.add_job(kind: :main, harness:)
     described_class.new(registry:, file_list: nil,
                         ui: UI::Console.new(stdout: stdout)).handle('')
@@ -41,7 +41,7 @@ RSpec.describe Commands::SessionClearCommand do
     session.define_singleton_method(:clear) { raise HarnessError, 'session locked' }
     harness = Object.new
     harness.define_singleton_method(:session) { session }
-    registry = JobRegistry.new
+    registry = JobRegistry.new(logger: Logger.new(File::NULL))
     registry.add_job(kind: :main, harness:)
     cmd = described_class.new(registry:, file_list: nil,
                               ui: UI::Console.new(stdout: StringIO.new))

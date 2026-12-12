@@ -49,7 +49,7 @@ RSpec.describe Commands::ModelCommand do
     stdout = StringIO.new
     # #286: the command reaches the Harness through the foreground job's harness,
     # so the spec builds a registry whose main job carries the double.
-    registry = JobRegistry.new
+    registry = JobRegistry.new(logger: Logger.new(File::NULL))
     registry.add_job(kind: :main, harness: harness(manager))
     described_class.new(registry:, file_list: nil,
                         ui: UI::Console.new(stdout: stdout)).handle(args)

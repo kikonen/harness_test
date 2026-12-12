@@ -32,10 +32,10 @@ RSpec.describe Tools::FileListTool do
     it 'lists every file a recursive glob matches, workdir-relative' do
       Dir.mktmpdir do |dir|
         tree(dir)
-        list = FileList.new([], workdir: dir)
+        list = FileList.new([], workdir: dir, logger: Logger.new(File::NULL))
         list.add_dir('lib', :r)
 
-        out = described_class.new(list).execute('pattern' => 'lib/**/*.rb')
+        out = described_class.new(list, logger: Logger.new(File::NULL)).execute('pattern' => 'lib/**/*.rb')
         expect(out).to eq("- lib/a.rb\n- lib/tools/b.rb")
       end
     end
@@ -43,18 +43,18 @@ RSpec.describe Tools::FileListTool do
     it 'reports no match rather than an empty result' do
       Dir.mktmpdir do |dir|
         tree(dir)
-        list = FileList.new([], workdir: dir)
+        list = FileList.new([], workdir: dir, logger: Logger.new(File::NULL))
         list.add_dir('.', :r)
 
-        expect(described_class.new(list).execute('pattern' => 'nope/*'))
+        expect(described_class.new(list, logger: Logger.new(File::NULL)).execute('pattern' => 'nope/*'))
           .to include("no files match 'nope/*' under")
       end
     end
 
     it 'rejects an empty pattern with the usage line' do
       Dir.mktmpdir do |dir|
-        list = FileList.new([], workdir: dir)
-        expect(described_class.new(list).execute('pattern' => '  '))
+        list = FileList.new([], workdir: dir, logger: Logger.new(File::NULL))
+        expect(described_class.new(list, logger: Logger.new(File::NULL)).execute('pattern' => '  '))
           .to eq('error: usage: file.list(pattern)')
       end
     end
@@ -63,10 +63,10 @@ RSpec.describe Tools::FileListTool do
     it 'lists files, never directories' do
       Dir.mktmpdir do |dir|
         tree(dir)
-        list = FileList.new([], workdir: dir)
+        list = FileList.new([], workdir: dir, logger: Logger.new(File::NULL))
         list.add_dir('.', :r)
 
-        out = described_class.new(list).execute('pattern' => '**/*')
+        out = described_class.new(list, logger: Logger.new(File::NULL)).execute('pattern' => '**/*')
         lines = out.split("\n")
         expect(lines).not_to include('- lib')
         expect(lines).not_to include('- lib/tools')
@@ -83,7 +83,7 @@ RSpec.describe Tools::FileListTool do
       Dir.mktmpdir do |dir|
         tree(dir)
         out    = drive_dialog(['2']) # recursive
-        result = described_class.new(FileList.new([], workdir: dir)).execute('pattern' => 'lib/**/*.rb')
+        result = described_class.new(FileList.new([], workdir: dir, logger: Logger.new(File::NULL)), logger: Logger.new(File::NULL)).execute('pattern' => 'lib/**/*.rb')
 
         expect(out.string).to include('Access requested (read access)')
         expect(result).to include('- lib/a.rb')
@@ -96,7 +96,7 @@ RSpec.describe Tools::FileListTool do
         # issue #384 ladder for directory 'lib': 1=project, 2=whole tree,
         # 3=direct children only, 4=cancel. Cancel picked with a reason.
         drive_dialog(['4 not that tree'])
-        result = described_class.new(FileList.new([], workdir: dir)).execute('pattern' => 'lib/**/*.rb')
+        result = described_class.new(FileList.new([], workdir: dir, logger: Logger.new(File::NULL)), logger: Logger.new(File::NULL)).execute('pattern' => 'lib/**/*.rb')
 
         expect(result).to start_with("error: read access denied for directory 'lib'")
         expect(result).to include(%{(user's note: "not that tree")})
@@ -106,11 +106,11 @@ RSpec.describe Tools::FileListTool do
     it 'lists without asking when the base directory is already granted' do
       Dir.mktmpdir do |dir|
         tree(dir)
-        list = FileList.new([], workdir: dir)
+        list = FileList.new([], workdir: dir, logger: Logger.new(File::NULL))
         list.add_dir('lib', :r)
 
         expect(UI::Dialog).not_to receive(:new)
-        expect(described_class.new(list).execute('pattern' => 'lib/*.rb')).to eq('- lib/a.rb')
+        expect(described_class.new(list, logger: Logger.new(File::NULL)).execute('pattern' => 'lib/*.rb')).to eq('- lib/a.rb')
       end
     end
 
@@ -120,11 +120,11 @@ RSpec.describe Tools::FileListTool do
     it 'filters every match by its own read grant' do
       Dir.mktmpdir do |dir|
         tree(dir)
-        list = FileList.new([], workdir: dir)
+        list = FileList.new([], workdir: dir, logger: Logger.new(File::NULL))
         list.add_file('lib', :r) # the dir path itself, not a recursive grant
 
         expect(UI::Dialog).not_to receive(:new)
-        expect(described_class.new(list).execute('pattern' => 'lib/**/*.rb')).to include('no files match')
+        expect(described_class.new(list, logger: Logger.new(File::NULL)).execute('pattern' => 'lib/**/*.rb')).to include('no files match')
       end
     end
 
@@ -132,10 +132,10 @@ RSpec.describe Tools::FileListTool do
     it 'lists the whole subtree on a recursive directory grant' do
       Dir.mktmpdir do |dir|
         tree(dir)
-        list = FileList.new([], workdir: dir)
+        list = FileList.new([], workdir: dir, logger: Logger.new(File::NULL))
         list.add_dir('lib', :r)
 
-        expect(described_class.new(list).execute('pattern' => 'lib/**/*.rb'))
+        expect(described_class.new(list, logger: Logger.new(File::NULL)).execute('pattern' => 'lib/**/*.rb'))
           .to eq("- lib/a.rb\n- lib/tools/b.rb")
       end
     end
@@ -147,10 +147,10 @@ RSpec.describe Tools::FileListTool do
         File.write(File.join(dir, 'lib/.env'), "SECRET=1\n")
         FileUtils.mkdir_p(File.join(dir, 'lib/.git'))
         File.write(File.join(dir, 'lib/.git/config'), "x\n")
-        list = FileList.new([], workdir: dir)
+        list = FileList.new([], workdir: dir, logger: Logger.new(File::NULL))
         list.add_dir('lib', :r)
 
-        out = described_class.new(list).execute('pattern' => 'lib/*')
+        out = described_class.new(list, logger: Logger.new(File::NULL)).execute('pattern' => 'lib/*')
         expect(out).to eq('- lib/a.rb')
       end
     end
@@ -160,13 +160,13 @@ RSpec.describe Tools::FileListTool do
     it 'reports an outside pattern as no match rather than listing it' do
       Dir.mktmpdir do |dir|
         tree(dir)
-        list = FileList.new([], workdir: dir)
+        list = FileList.new([], workdir: dir, logger: Logger.new(File::NULL))
         list.add_dir('.', :r)
 
         # The base directory is outside the workdir, so it is not covered by the
         # workdir grant and the tool asks (with its outside-path warning).
         out = drive_dialog(['2 outside is refused'])
-        result = described_class.new(list).execute('pattern' => '../spec/*.rb')
+        result = described_class.new(list, logger: Logger.new(File::NULL)).execute('pattern' => '../spec/*.rb')
         expect(result).to start_with('error: read access denied for directory')
         expect(out.string).to include('OUTSIDE the working directory')
       end
@@ -186,7 +186,7 @@ RSpec.describe Tools::FileListTool do
       Dir.mktmpdir do |dir|
         tree(dir)
         out    = drive_dialog(['3']) # 'lib': direct children only
-        result = described_class.new(FileList.new([], workdir: dir))
+        result = described_class.new(FileList.new([], workdir: dir, logger: Logger.new(File::NULL)), logger: Logger.new(File::NULL))
                                  .execute('pattern' => 'lib/{a.rb,tools/b.rb}')
 
         expect(asked_for(out)).to eq('lib')
@@ -198,7 +198,7 @@ RSpec.describe Tools::FileListTool do
       Dir.mktmpdir do |dir|
         tree(dir)
         out    = drive_dialog(['3'])
-        result = described_class.new(FileList.new([], workdir: dir))
+        result = described_class.new(FileList.new([], workdir: dir, logger: Logger.new(File::NULL)), logger: Logger.new(File::NULL))
                                  .execute('pattern' => 'lib/[ab]*.rb')
 
         expect(asked_for(out)).to eq('lib')
@@ -213,10 +213,10 @@ RSpec.describe Tools::FileListTool do
         (1..(described_class::MAX_RESULTS + 10)).each do |i|
           File.write(File.join(dir, format('f%04d.txt', i)), "x\n")
         end
-        list = FileList.new([], workdir: dir)
+        list = FileList.new([], workdir: dir, logger: Logger.new(File::NULL))
         list.add_dir('.', :r)
 
-        out = described_class.new(list).execute('pattern' => 'f*.txt')
+        out = described_class.new(list, logger: Logger.new(File::NULL)).execute('pattern' => 'f*.txt')
         expect(out.lines.count { |l| l.start_with?('- ') }).to eq(described_class::MAX_RESULTS)
         expect(out).to include("truncated: showing first #{described_class::MAX_RESULTS} of 510 files")
       end
@@ -226,16 +226,16 @@ RSpec.describe Tools::FileListTool do
   it 'never writes to $stdout (issue #40)' do
     Dir.mktmpdir do |dir|
       tree(dir)
-      list = FileList.new([], workdir: dir)
+      list = FileList.new([], workdir: dir, logger: Logger.new(File::NULL))
       list.add_dir('lib', :r)
 
-      expect { described_class.new(list).execute('pattern' => 'lib/*.rb') }.not_to output.to_stdout
+      expect { described_class.new(list, logger: Logger.new(File::NULL)).execute('pattern' => 'lib/*.rb') }.not_to output.to_stdout
     end
   end
 
   it 'advertises a required pattern' do
     Dir.mktmpdir do |dir|
-      schema = described_class.new(FileList.new([], workdir: dir)).to_openai[:function][:parameters]
+      schema = described_class.new(FileList.new([], workdir: dir, logger: Logger.new(File::NULL)), logger: Logger.new(File::NULL)).to_openai[:function][:parameters]
       expect(schema[:properties].keys).to contain_exactly(:pattern)
       expect(schema[:required]).to eq(['pattern'])
     end

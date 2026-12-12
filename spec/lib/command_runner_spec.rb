@@ -45,19 +45,22 @@ RSpec.describe CommandRunner do
   def make_main_runner(dir, *dialog_lines, options: {}, **kwargs)
     stdin  = StringIO.new(dialog_lines.join("\n"))
     stdout = StringIO.new
-    file_list = FileList.new([], workdir: dir)
+    file_list = FileList.new([], workdir: dir, logger: Logger.new(File::NULL))
     runner = described_class.new(file_list, SystemSettings.from_options(options),
                                  label: 'shell',
                                  ui: UI::Console.new(stdout: stdout,
                                                      stdin: stdin,
                                                      palette: UI::Palette.fetch('none')),
-                                 list: :shell, **kwargs)
+                                 list: :shell, logger: Logger.new(File::NULL), **kwargs)
     [runner, stdout]
   end
 
   def make_tool_runner(dir, options = {}, harness: nil)
-    described_class.new(FileList.new([], workdir: dir),
-                        SystemSettings.from_options(options), harness: harness)
+    # A runner built for a harness-less tool path still needs a logger: the
+    # harness double's own logger is the audit sink when one is wired.
+    described_class.new(FileList.new([], workdir: dir, logger: Logger.new(File::NULL)),
+                        SystemSettings.from_options(options), harness: harness,
+                        logger: harness&.logger || Logger.new(File::NULL))
   end
 
   # A harness double answers the interface the runner still reads off a harness:
@@ -191,8 +194,8 @@ RSpec.describe CommandRunner do
       expect(File.file?(tool_yml)).to be false
 
       # A fresh shell runner auto-approves from the saved grant.
-      expect(described_class.new(FileList.new([], workdir: dir), SystemSettings.from_options({}),
-                                 label: 'shell', list: :shell).run('echo x'))
+      expect(described_class.new(FileList.new([], workdir: dir, logger: Logger.new(File::NULL)), SystemSettings.from_options({}),
+                                 label: 'shell', list: :shell, logger: Logger.new(File::NULL)).run('echo x'))
         .to start_with('exit code: 0')
     end
   end
@@ -341,8 +344,8 @@ RSpec.describe CommandRunner do
       Dir.mktmpdir do |dir|
         seed_allowlist(dir, 'false')
         _, logger = fake_logger
-        runner = described_class.new(FileList.new([], workdir: dir), SystemSettings.from_options({}),
-                                     harness: harness_with(logger))
+        runner = described_class.new(FileList.new([], workdir: dir, logger: Logger.new(File::NULL)), SystemSettings.from_options({}),
+                                     harness: harness_with(logger), logger: logger)
 
         out = runner.run('false')
         expect(out).to start_with('exit code: 1')
@@ -355,8 +358,8 @@ RSpec.describe CommandRunner do
       Dir.mktmpdir do |dir|
         seed_allowlist(dir, 'false')
         messages, logger = fake_logger
-        runner = described_class.new(FileList.new([], workdir: dir), SystemSettings.from_options({}),
-                                     harness: harness_with(logger))
+        runner = described_class.new(FileList.new([], workdir: dir, logger: Logger.new(File::NULL)), SystemSettings.from_options({}),
+                                     harness: harness_with(logger), logger: logger)
 
         runner.run('false')
         expect(messages.size).to eq(1)
@@ -371,8 +374,8 @@ RSpec.describe CommandRunner do
       Dir.mktmpdir do |dir|
         seed_allowlist(dir, 'sleep 120')
         messages, logger = fake_logger
-        runner = described_class.new(FileList.new([], workdir: dir), SystemSettings.from_options({}),
-                                     harness: harness_with(logger))
+        runner = described_class.new(FileList.new([], workdir: dir, logger: Logger.new(File::NULL)), SystemSettings.from_options({}),
+                                     harness: harness_with(logger), logger: logger)
         allow_any_instance_of(described_class).to receive(:run_in_shell)
                   .and_return(['', :timeout])
 
@@ -387,8 +390,8 @@ RSpec.describe CommandRunner do
       Dir.mktmpdir do |dir|
         seed_allowlist(dir, 'echo')
         messages, logger = fake_logger
-        runner = described_class.new(FileList.new([], workdir: dir), SystemSettings.from_options({}),
-                                     harness: harness_with(logger))
+        runner = described_class.new(FileList.new([], workdir: dir, logger: Logger.new(File::NULL)), SystemSettings.from_options({}),
+                                     harness: harness_with(logger), logger: logger)
 
         runner.run('echo hi')
         expect(messages).to be_empty
@@ -958,10 +961,11 @@ RSpec.describe CommandRunner do
         stdin  = StringIO.new
         stdout = StringIO.new
         runner = described_class.new(
-          FileList.new([], workdir: dir),
+          FileList.new([], workdir: dir, logger: Logger.new(File::NULL)),
           SystemSettings.from_options({ output_palette: 'none' }),
           label: 'shell', list: :shell, auto_approve_all: true,
-          ui: UI::Console.new(stdout: stdout, stdin: stdin))
+          ui: UI::Console.new(stdout: stdout, stdin: stdin),
+          logger: Logger.new(File::NULL))
         runner.run('echo one')
         # StringIO#string is the LIVE buffer: copy it before the next run.
         plain = stdout.string.dup
@@ -988,10 +992,11 @@ RSpec.describe CommandRunner do
         console = UI::Console.new(stdout: stdout, stdin: stdin,
                                   palette: UI::Palette.fetch('default'))
         runner = described_class.new(
-          FileList.new([], workdir: dir),
+          FileList.new([], workdir: dir, logger: Logger.new(File::NULL)),
           SystemSettings.from_options({ output_palette: 'none' }),
           label: 'shell', list: :shell,
-          auto_approve_all: true, ui: console)
+          auto_approve_all: true, ui: console,
+          logger: Logger.new(File::NULL))
         runner.run('echo sink')
         # The sink's default palette colored it even though the settings said 'none'.
         expect(stdout.string).to include("\e[32m ✓ echo sink")
@@ -1259,11 +1264,12 @@ RSpec.describe CommandRunner do
       Dir.mktmpdir do |dir|
         stdin  = StringIO.new('2')
         stdout = StringIO.new
-        runner = described_class.new(FileList.new([], workdir: dir),
+        runner = described_class.new(FileList.new([], workdir: dir, logger: Logger.new(File::NULL)),
                                      SystemSettings.from_options(override_options('safe: fine')),
                                      label: 'shell',
                                      list: :shell,
-                                     ui: UI::Console.new(stdout: stdout, stdin: stdin))
+                                     ui: UI::Console.new(stdout: stdout, stdin: stdin),
+                                     logger: Logger.new(File::NULL))
         result = runner.run(inert_denied)
         expect(result).to start_with('error: user denied')
         expect(stdout.string).to include('DENYLISTED')
@@ -1332,8 +1338,8 @@ RSpec.describe CommandRunner do
   # generating. The runner re-points it for the run itself.
   describe 'spinner re-point while a command runs (issue #362)' do
     let(:task) do
-      registry = JobRegistry.new
-      Worker.new(registry:, job: registry.add_job(kind: :main))
+      registry = JobRegistry.new(logger: Logger.new(File::NULL))
+      Worker.new(registry:, job: registry.add_job(kind: :main), logger: Logger.new(File::NULL))
     end
     around do |example|
       @old_current = Thread.current[:harness_worker]

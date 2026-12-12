@@ -8,7 +8,7 @@ require 'tools/skills_list_tool'
 
 RSpec.describe Tools::SkillsListTool do
   def tool_with(dir)
-    described_class.new(Skills.new(dir))
+    described_class.new(Skills.new(dir), logger: Logger.new(File::NULL))
   end
 
   def write_skill(dir, rel, content)

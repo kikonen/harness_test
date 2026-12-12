@@ -6,8 +6,8 @@ require 'tool_registry'
 require 'tools/tools_search_tool'
 
 class SearchProbe < Tool
-  def initialize(name, description: "the #{name} tool")
-    super(name:, description:, parameters: {})
+  def initialize(name, description: "the #{name} tool", logger: Logger.new(File::NULL))
+    super(name:, description:, parameters: {}, logger:)
   end
 
   def execute(args)
@@ -23,7 +23,7 @@ RSpec.describe Tools::ToolsSearchTool do
   end
 
   def search(registry, query)
-    described_class.new(registry).execute('query' => query)
+    described_class.new(registry, logger: Logger.new(File::NULL)).execute('query' => query)
   end
 
   it 'returns the matching tools with their full descriptions' do
@@ -69,7 +69,7 @@ RSpec.describe Tools::ToolsSearchTool do
   # The count is the status line the user sees (issue #40: it goes over the task's
   # event queue, never to stdout from the tool thread).
   it 'reports the match count through the status line, not stdout' do
-    tool = described_class.new(registry_with('a.tool', 'b.tool'))
+    tool = described_class.new(registry_with('a.tool', 'b.tool'), logger: Logger.new(File::NULL))
     expect(tool).to receive(:status).with(:info, "2 tool(s) match 'tool'")
     expect { tool.execute('query' => 'tool') }.not_to output.to_stdout
   end
@@ -79,7 +79,7 @@ RSpec.describe Tools::ToolsSearchTool do
   end
 
   it 'advertises a required query' do
-    schema = described_class.new(ToolRegistry.new).to_openai[:function][:parameters]
+    schema = described_class.new(ToolRegistry.new, logger: Logger.new(File::NULL)).to_openai[:function][:parameters]
     expect(schema[:properties].keys).to contain_exactly(:query)
     expect(schema[:required]).to eq(['query'])
   end

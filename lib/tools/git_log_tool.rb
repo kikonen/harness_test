@@ -9,7 +9,7 @@ require_relative "../git_runner"
 module Tools
 
   class GitLogTool < GitRunner
-    def initialize(file_list)
+    def initialize(file_list, logger:)
       @file_list = file_list
       super(
         name: "git.log",
@@ -26,9 +26,9 @@ module Tools
             path:      { type: "string",  description: "Optional file path (relative to the working directory) to filter the log to commits touching that file" },
             show_diff: { type: "boolean", description: "Include the full diff for each commit (much longer output)" },
             limit:     { type: "integer", description: "Optional maximum number of output lines (default #{DEFAULT_LIMITS[:log]}, max #{MAX_LIMIT})" }
-          }
-        }
-      )
+          },
+        },
+      logger:)
     end
 
     def execute(args)

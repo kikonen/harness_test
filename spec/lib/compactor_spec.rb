@@ -10,8 +10,8 @@ require 'system_settings'
 # A worker always runs on a registry + job (#286); an un-started one is enough to
 # capture Worker.emit events. Build the smallest real registry.
 def compactor_emit_task
-  registry = JobRegistry.new
-  Worker.new(registry:, job: registry.add_job(kind: :main))
+  registry = JobRegistry.new(logger: Logger.new(File::NULL))
+  Worker.new(registry:, job: registry.add_job(kind: :main), logger: Logger.new(File::NULL))
 end
 
 RSpec.describe Compactor do

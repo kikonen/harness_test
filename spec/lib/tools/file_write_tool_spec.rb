@@ -18,9 +18,9 @@ RSpec.describe Tools::FileWriteTool do
   end
 
   def tool_for(dir, name, file_cache: nil)
-    list = FileList.new(workdir: dir)
+    list = FileList.new(workdir: dir, logger: Logger.new(File::NULL))
     list.add_file(name, :rw)
-    described_class.new(list, file_cache)
+    described_class.new(list, file_cache, logger: Logger.new(File::NULL))
   end
 
   describe '#execute' do
@@ -69,8 +69,8 @@ RSpec.describe Tools::FileWriteTool do
 
     it 'returns a plain denial when write access is denied' do
       Dir.mktmpdir do |dir|
-        list = FileList.new(workdir: dir)
-        tool = described_class.new(list)
+        list = FileList.new(workdir: dir, logger: Logger.new(File::NULL))
+        tool = described_class.new(list, logger: Logger.new(File::NULL))
         drive_dialog("4\n")
 
         out = tool.execute('path' => 'denied.txt', 'content' => "x\n")

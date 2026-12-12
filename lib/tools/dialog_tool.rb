@@ -34,7 +34,7 @@ module Tools
     # legitimate "A / B / C" chooser, not an error (issue #427).
     DEFAULT_TITLE = "Choose an option"
 
-    def initialize
+    def initialize(logger:)
       super(
         name: "ui.dialog",
         description: "Shows a dialog (question / choice) to the user and waits for their answer. " \
@@ -90,8 +90,8 @@ module Tools
             }
           },
           required: ["options"]
-        }
-      )
+        },
+        logger:)
     end
 
     def execute(args)

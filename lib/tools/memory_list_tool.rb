@@ -8,7 +8,7 @@ require_relative "../memories"
 # memory.read's job (issue #10).
 module Tools
   class MemoryListTool < Tool
-    def initialize(memories)
+    def initialize(memories, logger:)
       @memories = memories
       super(
         name: "memory.list",
@@ -21,9 +21,9 @@ module Tools
         parameters: {
           type: "object",
           properties: {},
-          required: []
-        }
-      )
+          required: [],
+        },
+        logger:)
     end
 
     def execute(_args)

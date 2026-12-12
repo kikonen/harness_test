@@ -7,7 +7,7 @@ require 'tools/plan_delete_tool'
 
 RSpec.describe Tools::PlanDeleteTool do
   def tool_with(dir)
-    described_class.new(Plans.new(dir))
+    described_class.new(Plans.new(dir), logger: Logger.new(File::NULL))
   end
 
   it 'has the plan.delete name and a name argument required' do

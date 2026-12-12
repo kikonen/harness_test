@@ -26,10 +26,10 @@ RSpec.describe Commands::AboutCommand do
 
   def run(settings:, harness:, workdir: Dir.pwd)
     io = StringIO.new
-    registry = JobRegistry.new
+    registry = JobRegistry.new(logger: Logger.new(File::NULL))
     registry.add_job(kind: :main, harness:)
     described_class.new(
-      registry:, file_list: FileList.new([], workdir:),
+      registry:, file_list: FileList.new([], workdir:, logger: Logger.new(File::NULL)),
       settings:, ui: UI::Console.new(stdout: io)
     ).handle('')
     io.string

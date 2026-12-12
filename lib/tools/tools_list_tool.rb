@@ -8,7 +8,7 @@ require_relative "../tool"
 module Tools
 
   class ToolsListTool < Tool
-    def initialize(registry)
+    def initialize(registry, logger:)
       @registry = registry
       super(
         name: "tools.list",
@@ -18,9 +18,9 @@ module Tools
         parameters: {
           type: "object",
           properties: {},
-          required: []
-        }
-      )
+          required: [],
+        },
+        logger:)
     end
 
     def execute(_args)

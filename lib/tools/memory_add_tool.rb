@@ -11,7 +11,7 @@ require_relative "../memories"
 # doc/memory_design.md.
 module Tools
   class MemoryAddTool < Tool
-    def initialize(memories)
+    def initialize(memories, logger:)
       @memories = memories
       super(
         name: "memory.add",
@@ -43,9 +43,9 @@ module Tools
                 "an existing name is refused so a note is never lost by accident)"
             }
           },
-          required: %w[name text]
-        }
-      )
+          required: %w[name text],
+        },
+        logger:)
     end
 
     def execute(args)

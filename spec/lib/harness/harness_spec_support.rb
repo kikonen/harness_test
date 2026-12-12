@@ -15,9 +15,9 @@ module HarnessSpecSupport
   # runs on a registry + job (#286), so build the smallest real one (one main job)
   # and drain its queue like the real drain loop does.
   def emit_task
-    registry = JobRegistry.new
+    registry = JobRegistry.new(logger: Logger.new(File::NULL))
     job = registry.add_job(kind: :main)
-    Worker.new(registry:, job:)
+    Worker.new(registry:, job:, logger: Logger.new(File::NULL))
   end
 
   let(:workdir) { Dir.mktmpdir('harness-spec') }
@@ -78,9 +78,6 @@ module HarnessSpecSupport
   end
 
   def build_harness(options = {})
-    file_list = FileList.new([], workdir: workdir)
-    # system_file points at the built-in default so the base prompt file is
-    # resolved (issue #223); num_ctx fixed so context indicators are stable.
     opts = { system_file: Harness::DEFAULT_SYSTEM_PROMPT_FILE,
              num_ctx: 65_536 }.merge(options)
     # The run's owner settles the id and builds the logger before the Harness
@@ -90,6 +87,9 @@ module HarnessSpecSupport
     resume_data = opts.delete(:resume_data)
     run_locator = SessionLocator.new(workdir, session_id:)
     logger      = opts.delete(:logger) || SessionLogger.build(run_locator.session_log_path)
+    # The FileList is built here so it can carry the run's own logger: the
+    # posture audit line must land in the same harness.log the Harness writes.
+    file_list = FileList.new([], workdir: workdir, logger:)
     # A hand-built options hash has no 'auto_save' key; a real run always
     # carries the CLI-resolved boolean (cli_options folds config nil -> true).
     opts = DEFAULT_AUTO_SAVE.merge(opts)

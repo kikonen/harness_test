@@ -39,25 +39,25 @@ RSpec.describe SystemSaver do
   end
 
   # A locator that names the session these specs save and read under.
-  def saver_for(dir, id, registry)
-    described_class.new(SessionLocator.new(dir, session_id: id), registry)
+  def saver_for(dir, id, registry, logger:)
+    SystemSaver.new(SessionLocator.new(dir, session_id: id), registry, logger:)
   end
 
   describe 'the registry seam' do
     it 'holds the registry it was built from (the CLI reads it back)' do
-      registry = JobRegistry.new
+      registry = JobRegistry.new(logger: Logger.new(File::NULL))
       registry.add_job(kind: :main)
 
-      expect(described_class.new(SessionLocator.new('dir'), registry).registry).to be(registry)
+      expect(SystemSaver.new(SessionLocator.new('dir'), registry, logger: Logger.new(File::NULL)).registry).to be(registry)
     end
 
     # The saved foreground is the registry's fact, read live: #548 moved it off a
     # per-Harness object onto the object that owns the registry.
     it 'reports the foreground job the registry holds at read time' do
-      registry = JobRegistry.new
+      registry = JobRegistry.new(logger: Logger.new(File::NULL))
       main = registry.add_job(kind: :main)
       other = registry.add_job(kind: :command, requested_by: main)
-      saver = described_class.new(SessionLocator.new('dir'), registry)
+      saver = SystemSaver.new(SessionLocator.new('dir'), registry, logger: Logger.new(File::NULL))
 
       expect(saver.foreground_job).to eq(main.id)
       registry.foreground = other.id
@@ -70,14 +70,14 @@ RSpec.describe SystemSaver do
   # run has under that id, and names the ids it cannot.
   describe 'the layered read side (issue #548)' do
     def saved_system(dir, id, registry)
-      saver_for(dir, id, registry).write_system_files(session_h(id, dir))
+      saver_for(dir, id, registry, logger: Logger.new(File::NULL)).write_system_files(session_h(id, dir))
     end
 
     it "reads each job's own half back, with the system half kept separate" do
       Dir.mktmpdir do |dir|
         id = 'c0c0c0c0-0000-0000-0000-000000000000'
         locator = SessionLocator.new(dir, session_id: id)
-        saved_registry = JobRegistry.new
+        saved_registry = JobRegistry.new(logger: Logger.new(File::NULL))
         main = saved_registry.add_job(kind: :main)
         main.buffer.put(type: :response, origin: 'session_manager', content: 'main shown')
         saved_registry.foreground = main.id
@@ -86,7 +86,7 @@ RSpec.describe SystemSaver do
                    JSON.generate({ messages: [{ role: 'user', content: 'main chain' }],
                                    active_profile_id: 'x' }))
 
-        saver = described_class.new(locator, JobRegistry.new)
+        saver = SystemSaver.new(locator, JobRegistry.new(logger: Logger.new(File::NULL)), logger: Logger.new(File::NULL))
         # The job half comes back through job_restores; the system half stays in
         # read_system. Nothing folds one into the other (#548).
         restore = saver.job_restores.first
@@ -105,7 +105,7 @@ RSpec.describe SystemSaver do
       Dir.mktmpdir do |dir|
         id = 'd1d1d1d1-0000-0000-0000-000000000000'
         locator = SessionLocator.new(dir, session_id: id)
-        saved_registry = JobRegistry.new
+        saved_registry = JobRegistry.new(logger: Logger.new(File::NULL))
         main = saved_registry.add_job(kind: :main)
         child = saved_registry.add_job(kind: :sub_agent, requested_by: main)
         child.finish('answer')
@@ -113,9 +113,9 @@ RSpec.describe SystemSaver do
         saved_system(dir, id, saved_registry)
         File.write(locator.job_session_file_path(1), JSON.generate({ messages: [] }))
 
-        resumed = JobRegistry.new
+        resumed = JobRegistry.new(logger: Logger.new(File::NULL))
         resumed.add_job(kind: :main)
-        saver = described_class.new(locator, resumed)
+        saver = SystemSaver.new(locator, resumed, logger: Logger.new(File::NULL))
 
         expect(saver.dropped_job_ids).to eq([1])
       end
@@ -128,13 +128,13 @@ RSpec.describe SystemSaver do
         FileUtils.mkdir_p(File.dirname(locator.session_file_path))
         File.write(locator.session_file_path, JSON.generate({ session_id: id, messages: [] }))
 
-        expect(described_class.new(locator, JobRegistry.new).job_restores).to eq([])
+        expect(SystemSaver.new(locator, JobRegistry.new(logger: Logger.new(File::NULL)), logger: Logger.new(File::NULL)).job_restores).to eq([])
       end
     end
 
     it 'restores nothing for an id with no saved session at all' do
       Dir.mktmpdir do |dir|
-        saver = saver_for(dir, 'f3f3f3f3-0000-0000-0000-000000000000', JobRegistry.new)
+        saver = saver_for(dir, 'f3f3f3f3-0000-0000-0000-000000000000', JobRegistry.new(logger: Logger.new(File::NULL)), logger: Logger.new(File::NULL))
 
         expect(saver.job_restores).to eq([])
         expect(saver.dropped_job_ids).to eq([])
@@ -146,7 +146,7 @@ RSpec.describe SystemSaver do
       Dir.mktmpdir do |dir|
         id = 'b4b4b4b4-0000-0000-0000-000000000000'
         locator = SessionLocator.new(dir, session_id: id)
-        saved_registry = JobRegistry.new
+        saved_registry = JobRegistry.new(logger: Logger.new(File::NULL))
         main = saved_registry.add_job(kind: :main)
         child = saved_registry.add_job(kind: :sub_agent, requested_by: main)
         child.finish('answer')
@@ -154,11 +154,11 @@ RSpec.describe SystemSaver do
         saved_system(dir, id, saved_registry)
         File.write(locator.job_session_file_path(1), JSON.generate({ messages: [] }))
 
-        live = JobRegistry.new
+        live = JobRegistry.new(logger: Logger.new(File::NULL))
         live.add_job(kind: :main)
         live.add_job(kind: :sub_agent, requested_by: live.job(0))
         live.foreground = live.job(0).id
-        saver = described_class.new(locator, live)
+        saver = SystemSaver.new(locator, live, logger: Logger.new(File::NULL))
 
         expect(saver.remove_job(1)).to eq(1)
 
@@ -170,10 +170,10 @@ RSpec.describe SystemSaver do
     end
 
     it 'remove_job of a never-saved job just drops it from the live registry' do
-      registry = JobRegistry.new
+      registry = JobRegistry.new(logger: Logger.new(File::NULL))
       registry.add_job(kind: :main)
       child = registry.add_job(kind: :sub_agent, requested_by: registry.job(0))
-      saver = described_class.new(SessionLocator.new('no-such-dir', session_id: 'no-such-id'), registry)
+      saver = SystemSaver.new(SessionLocator.new('no-such-dir', session_id: 'no-such-id'), registry, logger: Logger.new(File::NULL))
 
       expect(saver.remove_job(child.id)).to eq(child.id)
       expect(registry.job(child.id)).to be_nil
@@ -191,7 +191,7 @@ RSpec.describe SystemSaver do
       Object.new.tap do |h|
         h.define_singleton_method(:session) { session }
         h.define_singleton_method(:locator) { SessionLocator.new(dir, session_id: JOB_RUN_ID) }
-        h.define_singleton_method(:file_list) { FileList.new([], workdir: dir) }
+        h.define_singleton_method(:file_list) { FileList.new([], workdir: dir, logger: Logger.new(File::NULL)) }
         h.define_singleton_method(:session_manager) { manager }
         h.define_singleton_method(:model_config) { ModelConfig.new({}) }
         h.define_singleton_method(:settings) { SystemSettings.from_options({}) }
@@ -206,21 +206,21 @@ RSpec.describe SystemSaver do
     def job_agent(dir, content)
       session = Session.new('sys', file_cache: SessionFileCache.new)
       session.add_user(content)
-      file_list = FileList.new([], workdir: dir)
-      manager   = SessionManager.new(job_harness(dir, session, nil), file_list)
+      file_list = FileList.new([], workdir: dir, logger: Logger.new(File::NULL))
+      manager   = SessionManager.new(job_harness(dir, session, nil), file_list, logger: Logger.new(File::NULL))
       job_harness(dir, session, manager)
     end
 
     it 'writes a pending background job chain (not only the foreground one)' do
       Dir.mktmpdir do |dir|
         locator  = SessionLocator.new(dir, session_id: JOB_RUN_ID)
-        registry = JobRegistry.new
+        registry = JobRegistry.new(logger: Logger.new(File::NULL))
         main     = registry.add_job(kind: :main)
         sub      = registry.add_job(kind: :sub_agent, requested_by: main)
         sub.attach_harness(job_agent(dir, 'sub-agent chain'))
         expect(sub.finished?).to be(false)
 
-        described_class.new(locator, registry).save_run
+        SystemSaver.new(locator, registry, logger: Logger.new(File::NULL)).save_run
 
         path = locator.job_session_file_path(sub.id)
         expect(File.file?(path)).to be(true)
@@ -234,11 +234,11 @@ RSpec.describe SystemSaver do
     it 'logs each job write and the system write when a logger is given' do
       Dir.mktmpdir do |dir|
         locator  = SessionLocator.new(dir, session_id: JOB_RUN_ID)
-        registry = JobRegistry.new
+        registry = JobRegistry.new(logger: Logger.new(File::NULL))
         main     = registry.add_job(kind: :main)
         main.attach_harness(job_agent(dir, 'main chain'))
         log   = StringIO.new
-        saver = described_class.new(locator, registry, logger: Logger.new(log))
+        saver = SystemSaver.new(locator, registry, logger: Logger.new(log))
 
         saver.save_run
 
@@ -254,23 +254,23 @@ RSpec.describe SystemSaver do
     it 'asks the job whose worker has a round running, writing a parked one' do
       Dir.mktmpdir do |dir|
         locator  = SessionLocator.new(dir, session_id: JOB_RUN_ID)
-        registry = JobRegistry.new
+        registry = JobRegistry.new(logger: Logger.new(File::NULL))
         main     = registry.add_job(kind: :main)
         main.attach_harness(job_agent(dir, 'main chain'))
         busy     = registry.add_job(kind: :sub_agent, requested_by: main)
         busy.attach_harness(job_agent(dir, 'busy chain'))
         parked   = registry.add_job(kind: :sub_agent, requested_by: main)
         parked.attach_harness(job_agent(dir, 'parked chain'))
-        busy_worker   = Worker.new(registry: registry, job: busy)
+        busy_worker   = Worker.new(registry: registry, job: busy, logger: Logger.new(File::NULL))
         busy_worker.start
-        parked_worker = Worker.new(registry: registry, job: parked)
+        parked_worker = Worker.new(registry: registry, job: parked, logger: Logger.new(File::NULL))
         parked_worker.start
         # A worker parked in its pop admits and performs the ask at once, so
         # block the busy one on a round: the ask stays queued for its worker.
         busy_worker.submit_block(kind: :compact, block: -> { sleep 2 })
         sleep 0.4
         begin
-          described_class.new(locator, registry).save_run
+          SystemSaver.new(locator, registry, logger: Logger.new(File::NULL)).save_run
 
           # The busy job's own file was NOT written by main.
           expect(File.file?(locator.job_session_file_path(busy.id))).to be(false)
@@ -302,16 +302,16 @@ RSpec.describe SystemSaver do
     it 'removes a dir whose job is no longer in the index, keeping index jobs' do
       Dir.mktmpdir do |dir|
         id = 'c5c5c5c5-0000-0000-0000-000000000000'
-        registry = JobRegistry.new
+        registry = JobRegistry.new(logger: Logger.new(File::NULL))
         registry.add_job(kind: :main)
         # Index names only job 0 (job 1 never made it in). Both dirs exist on
         # disk: jobs/1/ is the stale one a drop left behind.
-        saved = JobRegistry.new
+        saved = JobRegistry.new(logger: Logger.new(File::NULL))
         saved.add_job(kind: :main)
-        saver_for(dir, id, saved).write_system_files(session_h(id, dir))
+        saver_for(dir, id, saved, logger: Logger.new(File::NULL)).write_system_files(session_h(id, dir))
         FileUtils.mkdir_p(SessionLocator.new(dir, session_id: id).job_dir(0))
         FileUtils.mkdir_p(SessionLocator.new(dir, session_id: id).job_dir(1))
-        saver_for(dir, id, registry).prune_stale_job_dirs
+        saver_for(dir, id, registry, logger: Logger.new(File::NULL)).prune_stale_job_dirs
         expect(jobs_on_disk(dir, id)).to eq([0])
       end
     end
@@ -322,7 +322,7 @@ RSpec.describe SystemSaver do
         locator = SessionLocator.new(dir, session_id: id)
         FileUtils.mkdir_p(File.dirname(locator.session_file_path))
         File.write(locator.session_file_path, JSON.generate({ session_id: id, messages: [] }))
-        expect { described_class.new(locator, JobRegistry.new).prune_stale_job_dirs }.not_to raise_error
+        expect { SystemSaver.new(locator, JobRegistry.new(logger: Logger.new(File::NULL)), logger: Logger.new(File::NULL)).prune_stale_job_dirs }.not_to raise_error
       end
     end
   end

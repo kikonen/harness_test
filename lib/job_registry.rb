@@ -13,8 +13,7 @@ class JobRegistry
   DEFAULT_POLL_TIMEOUT = 0.1
 
   attr_reader :max_memory, :max_saved, :tasks_kept, :jobs, :next_id
-  attr_reader :settings
-  attr_reader :logger
+  attr_reader :settings, :logger
 
   def initialize(
     max_memory: OutputBuffer::DEFAULT_MAX_MEMORY,

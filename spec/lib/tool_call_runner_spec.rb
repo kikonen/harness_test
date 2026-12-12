@@ -34,7 +34,7 @@ RSpec.describe ToolCallRunner do
                           :session, :client, :model_config, :file_list, :result_spill,
                           :tools_payload).new(
       workdir, log_dir, logger, settings, registry, session, nil,
-      ModelConfig.new(options), FileList.new([], workdir: workdir), spill,
+      ModelConfig.new(options), FileList.new([], workdir: workdir, logger: Logger.new(File::NULL)), spill,
       registry.to_openai
     )
     ports = ToolCallPorts.new(
@@ -43,7 +43,7 @@ RSpec.describe ToolCallRunner do
       tool_registry: registry,
       session: session,
       model_config: ModelConfig.new(options),
-      file_list: FileList.new([], workdir: workdir),
+      file_list: FileList.new([], workdir: workdir, logger: Logger.new(File::NULL)),
       spill_reader: nil,
       result_spill: -> { spill },
       text_tool_call_parser: nil,
@@ -61,14 +61,14 @@ RSpec.describe ToolCallRunner do
   let(:pair)    { build_fixture }
   let(:fixture) { pair[0] }
   let(:ports)   { pair[1] }
-  let(:runner)  { described_class.new }
+  let(:runner)  { described_class.new(logger: fixture.logger) }
 
   # A worker always runs on a registry + job (#286); an un-started one is enough
   # to capture Worker.emit events.
   def emit_task
-    registry = JobRegistry.new
+    registry = JobRegistry.new(logger: Logger.new(File::NULL))
     job = registry.add_job(kind: :main)
-    Worker.new(registry:, job:)
+    Worker.new(registry:, job:, logger: Logger.new(File::NULL))
   end
 
   def drain_outbox(task)
@@ -189,7 +189,7 @@ RSpec.describe ToolCallRunner do
       it 'reports the context percentage against the model window' do
         pair2 = build_fixture(num_ctx: 1000)
         ports2   = pair2[1]
-        runner2  = described_class.new
+        runner2  = described_class.new(logger: pair2[0].logger)
         pair2[0].session.add_user('x' * 400)
 
         runner2.emit_step(message, ports2)
@@ -210,7 +210,7 @@ RSpec.describe ToolCallRunner do
       it 'logs the percentage so context burn is answerable from the session log' do
         pair2   = build_fixture(num_ctx: 1000)
         ports2  = pair2[1]
-        runner2 = described_class.new
+        runner2 = described_class.new(logger: pair2[0].logger)
         pair2[0].session.add_user('x' * 400)
 
         runner2.emit_step(message, ports2)
@@ -235,7 +235,7 @@ RSpec.describe ToolCallRunner do
         def execute(_args)
           'ok'
         end
-      end.new(name: 'ui.notify', description: 'fake', parameters: {})
+      end.new(name: 'ui.notify', description: 'fake', parameters: {}, logger: Logger.new(File::NULL))
     end
 
     # issue #362: a wait is announced by whoever starts it, and the tool round
@@ -280,7 +280,7 @@ RSpec.describe ToolCallRunner do
       bad = [0xE2, 0x90].pack('C*').force_encoding(Encoding::UTF_8)
       raw_tool = Class.new(Tool) do
         define_method(:execute) { |_args| bad }
-      end.new(name: 'ui.notify', description: 'fake', parameters: {})
+      end.new(name: 'ui.notify', description: 'fake', parameters: {}, logger: Logger.new(File::NULL))
       ports.tool_registry.register(raw_tool)
 
       result = runner.execute({ id: 'c1', function: { name: 'ui.notify', arguments: '{}' } }, ports)
@@ -306,7 +306,7 @@ RSpec.describe ToolCallRunner do
     it 'logs a raising tool WITH ITS FRAMES and returns the label to the model' do
       boom_tool = Class.new(Tool) do
         define_method(:execute) { |_args| nil.record }
-      end.new(name: 'ui.notify', description: 'fake', parameters: {})
+      end.new(name: 'ui.notify', description: 'fake', parameters: {}, logger: Logger.new(File::NULL))
       ports.tool_registry.register(boom_tool)
       call = { id: 'c1', function: { name: 'ui.notify', arguments: '{}' } }
 
@@ -329,9 +329,10 @@ RSpec.describe ToolCallRunner do
   describe '#execute wrapped arguments envelope' do
     it 'runs a call whose arguments arrived wrapped in an extra arguments key' do
       f, p = build_fixture
+      runner = described_class.new(logger: f.logger)
       echo = Class.new(Tool) do
         define_method(:execute) { |args| args["text"] }
-      end.new(name: 'test.echo', description: 'echo', parameters: {})
+      end.new(name: 'test.echo', description: 'echo', parameters: {}, logger: Logger.new(File::NULL))
       p.tool_registry.register(echo)
       wrapped = { 'arguments' => { 'text' => 'echoed' } }
       call = { id: 'c1', function: { name: 'test.echo',
@@ -346,7 +347,7 @@ RSpec.describe ToolCallRunner do
       f, p = build_fixture
       echo = Class.new(Tool) do
         define_method(:execute) { |args| args["text"] }
-      end.new(name: 'test.echo', description: 'echo', parameters: {})
+      end.new(name: 'test.echo', description: 'echo', parameters: {}, logger: Logger.new(File::NULL))
       p.tool_registry.register(echo)
       call = { id: 'c1', function: { name: 'test.echo', arguments: '{"text":"plain"}' } }
 
@@ -389,6 +390,7 @@ RSpec.describe ToolCallRunner do
 
     it 'survives a malformed arguments payload without raising' do
       f, p = build_fixture
+      runner = described_class.new(logger: f.logger)
 
       call = { id: 'c1', function: { name: 'session.note', arguments: '{not json' } }
 

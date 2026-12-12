@@ -18,7 +18,7 @@ RSpec.describe Tools::FileDeleteTool do
   end
 
   def file_list(dir)
-    FileList.new([], workdir: dir)
+    FileList.new([], workdir: dir, logger: Logger.new(File::NULL))
   end
 
   def cache
@@ -31,7 +31,7 @@ RSpec.describe Tools::FileDeleteTool do
       list = file_list(dir)
       list.add_file('gone.txt', :d)
 
-      out = described_class.new(list, cache).execute('path' => 'gone.txt')
+      out = described_class.new(list, cache, logger: Logger.new(File::NULL)).execute('path' => 'gone.txt')
       expect(out).to eq("ok: file 'gone.txt' has been deleted")
       expect(File.exist?(File.join(dir, 'gone.txt'))).to be false
     end
@@ -47,7 +47,7 @@ RSpec.describe Tools::FileDeleteTool do
       list.add_file('gone.txt', :rw)
       list.add_file('gone.txt', :d)
 
-      described_class.new(list, cache).execute('path' => 'gone.txt')
+      described_class.new(list, cache, logger: Logger.new(File::NULL)).execute('path' => 'gone.txt')
 
       expect(list.deletable?('gone.txt')).to be(false)
       expect(list.writable?('gone.txt')).to be(false)
@@ -64,7 +64,7 @@ RSpec.describe Tools::FileDeleteTool do
       list.add_file('a.txt', :rw)
 
       out    = drive_dialog(['3 no deleting'])
-      result = described_class.new(list).execute('path' => 'a.txt')
+      result = described_class.new(list, logger: Logger.new(File::NULL)).execute('path' => 'a.txt')
 
       expect(result).to start_with("error: access denied for 'a.txt'")
       expect(result).to include(%{(user's note: "no deleting")})
@@ -81,7 +81,7 @@ RSpec.describe Tools::FileDeleteTool do
       list.add_dir('tmp/keep/9', :d)
 
       expect(UI::Dialog).not_to receive(:new)
-      result = described_class.new(list, cache).execute('path' => 'tmp/keep/9/x.txt')
+      result = described_class.new(list, cache, logger: Logger.new(File::NULL)).execute('path' => 'tmp/keep/9/x.txt')
       expect(result).to start_with('ok: file')
     end
   end
@@ -94,7 +94,7 @@ RSpec.describe Tools::FileDeleteTool do
       list.add_dir('.', :d)
 
       expect(UI::Dialog).not_to receive(:new)
-      result = described_class.new(list).execute('path' => '.git/COMMIT_EDITMSG')
+      result = described_class.new(list, logger: Logger.new(File::NULL)).execute('path' => '.git/COMMIT_EDITMSG')
 
       expect(result).to eq("error: file '.git/COMMIT_EDITMSG' is blocked and can never be deleted")
       expect(File.exist?(File.join(dir, '.git/COMMIT_EDITMSG'))).to be true
@@ -107,7 +107,7 @@ RSpec.describe Tools::FileDeleteTool do
       list = file_list(dir)
       list.add_dir('.', :d)
 
-      result = described_class.new(list).execute('path' => '.env.local')
+      result = described_class.new(list, logger: Logger.new(File::NULL)).execute('path' => '.env.local')
       expect(result).to include('blocked and can never be deleted')
     end
   end
@@ -117,7 +117,7 @@ RSpec.describe Tools::FileDeleteTool do
       list = file_list(dir)
       list.add_file('gone.txt', :d)
 
-      result = described_class.new(list).execute('path' => 'gone.txt')
+      result = described_class.new(list, logger: Logger.new(File::NULL)).execute('path' => 'gone.txt')
       expect(result).to eq("error: file 'gone.txt' does not exist on disk")
     end
   end
@@ -128,7 +128,7 @@ RSpec.describe Tools::FileDeleteTool do
       list = file_list(dir)
       list.add_dir('sub', :d)
 
-      result = described_class.new(list).execute('path' => 'sub')
+      result = described_class.new(list, logger: Logger.new(File::NULL)).execute('path' => 'sub')
       expect(result).to eq("error: file 'sub' does not exist on disk")
       expect(File.directory?(File.join(dir, 'sub'))).to be true
     end
@@ -147,7 +147,7 @@ RSpec.describe Tools::FileDeleteTool do
 
       list = file_list(dir)
       list.add_file('a.txt', :d)
-      described_class.new(list, sess).execute('path' => 'a.txt')
+      described_class.new(list, sess, logger: Logger.new(File::NULL)).execute('path' => 'a.txt')
 
       expect(sess.known?(path, workdir: dir)).to be false
       expect(sess.to_h).to be_empty
@@ -162,7 +162,7 @@ RSpec.describe Tools::FileDeleteTool do
       list = file_list(dir)
       list.add_file('a.txt', :d)
 
-      out = described_class.new(list).execute('path' => 'a.txt')
+      out = described_class.new(list, logger: Logger.new(File::NULL)).execute('path' => 'a.txt')
 
       expect(out).to eq("ok: file 'a.txt' has been deleted")
       expect(File.exist?(File.join(dir, 'a.txt'))).to be false
@@ -175,13 +175,13 @@ RSpec.describe Tools::FileDeleteTool do
       list = file_list(dir)
       list.add_file('a.txt', :d)
 
-      expect { described_class.new(list, cache).execute('path' => 'a.txt') }.not_to output.to_stdout
+      expect { described_class.new(list, cache, logger: Logger.new(File::NULL)).execute('path' => 'a.txt') }.not_to output.to_stdout
     end
   end
 
   it 'advertises a required path' do
     Dir.mktmpdir do |dir|
-      schema = described_class.new(file_list(dir)).to_openai[:function][:parameters]
+      schema = described_class.new(file_list(dir), logger: Logger.new(File::NULL)).to_openai[:function][:parameters]
       expect(schema[:properties].keys).to contain_exactly(:path)
       expect(schema[:required]).to eq(['path'])
     end

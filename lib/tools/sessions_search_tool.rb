@@ -11,7 +11,7 @@ require_relative "../session_locator"
 # user at the right id to resume. It is read-only: it never resumes or deletes.
 module Tools
   class SessionsSearchTool < Tool
-    def initialize(locator)
+    def initialize(locator, logger:)
       @locator = locator
       super(
         name: "sessions.search",
@@ -28,9 +28,9 @@ module Tools
               description: "Substring to match against session message text and ids"
             }
           },
-          required: ["query"]
-        }
-      )
+          required: ["query"],
+        },
+        logger:)
     end
 
     def execute(args)

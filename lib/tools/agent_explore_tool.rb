@@ -11,7 +11,7 @@ module Tools
   # with the sending job. Waiting here would freeze the asking worker, which is
   # the one shape the message-return design cannot use (doc/task_model_design.md).
   class AgentExploreTool < Tool
-    def initialize(harness)
+    def initialize(harness, logger:)
       @harness = harness
       super(
         name: "agent.explore",
@@ -30,9 +30,9 @@ module Tools
               description: "What the sub-agent should find out (one focused task)"
             }
           },
-          required: ["instruction"]
-        }
-      )
+          required: ["instruction"],
+        },
+        logger:)
     end
 
     def execute(args)

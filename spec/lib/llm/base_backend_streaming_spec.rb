@@ -104,7 +104,7 @@ RSpec.describe "BaseBackend streaming" do
 
   def backend_for(port, opts = {})
     values = options.merge(base_url: "http://127.0.0.1:#{port}").merge(opts)
-    StreamingBackend.new(ModelConfig.new(values), logger)
+    StreamingBackend.new(ModelConfig.new(values), logger: logger)
   end
 
   def logged_lines = log.string.lines.map(&:chomp).reject(&:empty?)

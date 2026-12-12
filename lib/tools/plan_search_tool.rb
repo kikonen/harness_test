@@ -10,7 +10,7 @@ require_relative "../plans"
 # it finds.
 module Tools
   class PlanSearchTool < Tool
-    def initialize(plans)
+    def initialize(plans, logger:)
       @plans = plans
       super(
         name: "plan.search",
@@ -26,9 +26,9 @@ module Tools
               description: "Substring to match against plan names and bodies"
             }
           },
-          required: ["query"]
-        }
-      )
+          required: ["query"],
+        },
+        logger:)
     end
 
     def execute(args)

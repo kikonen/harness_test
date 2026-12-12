@@ -70,7 +70,7 @@ RSpec.describe LLM::BaseBackend do
     { base_url: 'http://127.0.0.1:11434/v1', active_profile_id: 'test-model', api: 'openai',
       retry_count: 2, retry_delay: 0 }
   end
-  let(:backend) { MinimalBackend.new(ModelConfig.new(options), logger) }
+  let(:backend) { MinimalBackend.new(ModelConfig.new(options), logger: logger) }
   let(:http_stub) { StubHTTP.new([StubResponse.new(200, '{"usage":{}}')]) }
 
   before { allow(KeepAliveHTTP).to receive(:new).and_return(http_stub) }
@@ -114,7 +114,7 @@ RSpec.describe LLM::BaseBackend do
   # mis-configured. The endpoint is checked where the request target is built.
   describe 'endpoint guard (issue #556)' do
     def with_base_url(value)
-      MinimalBackend.new(ModelConfig.new(options.merge(base_url: value)), logger)
+      MinimalBackend.new(ModelConfig.new(options.merge(base_url: value)), logger: logger)
     end
 
     it 'reports a missing url as a config error naming the model' do

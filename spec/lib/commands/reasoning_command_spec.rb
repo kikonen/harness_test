@@ -25,7 +25,7 @@ RSpec.describe Commands::ReasoningCommand do
   # StringIO and reads it back instead of swapping $stdout.
   def run_command
     io      = StringIO.new
-    registry = JobRegistry.new
+    registry = JobRegistry.new(logger: Logger.new(File::NULL))
     registry.add_job(kind: :main, harness:)
     command = described_class.new(registry:, file_list: nil, ui: UI::Console.new(stdout: io))
     command.handle('')

@@ -35,7 +35,9 @@ module Mcp
 
     attr_reader :status_notes, :servers
 
-    def initialize(logger)
+    attr_reader :logger
+
+    def initialize(logger:)
       @logger       = logger
       @status_notes = []
       @servers      = []
@@ -174,7 +176,8 @@ module Mcp
         adapter = ToolAdapter.new(
           server_name: server[:name],
           mcp_tool:,
-          pool:)
+          pool:,
+          logger: @logger)
         if registry.get(adapter.name)
           msg = "skipped MCP tool '#{adapter.name}' (name collides with a built-in tool)"
           note(msg, :warn)
@@ -207,7 +210,7 @@ module Mcp
     # server that failed to load leaves a trace even when the banner is quiet.
     def note(text, level)
       @status_notes << text
-      @logger.public_send(level, text)
+      logger.public_send(level, text)
     end
   end
 end

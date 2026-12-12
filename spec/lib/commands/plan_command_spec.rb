@@ -29,7 +29,7 @@ RSpec.describe Commands::PlanCommand do
   let(:ui) { UI::Console.new(stdout: io) }
 
   def command(harness = build_harness)
-    registry = JobRegistry.new
+    registry = JobRegistry.new(logger: Logger.new(File::NULL))
     registry.add_job(kind: :main, harness:)
     described_class.new(registry:, file_list: nil, ui: ui)
   end

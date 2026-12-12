@@ -23,7 +23,7 @@ RSpec.describe SubAgent do
   before { allow_any_instance_of(SandboxGemfile).to receive(:lock_seeded?).and_return(true) }
 
   def registry
-    @registry ||= JobRegistry.new
+    @registry ||= JobRegistry.new(logger: Logger.new(File::NULL))
   end
 
   def factory
@@ -32,7 +32,7 @@ RSpec.describe SubAgent do
       locator: SessionLocator.new(workdir, session_id: SESSION_ID),
       settings: SystemSettings.from_options(
         system_file: Harness::DEFAULT_SYSTEM_PROMPT_FILE, num_ctx: 65_536),
-      file_list: FileList.new([], workdir: workdir),
+      file_list: FileList.new([], workdir: workdir, logger: Logger.new(File::NULL)),
       logger: Logger.new(File::NULL),
       system_saver: nil)
   end
@@ -45,7 +45,7 @@ RSpec.describe SubAgent do
   end
 
   def granted_list
-    FileList.new([], workdir: workdir).tap { |list| list.add_dir(workdir) }
+    FileList.new([], workdir: workdir, logger: Logger.new(File::NULL)).tap { |list| list.add_dir(workdir) }
   end
 
   # A canned LLM reply: one assistant message, no tool round.

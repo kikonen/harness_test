@@ -26,8 +26,8 @@ RSpec.describe Tools::RunCommandTool do
 
   it 'forwards the user\'s denial note to the model' do
     Dir.mktmpdir do |dir|
-      list = FileList.new(workdir: dir)
-      tool = described_class.new(list, settings)
+      list = FileList.new(workdir: dir, logger: Logger.new(File::NULL))
+      tool = described_class.new(list, settings, logger: Logger.new(File::NULL))
       # "bundle exec rake test" offers its prefix candidates, so:
       # Allow(1), 'bundle'(2), 'bundle exec'(3), 'bundle exec rake'(4),
       # 'bundle exec rake test'(5), Cancel(6).
@@ -41,8 +41,8 @@ RSpec.describe Tools::RunCommandTool do
 
   it 'returns a plain denial when the user cancels without a note' do
     Dir.mktmpdir do |dir|
-      list = FileList.new(workdir: dir)
-      tool = described_class.new(list, settings)
+      list = FileList.new(workdir: dir, logger: Logger.new(File::NULL))
+      tool = described_class.new(list, settings, logger: Logger.new(File::NULL))
       # Allow(1), 'bundle'(2), 'bundle exec'(3), 'bundle exec rake'(4),
       # 'bundle exec rake test'(5), Cancel(6).
       drive_dialog("6\n")
@@ -54,8 +54,8 @@ RSpec.describe Tools::RunCommandTool do
 
   it 'runs the command when the user allows it once' do
     Dir.mktmpdir do |dir|
-      list = FileList.new(workdir: dir)
-      tool = described_class.new(list, settings)
+      list = FileList.new(workdir: dir, logger: Logger.new(File::NULL))
+      tool = described_class.new(list, settings, logger: Logger.new(File::NULL))
       drive_dialog("1\n")
 
       out = tool.execute('command' => 'pwd')
@@ -66,8 +66,8 @@ RSpec.describe Tools::RunCommandTool do
   context 'always-allow (issue #69)' do
     it 'saves the prefix and auto-approves future matching commands' do
       Dir.mktmpdir do |dir|
-        list = FileList.new(workdir: dir)
-        tool = described_class.new(list, settings)
+        list = FileList.new(workdir: dir, logger: Logger.new(File::NULL))
+        tool = described_class.new(list, settings, logger: Logger.new(File::NULL))
 
         # First time: options are Allow(1), 'bundle'(2), 'bundle exec'(3),
         # 'bundle exec rspec'(4), Cancel(5). User picks the longest
@@ -89,8 +89,8 @@ RSpec.describe Tools::RunCommandTool do
 
     it 'still asks for commands with a different prefix' do
       Dir.mktmpdir do |dir|
-        list = FileList.new(workdir: dir)
-        tool = described_class.new(list, settings)
+        list = FileList.new(workdir: dir, logger: Logger.new(File::NULL))
+        tool = described_class.new(list, settings, logger: Logger.new(File::NULL))
 
         # Options for "bundle exec rspec spec/": Allow(1), 'bundle'(2),
         # 'bundle exec'(3), 'bundle exec rspec'(4), Cancel(5). Save only
@@ -117,8 +117,8 @@ RSpec.describe Tools::RunCommandTool do
         File.write(File.join(dir, '.harness', 'allowed_commands.yml'),
                    YAML.dump(['git status']))
 
-        list = FileList.new(workdir: dir)
-        tool = described_class.new(list, settings)
+        list = FileList.new(workdir: dir, logger: Logger.new(File::NULL))
+        tool = described_class.new(list, settings, logger: Logger.new(File::NULL))
         # No dialog stub: the command is auto-approved, so no dialog shows.
         out = tool.execute('command' => 'git status')
         expect(out).to start_with('exit code:')
@@ -132,8 +132,8 @@ RSpec.describe Tools::RunCommandTool do
         File.write(File.join(dir, '.harness', 'allowed_commands.yml'),
                    YAML.dump(['gh issue view']))
 
-        list = FileList.new(workdir: dir)
-        tool = described_class.new(list, settings)
+        list = FileList.new(workdir: dir, logger: Logger.new(File::NULL))
+        tool = described_class.new(list, settings, logger: Logger.new(File::NULL))
 
         # Option 2 = Cancel (Allow=1, Cancel=2); deny, only the rendered
         # dialog is under test.
@@ -158,8 +158,8 @@ RSpec.describe Tools::RunCommandTool do
         File.write(File.join(dir, '.harness', 'allowed_commands.yml'),
                    YAML.dump(['gh issue view']))
 
-        list = FileList.new(workdir: dir)
-        tool = described_class.new(list, settings)
+        list = FileList.new(workdir: dir, logger: Logger.new(File::NULL))
+        tool = described_class.new(list, settings, logger: Logger.new(File::NULL))
 
         # Option 2 = Cancel; deny - only the rendered dialog is under test.
         out = drive_dialog("2\n")
@@ -181,8 +181,8 @@ RSpec.describe Tools::RunCommandTool do
         File.write(File.join(dir, '.harness', 'allowed_commands.yml'),
                    YAML.dump(['git log']))
 
-        list = FileList.new(workdir: dir)
-        tool = described_class.new(list, settings)
+        list = FileList.new(workdir: dir, logger: Logger.new(File::NULL))
+        tool = described_class.new(list, settings, logger: Logger.new(File::NULL))
 
         # Option 2 = "Always allow 'tail'" - saves it; either way only the
         # rendered dialog is under test.
@@ -203,8 +203,8 @@ RSpec.describe Tools::RunCommandTool do
     context 'per-prefix options with multi-select (issue #102)' do
       it 'offers one option per candidate prefix length' do
         Dir.mktmpdir do |dir|
-          list = FileList.new(workdir: dir)
-          tool = described_class.new(list, settings)
+          list = FileList.new(workdir: dir, logger: Logger.new(File::NULL))
+          tool = described_class.new(list, settings, logger: Logger.new(File::NULL))
           # Allow(1); deny - only the rendered dialog is under test.
           out = drive_dialog("1\n")
           tool.execute('command' => 'cd C:/work/x && ruby -c lib/cli.rb')
@@ -220,8 +220,8 @@ RSpec.describe Tools::RunCommandTool do
 
       it 'saves only the selected prefixes when several are picked at once' do
         Dir.mktmpdir do |dir|
-          list = FileList.new(workdir: dir)
-          tool = described_class.new(list, settings)
+          list = FileList.new(workdir: dir, logger: Logger.new(File::NULL))
+          tool = described_class.new(list, settings, logger: Logger.new(File::NULL))
           # Options: 1 Allow, 2 'cd', 3 'cd C:/work/x', 4 'ruby', 5 'ruby -c'
           # (issue #249 offers the short prefix too).
           drive_dialog("4 5\n")
@@ -240,8 +240,8 @@ RSpec.describe Tools::RunCommandTool do
 
       it 'saves a single picked prefix (bare value, not an array)' do
         Dir.mktmpdir do |dir|
-          list = FileList.new(workdir: dir)
-          tool = described_class.new(list, settings)
+          list = FileList.new(workdir: dir, logger: Logger.new(File::NULL))
+          tool = described_class.new(list, settings, logger: Logger.new(File::NULL))
           # Options: 1 Allow, 2 'cd', 3 'cd C:/work/x' (issue #249 - the
           # short prefix comes first), 4 'ruby', 5 'ruby -c', 6 Cancel.
           # Pick the full invocation (option 3).
@@ -258,8 +258,8 @@ RSpec.describe Tools::RunCommandTool do
 
       it 'runs the command without saving when only "Allow" is picked' do
         Dir.mktmpdir do |dir|
-          list = FileList.new(workdir: dir)
-          tool = described_class.new(list, settings)
+          list = FileList.new(workdir: dir, logger: Logger.new(File::NULL))
+          tool = described_class.new(list, settings, logger: Logger.new(File::NULL))
           drive_dialog("1\n")
 
           out = tool.execute('command' => 'bundle exec rspec spec/')
@@ -270,8 +270,8 @@ RSpec.describe Tools::RunCommandTool do
 
       it 'runs the command without saving when Allow is mixed into a multi-select' do
         Dir.mktmpdir do |dir|
-          list = FileList.new(workdir: dir)
-          tool = described_class.new(list, settings)
+          list = FileList.new(workdir: dir, logger: Logger.new(File::NULL))
+          tool = described_class.new(list, settings, logger: Logger.new(File::NULL))
           # Options: Allow(1), 'bundle'(2), 'bundle exec'(3),
           # 'bundle exec rspec'(4), Cancel(5). "1 2" = Allow + save 'bundle'
           # - ambiguous (user wants to run now); the command runs and
@@ -289,8 +289,8 @@ RSpec.describe Tools::RunCommandTool do
   context 'dangerous constructs (issue #69)' do
     it 'hides "Always allow" and explains why in a dialog note' do
       Dir.mktmpdir do |dir|
-        list = FileList.new(workdir: dir)
-        tool = described_class.new(list, settings)
+        list = FileList.new(workdir: dir, logger: Logger.new(File::NULL))
+        tool = described_class.new(list, settings, logger: Logger.new(File::NULL))
         # "rm -rf /" is simple (gets an option); "echo hi > f" is not.
         out = drive_dialog("2\n")
         tool.execute('command' => 'echo hi > tmpfile')
@@ -311,8 +311,8 @@ RSpec.describe Tools::RunCommandTool do
 
     it 'names a combined &> redirect in the note (issue #102)' do
       Dir.mktmpdir do |dir|
-        list = FileList.new(workdir: dir)
-        tool = described_class.new(list, settings)
+        list = FileList.new(workdir: dir, logger: Logger.new(File::NULL))
+        tool = described_class.new(list, settings, logger: Logger.new(File::NULL))
         # Cancel is option 2 (Allow=1, Cancel=2).
         out = drive_dialog("2\n")
         tool.execute('command' => 'run test &> build.log')

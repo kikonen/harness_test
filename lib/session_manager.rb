@@ -37,8 +37,12 @@ class SessionManager
 
   attr_reader :logger
 
-  def initialize(harness, file_list)
-    @logger = harness.logger
+  def initialize(
+    harness,
+    file_list,
+    logger:
+  )
+    @logger = logger
     @harness     = harness
     @file_list   = file_list
     @locator     = harness.locator

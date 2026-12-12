@@ -14,7 +14,7 @@ RSpec.describe Reporting do
   let(:ui) { UI::Console.new(stdout: io) }
 
   # Every Reporting host is built by the run with its registry, settings and ui.
-  let(:registry) { JobRegistry.new }
+  let(:registry) { JobRegistry.new(logger: Logger.new(File::NULL)) }
   let(:main_job) { registry.add_job(kind: :main) }
 
   # Reporting#main_thread_renderer reads settings off the host.

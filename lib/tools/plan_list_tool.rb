@@ -8,7 +8,7 @@ require_relative "../plans"
 # plan.read's job (issue #359).
 module Tools
   class PlanListTool < Tool
-    def initialize(plans)
+    def initialize(plans, logger:)
       @plans = plans
       super(
         name: "plan.list",
@@ -21,9 +21,9 @@ module Tools
         parameters: {
           type: "object",
           properties: {},
-          required: []
-        }
-      )
+          required: [],
+        },
+        logger:)
     end
 
     def execute(_args)

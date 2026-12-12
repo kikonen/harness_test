@@ -41,7 +41,7 @@ RSpec.describe Commands::JobsCommand do
 
   describe 'the flat-list report' do
     it 'lists every retained job and marks the foreground one' do
-      registry = JobRegistry.new
+      registry = JobRegistry.new(logger: Logger.new(File::NULL))
       main = registry.add_job(kind: :main)
       registry.add_job(kind: :command, requested_by: main)
 
@@ -52,7 +52,7 @@ RSpec.describe Commands::JobsCommand do
     end
 
     it 'marks the job the foreground now points at' do
-      registry = JobRegistry.new
+      registry = JobRegistry.new(logger: Logger.new(File::NULL))
       main = registry.add_job(kind: :main)
       other = registry.add_job(kind: :command, requested_by: main)
       registry.foreground = other.id
@@ -63,7 +63,7 @@ RSpec.describe Commands::JobsCommand do
     end
 
     it 'reports the help usage for a bare switch (no id given)' do
-      registry = JobRegistry.new
+      registry = JobRegistry.new(logger: Logger.new(File::NULL))
       registry.add_job(kind: :main)
 
       expect(run('switch', registry)).to include('jobs switch <id>')
@@ -72,7 +72,7 @@ RSpec.describe Commands::JobsCommand do
 
   describe 'switching the foreground job' do
     it 'moves the foreground to a retained id' do
-      registry = JobRegistry.new
+      registry = JobRegistry.new(logger: Logger.new(File::NULL))
       main = registry.add_job(kind: :main)
       other = registry.add_job(kind: :command, requested_by: main)
 
@@ -85,7 +85,7 @@ RSpec.describe Commands::JobsCommand do
     # The list is a read of registry state the main thread owns, so it works
     # while a turn is live (the owner watches job state mid-turn).
     it 'lists jobs while a turn is live' do
-      registry = JobRegistry.new
+      registry = JobRegistry.new(logger: Logger.new(File::NULL))
       main = registry.add_job(kind: :main)
       registry.add_job(kind: :sub_agent, requested_by: main).mark_running
       io = StringIO.new
@@ -99,7 +99,7 @@ RSpec.describe Commands::JobsCommand do
     # A dropped job has no buffer to show, so the registry's guard is what the
     # command reports - the command never mutates state by itself.
     it 'reports the registry error for an id it does not retain' do
-      registry = JobRegistry.new(tasks_kept: 1)
+      registry = JobRegistry.new(tasks_kept: 1, logger: Logger.new(File::NULL))
       fg = registry.add_job(kind: :command)
       dropped = registry.add_job(kind: :command, requested_by: fg)
       dropped.finish
@@ -133,13 +133,13 @@ RSpec.describe Commands::JobsCommand do
     # Nothing is written here: no save runs, and the sandbox Gemfile is gitignored.
     def add_run(extra = {})
       workdir   = File.expand_path(File.join(__dir__, '../../..'))
-      registry  = JobRegistry.new
+      registry  = JobRegistry.new(logger: Logger.new(File::NULL))
       factory   = HarnessFactory.new(
         registry:,
         locator: SessionLocator.new(workdir, session_id: NAME_RUN_ID),
         settings: SystemSettings.from_options({}),
-        file_list: FileList.new([], workdir: workdir),
-        system_saver: SystemSaver.new(SessionLocator.new(workdir, session_id: NAME_RUN_ID), registry),
+        file_list: FileList.new([], workdir: workdir, logger: Logger.new(File::NULL)),
+        system_saver: SystemSaver.new(SessionLocator.new(workdir, session_id: NAME_RUN_ID), registry, logger: Logger.new(File::NULL)),
         logger: Logger.new(File::NULL))
       main = factory.add_harness_job(kind: :main)
       io = StringIO.new
@@ -224,7 +224,7 @@ RSpec.describe Commands::JobsCommand do
   # /jobs switch 1. The words still win, so a word is never read as an id.
   describe 'the bare-id short form' do
     it 'switches to an id given without the switch word' do
-      registry = JobRegistry.new
+      registry = JobRegistry.new(logger: Logger.new(File::NULL))
       registry.add_job(kind: :main)
       other = registry.add_job(kind: :sub_agent, requested_by: registry.job(0))
 
@@ -235,7 +235,7 @@ RSpec.describe Commands::JobsCommand do
     end
 
     it 'accepts the id in the list form too (/jobs #1)' do
-      registry = JobRegistry.new
+      registry = JobRegistry.new(logger: Logger.new(File::NULL))
       registry.add_job(kind: :main)
       registry.add_job(kind: :sub_agent, requested_by: registry.job(0))
 
@@ -245,7 +245,7 @@ RSpec.describe Commands::JobsCommand do
     end
 
     it 'names an id it does not retain instead of switching' do
-      registry = JobRegistry.new
+      registry = JobRegistry.new(logger: Logger.new(File::NULL))
       registry.add_job(kind: :main)
 
       out = run('99', registry)
@@ -257,7 +257,7 @@ RSpec.describe Commands::JobsCommand do
     # A word is a word: /jobs bogus (and a bare /jobs) is still the list report,
     # not a switch to a job nothing names.
     it 'lists when the first word is not an id' do
-      registry = JobRegistry.new
+      registry = JobRegistry.new(logger: Logger.new(File::NULL))
       registry.add_job(kind: :main)
 
       out = run('bogus', registry)
@@ -276,17 +276,17 @@ RSpec.describe Commands::JobsCommand do
     # tmpdir, plus the command wired with the real saver/factory/session id.
     def delete_run(saved:)
       workdir  = Dir.mktmpdir('jobs-delete-spec')
-      registry = JobRegistry.new
+      registry = JobRegistry.new(logger: Logger.new(File::NULL))
       factory  = HarnessFactory.new(
         registry:,
         locator: SessionLocator.new(workdir, session_id: NAME_RUN_ID),
         settings: SystemSettings.from_options({}),
-        file_list: FileList.new([], workdir: workdir),
-        system_saver: SystemSaver.new(SessionLocator.new(workdir, session_id: NAME_RUN_ID), registry),
+        file_list: FileList.new([], workdir: workdir, logger: Logger.new(File::NULL)),
+        system_saver: SystemSaver.new(SessionLocator.new(workdir, session_id: NAME_RUN_ID), registry, logger: Logger.new(File::NULL)),
         logger: Logger.new(File::NULL))
       main  = factory.add_harness_job(kind: :main)
       child = factory.add_harness_job(kind: :sub_agent, requested_by: main)
-      saver = SystemSaver.new(SessionLocator.new(workdir, session_id: NAME_RUN_ID), registry)
+      saver = SystemSaver.new(SessionLocator.new(workdir, session_id: NAME_RUN_ID), registry, logger: Logger.new(File::NULL))
       registry.foreground = main.id
       saver.save_run if saved
       io = StringIO.new

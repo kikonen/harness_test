@@ -7,7 +7,7 @@ require 'tools/plan_read_tool'
 
 RSpec.describe Tools::PlanReadTool do
   def tool_with(dir)
-    described_class.new(Plans.new(dir))
+    described_class.new(Plans.new(dir), logger: Logger.new(File::NULL))
   end
 
   it 'has the plan.read name and a name argument required' do

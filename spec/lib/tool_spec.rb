@@ -8,7 +8,8 @@ require 'ui/renderer'
 class ProbeTool < Tool
   def initialize
     super(name: 'probe.run', description: 'probe tool',
-          parameters: { type: 'object', properties: {} })
+          parameters: { type: 'object', properties: {} },
+          logger: Logger.new(File::NULL))
   end
 
   def execute(args)
@@ -107,7 +108,7 @@ RSpec.describe Tool do
     end
 
     it 'treats a dotted name as one namespace when there is no dot' do
-      tool = described_class.new(name: 'plain', description: 'd', parameters: {})
+      tool = described_class.new(name: 'plain', description: 'd', parameters: {}, logger: Logger.new(File::NULL))
       expect(tool.namespace).to eq('plain')
       expect(tool.short_name).to eq('plain')
     end
@@ -115,7 +116,7 @@ RSpec.describe Tool do
 
   describe '#execute' do
     it 'is abstract on the base class' do
-      tool = described_class.new(name: 'x.y', description: 'd', parameters: {})
+      tool = described_class.new(name: 'x.y', description: 'd', parameters: {}, logger: Logger.new(File::NULL))
       expect { tool.execute({}) }.to raise_error(NotImplementedError, /Tool#execute not implemented/)
     end
   end
@@ -141,7 +142,8 @@ RSpec.describe Tool do
       tool = described_class.new(
         name: 'wrap.takes', description: 'd',
         parameters: { type: 'object',
-                      properties: { arguments: { type: 'string' } } }
+                      properties: { arguments: { type: 'string' } } },
+        logger: Logger.new(File::NULL)
       )
 
       wrapped = { 'arguments' => 'value' }

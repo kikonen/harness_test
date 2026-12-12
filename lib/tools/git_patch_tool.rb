@@ -18,7 +18,7 @@ require_relative "../git_runner"
 # file.write / file.patch (#170).
 module Tools
   class GitPatchTool < GitRunner
-    def initialize(file_list, file_cache = nil)
+    def initialize(file_list, file_cache = nil, logger)
       @file_list = file_list
       @file_cache = file_cache
       super(
@@ -49,8 +49,8 @@ module Tools
             }
           },
           required: ["diff"]
-        }
-      )
+        },
+        logger:)
     end
 
     def execute(args)

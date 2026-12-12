@@ -13,7 +13,7 @@ RSpec.describe Commands::GrantCommand do
   let(:workdir) { Dir.mktmpdir }
   after { FileUtils.remove_entry(workdir) }
 
-  let(:file_list) { FileList.new([], workdir: workdir) }
+  let(:file_list) { FileList.new([], workdir: workdir, logger: Logger.new(File::NULL)) }
 
   # Commands write to an explicit stream (TUI-ready), so the spec supplies a
   # StringIO and reads it back instead of swapping $stdout.

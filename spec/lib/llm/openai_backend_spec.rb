@@ -15,7 +15,7 @@ RSpec.describe LLM::OpenAIBackend do
       api: 'openai'
     }
   end
-  let(:backend) { described_class.new(ModelConfig.new(options), logger) }
+  let(:backend) { described_class.new(ModelConfig.new(options), logger: logger) }
 
   # build_body / parse_response are the backend's contract; test them
   # directly (no network layer). The subclass methods are private - that is

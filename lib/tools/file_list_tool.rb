@@ -13,7 +13,7 @@ module Tools
     # Safety cap so a too-broad pattern cannot flood the context.
     MAX_RESULTS = 500
 
-    def initialize(file_list)
+    def initialize(file_list, logger:)
       @file_list = file_list
       super(
         name: "file.list",
@@ -25,9 +25,9 @@ module Tools
           properties: {
             pattern: { type: "string", description: "Glob pattern relative to the working directory (e.g. `lib/**/*.rb`)" }
           },
-          required: ["pattern"]
-        }
-      )
+          required: ["pattern"],
+        },
+        logger:)
     end
 
     def execute(args)

@@ -478,7 +478,7 @@ class Worker
 
   # -- Worker-thread side (called from inside the block) -----------------------
 
-  def record_worker_error(error, msg = "worker thread raised", io = $stderr)
+  def record_worker_error(error, msg = "worker thread raised")
     logger.error(ErrorText.detailed(error, msg))
   end
 

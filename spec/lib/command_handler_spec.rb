@@ -29,12 +29,13 @@ RSpec.describe CommandHandler do
   end
 
   def bang_registry
-    JobRegistry.new.tap { |r| r.add_job(kind: :main, harness: bang_harness) }
+    JobRegistry.new(logger: Logger.new(File::NULL)).tap { |r| r.add_job(kind: :main, harness: bang_harness) }
   end
 
   def make_handler(dir, console, options: {})
     described_class.new(
-      file_list: FileList.new([], workdir: dir),
+logger: Logger.new(File::NULL),
+      file_list: FileList.new([], workdir: dir, logger: Logger.new(File::NULL)),
       settings: SystemSettings.from_options(options),
       ui: console,
       registry: bang_registry
@@ -238,10 +239,11 @@ RSpec.describe CommandHandler do
 
     def mid_handler(stdout)
       CommandHandler.new(
-        file_list: FileList.new([], workdir: Dir.pwd),
+        file_list: FileList.new([], workdir: Dir.pwd, logger: Logger.new(File::NULL)),
         settings: SystemSettings.from_options({}),
-        registry: (JobRegistry.new.tap { |r| r.add_job(kind: :main, harness: ctx_harness) }),
-        ui: UI::Console.new(stdout: stdout, stdin: StringIO.new(''))
+        registry: (JobRegistry.new(logger: Logger.new(File::NULL)).tap { |r| r.add_job(kind: :main, harness: ctx_harness) }),
+        ui: UI::Console.new(stdout: stdout, stdin: StringIO.new('')),
+        logger: Logger.new(File::NULL)
       )
     end
 

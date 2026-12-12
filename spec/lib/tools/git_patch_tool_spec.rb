@@ -42,9 +42,9 @@ RSpec.describe Tools::GitPatchTool do
     it 'applies a patch to the working tree' do
       Dir.mktmpdir do |dir|
         target = setup_git_repo(dir)
-        list   = FileList.new(workdir: dir)
+        list   = FileList.new(workdir: dir, logger: Logger.new(File::NULL))
         list.add_file('hello.txt', :rw)
-        tool   = described_class.new(list)
+        tool   = described_class.new(list, logger: Logger.new(File::NULL))
 
         diff = <<~DIFF
           --- a/hello.txt
@@ -65,9 +65,9 @@ RSpec.describe Tools::GitPatchTool do
     it 'tolerates wrong hunk line numbers (issue #171)' do
       Dir.mktmpdir do |dir|
         target = setup_git_repo(dir)
-        list   = FileList.new(workdir: dir)
+        list   = FileList.new(workdir: dir, logger: Logger.new(File::NULL))
         list.add_file('hello.txt', :rw)
-        tool   = described_class.new(list)
+        tool   = described_class.new(list, logger: Logger.new(File::NULL))
 
         # Declared at line 50, actual match is at line 1.
         diff = <<~DIFF
@@ -89,9 +89,9 @@ RSpec.describe Tools::GitPatchTool do
     it 'tolerates stray trailing whitespace in the diff (issue #171)' do
       Dir.mktmpdir do |dir|
         target = setup_git_repo(dir)
-        list   = FileList.new(workdir: dir)
+        list   = FileList.new(workdir: dir, logger: Logger.new(File::NULL))
         list.add_file('hello.txt', :rw)
-        tool   = described_class.new(list)
+        tool   = described_class.new(list, logger: Logger.new(File::NULL))
 
         # Context lines carry a trailing space that is not in the file on
         # disk; the tool must strip it before matching.
@@ -119,10 +119,10 @@ RSpec.describe Tools::GitPatchTool do
         system(GIT_PATCH_GIT_ENV, 'git', 'add', 'b.txt', chdir: dir, exception: true)
         system(GIT_PATCH_GIT_ENV, 'git', 'commit', '-q', '-m', 'b', chdir: dir, exception: true)
 
-        list = FileList.new(workdir: dir)
+        list = FileList.new(workdir: dir, logger: Logger.new(File::NULL))
         list.add_file('a.txt', :rw)
         list.add_file('b.txt', :rw)
-        tool  = described_class.new(list)
+        tool  = described_class.new(list, logger: Logger.new(File::NULL))
 
         diff = <<~DIFF
           diff --git a/a.txt b/a.txt
@@ -151,9 +151,9 @@ RSpec.describe Tools::GitPatchTool do
     it 'dry run does not modify the file' do
       Dir.mktmpdir do |dir|
         target = setup_git_repo(dir)
-        list   = FileList.new(workdir: dir)
+        list   = FileList.new(workdir: dir, logger: Logger.new(File::NULL))
         list.add_file('hello.txt', :rw)
-        tool   = described_class.new(list)
+        tool   = described_class.new(list, logger: Logger.new(File::NULL))
 
         diff = <<~DIFF
           --- a/hello.txt
@@ -174,9 +174,9 @@ RSpec.describe Tools::GitPatchTool do
     it 'returns an error when the context does not match at all' do
       Dir.mktmpdir do |dir|
         setup_git_repo(dir)
-        list   = FileList.new(workdir: dir)
+        list   = FileList.new(workdir: dir, logger: Logger.new(File::NULL))
         list.add_file('hello.txt', :rw)
-        tool   = described_class.new(list)
+        tool   = described_class.new(list, logger: Logger.new(File::NULL))
 
         diff = <<~DIFF
           --- a/hello.txt
@@ -198,9 +198,9 @@ RSpec.describe Tools::GitPatchTool do
     it 'sends a context mismatch to file.patch (issue #547)' do
       Dir.mktmpdir do |dir|
         setup_git_repo(dir)
-        list   = FileList.new(workdir: dir)
+        list   = FileList.new(workdir: dir, logger: Logger.new(File::NULL))
         list.add_file('hello.txt', :rw)
-        tool   = described_class.new(list)
+        tool   = described_class.new(list, logger: Logger.new(File::NULL))
 
         diff = <<~DIFF
           --- a/hello.txt
@@ -220,8 +220,8 @@ RSpec.describe Tools::GitPatchTool do
 
     it 'returns an error when the diff is empty' do
       Dir.mktmpdir do |dir|
-        list = FileList.new(workdir: dir)
-        tool = described_class.new(list)
+        list = FileList.new(workdir: dir, logger: Logger.new(File::NULL))
+        tool = described_class.new(list, logger: Logger.new(File::NULL))
 
         expect(tool.execute('diff' => '  ')).to eq("error: 'diff' is required")
       end
@@ -231,8 +231,8 @@ RSpec.describe Tools::GitPatchTool do
   describe 'structural pre-validation (issue #22)' do
     it 'rejects a diff without any hunk up front' do
       Dir.mktmpdir do |dir|
-        list = FileList.new(workdir: dir)
-        tool = described_class.new(list)
+        list = FileList.new(workdir: dir, logger: Logger.new(File::NULL))
+        tool = described_class.new(list, logger: Logger.new(File::NULL))
 
         out = tool.execute('diff' => "some prose\nno hunks here\n")
         expect(out).to start_with('error: the diff contains no hunks')
@@ -242,8 +242,8 @@ RSpec.describe Tools::GitPatchTool do
     it 'rejects a hunk without file headers up front' do
       Dir.mktmpdir do |dir|
         target = setup_git_repo(dir)
-        list   = FileList.new(workdir: dir)
-        tool   = described_class.new(list)
+        list   = FileList.new(workdir: dir, logger: Logger.new(File::NULL))
+        tool   = described_class.new(list, logger: Logger.new(File::NULL))
 
         diff = <<~DIFF
           @@ -1,3 +1,3 @@
@@ -265,10 +265,10 @@ RSpec.describe Tools::GitPatchTool do
     it 'rejects a patch when the file changed externally since the last read' do
       Dir.mktmpdir do |dir|
         target = setup_git_repo(dir)
-        list   = FileList.new(workdir: dir)
+        list   = FileList.new(workdir: dir, logger: Logger.new(File::NULL))
         list.add_file('hello.txt', :rw)
         file_cache = SessionFileCache.new
-        tool    = described_class.new(list, file_cache)
+        tool    = described_class.new(list, file_cache, logger: Logger.new(File::NULL))
 
         # Seed the cache as if we had just read the file at this state.
         file_cache.record(target, FileList.sha256(target), workdir: dir)
@@ -296,10 +296,10 @@ RSpec.describe Tools::GitPatchTool do
     it 'proceeds after re-reading the file (cache refreshed) and records the new digest' do
       Dir.mktmpdir do |dir|
         target = setup_git_repo(dir)
-        list   = FileList.new(workdir: dir)
+        list   = FileList.new(workdir: dir, logger: Logger.new(File::NULL))
         list.add_file('hello.txt', :rw)
         file_cache = SessionFileCache.new
-        tool    = described_class.new(list, file_cache)
+        tool    = described_class.new(list, file_cache, logger: Logger.new(File::NULL))
 
         file_cache.record(target, FileList.sha256(target), workdir: dir)
 
@@ -324,10 +324,10 @@ RSpec.describe Tools::GitPatchTool do
     it 'does not refresh the cache on a dry run' do
       Dir.mktmpdir do |dir|
         target = setup_git_repo(dir)
-        list   = FileList.new(workdir: dir)
+        list   = FileList.new(workdir: dir, logger: Logger.new(File::NULL))
         list.add_file('hello.txt', :rw)
         file_cache = SessionFileCache.new
-        tool    = described_class.new(list, file_cache)
+        tool    = described_class.new(list, file_cache, logger: Logger.new(File::NULL))
 
         diff = <<~DIFF
           --- a/hello.txt

@@ -9,7 +9,7 @@ require_relative "../tool"
 module Tools
 
   class ToolsSearchTool < Tool
-    def initialize(registry)
+    def initialize(registry, logger:)
       @registry = registry
       super(
         name: "tools.search",
@@ -21,9 +21,9 @@ module Tools
           properties: {
             query: { type: "string", description: "Search term to match against tool names and descriptions" }
           },
-          required: ["query"]
-        }
-      )
+          required: ["query"],
+        },
+        logger:)
     end
 
     def execute(args)

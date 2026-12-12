@@ -11,7 +11,7 @@ RSpec.describe LLMClient do
   # LLMClient reads its per-connection live state from a ModelConfig (#286).
   def client_with(options = {})
     base  = { base_url: 'http://127.0.0.1:11434', active_profile_id: 'test-model', model: 'test-model' }
-    described_class.new(ModelConfig.new(base.merge(options)), logger)
+    described_class.new(ModelConfig.new(base.merge(options)), logger: logger)
   end
 
   describe 'backend selection' do
@@ -30,7 +30,7 @@ RSpec.describe LLMClient do
     it 'rebuilds the backend when options[:api] changes (a /model switch)' do
       config = ModelConfig.new(
         { base_url: 'http://127.0.0.1:11434', active_profile_id: 'test-model', model: 'test-model' })
-      client  = described_class.new(config, logger)
+      client  = described_class.new(config, logger: logger)
       expect(client.backend).to be_a(LLM::OpenAIBackend)
 
       config.api = 'ollama'
@@ -53,7 +53,7 @@ RSpec.describe LLMClient do
   # all, and a failed request logged nothing.
   describe 'error logging' do
     let(:options) { { base_url: 'http://127.0.0.1:11434', active_profile_id: 'test-model', model: 'test-model' } }
-    let(:client)  { described_class.new(ModelConfig.new(options), logger) }
+    let(:client)  { described_class.new(ModelConfig.new(options), logger: logger) }
 
     def stub_error!(code, body)
       resp = double('resp', is_a?: false, code: code.to_s, body: body)
@@ -94,7 +94,7 @@ RSpec.describe LLMClient do
   # in that split so the log stays followable without the flag.
   describe 'raw response logging' do
     let(:options) { { base_url: 'http://127.0.0.1:11434', active_profile_id: 'test-model', model: 'test-model' } }
-    let(:client)  { described_class.new(ModelConfig.new(options), logger) }
+    let(:client)  { described_class.new(ModelConfig.new(options), logger: logger) }
     let(:resp_body) do
       JSON.generate(choices: [{ message: { role: 'assistant', content: 'hi' } }])
     end

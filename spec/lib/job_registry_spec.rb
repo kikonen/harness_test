@@ -9,7 +9,7 @@ require 'ui/dialog'
 require 'harness_config'
 
 RSpec.describe JobRegistry do
-  let(:registry) { JobRegistry.new }
+  let(:registry) { JobRegistry.new(logger: Logger.new(File::NULL)) }
 
   # The minimum harness Worker.run reads: a non-nil harness answers the whole
   # interface it reads off one (#286: full-or-nil), so plain defaults apply.
@@ -53,7 +53,7 @@ RSpec.describe JobRegistry do
     # #548 A: a resumed registry seeds next_id from the saved system's next_id
     # so its next job never reuses an id already on disk.
     it 'starts numbering at a seeded next_id (#548 A)' do
-      resumed = JobRegistry.new(next_id: 3)
+      resumed = JobRegistry.new(next_id: 3, logger: Logger.new(File::NULL))
       job = resumed.add_job(kind: :main)
 
       expect(job.id).to eq(3)
@@ -63,7 +63,7 @@ RSpec.describe JobRegistry do
     # #548: a resumed run rebuilds a saved job at its SAVED id so the job's live
     # id matches the jobs/<id>/ dir its files live under; next_id stays ahead.
     it 'rebuilds a saved job at its explicit id and keeps next_id ahead (#548)' do
-      resumed = JobRegistry.new(next_id: 0)
+      resumed = JobRegistry.new(next_id: 0, logger: Logger.new(File::NULL))
       job = resumed.add_job(kind: :main, id: 2)
 
       expect(job.id).to eq(2)
@@ -120,7 +120,7 @@ RSpec.describe JobRegistry do
     # A dropped job cannot be answered or read, so an event naming an unknown
     # job is not recorded into anything.
     it 'ignores an event naming a job it does not retain' do
-      kept = JobRegistry.new(tasks_kept: 1)
+      kept = JobRegistry.new(tasks_kept: 1, logger: Logger.new(File::NULL))
       fg = kept.add_job(kind: :command)
       dropped = kept.add_job(kind: :command, requested_by: fg)
       dropped.finish
@@ -245,7 +245,7 @@ RSpec.describe JobRegistry do
 
       registry.foreground = other.id
 
-      resumed = JobRegistry.new
+      resumed = JobRegistry.new(logger: Logger.new(File::NULL))
       resumed.add_job(kind: :main)
       node = resumed.add_job(kind: :command, requested_by: resumed.jobs.first)
       resumed.foreground = node.id
@@ -261,7 +261,7 @@ RSpec.describe JobRegistry do
     # #548: a resumed run rebuilds its saved jobs at their saved ids and then
     # sets the foreground explicitly with foreground= (no restore_foreground).
     it 'sets a foreground to a job the run rebuilt at its saved id' do
-      resumed = JobRegistry.new(next_id: 3)
+      resumed = JobRegistry.new(next_id: 3, logger: Logger.new(File::NULL))
       resumed.add_job(kind: :main, id: 2)
 
       resumed.foreground = 2
@@ -275,7 +275,7 @@ RSpec.describe JobRegistry do
   # registry has only the ids it added itself. Re-resolution reports which saved
   # ids name a live Job - the rest are dropped jobs whose edges stay dangling.
   describe '#resumable_job_ids (issue #548 edge re-resolution)' do
-    let(:resumed) { JobRegistry.new.tap { |r| r.add_job(kind: :main) } }
+    let(:resumed) { JobRegistry.new(logger: Logger.new(File::NULL)).tap { |r| r.add_job(kind: :main) } }
 
     it 'keeps a saved id this registry has and drops one it has not' do
       resumed.add_job(kind: :command)
@@ -413,7 +413,7 @@ RSpec.describe JobRegistry do
     # so the config limit IS the retention limit.
     it 'is a config value passed through to a JobRegistry unchanged' do
       config = HarnessConfig.new(output: { tasks_kept: 2 })
-      kept = JobRegistry.new(tasks_kept: config.output_tasks_kept)
+      kept = JobRegistry.new(tasks_kept: config.output_tasks_kept, logger: Logger.new(File::NULL))
       fg = kept.add_job(kind: :command)
       3.times { kept.add_job(kind: :command, requested_by: fg).finish }
       fg.finish
@@ -428,7 +428,7 @@ RSpec.describe JobRegistry do
 
   describe 'retention (tasks_kept - first consumer of the key)' do
     it 'defaults to nil, so nothing is dropped' do
-      expect(JobRegistry.new.tasks_kept).to be_nil
+      expect(JobRegistry.new(logger: Logger.new(File::NULL)).tasks_kept).to be_nil
 
       3.times { registry.add_job(kind: :command, requested_by: registry.jobs.first) }
       registry.jobs.each(&:finish)
@@ -437,7 +437,7 @@ RSpec.describe JobRegistry do
     end
 
     it 'keeps at most tasks_kept finished jobs' do
-      kept = JobRegistry.new(tasks_kept: 2)
+      kept = JobRegistry.new(tasks_kept: 2, logger: Logger.new(File::NULL))
       main = kept.add_job(kind: :main)
       4.times { kept.add_job(kind: :command, requested_by: main) }
       # Snapshot so a drop during #finish cannot skip a job in the iteration.
@@ -450,7 +450,7 @@ RSpec.describe JobRegistry do
     end
 
     it 'never drops a running or pending job' do
-      kept = JobRegistry.new(tasks_kept: 1)
+      kept = JobRegistry.new(tasks_kept: 1, logger: Logger.new(File::NULL))
       main = kept.add_job(kind: :main)
       running = kept.add_job(kind: :command, requested_by: main)
       running.mark_running
@@ -465,7 +465,7 @@ RSpec.describe JobRegistry do
     end
 
     it 'drops the OLDEST finished jobs first' do
-      kept = JobRegistry.new(tasks_kept: 2)
+      kept = JobRegistry.new(tasks_kept: 2, logger: Logger.new(File::NULL))
       main = kept.add_job(kind: :command)
       first = kept.add_job(kind: :command, requested_by: main)
       second = kept.add_job(kind: :command, requested_by: main)
@@ -485,7 +485,7 @@ RSpec.describe JobRegistry do
     # pending entry, and a dropped job cannot be read, so retention only removes
     # whole finished jobs.
     it 'a dropped job is gone from the list, not just emptied' do
-      kept = JobRegistry.new(tasks_kept: 1)
+      kept = JobRegistry.new(tasks_kept: 1, logger: Logger.new(File::NULL))
       fg = kept.add_job(kind: :command)
       old = kept.add_job(kind: :command, requested_by: fg)
       old.buffer.puts(:task, 'its record')
@@ -500,7 +500,7 @@ RSpec.describe JobRegistry do
     # Cleanup for one-off jobs (the owner's pile-up report): a dropped explore
     # must not leave its worker thread alive beside a job nobody can read.
     it 'a dropped job retires: its worker thread ends with the drop' do
-      kept = JobRegistry.new(tasks_kept: 1)
+      kept = JobRegistry.new(tasks_kept: 1, logger: Logger.new(File::NULL))
       fg = kept.add_job(kind: :main)
       old = kept.add_job(kind: :sub_agent, requested_by: fg, harness: spec_harness)
       old.worker = kept.worker_for(old)
@@ -529,7 +529,7 @@ RSpec.describe JobRegistry do
     # owes a delivery is a live peer. Trimming it would strand the value it
     # posted and end a conversation mid-way.
     it 'never drops a finished job whose delivery is still unclaimed' do
-      kept = JobRegistry.new(tasks_kept: 1)
+      kept = JobRegistry.new(tasks_kept: 1, logger: Logger.new(File::NULL))
       main = kept.add_job(kind: :main)
       # The value sits in the REQUESTER's queue, so the requester is the job the
       # rule keeps while the answer is unread; a child that already answered has
@@ -551,7 +551,7 @@ RSpec.describe JobRegistry do
     end
 
     it 'drops a finished job once its delivery has been claimed' do
-      kept = JobRegistry.new(tasks_kept: 1)
+      kept = JobRegistry.new(tasks_kept: 1, logger: Logger.new(File::NULL))
       main = kept.add_job(kind: :main)
       main.mark_running
       peer = kept.add_job(kind: :sub_agent, requested_by: main)
@@ -580,7 +580,7 @@ RSpec.describe JobRegistry do
     def recorded(reg) = reg.foreground_buffer.replay_tail
 
     it 'records a user prompt as a :user/:user entry (the renderer labels it)' do
-      reg = JobRegistry.new
+      reg = JobRegistry.new(logger: Logger.new(File::NULL))
       reg.add_job(kind: :main)
       reg.record_user_prompt('fix the parser')
 
@@ -590,7 +590,7 @@ RSpec.describe JobRegistry do
     end
 
     it 'caps the window at max_saved (oldest prompts drop)' do
-      reg = JobRegistry.new(max_saved: 2)
+      reg = JobRegistry.new(max_saved: 2, logger: Logger.new(File::NULL))
       reg.add_job(kind: :main)
       reg.record_user_prompt('one')
       reg.record_user_prompt('two')
@@ -600,7 +600,7 @@ RSpec.describe JobRegistry do
     end
 
     it 'records the model/tool side through the single writer, spinner stays in the head' do
-      reg = JobRegistry.new
+      reg = JobRegistry.new(logger: Logger.new(File::NULL))
       reg.add_job(kind: :main)
       reg.record_report_output(type: :response, origin: 'session_manager', content: 'the answer')
       reg.record_report_output(type: :spinner_detail, origin: :harness,
@@ -612,7 +612,7 @@ RSpec.describe JobRegistry do
     end
 
     it 'replay_tail_for_save is the Entry#to_h form of the window' do
-      reg = JobRegistry.new
+      reg = JobRegistry.new(logger: Logger.new(File::NULL))
       reg.add_job(kind: :main)
       reg.record_user_prompt('do the thing')
 
@@ -626,7 +626,7 @@ RSpec.describe JobRegistry do
     # its own job id in the shared queue instead of landing in the foreground
     # record the user is looking at.
     it 'records into the named job own buffer' do
-      reg = JobRegistry.new
+      reg = JobRegistry.new(logger: Logger.new(File::NULL))
       main = reg.add_job(kind: :main)
       sub  = reg.add_job(kind: :sub_agent, requested_by: main)
       reg.record_user_prompt('to the sub-agent', job: sub)
@@ -639,7 +639,7 @@ RSpec.describe JobRegistry do
     end
 
     it 'caps a named job buffer at its own max_saved window' do
-      reg = JobRegistry.new(max_saved: 1)
+      reg = JobRegistry.new(max_saved: 1, logger: Logger.new(File::NULL))
       main = reg.add_job(kind: :main)
       sub  = reg.add_job(kind: :sub_agent, requested_by: main)
       reg.record_user_prompt('first', job: sub)
@@ -649,7 +649,7 @@ RSpec.describe JobRegistry do
     end
 
     it 'records nothing when max_saved is 0 (the disable)' do
-      reg = JobRegistry.new(max_saved: 0)
+      reg = JobRegistry.new(max_saved: 0, logger: Logger.new(File::NULL))
       reg.add_job(kind: :main)
       reg.record_user_prompt('ignored')
       reg.record_report_output(type: :response, origin: 'session_manager', content: 'ignored too')
@@ -661,7 +661,7 @@ RSpec.describe JobRegistry do
     # A resumed run seeds its record from the saved tail so the startup banner can
     # redraw the last topic; restore() re-symbols the JSON's string type/origin.
     it 'seeds the run record from a saved replay_tail' do
-      reg = JobRegistry.new
+      reg = JobRegistry.new(logger: Logger.new(File::NULL))
       reg.add_job(kind: :main)
       reg.restore_replay_tail([
         { type: 'user', origin: 'user', content: 'do the thing' },
@@ -674,7 +674,7 @@ RSpec.describe JobRegistry do
     end
 
     it 'does not seed the run record when max_saved is 0' do
-      reg = JobRegistry.new(max_saved: 0)
+      reg = JobRegistry.new(max_saved: 0, logger: Logger.new(File::NULL))
       reg.add_job(kind: :main)
       reg.restore_replay_tail([{ type: 'user', origin: 'user', content: 'should not appear' }])
 
@@ -685,7 +685,7 @@ RSpec.describe JobRegistry do
     # names that job and lands in ITS buffer - not in whatever job happens to be
     # foreground while the system is being rebuilt.
     it 'seeds a named job own buffer, not the foreground one' do
-      reg = JobRegistry.new
+      reg = JobRegistry.new(logger: Logger.new(File::NULL))
       main = reg.add_job(kind: :main)
       sub  = reg.add_job(kind: :sub_agent, requested_by: main)
       reg.restore_replay_tail(
@@ -701,7 +701,7 @@ RSpec.describe JobRegistry do
     # pass, once by /jobs switch), so a tail lands only in a buffer that has
     # nothing recorded yet - a second call must not double the record.
     it 'seeds a job only once (the resume pass then a switch to it)' do
-      reg = JobRegistry.new
+      reg = JobRegistry.new(logger: Logger.new(File::NULL))
       job = reg.add_job(kind: :main)
       tail = [{ type: 'user', origin: 'user', content: 'do the thing' }]
       reg.restore_replay_tail(tail, job: job.id)
@@ -711,7 +711,7 @@ RSpec.describe JobRegistry do
     end
 
     it 'seeds nothing for an id the registry does not retain' do
-      reg = JobRegistry.new
+      reg = JobRegistry.new(logger: Logger.new(File::NULL))
       reg.add_job(kind: :main)
       reg.restore_replay_tail([{ type: 'user', origin: 'user', content: 'x' }], job: 99)
 
@@ -722,7 +722,7 @@ RSpec.describe JobRegistry do
     # columns/items), NOT a fused row string. The payload survives the save ->
     # resume round trip symbol-keyed so a resumed run redraws the structure.
     it 'records a command report as a :list entry holding the structure' do
-      reg = JobRegistry.new
+      reg = JobRegistry.new(logger: Logger.new(File::NULL))
       reg.add_job(kind: :main)
       payload = {
         title: 'Hosts:', kind: :bullet, columns: [:value],
@@ -744,7 +744,7 @@ RSpec.describe JobRegistry do
   # not only the foreground one (the registry owns every job.buffer).
   describe '#replay_tail_for_job (issue #548)' do
     it 'reads a NON-foreground job buffer tail' do
-      reg = JobRegistry.new
+      reg = JobRegistry.new(logger: Logger.new(File::NULL))
       main = reg.add_job(kind: :main)
       child = reg.add_job(kind: :sub_agent, requested_by: main)
       child.buffer.put(type: :response, origin: :session_manager, content: 'child answer')
@@ -755,14 +755,14 @@ RSpec.describe JobRegistry do
     end
 
     it 'returns empty for a job the registry does not retain' do
-      reg = JobRegistry.new
+      reg = JobRegistry.new(logger: Logger.new(File::NULL))
       reg.add_job(kind: :main)
 
       expect(reg.replay_tail_for_job(99)).to eq([])
     end
 
     it 'returns empty when the saved window is disabled' do
-      reg = JobRegistry.new(max_saved: 0)
+      reg = JobRegistry.new(max_saved: 0, logger: Logger.new(File::NULL))
       child = reg.add_job(kind: :sub_agent)
       child.buffer.put(type: :response, origin: :session_manager, content: 'x')
 
