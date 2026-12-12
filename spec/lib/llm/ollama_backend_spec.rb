@@ -136,6 +136,25 @@ RSpec.describe LLM::OllamaBackend do
       out = backend.send(:serialize_messages, m)
       expect(out.first[:tool_calls].first[:function][:arguments]).to eq({})
     end
+
+    # A reasoning model's own thinking is stored on the chain under :reasoning
+    # and must return on the native wire under the field the endpoint reads
+    # (thinking), never under the chain's own key name.
+    it 'echoes a stored reasoning back as thinking' do
+      out = backend.send(:serialize_messages,
+        [{ role: 'assistant', content: 'c', reasoning: 'thinking...' }]).first
+      expect(out[:thinking]).to eq('thinking...')
+      expect(out).not_to have_key(:reasoning)
+    end
+
+    # The echo rides alongside the tool-call conversion on the same turn.
+    it 'echoes reasoning on a tool-call turn' do
+      msg = assistant_with_calls.merge(reasoning: 'plan')
+      out = backend.send(:serialize_messages, [msg]).first
+      expect(out[:thinking]).to eq('plan')
+      expect(out[:tool_calls].first[:function][:arguments]).to eq({ 'a' => 1 })
+      expect(out).not_to have_key(:reasoning)
+    end
   end
 
   # issue #449: the native shape carries a tool result's images as a top-level
