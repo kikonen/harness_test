@@ -4,6 +4,7 @@ require "json"
 
 require_relative "error_text"
 require_relative "harness_error"
+require_relative "output_budget"
 require_relative "text_normalizer"
 
 # A read-only explore round over a sub_agent job the registry built: its own
@@ -119,10 +120,9 @@ class SubAgent
     learned = @messages&.any? { |m| m[:role] == "tool" }
     return "error: #{label}" unless learned
 
-    trail = @messages.select { |m| m[:role] == "tool" }
-      .map { |m| m[:content].to_s }
-      .join("\n")
-    clamp("#{label} - partial findings from #{trail.length} tool result(s):\n#{trail}")
+    results = @messages.select { |m| m[:role] == "tool" }
+    trail   = results.map { |m| m[:content].to_s }.join("\n")
+    clamp("#{label} - partial findings from #{results.length} tool result(s):\n#{trail}")
   rescue StandardError
     "error: #{label}"
   end
@@ -164,6 +164,13 @@ class SubAgent
     return "error: the sub agent produced no findings" if text.empty?
     return text if text.length <= @max_findings
 
-    "#{text[0, @max_findings]}\n(sub-agent findings truncated at #{@max_findings} chars)"
+    # Head+tail like OutputBudget.fit/read_capped (#537): the header is at the
+    # head and the decision/failure block at the tail, so a head-only cut drops
+    # the conclusion. The meter stays char-based for now; #622 owns changing it.
+    tail_chars = (@max_findings * (1 - OutputBudget::HEAD_RATIO)).floor
+    head_chars = @max_findings - tail_chars
+    dropped    = text.length - @max_findings
+    "#{text[0, head_chars]}\n... (sub-agent findings truncated: #{dropped} chars " \
+      "omitted from the middle of #{text.length}) ...\n#{text[-tail_chars..]}"
   end
 end

@@ -123,16 +123,20 @@ RSpec.describe SubAgent do
       expect(calls).to eq(3)
     end
 
-    it 'truncates findings at its own cap' do
+    it 'truncates findings head+tail at its own cap (#621)' do
       main  = build_job(kind: :main)
       child = build_job(requested_by: main)
-      allow(child.harness.client).to receive(:chat).and_return(reply('x' * 100))
+      allow(child.harness.client).to receive(:chat)
+        .and_return(reply(('x' * 60) + 'MIDDLE' + ('y' * 60)))
 
       findings = SubAgent.new(job: child, instruction: 'be long',
                               max_findings: 40).run
 
-      expect(findings).to include('truncated at 40 chars')
-      expect(findings.length).to be < 100
+      # Both ends survive and only the middle is dropped, unlike a head-only cut.
+      expect(findings).to include('xxxxxxxx')
+      expect(findings).to include('yyyyyyyy')
+      expect(findings).not_to include('MIDDLE')
+      expect(findings).to match(/truncated: \d+ chars omitted from the middle/)
     end
 
     # Every exit path delivers: a requester waiting for a value must not be
@@ -164,6 +168,26 @@ RSpec.describe SubAgent do
       findings = SubAgent.new(job: child, instruction: 'inspect').run
 
       expect(findings).to include('partial findings')
+    end
+
+    # The count labels tool-result MESSAGES, not the character length of the
+    # joined trail (the old code printed trail.length, so a real run read
+    # "partial findings from 80055 tool result(s)" for 80k characters).
+    it 'names the real number of tool results in partial findings (#620)' do
+      main  = build_job(kind: :main)
+      child = build_job(requested_by: main)
+      calls = 0
+      allow(child.harness.client).to receive(:chat) do |*_args, **_kwargs|
+        calls += 1
+        raise LLMError, 'connection reset' if calls > 3
+
+        tool_call_round('file.info', '{"path":"lib/job.rb"}')
+      end
+
+      findings = SubAgent.new(job: child, instruction: 'inspect').run
+
+      # Rounds 1-3 each produced one tool result, so the label says 3.
+      expect(findings).to include('partial findings from 3 tool result(s)')
     end
 
     # The round's progress is an EVENT on the ONE queue, recorded into this
