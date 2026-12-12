@@ -300,15 +300,31 @@ module UI
       lines = []
       lines << data[:title].to_s unless data[:title].nil?
       items = Array(data[:items])
-      case kind
-      when :table
-        lines.concat(table_lines(columns.map(&:to_sym), items))
+      if items.empty?
+        # An empty list draws a placeholder line, not an empty table: a header and
+        # rule with no rows reads as broken. The emitter may name the placeholder
+        # (the payload's :empty); otherwise it is a neutral "(none)".
+        lines << "#{INDENT}#{empty_message(data)}"
       else
-        items.each { |item| lines << row_for(kind, item) }
+        case kind
+        when :table
+          lines.concat(table_lines(columns.map(&:to_sym), items))
+        else
+          items.each { |item| lines << row_for(kind, item) }
+        end
       end
       lines << "" if data[:gap]
       Array(data[:footer]).each { |f| lines << footer_line(f) }
       lines.join("\n")
+    end
+
+    # The line a :list with no items shows. Default "(none)"; the payload's :empty
+    # names it for the emitter's context, so the placeholder is generic yet specific.
+    def empty_message(data)
+      text = data[:empty]
+      return "(none)" if text.nil? || text.to_s.empty?
+
+      text.to_s
     end
 
     # A :table: state the fields as a markdown table and let kramdown lay it out (its sizing

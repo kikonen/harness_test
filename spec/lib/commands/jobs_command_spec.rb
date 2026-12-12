@@ -90,6 +90,21 @@ RSpec.describe Commands::JobsCommand do
       expect(out).to include('command')
     end
 
+    # /jobs with only finished jobs: the live list is empty, so the renderer draws
+    # its placeholder line ("no live jobs") rather than a header+rule with no rows.
+    # The finished count still rides below it. (issue #618)
+    it 'shows a placeholder instead of an empty live table when nothing is live' do
+      registry = JobRegistry.new(tasks_kept: 10, logger: Logger.new(File::NULL))
+      done = registry.add_job(kind: :command)
+      done.finish(nil)
+
+      out = run('', registry)
+
+      expect(out).to include('no live jobs')
+      expect(out).not_to include('| mark |') # no empty table drawn
+      expect(out).to include('1 finished job(s) in history')
+    end
+
     it 'marks the job the foreground now points at' do
       registry = JobRegistry.new(logger: Logger.new(File::NULL))
       main = registry.add_job(kind: :main)
@@ -160,6 +175,40 @@ RSpec.describe Commands::JobsCommand do
       expect(row).to eq(['*', '#0', 'main', 'pending', 'plain', 'off'])
       FileUtils.remove_entry(workdir)
     end
+    # The closed-peer regression (issue #618): a peer the parent closed (the drain
+    # does finish + stop_worker) stays on @jobs under the cap WITH its harness
+    # kept, so /jobs history reads its model/reasoning - the latest closed entry
+    # is not a row of blank cells.
+    it 'shows a closed peer its model and reasoning in history, not blank' do
+      workdir  = Dir.mktmpdir('jobs-closed-history')
+      registry = JobRegistry.new(tasks_kept: 10, logger: Logger.new(File::NULL))
+      factory  = HarnessFactory.new(
+        registry:,
+        locator: SessionLocator.new(workdir, session_id: STATS_RUN_ID),
+        settings: SystemSettings.from_options({}),
+        file_list: FileList.new([], workdir: workdir, logger: Logger.new(File::NULL)),
+        system_saver: nil,
+        logger: Logger.new(File::NULL))
+      main  = factory.add_harness_job(kind: :main)
+      child = factory.add_harness_job(kind: :sub_agent, requested_by: main, launch: :spawn)
+      child.harness.model_config.active_profile_name = 'closed-model'
+      child.harness.session_manager.param_overrides.set(:reasoning_effort, 'low')
+      # Close it exactly as agent.close does on the main drain: finish, then stop
+      # the worker (NOT retire) - the harness stays for the history read.
+      child.finish(nil)
+      child.stop_worker
+
+      io = StringIO.new
+      described_class.new(registry:, file_list: nil,
+                          ui: UI::Console.new(stdout: io)).handle('history')
+
+      row = data_rows(io.string).map { |l| split_row(l) }.find { |r| r[0] == "##{child.id}" }
+      expect(row).not_to be_nil
+      expect(row).to include('closed-model')
+      expect(row).to include('low')
+      FileUtils.remove_entry(workdir)
+    end
+
   end
 
   describe 'switching the foreground job' do

@@ -57,11 +57,15 @@ module Commands
     private
 
     def show_registry(registry)
+      # An empty live set renders the renderer's placeholder line (named "no live
+      # jobs"), not a header+rule with no rows: /jobs with only finished jobs still
+      # reads as a list. (issue #618)
       emit_list(
         title: "Jobs - live (foreground marked *)",
         kind: :table,
         columns: %i[mark job kind status model reason ctx],
         items: registry.jobs.reject(&:finished?).map { |job| job_row(registry, job) },
+        empty: "no live jobs",
         origin: "jobs")
 
       # Live roster stays lean: finished jobs are only a count here; `/jobs history`
@@ -90,14 +94,12 @@ module Commands
       trimmed = registry.history.map do |h|
         history_row(h.id, h.kind, h.status, h.model, h.reason, h.ctx)
       end
-      items = kept + trimmed
-      return emit_role(:note, "No job history.") if items.empty?
-
       emit_list(
         title: "Job history (finished jobs; oldest trimmed past the cap roll off)",
         kind: :table,
         columns: %i[job kind status model reason ctx],
-        items:,
+        items: kept + trimmed,
+        empty: "no job history",
         origin: "jobs")
     end
 
