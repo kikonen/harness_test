@@ -254,6 +254,20 @@ logger: Logger.new(File::NULL),
       expect(stdout.string).to be_empty
     end
 
+    # #647: the shared classifier (InputKind) routes a "!cmd" to the bang path
+    # in both the idle and live reads, so it never reaches this slash-command
+    # dispatch. Pin that run_mid_turn does not itself run a bang line.
+    it 'ignores a bang submit (the bang path owns it, not this dispatch)' do
+      stdout = StringIO.new
+      handler = mid_handler(stdout)
+      allow(handler).to receive(:run_bang_command)
+
+      handler.run_mid_turn('! echo hi')
+
+      expect(stdout.string).to be_empty
+      expect(handler).not_to have_received(:run_bang_command)
+    end
+
     it 'runs a safe command inline on the main thread' do
       stdout = StringIO.new
       mid_handler(stdout).run_mid_turn('/ctx')

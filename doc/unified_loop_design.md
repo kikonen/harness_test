@@ -44,12 +44,19 @@ unnecessary: a bare word is a note-event, a `/x` is a command, both in one path.
 ## Shipped: mid-turn dispatch (state-only inline)
 
 The first routing step is in. A submitted block in the poll loop
-(`MainLoop#read_pending_note?`) classifies itself:
+(`MainLoop#read_pending_note?`) classifies itself through the shared
+`InputKind` (`lib/input_kind.rb`) that BOTH the idle dispatcher and the live
+read use, so they can never disagree on what a line is - a `!` classified as a
+bang on one path and free text on the other was issue #647.
 
 - a `"/"`-prefixed submit (edit mode) goes to the run's `CommandHandler` through
   the shared `InputPath#command_handler` (a callable wired by the CLI like
   `target`/`registry`). The handler is a loop-level collaborator, NOT on the
   Harness - the model layer must not own the CLI dispatcher.
+- a `"!"`-prefixed submit runs the shell command on the MAIN thread
+  (`CommandHandler#run_bang_command`), exactly as at the idle prompt: the worker
+  is on its own thread and the bang path never touches the model or the queue,
+  so it is safe while a turn is live and must never fall through to a note.
 - bare text keeps the note route exactly (`route_input` + `commit_note`), byte
   for byte.
 
@@ -75,6 +82,8 @@ A submit from edit mode is classified once:
   the override rule from `doc/task_model_design.md` preserved exactly).
 - **`/command`** -> the shared `CommandHandler` registry, on the MAIN thread
   (commands always run inline; only *prompts/notes* touch the job queue).
+- **`! command`** -> the bang path on the MAIN thread (`run_bang_command`): the
+  shell runner, never the model and never the job queue (issue #647).
 
 A `/command` that mutates the *running turn* must reach the foreground job as
 an event rather than mutate shared state from the loop (the "more event-based

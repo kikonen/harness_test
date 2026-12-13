@@ -421,8 +421,14 @@ RSpec.describe MainLoop do
       def handler.run_mid_turn(text)
         (@seen ||= []) << text
       end
+      def handler.run_bang_command(command)
+        (@bangs ||= []) << command
+      end
       def handler.seen
         @seen || []
+      end
+      def handler.bangs
+        @bangs || []
       end
       handler
     end
@@ -559,6 +565,23 @@ RSpec.describe MainLoop do
 
       expect(loop_.commands.seen).to eq(['/stream'])
       expect(loop_.worker.harness.notes).to be_empty
+    end
+
+    # #647: the live note read used to special-case only "/", so a "!cmd" typed
+    # while a turn runs fell through to commit_note and reached the model as a
+    # steering note. InputKind classifies it as a bang, so the loop routes it to
+    # the bang path on the main thread - and it never becomes a note.
+    it "routes a '!cmd' submit to the bang path, not the note path" do
+      loop_ = loop_for_submit('! ls -la')
+
+      loop_.read_pending_note?
+
+      expect(loop_.commands.bangs).to eq(['ls -la'])
+      expect(loop_.commands.seen).to be_empty
+      # Never injected as a steering note, and the loop never acked it as one.
+      expect(loop_.worker.harness.notes).to be_empty
+      expect(loop_.ui.stdout.string).not_to include('got it')
+      expect(loop_.shown_job.buffer.tail.map(&:content)).not_to include('! ls -la')
     end
   end
 
