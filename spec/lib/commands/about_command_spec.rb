@@ -24,23 +24,42 @@ RSpec.describe Commands::AboutCommand do
     end
   end
 
-  def run(settings:, harness:, workdir: Dir.pwd)
+  def run(settings:, harness:, workdir: Dir.pwd, locator: nil)
     io = StringIO.new
     registry = JobRegistry.new(logger: Logger.new(File::NULL))
     registry.add_job(kind: :main, harness:)
     described_class.new(
       registry:, file_list: FileList.new([], workdir:, logger: Logger.new(File::NULL)),
-      settings:, ui: UI::Console.new(stdout: io)
+      settings:, locator:, ui: UI::Console.new(stdout: io)
     ).handle('')
-    # The renderer word-wraps :note prose to a fixed column count, so a long
-    # workdir path can split a phrase across a wrapped line; assert on content.
+    # The compact facts render as a field/value table and the long prose lines are
+    # word-wrapped, so a phrase can split across a line; assert on content, not
+    # layout.
     io.string.gsub(/\s+/, ' ')
   end
 
   it 'prints the model with its endpoint and base url' do
     out = run(settings: SystemSettings.from_options({}), harness: harness)
 
-    expect(out).to include('Model: m (openai @ http://x)')
+    expect(out).to include('Model')
+    expect(out).to include('m (openai @ http://x)')
+  end
+
+  # The session id lives on the run's locator (the session carries none); /about
+  # must print it, as the startup banner always did.
+  it 'shows the session id from the run locator' do
+    locator = Object.new
+    locator.define_singleton_method(:session_id) { 'sess-9be7' }
+    out = run(settings: SystemSettings.from_options({}), harness: harness, locator:)
+
+    expect(out).to include('Session id')
+    expect(out).to include('sess-9be7')
+  end
+
+  it 'omits the session id row when the run has no session id' do
+    out = run(settings: SystemSettings.from_options({}), harness: harness)
+
+    expect(out).not_to include('Session id')
   end
 
   it 'names the standing file grant and what still asks' do
@@ -81,31 +100,33 @@ RSpec.describe Commands::AboutCommand do
   it 'names the palette and the streaming posture' do
     out = run(settings: SystemSettings.from_options({}), harness: harness)
 
-    expect(out).to include('Output palette: default')
-    expect(out).to include('LLM responses: buffered')
+    expect(out).to include('Output palette')
+    expect(out).to include('LLM responses')
+    expect(out).to include('buffered')
   end
 
   it 'reports the streamed posture when streaming is on' do
     out = run(settings: SystemSettings.from_options(stream: true), harness: harness)
 
-    expect(out).to include('LLM responses: streamed')
+    expect(out).to include('LLM responses')
+    expect(out).to include('streamed')
   end
 
   # The image posture is gated on a declared server: MCP servers are the only
   # source of tool-result images, and the two cases behave differently.
   it 'names the image posture only when servers are declared' do
     plain = run(settings: SystemSettings.from_options({}), harness: harness)
-    expect(plain).not_to include('Tool-result images:')
+    expect(plain).not_to include('Tool-result images')
 
     files = run(
       settings: SystemSettings.from_options(mcp_servers: [{ name: 'fs', command: 'ruby', args: [], env: {} }]),
       harness: harness)
-    expect(files).to include('Tool-result images: files only (no vision profile)')
+    expect(files).to include('files only (no vision profile)')
 
     inlined = run(
       settings: SystemSettings.from_options(mcp_servers: [{ name: 'fs', command: 'ruby', args: [], env: {} }]),
       harness: harness(vision: true))
-    expect(inlined).to include('Tool-result images: inlined to the model')
+    expect(inlined).to include('inlined to the model')
   end
 
   it 'lists each MCP status note' do
