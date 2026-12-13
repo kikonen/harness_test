@@ -2,15 +2,18 @@
 
 set -euo pipefail
 
-# Check out a PR (by number) or a branch into a new git worktree, seed it with
-# the gitignored setup it would not inherit, and make its gems available.
+# Create a git worktree for a PR (by number), an existing branch, or a NEW
+# branch (created off the default base when it does not exist yet), seed it with
+# the gitignored setup it would not inherit, and make its gems available. The
+# worktree directory name is derived from the branch name.
 #
-#   bin/wt-add 640                 -> ../pr-640          (PR #640's head branch)
-#   bin/wt-add fix/foo             -> ../fix-foo         (a branch on origin)
-#   bin/wt-add 640 ../somewhere    -> explicit path
+#   bin/wt-add 640                  -> ../pr-640        (PR #640's head branch)
+#   bin/wt-add fix/foo              -> ../fix-foo       (existing or new branch)
+#   bin/wt-add fix/foo ../somewhere -> explicit path
 #
-# Worktrees default to sibling directories of the main checkout. Run bin/wt-list
-# to see them, bin/wt-remove to drop one.
+# Existing branch -> checked out; existing remote branch -> tracked; anything
+# else -> a new branch off origin's default branch. Run bin/wt-list to see the
+# result, bin/wt-remove to drop it.
 
 # shellcheck source=wt-common
 source "$(dirname "${BASH_SOURCE[0]}")/wt-common"
@@ -26,9 +29,11 @@ fi
 wt_setup_ruby
 wt_fetch
 
-# Resolve the target to a branch name.
+# Resolve the target to a branch name (a PR number maps to its head branch).
 branch="$target"
+is_pr=0
 if [[ "$target" =~ ^[0-9]+$ ]]; then
+    is_pr=1
     branch="$(wt_pr_branch "$target")"
     if [ -z "$branch" ]; then
         echo "error: could not resolve PR #$target to a branch (gh failed or PR not found)" >&2
@@ -36,10 +41,10 @@ if [[ "$target" =~ ^[0-9]+$ ]]; then
     fi
 fi
 
-# Where the worktree goes: explicit path, else a sibling named for the target.
+# Worktree directory: explicit path, else a sibling named for the target.
 if [ -n "$explicit_path" ]; then
     path="$explicit_path"
-elif [[ "$target" =~ ^[0-9]+$ ]]; then
+elif [ "$is_pr" = 1 ]; then
     path="$WT_PARENT_DIR/pr-$target"
 else
     path="$WT_PARENT_DIR/$(wt_slug "$branch")"
@@ -62,14 +67,19 @@ if [ -e "$path" ]; then
     exit 1
 fi
 
-# Create the worktree, tracking the remote branch when there is no local one.
+# Check out an existing branch, track an existing remote branch, or create a
+# new branch off origin's default branch (without tracking that base).
 if git -C "$WT_ROOT_DIR" show-ref --verify --quiet "refs/heads/$branch"; then
     git -C "$WT_ROOT_DIR" worktree add "$path" "$branch"
 elif git -C "$WT_ROOT_DIR" show-ref --verify --quiet "refs/remotes/origin/$branch"; then
     git -C "$WT_ROOT_DIR" worktree add --track -b "$branch" "$path" "origin/$branch"
-else
-    echo "error: branch '$branch' not found locally or on origin" >&2
+elif [ "$is_pr" = 1 ]; then
+    echo "error: PR #$target head branch '$branch' not found on origin" >&2
     exit 1
+else
+    base="$(wt_default_base)"
+    echo "branch '$branch' not found: creating it from $base"
+    git -C "$WT_ROOT_DIR" worktree add --no-track -b "$branch" "$path" "$base"
 fi
 
 wt_seed "$path"
