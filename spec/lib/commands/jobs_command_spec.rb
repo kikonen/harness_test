@@ -52,6 +52,20 @@ RSpec.describe Commands::JobsCommand do
       expect(rows).to eq([['*', '#0', 'main', '-', 'pending'], ['', '#1', 'command', '#0', 'pending']])
     end
 
+    # The nesting depth rides in the last column: the run's main job is 0, its
+    # child 1, the grandchild 2 - so a sub-tree's shape is readable off the
+    # roster. depth_of is pinned in job_registry_spec; this pins the wiring.
+    it 'shows each job its nesting depth (main 0, child 1, grandchild 2)' do
+      registry = JobRegistry.new(logger: Logger.new(File::NULL))
+      main = registry.add_job(kind: :main)
+      child = registry.add_job(kind: :sub_agent, requested_by: main)
+      registry.add_job(kind: :sub_agent, requested_by: child)
+
+      rows = data_rows(run('', registry)).map { |l| split_row(l) }
+
+      expect(rows.map(&:last)).to eq(%w[0 1 2])
+    end
+
     # Finished jobs stay retained (switch/delete/save still find them) but render
     # as a compact History section, never as live roster rows (issue #618).
     it 'shows only a history count on /jobs; /jobs history lists the finished jobs' do
@@ -90,19 +104,19 @@ RSpec.describe Commands::JobsCommand do
       expect(out).to include('command')
     end
 
-    # /jobs with only finished jobs: the live list is empty, so the renderer draws
-    # its placeholder line ("no live jobs") rather than a header+rule with no rows.
-    # The finished count still rides below it. (issue #618)
-    it 'shows a placeholder instead of an empty live table when nothing is live' do
+    # The live roster is never empty: the run's main job (#0) is always present
+    # and never finished while the session is live, so /jobs always lists at least
+    # it. The old "no live jobs" placeholder covered an unreachable state; the real
+    # guarantee is that #delete refuses to remove the main job (see /jobs delete).
+    it 'always lists the main job, so the live roster is never empty' do
       registry = JobRegistry.new(tasks_kept: 10, logger: Logger.new(File::NULL))
-      done = registry.add_job(kind: :command)
-      done.finish(nil)
+      registry.add_job(kind: :main)
+      registry.add_job(kind: :sub_agent, requested_by: registry.job(0), launch: :spawn)
+        .finish(nil)
 
-      out = run('', registry)
+      rows = data_rows(run('', registry)).map { |l| split_row(l)[0, 3] }
 
-      expect(out).to include('no live jobs')
-      expect(out).not_to include('| mark |') # no empty table drawn
-      expect(out).to include('1 finished job(s) in history')
+      expect(rows).to eq([['*', '#0', 'main']])
     end
 
     it 'marks the job the foreground now points at' do
@@ -156,7 +170,7 @@ RSpec.describe Commands::JobsCommand do
       described_class.new(registry:, file_list: nil, ui: UI::Console.new(stdout: io)).handle('')
 
       row = data_rows(io.string).map { |l| split_row(l) }.first
-      expect(row).to eq(['*', '#0', 'main', '-', 'pending', 'qwen-low', 'low', '100/4096'])
+      expect(row).to eq(['*', '#0', 'main', '-', 'pending', 'qwen-low', 'low', '100/4096', '0'])
       FileUtils.remove_entry(workdir)
     end
 
@@ -479,6 +493,19 @@ RSpec.describe Commands::JobsCommand do
       expect(registry.job(0)).not_to be_nil
       expect(registry.foreground).to eq(0)
       expect(io.string).to include('cannot delete the foreground job #0')
+    end
+
+    # The run's main job anchors the live roster: it cannot be deleted even when
+    # the foreground has moved to a child, so /jobs never loses job #0 (no empty
+    # live table). The foreground guard alone would not cover this once switched.
+    it 'refuses to delete the main job even when it is not foreground' do
+      command, io, registry, _child = delete_run(saved: false)
+      registry.foreground = 1 # move the foreground off the main job
+
+      command.handle('delete 0')
+
+      expect(registry.job(0)).not_to be_nil
+      expect(io.string).to include("job #0 is the run's main job; it cannot be deleted")
     end
 
     it 'refuses to delete a running non-foreground job' do

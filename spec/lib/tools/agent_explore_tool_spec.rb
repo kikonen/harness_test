@@ -101,6 +101,18 @@ RSpec.describe Tools::AgentExploreTool do
 
       expect(tool.execute('instruction' => 'x')).to include('no job builder')
     end
+
+    # The nesting guard (issue #520): spawn_job raises NestingLimitError past the
+    # cap, and the tool turns it into an answer for the model rather than letting
+    # it crash the round.
+    it 'answers the model with the nesting error when the spawn is too deep' do
+      main_job
+      allow(registry).to receive(:spawn_job)
+        .and_raise(JobRegistry::NestingLimitError, 'would exceed the nesting limit (max depth 3)')
+
+      expect(tool.execute('instruction' => 'x')).to eq(
+        'error: would exceed the nesting limit (max depth 3)')
+    end
   end
 
   # The whole point of the handle shape: the asking turn is still running while

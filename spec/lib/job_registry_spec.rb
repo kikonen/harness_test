@@ -211,12 +211,13 @@ RSpec.describe JobRegistry do
       job = Struct.new(:id, :kind, :launch, :requester_id, :status, :harness)
                   .new(5, :sub_agent, :spawn, 0, :finished, harness)
 
-      entry = JobRegistry::HistoryEntry.from_job(job)
+      entry = JobRegistry::HistoryEntry.from_job(job, 1)
 
       expect(entry.id).to eq(5)
       expect(entry.model).to eq('qwen-low')
       expect(entry.reason).to eq('low')
       expect(entry.ctx).to eq('120/4096')
+      expect(entry.depth).to eq(1)
     end
   end
 
@@ -281,6 +282,112 @@ RSpec.describe JobRegistry do
       expect(peer.finished?).to be true
       expect(main.take_value(0)).to eq(:work)
       peer.worker.stop
+    end
+  end
+
+  # issue #520 / #608: nesting safety. depth_of reads how deep a job sits, a
+  # spawn may not go past the cap, and an ended/removed job cascade-closes the
+  # peers it started so no orphan outlives the job that started it.
+  describe 'nesting depth and cascade close (issue #520 / #608)' do
+    # Drain the ONE inbox until it is quiet: each :close is delivered, and a
+    # finishing job cascade-posts a close for the next level, so a few passes
+    # settle the whole sub-tree.
+    def drain
+      while (event = registry.poll(0))
+        registry.record(event)
+      end
+    end
+
+    describe '#depth_of' do
+      it 'counts the edges up to the root job (the main job is 0)' do
+        main = registry.add_job(kind: :main)
+        child = registry.add_job(kind: :sub_agent, requested_by: main)
+        grandchild = registry.add_job(kind: :sub_agent, requested_by: child)
+
+        expect(registry.depth_of(main)).to eq(0)
+        expect(registry.depth_of(child)).to eq(1)
+        expect(registry.depth_of(grandchild)).to eq(2)
+      end
+
+      # A dangling parent edge (the ancestor was trimmed) ends the walk, so a
+      # saved run whose ancestor is gone does not count phantom depth.
+      it 'stops at a missing parent instead of counting phantom depth' do
+        orphan = Struct.new(:requester_id).new(999)
+
+        expect(registry.depth_of(orphan)).to eq(0)
+      end
+
+      # A malformed parent cycle cannot hang the walk: it is bounded by the cap.
+      it 'is bounded on a malformed parent cycle' do
+        a = Struct.new(:requester_id).new(1)
+        b = Struct.new(:requester_id).new(0)
+        allow(registry).to receive(:job) { |id| id.zero? ? a : b }
+
+        expect(registry.depth_of(a)).to be <= JobRegistry::DEFAULT_MAX_SPAWN_DEPTH + 1
+      end
+    end
+
+    # The guard lives at the single spawn choke point. Today the tool manifest
+    # keeps agent.spawn/explore off every non-main job, so it never fires in a
+    # real run; it is the floor for a future peer-to-peer API. (issue #520)
+    describe '#spawn_job nesting limit' do
+      it 'refuses to spawn deeper than the cap' do
+        r = JobRegistry.new(max_spawn_depth: 2, logger: Logger.new(File::NULL))
+        r.job_factory = Object.new # non-nil so the guard runs before the factory
+        main = r.add_job(kind: :main)
+        child = r.add_job(kind: :sub_agent, requested_by: main)
+        grandchild = r.add_job(kind: :sub_agent, requested_by: child)
+
+        expect { r.spawn_job(kind: :sub_agent, requester: grandchild) { :work } }
+          .to raise_error(JobRegistry::NestingLimitError, /nesting limit/)
+      end
+
+      it 'lets a spawn exactly at the cap through the guard' do
+        r = JobRegistry.new(max_spawn_depth: 2, logger: Logger.new(File::NULL))
+        main = r.add_job(kind: :main)
+        child = r.add_job(kind: :sub_agent, requested_by: main)
+        factory = Object.new
+        allow(factory).to receive(:add_harness_job) do |kind:, requested_by:, launch:|
+          r.add_job(kind:, requested_by:, launch:)
+        end
+        r.job_factory = factory
+
+        # child is depth 1; +1 == 2 is not past a cap of 2, so it spawns at depth 2.
+        spawned = r.spawn_job(kind: :sub_agent, requester: child) { :work }
+
+        expect(spawned).not_to be_nil
+        expect(r.depth_of(spawned)).to eq(2)
+      end
+    end
+
+    # An ended job must not leave its own open peers running: the close cascade
+    # closes the child and, through it, the grandchild - nobody cleans up a
+    # stuck agent by hand. (issue #608)
+    it 'a closed job cascade-closes its whole open sub-tree' do
+      main = registry.add_job(kind: :main)
+      child = registry.add_job(kind: :sub_agent, requested_by: main, launch: :spawn)
+      grandchild = registry.add_job(kind: :sub_agent, requested_by: child, launch: :spawn)
+
+      # Close the child exactly as agent.close does on the drain: post a :close.
+      child.push_event(type: :close)
+      drain
+
+      expect(child.finished?).to be true
+      expect(grandchild.finished?).to be true
+    end
+
+    it 'removing a job cascade-closes the open peers it started' do
+      main = registry.add_job(kind: :main)
+      parent = registry.add_job(kind: :sub_agent, requested_by: main)
+      child = registry.add_job(kind: :sub_agent, requested_by: parent)
+      grandchild = registry.add_job(kind: :sub_agent, requested_by: child)
+
+      registry.remove_job(parent)
+      drain
+
+      expect(registry.job(parent.id)).to be_nil
+      expect(child.finished?).to be true
+      expect(grandchild.finished?).to be true
     end
   end
 

@@ -477,11 +477,11 @@ RSpec.describe UI::Renderer do
     it 'names the empty-list placeholder from the payload\'s :empty' do
       out = renderer.line(
         type: :list,
-        content: { title: 'Jobs:', kind: :table, columns: %i[job kind],
-                   items: [], empty: 'no live jobs' }
+        content: { title: 'Job history:', kind: :table, columns: %i[job kind],
+                   items: [], empty: 'no job history' }
       )
 
-      expect(out).to eq("Jobs:\n  no live jobs")
+      expect(out).to eq("Job history:\n  no job history")
       expect(out).not_to include('| job |')
     end
 
