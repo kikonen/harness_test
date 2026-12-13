@@ -9,6 +9,7 @@ require 'file_list'
 require 'session_locator'
 require 'system_settings'
 require 'sub_agent'
+require 'agent_stats'
 
 # SubAgent (issue #286 Phase 1): the read-only explore round a sub_agent job
 # runs. It owns no thread and no reply channel - it runs on the job's own worker
@@ -208,6 +209,52 @@ RSpec.describe SubAgent do
       registry.record(event)
       expect(child.buffer.tail.map(&:content)).to include('iteration 1: file.info')
       expect(main.buffer.tail.map(&:content)).to be_empty
+    end
+
+    # issue #657: a peer reports its own context like every other job. Its loop
+    # has no TurnRunner to record usage, so the ctx cell would stay blank.
+    it 'records usage into its own session so ctx shows (issue #657)' do
+      main  = build_job(kind: :main)
+      child = build_job(requested_by: main)
+      usage = { prompt_tokens: 1234, completion_tokens: 56, total_tokens: 1290 }
+      allow(child.harness.client).to receive(:chat)
+        .and_return(reply('found it').merge(usage: usage))
+
+      SubAgent.new(job: child, instruction: 'find it').run
+
+      expect(child.harness.session.context_used).to eq(tokens: 1234, estimated: false)
+      # The cell is populated (not blank); no window shown because this double's
+      # model_config carries no num_ctx - which ctx_of reports honestly.
+      expect(AgentStats.ctx_of(child.harness)).to include('1234')
+    end
+
+    # The LAST call carries the whole chain, so it must replace the earlier ones
+    # rather than sum - the same rule the foreground turn follows.
+    it 'takes ctx from the last call across a tool loop (issue #657)' do
+      main  = build_job(kind: :main)
+      child = build_job(requested_by: main)
+      calls = 0
+      allow(child.harness.client).to receive(:chat) do |*_args, **_kwargs|
+        calls += 1
+        usage = { prompt_tokens: calls == 1 ? 100 : 250 }
+        body  = calls == 1 ? tool_call_round('file.info', '{"path":"lib"}') : reply('done')
+        body.merge(usage: usage)
+      end
+
+      SubAgent.new(job: child, instruction: 'look').run
+
+      expect(child.harness.session.context_used).to eq(tokens: 250, estimated: false)
+    end
+
+    it 'leaves ctx blank when the backend reports no usage (issue #657)' do
+      main  = build_job(kind: :main)
+      child = build_job(requested_by: main)
+      allow(child.harness.client).to receive(:chat).and_return(reply('no usage'))
+
+      SubAgent.new(job: child, instruction: 'read').run
+
+      expect(child.harness.session.context_used).to be_nil
+      expect(AgentStats.ctx_of(child.harness)).to eq('')
     end
 
     it 'refuses a job with no agent' do

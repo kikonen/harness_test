@@ -89,6 +89,7 @@ class SubAgent
       # the foreground turn, and a background job has no spinner to feed.
       data    = harness.client.chat(messages, tools: payload, stream: false)
       message = data[:choices][0][:message]
+      record_usage(data)
 
       if message[:tool_calls]
         names = message[:tool_calls].map { |tc| tc[:function][:name] }.join(", ")
@@ -106,6 +107,14 @@ class SubAgent
 
       return clamp(message[:content])
     end
+  end
+
+  # No TurnRunner here, so the loop records usage into its own session for ctx.
+  def record_usage(data)
+    usage = data[:usage]
+    return if usage.nil? || usage[:prompt_tokens].to_i <= 0
+
+    harness.session.record_stats(usage:)
   end
 
   # The chain this round already read, as a value the requester can act on.
