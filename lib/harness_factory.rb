@@ -44,13 +44,19 @@ class HarnessFactory
     raise HarnessError, "no job to attach a harness to" if job.nil?
     raise HarnessError, "job #{job.id} already has a harness" if job.harness
 
+    # Whether this job may start peers (still under the nesting cap) decides both
+    # whether the agent.* launcher tools are offered and whether it gets the run's
+    # JobRegistry to back them. A job at the cap gets neither. (#631, #520)
+    may_spawn = @registry.may_spawn?(job)
+
     harness = Harness.new(
       job_file_list(base_file_list),
       settings: @settings,
       locator: @locator,
       resume_data:,
       logger: @logger,
-      manifest: manifest_for(job.kind))
+      manifest: manifest_for(job.kind),
+      may_spawn:)
 
     harness.model_config.active_profile_id ||= @settings.resolved_profile_id
     harness.model_config.active_profile_name ||= @settings.resolved_profile_name
@@ -59,9 +65,10 @@ class HarnessFactory
     # The job's own harness reads its own job id, so a mid-loop save writes
     # THIS job's session file and not the foreground's.
     harness.session_manager.job_id = job.id
-    # Only the run's first agent is given the registry: the job-spawning half
-    # of agent.explore is foreground-only until a peer-to-peer API exists.
-    harness.registry = @registry if job.kind == :main
+    # A job that may start peers (may_spawn above) also gets the run's JobRegistry,
+    # so its offered agent.* tools can actually reach it; a job at the cap gets
+    # neither the tools nor the registry. (#631, #520)
+    harness.registry = @registry if may_spawn
 
     attach(harness, job)
 

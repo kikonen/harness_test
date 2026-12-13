@@ -327,6 +327,27 @@ RSpec.describe JobRegistry do
       end
     end
 
+    describe '#may_spawn?' do
+      # The offer gate: a job is given the agent.* launchers exactly when one more
+      # level stays within the cap - the same allowance #spawn_job enforces.
+      it 'is true while one more level stays within the cap' do
+        main  = registry.add_job(kind: :main)
+        child = registry.add_job(kind: :sub_agent, requested_by: main)
+
+        expect(registry.may_spawn?(main)).to be true
+        expect(registry.may_spawn?(child)).to be true
+      end
+
+      it 'is false at the cap, matching the spawn guard' do
+        r     = JobRegistry.new(max_spawn_depth: 1, logger: Logger.new(File::NULL))
+        main  = r.add_job(kind: :main)
+        child = r.add_job(kind: :sub_agent, requested_by: main)
+
+        expect(r.may_spawn?(main)).to be true   # depth 0 + 1 <= 1
+        expect(r.may_spawn?(child)).to be false # depth 1 + 1 >  1
+      end
+    end
+
     # The guard lives at the single spawn choke point. Today the tool manifest
     # keeps agent.spawn/explore off every non-main job, so it never fires in a
     # real run; it is the floor for a future peer-to-peer API. (issue #520)

@@ -206,6 +206,23 @@ RSpec.describe HarnessConfig do
     end
   end
 
+  # issue #520 / #631: the sub-agent nesting cap is config-settable; nil means
+  # "apply JobRegistry::DEFAULT_MAX_SPAWN_DEPTH", resolved where the registry is
+  # built.
+  describe '#max_spawn_depth (issue #520)' do
+    it 'defaults to nil when the key is absent (built-in default applies)' do
+      expect(described_class.new({}).max_spawn_depth).to be_nil
+    end
+
+    it 'reads the max_spawn_depth key' do
+      expect(described_class.new(max_spawn_depth: 2).max_spawn_depth).to eq(2)
+    end
+
+    it 'mentions the key in the default template' do
+      expect(template).to include('max_spawn_depth')
+    end
+  end
+
   # issue #595: the spill window is config-settable for the same reason the byte
   # budget is - it bounds harness state a run writes as it goes.
   describe '#output_spill_keep (issue #595)' do

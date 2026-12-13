@@ -88,6 +88,7 @@ class CLI
     @registry = JobRegistry.new(
       next_id: resume_data ? resume_data[:next_id].to_i : 0,
       max_memory: @settings.output_tail_memory || OutputBuffer::DEFAULT_MAX_MEMORY,
+      max_spawn_depth: @settings.max_spawn_depth || JobRegistry::DEFAULT_MAX_SPAWN_DEPTH,
       max_saved: @settings.resume_replay_entries,
       tasks_kept: @settings.output_tasks_kept,
       settings: @settings,

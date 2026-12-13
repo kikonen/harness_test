@@ -42,6 +42,7 @@ class SystemSettings
     retry_count
     retry_delay
     max_memories
+    max_spawn_depth
     default_profile_id
     mcp_image_limits
     output_tail_memory

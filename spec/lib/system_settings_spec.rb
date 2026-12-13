@@ -213,6 +213,20 @@ RSpec.describe SystemSettings do
     end
   end
 
+  # issue #520 / #631: the nesting cap travels the same static-config route as the
+  # spill window - nil here means "apply JobRegistry::DEFAULT_MAX_SPAWN_DEPTH",
+  # which the CLI fills in where it builds the registry.
+  describe '#max_spawn_depth (issue #520)' do
+    it 'is nil when the key is absent' do
+      expect(build.max_spawn_depth).to be_nil
+    end
+
+    it 'passes the configured value through' do
+      expect(build(max_spawn_depth: 2).max_spawn_depth).to eq(2)
+      expect(build(max_spawn_depth: 0).max_spawn_depth).to eq(0)
+    end
+  end
+
   # issue #611: the compaction-trace window travels the same static-config route
   # as the spill window - nil here means "apply the built-in default", which
   # Harness fills in from CompactArchive::DEFAULT_KEEP.

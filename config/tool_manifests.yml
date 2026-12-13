@@ -2,9 +2,12 @@ main: full
 command: full
 timed: full
 
-# agent.explore is deliberately NOT listed: a sub-agent's harness is given no
-# registry, so a peer cannot start a peer of its own (nesting is a wiring
-# decision, not a manifest choice).
+# The agent.* launchers are deliberately NOT listed here: whether a job is offered
+# them is decided at build time by its nesting depth, not by this per-kind list.
+# HarnessFactory passes may_spawn: JobRegistry#may_spawn?(job) into the agent's
+# tool build, and ToolRegistryBuilder adds the launcher set to the allowlist only
+# for a job still under max_spawn_depth - so a sub-agent at the cap never sees
+# them, and a manifest entry could not express that (it is depth, not kind).
 
 sub_agent:
   - file.list
