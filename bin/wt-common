@@ -27,13 +27,26 @@ wt_fetch() {
 
 # A filesystem-safe directory name for a branch/ref (slashes and odd chars -> -).
 wt_slug() {
-    echo "$1" | tr '/' '-' | tr -c 'A-Za-z0-9._-' '-'
+    # printf (not echo): a trailing newline is not in the allowed set, so the
+    # second tr would turn it into a '-'.
+    printf '%s' "$1" | tr '/' '-' | tr -c 'A-Za-z0-9._-' '-'
 }
 
 # Resolve a PR number to its head branch name via gh (empty if it cannot).
 wt_pr_branch() {
     if command -v gh >/dev/null 2>&1; then
         gh pr view "$1" --json headRefName -q .headRefName 2>/dev/null || true
+    fi
+}
+
+# A usable start-point ref for a NEW branch: origin's default branch, falling
+# back to origin/master when origin/HEAD is not set locally.
+wt_default_base() {
+    local ref
+    if ref="$(git -C "$WT_ROOT_DIR" symbolic-ref --quiet refs/remotes/origin/HEAD)"; then
+        echo "${ref#refs/remotes/}"
+    else
+        echo "origin/master"
     fi
 }
 
