@@ -222,8 +222,15 @@ class Harness
   # chain and a model-editable file.
   def build_system_prompt
     base = read_system_prompt
+
+    # The working directory rides in the system message, not in every user turn
+    # (#601): it is fixed for the run, and the system message is the one channel
+    # sent exactly once that survives compaction and is rebuilt on a rules
+    # re-read and a resume. It names the dir the file tools resolve against.
+    prompt = "#{base}\n\n#{working_directory_section}"
+
     project_file = File.join(@file_list.workdir, "harness.md")
-    return base unless File.file?(project_file)
+    return prompt unless File.file?(project_file)
 
     source  = File.read(project_file)
     content = TextNormalizer.normalize(source).strip
@@ -231,9 +238,14 @@ class Harness
     @rules_repair_note = byte_repair_note(source)
 
     logger.info "harness.md read: #{@rules_repair_note}" if @rules_repair_note
-    return base if content.empty?
+    return prompt if content.empty?
 
-    "#{base}\n\n## Project-Specific Rules\n\n#{content}\n"
+    "#{prompt}\n\n## Project-Specific Rules\n\n#{content}\n"
+  end
+
+  # The fixed run's working directory, stated once for the model (#601).
+  def working_directory_section
+    "## Working Directory\n\n#{@file_list.workdir}"
   end
 
   # Same payload for every request: omitting tools makes a different prompt.

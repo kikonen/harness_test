@@ -626,7 +626,7 @@ class SessionManager
   end
 
   def build_user_prompt(instruction)
-    parts = ["## Working Directory\n\n#{@file_list.workdir}"]
+    parts = []
 
     # Stated to the MODEL every turn while on (rebuilt here, not in the system
     # prompt, so it survives compaction and a rules re-read and vanishes when
@@ -638,7 +638,9 @@ class SessionManager
         "files: agree the approach first."
     end
 
-    parts << "## Instruction\n\n#{instruction}\n"
+    # The working directory is no longer restated per turn (#601) - it rides in
+    # the system message once. The turn is just the user's instruction, trimmed.
+    parts << instruction.to_s.strip
     parts.join("\n\n")
   end
 

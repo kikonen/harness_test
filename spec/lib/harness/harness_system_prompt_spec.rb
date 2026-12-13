@@ -141,6 +141,30 @@ RSpec.describe Harness, 'system prompt and async job self-save (issues #223, #34
     end
   end
 
+  # issue #601: the working directory used to ride in EVERY user turn. It now
+  # lives in the system message - the one channel sent exactly once, rebuilt on a
+  # rules re-read and a resume, and kept through compaction.
+  describe '#build_system_prompt working directory (issue #601)' do
+    it 'states the run working directory once in the system message' do
+      harness = build_harness
+      prompt  = harness.session.system_prompt
+
+      expect(prompt).to include("## Working Directory\n\n#{workdir}")
+      expect(prompt.scan('## Working Directory').size).to eq(1)
+    end
+
+    it 'keeps the working directory alongside the project rules when harness.md exists' do
+      File.write(File.join(workdir, 'harness.md'), "rule keep 90 cols\n")
+      harness = build_harness
+      prompt  = harness.session.system_prompt
+
+      expect(prompt).to include("## Working Directory\n\n#{workdir}")
+      expect(prompt).to include('## Project-Specific Rules')
+      # Stated once even with the rules tail appended.
+      expect(prompt.scan('## Working Directory').size).to eq(1)
+    end
+  end
+
   describe '#format_elapsed (issue #226)' do
     it 'returns seconds with 2dp when under 60s' do
       expect(build_harness.format_elapsed(42.37)).to eq('42.37s')
