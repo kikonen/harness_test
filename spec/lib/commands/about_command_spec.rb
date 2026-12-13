@@ -32,7 +32,9 @@ RSpec.describe Commands::AboutCommand do
       registry:, file_list: FileList.new([], workdir:, logger: Logger.new(File::NULL)),
       settings:, ui: UI::Console.new(stdout: io)
     ).handle('')
-    io.string
+    # The renderer word-wraps :note prose to a fixed column count, so a long
+    # workdir path can split a phrase across a wrapped line; assert on content.
+    io.string.gsub(/\s+/, ' ')
   end
 
   it 'prints the model with its endpoint and base url' do
