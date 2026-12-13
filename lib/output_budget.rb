@@ -48,6 +48,14 @@ module OutputBudget
                line_bytes: OVERSIZED_LINE_BYTES)
     source  = text.to_s
     lines   = source.split("\n")
+
+    # A result that already fits is returned whole: the split/join below drops a
+    # trailing newline, which would make an in-budget result look truncated.
+    if source.bytesize <= limit && lines.size <= limit_lines &&
+        lines.none? { |l| l.bytesize > line_bytes }
+      return Result.new(source, 0, 0, 0)
+    end
+
     clipped = 0
 
     if lines.size > limit_lines

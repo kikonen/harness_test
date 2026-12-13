@@ -21,6 +21,17 @@ RSpec.describe OutputBudget do
       expect(fit.bytes_dropped).to eq(0)
     end
 
+    # A result that ends in a newline must survive the split/join round-trip
+    # whole: otherwise every such command result looks truncated and spills.
+    it 'does not report a whole result ending in a newline as truncated' do
+      text = "command output\nline two\n"
+      fit  = described_class.fit(text, limit: 10_000)
+
+      expect(fit.text).to eq(text)
+      expect(fit).not_to be_truncated
+      expect(fit.bytes_dropped).to eq(0)
+    end
+
     # The #551 case: 500 x 20KB passed the old 500-line gate whole (10 MB kept).
     it 'catches many huge lines that a line limit lets through whole' do
       text = Array.new(500) { blob(20_000) }.join("\n")
