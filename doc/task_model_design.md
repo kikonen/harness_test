@@ -233,6 +233,18 @@ every job had before Step B. A stays-open job is never `:finished` by its own ro
 never enters the finished/trim set, which is why the retention cap needs NO conversable or
 liveness test (the earlier worker-liveness key was the wrong discriminator and was reverted).
 
+**Model routing follows the same axis (issue #630).** Which model profile a sub-agent
+STARTS on is keyed by `launch`, the same axis that fixes its lifetime - not by a
+model-level choice. Config `sub_agents.models` names a profile id per type (`explore` /
+`spawn`, plus `default` for any sub-agent whose launch has no row);
+`HarnessFactory#build_for` reads it when the job is fresh and applies it through that
+job's `SessionManager#apply_profile` (the exact `/model` path, so the profile carries its
+own context window / reasoning / sampling). The launch kind is the right axis because it
+is what drives the model choice (a cheap researcher vs a conversable peer); a deeper nest
+could later read a cheaper profile via the same map. A bad profile id warns and falls back
+to the run profile rather than crashing the spawn, and a resumed sub-agent keeps the
+profile its own session saved.
+
 **The foreground job is exempt from its one-off close (issue #633 follow-up).** A
 foreground job (the run's main job, or one switched/added to the foreground) has a nil
 launch, so `closes_on_done?` is true - but its round's `:done` ends its TURN, not the JOB:

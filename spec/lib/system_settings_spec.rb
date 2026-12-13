@@ -227,6 +227,19 @@ RSpec.describe SystemSettings do
     end
   end
 
+  # issue #630: the per-type sub-agent model map travels the same static-config route;
+  # it defaults to an empty hash so HarnessFactory can read it unconditionally.
+  describe '#sub_agent_models (issue #630)' do
+    it 'is empty when the key is absent' do
+      expect(build.sub_agent_models).to eq({})
+    end
+
+    it 'passes the configured map through' do
+      map = { explore: 'cheap', default: 'main' }
+      expect(build(sub_agent_models: map).sub_agent_models).to eq(map)
+    end
+  end
+
   # issue #611: the compaction-trace window travels the same static-config route
   # as the spill window - nil here means "apply the built-in default", which
   # Harness fills in from CompactArchive::DEFAULT_KEEP.

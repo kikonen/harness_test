@@ -55,6 +55,14 @@ class HarnessConfig
   # output.tasks_kept: a finished one-off past the cap is dropped AND retired.
   TASKS_KEPT_DEFAULT = 20
 
+  # The sub-agent types a 'sub_agents.models' map may name (issue #630): the two
+  # agent-launch kinds plus the catch-all every other sub-agent falls back to. An
+  # unknown TYPE key is a config error (a typo would silently route nothing); the
+  # PROFILE id it names is NOT checked here - it is resolved where the sub-agent is
+  # built (HarnessFactory), which falls back to the run profile with a warning,
+  # because the catalogue is owned there and a missing id is not fatal.
+  SUB_AGENT_MODEL_TYPES = %i[explore spawn default].freeze
+
   attr_reader :models, :default_profile_id, :system_prompt_file
 
   def initialize(data = {})
@@ -84,7 +92,13 @@ class HarnessConfig
     @output_result_bytes = int_or_nil(data[:output_result_bytes])
     @output_spill_keep   = int_or_nil(data[:output_spill_keep])
     @max_memories = int_or_nil(data[:max_memories])
-    @max_spawn_depth = int_or_nil(data[:max_spawn_depth])
+    # The sub-agent block (#630): nesting cap plus the per-type model profiles.
+    # max_depth lives under sub_agents; the top-level max_spawn_depth is still read
+    # as a legacy spelling, with the nested key winning when both are present.
+    sub_agents = data[:sub_agents].is_a?(Hash) ? data[:sub_agents] : {}
+    @sub_agent_models = normalize_sub_agent_models(sub_agents[:models])
+    @max_spawn_depth =
+      int_or_nil(sub_agents[:max_depth]) || int_or_nil(data[:max_spawn_depth])
 
     # Opt-in streamed LLM responses (default off: a profile or global key that does not ask
     # for it gets the buffered request unchanged).
@@ -295,6 +309,14 @@ class HarnessConfig
   # tree may grow. (#520)
   def max_spawn_depth
     @max_spawn_depth
+  end
+
+  # The per-type sub-agent model profiles (issue #630): a symbol-keyed hash
+  # { explore:, spawn:, default: } naming a profile id for each, empty when nothing
+  # is configured. The ids are resolved (and fall back with a warning) where the
+  # sub-agent is built, not here - see HarnessFactory#apply_sub_agent_profile.
+  def sub_agent_models
+    @sub_agent_models
   end
 
   # Opt-in streamed LLM responses (global key). Default false; a model profile's own
@@ -526,6 +548,31 @@ class HarnessConfig
   # a trailing slash is trimmed so a config 'local/' still matches the exact-prefix shape FileList applies.
   def normalize_protected_dirs(list)
     list.map { |entry| nonblank(entry)&.sub(%r{/\z}, "") }.compact
+  end
+
+  # The 'sub_agents.models' map (#630): normalize to a symbol-keyed hash of the
+  # types actually configured, dropping blank ids. An unknown TYPE key raises - a
+  # typo there would silently route nothing and read as "my cheap explore model is
+  # set" when it is not. The profile id VALUE is not checked here; it is resolved
+  # where the sub-agent is built (and falls back to the run profile with a warning
+  # when it names no configured profile).
+  def normalize_sub_agent_models(val)
+    return {} if val.nil?
+    raise HarnessError, "'sub_agents.models' must be a mapping of sub-agent type to profile id" unless
+      val.is_a?(Hash)
+
+    models = {}
+    val.each do |key, id|
+      type = key.to_sym
+      unless SUB_AGENT_MODEL_TYPES.include?(type)
+        raise HarnessError,
+          "unknown sub-agent type '#{key}' in 'sub_agents.models' " \
+            "(known: #{SUB_AGENT_MODEL_TYPES.join(', ')})"
+      end
+      ident = nonblank(id)
+      models[type] = ident unless ident.nil?
+    end
+    models
   end
 
   # command_safety_auto_approve accepts the enum or a legacy boolean. An unrecognised value is

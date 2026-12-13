@@ -281,6 +281,11 @@ class CLIOptions
     # Config-only (no CLI flag): it bounds how wide one run's peer-to-peer
     # nesting tree may grow. nil here -> JobRegistry's built-in default.
     opts[:max_spawn_depth] = config.max_spawn_depth
+    # issue #630: the per-type sub-agent model profiles (a symbol-keyed hash of
+    # explore:/spawn:/default -> profile id). Config-only (no CLI flag): which
+    # model a sub-agent TYPE starts with is a property of how this project is
+    # worked on, resolved in HarnessFactory where the job's kind/launch are known.
+    opts[:sub_agent_models] = config.sub_agent_models
 
     # OutputBuffer tail limits per task (issue #286): config-derived for the whole
     # run, read once like the palette. tail_memory bounds the tail in RAM; tasks_kept
