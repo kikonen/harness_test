@@ -44,11 +44,6 @@ class Job
   # parent's explicit-close request for a conversable peer (agent.close).
   CONTROL_TYPES = %i[error_ctrl __request__ close].freeze
 
-  # A background job cannot be shown a dialog, so its request is answered with a
-  # value the tool can return to the model. Grant dialogs are never denied -
-  # denying one would stop the job from working at all.
-  DENIED_ANSWER = "error: dialog denied (background job)"
-
   # What an interrupted turn delivers to a request it still owes: a stop
   # signal is not an answer, so a blocked requester needs a value a tool can
   # hand back.

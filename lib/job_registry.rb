@@ -237,15 +237,6 @@ class JobRegistry
     target.submit(text.to_s)
   end
 
-  # -- Dialogs ----------------------------------------------------------------
-
-  def denied?(job, dialog = nil)
-    return false if job.nil? || foreground?(job.id)
-    return false if dialog&.grant?
-
-    true
-  end
-
   def record(event)
     return nil if event.nil?
 

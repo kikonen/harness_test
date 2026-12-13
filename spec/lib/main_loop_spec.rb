@@ -832,32 +832,72 @@ RSpec.describe MainLoop do
     end
   end
 
-  # A job outside the foreground cannot be shown a dialog, so its request gets an
-  # answer VALUE the tool can return to the model; a grant dialog is excepted.
-  describe 'MainLoop#handle_request and the background denial (issue #286)' do
-    def denied_loop
+  # A background job's ui.dialog is a request for a HUMAN to confirm (a
+  # sub-agent asks its PARENT with agent.send, so a dialog reaching the loop is
+  # the "only a person can answer" case). It is escalated to the user - shown
+  # with a short replay of the sub-agent's context - never cancelled in silence,
+  # and never over a live foreground turn (held and flagged instead).
+  describe 'MainLoop#handle_request and a background dialog (issue #633)' do
+    def dialog_loop
       registry = JobRegistry.new(logger: Logger.new(File::NULL))
       main = registry.add_job(kind: :main)
       background = registry.add_job(kind: :command, requested_by: main)
       ui = UI::Console.new(stdout: StringIO.new, stdin: StringIO.new)
-      # The shown job is the MAIN job (the loop shows the foreground), and the
-      # request names the background job: the denial answer lands on the
-      # background job's inbox.
+      # The shown job is the MAIN job (foreground), idle with no worker, so a
+      # background request is NOT over a live turn and escalates at once.
       loop_ = MainLoop.new(registry:, ui:, commands: Object.new,
                                   input_path: InputPath.new(ui:), logger: Logger.new(File::NULL))
       [loop_, background]
     end
 
-    it 'denies a background dialog with the answer value' do
-      loop_, background = denied_loop
-      dialog = UI::Dialog.new(title: 'pick',
-                              options: [UI::Dialog::Option.new(title: 'Yes', value: :yes)])
+    # A dialog whose console I/O is canned, so the spec never reads a real stdin.
+    def dialog_double(answer)
+      d = Object.new
+      d.define_singleton_method(:grant?) { false }
+      d.define_singleton_method(:perform_direct) { |_ui| answer }
+      d
+    end
+
+    it 'escalates a background dialog to the user instead of cancelling it' do
+      loop_, background = dialog_loop
+      dialog = dialog_double('confirmed')
 
       loop_.handle_request(
         { type: :__request__, kind: :dialog, job: background.id, dialog: }
       )
 
-      expect(background.take_value(0)).to eq(Job::DENIED_ANSWER)
+      # Not cancelled: the answer came back to the background job, and a short
+      # replay of its context was shown first so the ask is answerable.
+      expect(background.take_value(0)).to eq('confirmed')
+      expect(loop_.ui.stdout.string).to include('needs your input')
+    end
+
+    it 'holds a background dialog over a live foreground turn, flagged' do
+      loop_, background = dialog_loop
+      allow(loop_).to receive(:turn_busy?).and_return(true)
+      dialog = dialog_double('confirmed')
+
+      loop_.handle_request(
+        { type: :__request__, kind: :dialog, job: background.id, dialog: }
+      )
+
+      # Deferred: nothing answered yet, held for the idle tick, and counted.
+      expect(background.take_value(0)).to be_nil
+      expect(loop_.instance_variable_get(:@deferred_dialogs).size).to eq(1)
+    end
+
+    it 'serves a held background dialog once the shown job is idle' do
+      loop_, background = dialog_loop
+      allow(loop_).to receive(:turn_busy?).and_return(true)
+      dialog = dialog_double('confirmed')
+      loop_.handle_request(
+        { type: :__request__, kind: :dialog, job: background.id, dialog: }
+      )
+      allow(loop_).to receive(:turn_busy?).and_return(false)
+
+      loop_.drain_deferred_dialogs
+
+      expect(background.take_value(0)).to eq('confirmed')
     end
     # The steering-note case that silently lost a line: while the turn waits on
     # a dialog its worker is blocked in the reply pop and dispatches NOTHING, so
@@ -1427,6 +1467,23 @@ RSpec.describe MainLoop do
       loop_.run_tick([])
 
       expect(loop_.visible_spinner&.frame_line).to include('1 background job(s) working')
+      loop_.worker&.stop
+    end
+
+    # A background job blocked on a dialog the user has not answered is flagged
+    # on the idle line too, so a sub-agent's ask is visible instead of silent.
+    it 'the idle line flags a background job waiting on input' do
+      stdin = StringIO.new
+      def stdin.input_pending?
+        false
+      end
+      loop_ = tick_loop(stdin)
+      background = loop_.registry.add_job(kind: :command, requested_by: loop_.shown_job)
+      background.mark_awaiting
+
+      loop_.run_tick([])
+
+      expect(loop_.visible_spinner&.frame_line).to include('1 job(s) want input')
       loop_.worker&.stop
     end
     # The stuck-running repair (the e63caae8 report): the drain saw the shown

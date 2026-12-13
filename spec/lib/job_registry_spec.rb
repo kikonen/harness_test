@@ -614,36 +614,6 @@ RSpec.describe JobRegistry do
       expect(background.take_value(0)).to eq('allow')
     end
 
-    # The predicate the drain loop asks when a request lands: only the foreground
-    # job can be shown a dialog, and a grant dialog is never denied.
-    describe 'denied?' do
-      def grant_dialog
-        UI::Dialog.new(title: 'grant?',
-                       options: [UI::Dialog::Option.new(title: 'Allow', value: :allow)],
-                       grant: true)
-      end
-
-      def plain_dialog
-        UI::Dialog.new(title: 'pick one',
-                       options: [UI::Dialog::Option.new(title: 'Yes', value: :yes)])
-      end
-
-      it 'denies a dialog for a background job' do
-        main = registry.add_job(kind: :main)
-        background = registry.add_job(kind: :command, requested_by: main)
-
-        expect(registry.denied?(background, plain_dialog)).to be true
-        expect(registry.denied?(main, plain_dialog)).to be false
-      end
-
-      it 'never denies a grant dialog, even for a background job' do
-        main = registry.add_job(kind: :main)
-        background = registry.add_job(kind: :command, requested_by: main)
-
-        expect(registry.denied?(background, grant_dialog)).to be false
-      end
-    end
-
     # Owner rule: the queue has no override rule - a note queues behind what
     # already arrived, note or not, and every value comes back in arrival
     # order (latest-wins is not the queue's rule).

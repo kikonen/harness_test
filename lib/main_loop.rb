@@ -28,6 +28,10 @@ class MainLoop
   # between turns, a sub-agent waiting) still persists at a steady cadence.
   SAVE_HEARTBEAT_INTERVAL = 60.0
 
+  # How many of a sub-agent's recent buffer entries to replay when its dialog is
+  # escalated to the user, so they can see WHY it asked before answering.
+  CONTEXT_REPLAY = 8
+
   attr_reader :registry, :ui, :commands, :input_path, :logger
 
   def initialize(
@@ -55,6 +59,8 @@ class MainLoop
     @spinner     = nil
     @draft       = nil
     @raw_stdin   = nil
+    # Background dialogs held over a live foreground turn, served when it ends.
+    @deferred_dialogs = []
     @next_save_beat = Process.clock_gettime(Process::CLOCK_MONOTONIC) + SAVE_HEARTBEAT_INTERVAL
   end
 
@@ -179,6 +185,7 @@ class MainLoop
       eof = read_pending_note?
       error[0] = "stdin closed (Ctrl+D)" if eof
     else
+      drain_deferred_dialogs
       eof = idle_read_eof?
     end
 
@@ -426,7 +433,13 @@ class MainLoop
       detail[:message] || DEFAULT_SPINNER_MESSAGE,
       detail[:suffix],
       ui:)
-    spinner.badge = -> { self.class.turn_badge(job: shown_job, harness: worker.harness) }
+    spinner.badge = lambda do
+      tags = [
+        self.class.turn_badge(job: shown_job, harness: worker.harness),
+        wants_input_badge
+      ]
+      tags.compact.join(" ")
+    end
     spinner.elapsed = -> { worker.elapsed_label }
     spinner.start
     @spinner = spinner
@@ -450,10 +463,29 @@ class MainLoop
   end
 
   # The idle line's message: empty when nothing else is running, so the frame is
-  # the prompt line alone; otherwise a brief count of the background work.
+  # the prompt line alone; otherwise a brief count of the background work, and of
+  # any background job blocked waiting on a dialog the user has not answered.
   def idle_spinner_message
+    parts = []
     busy = registry.jobs.count { |job| job != shown_job && job.running? }
-    busy.zero? ? "" : "#{busy} background job(s) working"
+    parts << "#{busy} background job(s) working" if busy.positive?
+    wants = wants_input_count
+    parts << "#{wants} job(s) want input" if wants.positive?
+    parts.join(", ")
+  end
+
+  # Background jobs blocked on an outstanding dialog the user has not answered
+  # (deferred or being served): the count the status line flags so a background
+  # ask is never silent. Reads awaiting? - no new cross-thread state.
+  def wants_input_count
+    shown = shown_job
+    registry.jobs.count { |job| !job.equal?(shown) && job.awaiting? }
+  end
+
+  # The live-line marker for that count, shown alongside the turn badge.
+  def wants_input_badge
+    count = wants_input_count
+    count.zero? ? nil : "[#{count} want input]"
   end
 
   # The loop's spinner (nil before first tick); a test or caller may install one.
@@ -592,21 +624,71 @@ class MainLoop
 
   def handle_request(msg)
     # The answer routes to the job the request NAMED (a background job's request
-    # is answered into ITS inbox), never to the shown job's worker.
+    # is served on THIS thread), never to the shown job's worker by default.
     target = registry.job(msg[:job])
     return unless target
 
     return answer_request(target, nil) unless msg[:kind] == :dialog
 
     dialog = msg[:dialog]
-    if registry.denied?(target, dialog)
-      answer_request(target, Job::DENIED_ANSWER)
+    if registry.foreground?(target.id)
+      # The shown job's own dialog: its worker is blocked on this very reply, so
+      # deferring would deadlock the turn that asked - serve it on the main
+      # thread now.
+      answer_request(target, dialog.perform_direct(ui:))
       return
     end
 
-    # Served on the MAIN thread (the loop owns stdin); the answer goes to the
-    # job the request NAMED.
-    answer_request(target, dialog.perform_direct(ui:))
+    # A background job's ui.dialog is a request for a HUMAN to confirm: a
+    # sub-agent that needs its PARENT asks it with agent.send, so a dialog
+    # reaching here is precisely the "only a person can answer" case. Escalate it
+    # to the user instead of cancelling in silence - but never over a live
+    # foreground turn: hold it (the status line flags it) and serve it once the
+    # shown job is idle.
+    if turn_busy?
+      @deferred_dialogs << { job: target.id, dialog: }
+    else
+      escalate_background_dialog(target, dialog)
+    end
+  end
+
+  # Serve a background job's dialog: replay what it was doing, then ask the user
+  # and route the answer back to the blocked worker.
+  def escalate_background_dialog(job, dialog)
+    job = registry.job(job) if job.is_a?(Integer)
+    return if job.nil? || job.finished?
+
+    render_sub_agent_context(job)
+    answer_request(job, dialog.perform_direct(ui:))
+  end
+
+  # The ask is only answerable if the user can see why the sub-agent asked: a
+  # compact replay of its own recent work (its buffer), never the foreground's.
+  def render_sub_agent_context(job)
+    header = renderer.line(
+      type: :note,
+      origin: "sub-agent",
+      content: "job ##{job.id} (#{job.kind}) needs your input - recent work:")
+    ui.puts(header)
+    job.buffer.tail(CONTEXT_REPLAY).each do |entry|
+      next if entry.content.nil? || entry.content.to_s.strip.empty?
+
+      line = renderer.line(
+        type: entry.type,
+        origin: entry.origin,
+        content: entry.content.to_s)
+      ui.puts(line)
+    end
+  end
+
+  # The idle half of escalation: a dialog held over a busy foreground turn is
+  # served as soon as the shown job is idle, so it never interrupts a live turn.
+  def drain_deferred_dialogs
+    return if @deferred_dialogs.empty?
+
+    while (pending = @deferred_dialogs.shift)
+      escalate_background_dialog(pending[:job], pending[:dialog])
+    end
   end
 
   # A request is answered on the CHANNEL the requester waits on: a live worker
