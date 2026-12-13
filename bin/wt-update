@@ -1,0 +1,55 @@
+#!/usr/bin/env bash
+
+set -euo pipefail
+
+# Fetch once, prune stale worktree records, then fast-forward every linked
+# worktree to its remote branch. The main checkout is left alone: pulling it
+# would swap files out from under whatever session is using it. A worktree
+# whose branch has diverged (or has no upstream) is reported and skipped
+# rather than merged or rebased.
+#
+#   bin/wt-update
+
+# shellcheck source=wt-common
+source "$(dirname "${BASH_SOURCE[0]}")/wt-common"
+
+wt_fetch
+git -C "$WT_ROOT_DIR" worktree prune
+
+updated=0
+skipped=0
+
+handle() {
+    local p="$1" b="$2"
+    if [ -z "$p" ] || [ "$p" = "$WT_ROOT_DIR" ]; then
+        return
+    fi
+    if [ -z "$b" ]; then
+        echo "skip (detached HEAD): $p"
+        skipped=$((skipped + 1))
+    elif git -C "$p" pull --ff-only >/dev/null 2>&1; then
+        echo "updated: $p ($b)"
+        updated=$((updated + 1))
+    else
+        echo "diverged or no upstream, left as-is: $p ($b)"
+        skipped=$((skipped + 1))
+    fi
+}
+
+# git worktree list --porcelain separates each record with a blank line, so
+# flush on every blank and once at the end (the last record has no trailer).
+path=""
+branch=""
+while IFS= read -r line; do
+    if [ -z "$line" ]; then
+        handle "$path" "$branch"
+        path="" branch=""
+    elif [ "${line#worktree\ }" != "$line" ]; then
+        path="${line#worktree }"
+    elif [ "${line#branch\ }" != "$line" ]; then
+        branch="${line#branch }"; branch="${branch#refs/heads/}"
+    fi
+done < <(git -C "$WT_ROOT_DIR" worktree list --porcelain)
+handle "$path" "$branch"
+
+echo "done: $updated updated, $skipped skipped"

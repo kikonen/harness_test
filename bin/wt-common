@@ -1,0 +1,107 @@
+#!/usr/bin/env bash
+# Shared helpers for the bin/wt-* worktree scripts. Sourced, never run directly.
+#
+# A git worktree is a second full checkout of this repository checked out to a
+# different branch, sharing the one .git object store. It lets several PR
+# branches sit on disk at once and be tested independently, without switching
+# branches in the main checkout (which swaps the harness's working context).
+
+# Main repo root = parent of the bin/ directory this file lives in.
+WT_ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+WT_PARENT_DIR="$(dirname "$WT_ROOT_DIR")"
+
+# rbenv is often absent from a non-interactive shell's PATH (mirrors bin/rspec).
+wt_setup_ruby() {
+    export RBENV_DIR="$WT_ROOT_DIR"
+    if [ -d "$HOME/.rbenv/bin" ]; then
+        export PATH="$HOME/.rbenv/bin:$PATH"
+    fi
+    if command -v rbenv >/dev/null 2>&1; then
+        eval "$(rbenv init - bash)"
+    fi
+}
+
+wt_fetch() {
+    git -C "$WT_ROOT_DIR" fetch --prune origin
+}
+
+# A filesystem-safe directory name for a branch/ref (slashes and odd chars -> -).
+wt_slug() {
+    echo "$1" | tr '/' '-' | tr -c 'A-Za-z0-9._-' '-'
+}
+
+# Resolve a PR number to its head branch name via gh (empty if it cannot).
+wt_pr_branch() {
+    if command -v gh >/dev/null 2>&1; then
+        gh pr view "$1" --json headRefName -q .headRefName 2>/dev/null || true
+    fi
+}
+
+# Print the path of the worktree matching $1, where $1 is an explicit path, a
+# branch name, a PR number, or a worktree directory basename; empty if none.
+# git's own list is authoritative, so this cannot drift from reality.
+wt_resolve_path() {
+    local want="$1" path="" branch="" alt=""
+    # A bare PR number maps to the pr-<N> basename bin/wt-add gives such a
+    # worktree; alt stays empty for non-numeric args so it never false-matches.
+    case "$want" in
+        ''|*[!0-9]*) : ;;
+        *) alt="pr-$want" ;;
+    esac
+    case "$want" in
+        /*|./*)
+            if [ -d "$want" ]; then (cd "$want" && pwd); else echo ""; fi
+            return
+            ;;
+    esac
+    if [ -d "$want" ]; then (cd "$want" && pwd); return; fi
+    while IFS= read -r line; do
+        case "$line" in
+            worktree\ *) path="${line#worktree }" ;;
+            branch\ *)   branch="${line#branch }"; branch="${branch#refs/heads/}" ;;
+            *)
+                if [ "$want" = "$branch" ] || [ "$want" = "$(basename "$path")" ] \
+                   || [ "$alt" = "$(basename "$path")" ] \
+                   || [ "$want" = "$(wt_slug "$branch")" ]; then
+                    echo "$path"; return
+                fi
+                branch=""
+                ;;
+        esac
+    done < <(git -C "$WT_ROOT_DIR" worktree list --porcelain)
+    echo ""
+}
+
+# Seed the gitignored setup a fresh worktree does not inherit from the root:
+# .env, the harness consent/config files, and the sandbox Gemfile. Run-only
+# state (sessions, memories, logs) is deliberately NOT copied - each worktree
+# is its own run. .harness/skills is tracked, so it is already present.
+wt_seed() {
+    local path="$1" item src dst
+    if [ -f "$WT_ROOT_DIR/.env" ] && [ ! -e "$path/.env" ]; then
+        cp "$WT_ROOT_DIR/.env" "$path/.env"
+    fi
+    if [ -d "$WT_ROOT_DIR/.harness" ]; then
+        mkdir -p "$path/.harness"
+        for item in sandbox config.yml allowed_commands.yml allowed_hosts.yml; do
+            src="$WT_ROOT_DIR/.harness/$item"
+            dst="$path/.harness/$item"
+            if [ -e "$src" ] && [ ! -e "$dst" ]; then
+                if [ -d "$src" ]; then cp -R "$src" "$dst"; else cp "$src" "$dst"; fi
+            fi
+        done
+    fi
+    # local/ is the owner's ignored space; link it in only if asked, never copy.
+    if [ "${WT_LINK_LOCAL:-0}" = "1" ] && [ -d "$WT_ROOT_DIR/local" ] && [ ! -e "$path/local" ]; then
+        ln -s "$WT_ROOT_DIR/local" "$path/local"
+    fi
+}
+
+# Make the main Gemfile's gems available in the worktree. Usually a fast no-op
+# when the shared rbenv gemset already satisfies the committed lock.
+wt_bundle() {
+    local path="$1"
+    if ! ( cd "$path" && bundle check >/dev/null 2>&1 ); then
+        ( cd "$path" && bundle install )
+    fi
+}
