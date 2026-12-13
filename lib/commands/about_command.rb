@@ -21,8 +21,11 @@ module Commands
 
     def handle(_args)
       emit_list(
-        title: nil, kind: :table, columns: %i[field value],
-        items: table_facts, origin: "about")
+        title: nil,
+        kind: :table,
+        columns: %i[field value],
+        items: table_facts,
+        origin: "about")
       prose = prose_facts
       emit_role(:note, prose) unless prose.empty?
       tips.each { |tip| emit_role(:note, tip) }
@@ -41,7 +44,8 @@ module Commands
       image = image_mode_display
       out << { field: "Tool-result images", value: image } if image
       out << { field: "Output palette", value: @settings.output_palette.name }
-      out << { field: "LLM responses", value: @settings.stream? ? "streamed" : "buffered" }
+      responses = @settings.stream? ? "streamed" : "buffered"
+      out << { field: "LLM responses", value: responses }
       out
     end
 

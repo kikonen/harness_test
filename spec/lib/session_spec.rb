@@ -460,6 +460,20 @@ RSpec.describe Session do
       expect(value_for(session.summary(process_id: 4242), 'Process id')).to eq('4242')
     end
 
+    # The session id is a run fact the CALLER passes in - Session owns no id, so
+    # with no argument there is no row (the run's locator supplies it for /session).
+    it 'shows no session-id row unless the caller supplies an id' do
+      session.add_user('go')
+
+      expect(value_for(session.summary, 'Session id')).to be_nil
+    end
+
+    it 'shows the session id the caller supplied' do
+      session.add_user('go')
+
+      expect(value_for(session.summary(session_id: 'sess-9be7'), 'Session id')).to eq('sess-9be7')
+    end
+
     it 'names the cache depth and the rates in the last-request row' do
       session.add_user('go')
       session.add_assistant('done')

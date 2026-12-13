@@ -6,20 +6,22 @@ require 'job_registry'
 require 'commands/session_command'
 
 RSpec.describe Commands::SessionCommand do
-  def run_command(summary)
+  def run_command(summary, locator: nil)
     session = Object.new
-    session.define_singleton_method(:summary) do |process_id: nil|
+    session.define_singleton_method(:summary) do |process_id: nil, session_id: nil|
       @process_id = process_id
+      @session_id = session_id
       summary
     end
     session.define_singleton_method(:process_id_seen) { @process_id }
+    session.define_singleton_method(:session_id_seen) { @session_id }
     harness = Object.new
     harness.define_singleton_method(:session) { session }
     harness.define_singleton_method(:markdown_max_width) { nil }
     stdout = StringIO.new
     registry = JobRegistry.new(logger: Logger.new(File::NULL))
     registry.add_job(kind: :main, harness:)
-    described_class.new(registry:, file_list: nil,
+    described_class.new(registry:, file_list: nil, locator:,
                         ui: UI::Console.new(stdout: stdout)).handle('')
     [stdout.string, session]
   end
@@ -55,6 +57,16 @@ RSpec.describe Commands::SessionCommand do
     hint = Gem.win_platform? ? "taskkill /PID #{Process.pid} /T /F" : "kill #{Process.pid}"
 
     expect(session.process_id_seen).to eq("#{Process.pid} (#{hint})")
+  end
+
+  # The session id is a run fact from the locator (the session carries none), so
+  # the command supplies it - without it /session shows no id, as it did before.
+  it 'supplies the run session id to the summary' do
+    locator = Object.new
+    locator.define_singleton_method(:session_id) { 'sess-9be7' }
+    _, session = run_command([{ field: 'x', value: 'y' }], locator:)
+
+    expect(session.session_id_seen).to eq('sess-9be7')
   end
 
   it 'declares its HELP entry in the session group' do
