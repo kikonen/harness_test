@@ -117,6 +117,33 @@ run owner and hand them to `Harness.new` (instead of per-Harness), which lands w
 the increment that gives a job its own Harness - the point where a pool is actually
 shared across concurrent jobs.
 
+### Which job kinds get MCP, and connecting cost (issue #652)
+
+Until a run shares one Manager across jobs (above), each job's `Harness` builds its
+own, so the connect cost (a subprocess spawn + handshake per server, `READ_TIMEOUT`
+30 s on stdio) is paid once per job. The manifest decides per kind which servers are
+worth connecting at all: `ToolRegistryBuilder` connects only the servers whose
+namespace the kind's `config/tool_manifests.yml` patterns admit. A server's tools are
+`"<server>.<tool>"`, so a kind that admits no MCP namespace - the read-only
+`sub_agent`, whose list names only built-ins - has every MCP tool filtered out by the
+manifest anyway, and connecting it would be pure waste. `ToolManifest.admits_namespace?`
+answers that question from the manifest, and the builder filters `mcp_servers:`
+through it before `load`. The effect on resume is the point: a saved run with N
+read-only sub-agents goes from N+1 server spawns to 1 (the full-manifest main job).
+
+This is why availability lives in the manifest, not in code: there is no special
+"is this kind allowed MCP" predicate. A tool (MCP or built-in) is available to a kind
+under one uniform rule - the kind's pattern list admits it - and the pattern list also
+now supports wildcards (`file.*`, a `"*"` catch-all) and `!negation`, so a kind can say
+`- blender.*` to grant one server, or `full` with `- "!run.command"` to grant
+everything-but. Granting a server by namespace also means the manager records/notes
+only the servers actually connected for that kind.
+
+Note the report/persistence half is unaffected: `mcp_connected` is saved system-wide
+from the FOREGROUND harness (a full kind, so it connects every configured server),
+and a sub-agent's own session never carried that key, so gating a sub-agent's connect
+produces no spurious resume-comparison warnings.
+
 ## Reporting and session persistence (issue #405)
 
 `Mcp::Manager` keeps one `ServerState` per **declared** server (name, transport,

@@ -84,8 +84,9 @@ RSpec.describe ToolManifest do
     it 'is the YAML list for a kind the file lists' do
       reg = registry_with(described_class.manifests[:sub_agent])
 
+      # The admitted set, in the registry's canonical (sorted) order.
       expect(described_class.names_for(:sub_agent, reg))
-        .to eq(described_class.manifests[:sub_agent])
+        .to eq(described_class.manifests[:sub_agent].sort)
     end
 
     it 'raises on a kind the file does not name' do
@@ -106,6 +107,95 @@ RSpec.describe ToolManifest do
 
       expect { described_class.names_for(:sub_agent, reg) }
         .to raise_error(HarnessError, /does not have: file.info/)
+    end
+  end
+
+  # A pattern list: exact names, "ns.*" wildcards, a "*" catch-all, and "!x"
+  # negations. A tool is given iff it matches >=1 positive and no negation.
+  describe 'pattern lists (wildcards, catch-all, negation)' do
+    it 'expands a namespace wildcard to the tools in that namespace' do
+      with_manifest_file(temp_manifest('wild'))
+      File.write(@path, "researcher:\n  - file.*\n")
+      reg = registry_with('file.read', 'file.write', 'run.command')
+
+      expect(described_class.names_for(:researcher, reg)).to eq(%w[file.read file.write])
+    end
+
+    it 'removes a name via a negation' do
+      with_manifest_file(temp_manifest('neg'))
+      File.write(@path, "kind:\n  - \"*\"\n  - \"!run.command\"\n")
+      reg = registry_with('file.read', 'run.command', 'git.log')
+
+      # The catch-all admits everything; the negation drops run.command.
+      expect(described_class.names_for(:kind, reg)).to eq(%w[file.read git.log])
+    end
+
+    it 'combines a wildcard with a namespace-negation' do
+      with_manifest_file(temp_manifest('wildneg'))
+      File.write(@path, "kind:\n  - file.*\n  - \"!file.delete\"\n")
+      reg = registry_with('file.read', 'file.delete', 'git.log')
+
+      expect(described_class.names_for(:kind, reg)).to eq(%w[file.read])
+    end
+
+    it 'allows a wildcard that matches nothing (a kind may name a future namespace)' do
+      with_manifest_file(temp_manifest('nowild'))
+      File.write(@path, "kind:\n  - file.*\n  - future.*\n")
+      reg = registry_with('file.read')
+
+      expect { described_class.names_for(:kind, reg) }.not_to raise_error
+      expect(described_class.names_for(:kind, reg)).to eq(%w[file.read])
+    end
+
+    it 'does NOT treat a negation as a required tool (a !name needs no match)' do
+      with_manifest_file(temp_manifest('negmissing'))
+      File.write(@path, "kind:\n  - \"*\"\n  - \"!absent.tool\"\n")
+      reg = registry_with('file.read')
+
+      expect { described_class.names_for(:kind, reg) }.not_to raise_error
+    end
+
+    # An exact POSITIVE name the run lacks is still a typo worth catching.
+    it 'raises when an exact positive pattern names a tool the run lacks' do
+      with_manifest_file(temp_manifest('miss'))
+      File.write(@path, "kind:\n  - file.read\n  - file.nope\n")
+      reg = registry_with('file.read')
+
+      expect { described_class.names_for(:kind, reg) }
+        .to raise_error(HarnessError, /does not have: file.nope/)
+    end
+  end
+
+  # issue #652: MCP tools are "<server>.<tool>", so a kind gets - and the builder
+  # connects - a server exactly when its patterns admit that server's namespace.
+  describe '.admits_namespace?' do
+    it 'admits every namespace for a full kind, FULL, or no kind' do
+      expect(described_class.admits_namespace?(nil, 'fs')).to be(true)
+      expect(described_class.admits_namespace?(described_class::FULL, 'fs')).to be(true)
+      %i[main command timed].each do |kind|
+        expect(described_class.admits_namespace?(kind, 'fs')).to be(true), kind.to_s
+      end
+    end
+
+    it 'denies a namespace the restricted sub_agent list never names' do
+      expect(described_class.admits_namespace?(:sub_agent, 'fs')).to be(false)
+      expect(described_class.admits_namespace?(:sub_agent, 'blender')).to be(false)
+    end
+
+    it 'admits a namespace named as a wildcard, a catch-all, or an exact tool' do
+      with_manifest_file(temp_manifest('ns'))
+      File.write(@path, <<~YAML)
+        wildcard: [ "blender.*" ]
+        catchall: [ "*" ]
+        exact: [ "blender.render" ]
+        denied: [ "blender.*", "!blender.*" ]
+      YAML
+
+      expect(described_class.admits_namespace?(:wildcard, 'blender')).to be(true)
+      expect(described_class.admits_namespace?(:catchall, 'blender')).to be(true)
+      expect(described_class.admits_namespace?(:exact, 'blender')).to be(true)
+      # A negation that drops the whole namespace removes it.
+      expect(described_class.admits_namespace?(:denied, 'blender')).to be(false)
     end
   end
 

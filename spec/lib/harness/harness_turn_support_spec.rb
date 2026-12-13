@@ -620,6 +620,33 @@ RSpec.describe Harness, 'turn support: waits, stores, web.fetch, MCP wiring' do
       expect(Mcp::ServerConnection).not_to have_received(:new)
     end
 
+    # issue #652: a restricted manifest (sub_agent) names only built-ins, so its
+    # MCP tools would be filtered out anyway - and resume rebuilds a Harness per
+    # saved sub-agent, so connecting the servers for each is a wasted subprocess
+    # spawn + handshake per job. The builder must not connect them for a kind that
+    # cannot keep an MCP tool.
+    it 'does NOT connect MCP for a manifest that cannot keep an MCP tool' do
+      tools = [FakeMcpTool.new('read_file', 'Read a file', {})]
+      allow(Mcp::ServerConnection).to receive(:new).and_return(fake_connection(tools))
+      h = build_harness(mcp_servers: [server_entry], manifest: :sub_agent)
+
+      # The server is never spawned, and the sub-agent's tool set has no MCP tool.
+      expect(Mcp::ServerConnection).not_to have_received(:new)
+      expect(h.mcp_status_notes).to eq([])
+      expect(h.tool_registry.names).not_to include('fs.read_file')
+    end
+
+    # The other half of the gate: a 'full' manifest (main / a fresh run) DOES get
+    # the MCP tools - the skip is per-manifest, not a global opt-out.
+    it 'still connects MCP for a full manifest' do
+      tools = [FakeMcpTool.new('read_file', 'Read a file', {})]
+      allow(Mcp::ServerConnection).to receive(:new).and_return(fake_connection(tools))
+      h = build_harness(mcp_servers: [server_entry])
+
+      expect(Mcp::ServerConnection).to have_received(:new)
+      expect(h.tool_registry.get('fs.read_file')).to be_a(Mcp::ToolAdapter)
+    end
+
     it 'registers a server\'s tools under the "<server>.<tool>" namespace' do
       tools = [FakeMcpTool.new('read_file', 'Read a file',
                                { 'properties' => { 'path' => { 'type' => 'string' } },

@@ -209,7 +209,13 @@ class ToolRegistryBuilder
 
     # MCP last, so a server tool whose name collides with a built-in is skipped
     # (the built-in wins) and the servers connect after the run's own tools exist.
-    @mcp.load(registry, @settings.mcp_servers)
+    # And only the servers whose namespace this kind's manifest actually admits
+    # (#652): a server's tools are "<server>.<tool>", so a kind that grants no MCP
+    # namespace (e.g. the read-only sub_agent) would have every one filtered out by
+    # #only below - connecting it would be a wasted subprocess spawn + handshake per
+    # job, and resume builds a Harness per saved job. Availability is declared in
+    # config/tool_manifests.yml, not decided here.
+    @mcp.load(registry, admitted_mcp_servers)
 
     # The per-kind manifest is the base allowlist. A nesting-capable job is also
     # offered the agent.* launchers, which no manifest names (offering is depth,
@@ -217,5 +223,19 @@ class ToolRegistryBuilder
     allow = ToolManifest.names_for(@manifest, registry)
     allow = allow | AGENT_LAUNCHER_TOOLS if @may_spawn
     registry.only(allow)
+  end
+
+  private
+
+  # The declared MCP servers this job's manifest actually admits a namespace for
+  # (#652). A server's tools are "<server>.<tool>"; if no pattern in the kind's
+  # manifest can admit that namespace, every tool the server would contribute is
+  # dropped by #only anyway, so connecting it (a subprocess spawn + handshake) is
+  # pure waste - and resume builds one Harness per saved job. The manifest is the
+  # single place that decides MCP availability.
+  def admitted_mcp_servers
+    Array(@settings.mcp_servers).select do |server|
+      ToolManifest.admits_namespace?(@manifest, server[:name])
+    end
   end
 end
