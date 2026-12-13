@@ -71,4 +71,19 @@ servicing a `:dialog` request.
 
 A GRANT dialog can never be denied for a background job: denying the consent
 would stop the job from working at all, so the consent path stays live for it.
-Every other dialog kind is deniable. `grant?` reports which kind this is.
+`grant?` reports which kind this is.
+
+## Background dialogs escalate to the user
+
+A background job (a sub-agent) that asks for a `ui.dialog` is a request for a
+HUMAN to confirm: a sub-agent that needs its PARENT answers through `agent.send`
+instead, so a `:dialog` request that reaches the main loop is precisely the
+"only a person can answer" case. `MainLoop#handle_request` therefore serves it to
+the user on the main thread (the same `perform_direct` path a background consent
+uses), rather than cancelling it in silence as it once did.
+
+It never interrupts a live foreground turn: while the shown job is running the
+ask is HELD (`@deferred_dialogs`) and flagged on the status line ("N job(s) want
+input"), and it is served on the first idle tick. Before asking, the loop prints
+a short replay of that sub-agent's own recent work (its buffer tail) so the ask
+is answerable; the richer contextual presentation is issue #609.
