@@ -108,6 +108,32 @@ RSpec.describe LLM::BaseBackend do
     end
   end
 
+  # The REQ line now also names the parameters that actually reach the wire, so a
+  # /param reasoning_effort change is visible in harness.log on the next call
+  # rather than only registered in the live config.
+  describe 'request parameter logging' do
+    it 'lists the scalar params, omitting messages, tools, and nested values' do
+      body = { model: 'm', messages: [{ role: 'user' }], tools: [{ x: 1 }],
+               reasoning_effort: 'low', temperature: 0.7,
+               stream_options: { include_usage: true } }
+
+      expect(backend.send(:request_params, body))
+        .to eq(' (model=m, reasoning_effort=low, temperature=0.7)')
+    end
+
+    it 'renders nothing when the body carries only the message chain' do
+      expect(backend.send(:request_params, { messages: [] })).to eq('')
+    end
+
+    it 'appends the params to the REQ line on a live call' do
+      options[:active_profile_id] = 'reasoner'
+      described = MinimalBackend.new(ModelConfig.new(options), logger: logger)
+      described.chat([{ role: 'user', content: 'hi' }])
+
+      expect(logged_lines.first).to include('model=reasoner')
+    end
+  end
+
   # issue #556: with no base_url the URI is a relative URI::Generic, which has
   # never had #request_uri - the first prompt died as a NoMethodError in the
   # task thread on every retry and the run looked stuck instead of

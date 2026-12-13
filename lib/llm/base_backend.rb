@@ -85,13 +85,25 @@ module LLM
 
     # The request body is built ONCE: a retry re-sends the identical request. The session's message
     # chain is converted to this endpoint's wire shape here (see #serialize_messages), never mutated.
-    def build_request(uri, messages, tools, stream = false)
+    def build_request(uri, body)
       req = Net::HTTP::Post.new(uri.request_uri)
       req["Content-Type"] = "application/json"
       req["Authorization"] = "Bearer #{@config.token}" if @config.token
-      body = build_body(serialize_messages(messages), tools, stream:)
       req.body = JSON.generate(body)
       req
+    end
+
+    # The scalar request parameters actually sent (model, sampling, reasoning effort) beside the REQ
+    # line, with the message chain and tool list left out. An unset sampling key is already absent
+    # from the body, so a /param change reads here as it reaches the wire - proof the override
+    # applied to THIS call, not only to the live config.
+    def request_params(body)
+      scalars = body.reject do |key, value|
+        key == :messages || key == :tools || value.is_a?(Hash) || value.is_a?(Array)
+      end
+      return "" if scalars.empty?
+
+      " (#{scalars.map { |key, value| "#{key}=#{value}" }.join(", ")})"
     end
 
     def build_http(uri, timeout)
@@ -107,14 +119,16 @@ module LLM
     # -- Buffered path (the default: one JSON body, read in full) ------------
 
     def chat_buffered(messages, tools, timeout)
-      uri  = build_uri
-      http = build_http(uri, timeout)
-      req  = build_request(uri, messages, tools)
+      uri    = build_uri
+      http   = build_http(uri, timeout)
+      body   = build_body(serialize_messages(messages), tools)
+      req    = build_request(uri, body)
+      params = request_params(body)
 
       attempts = retry_count
       attempts.times do |attempt|
         logger.info "REQ: POST #{uri} (#{req.body.bytesize} bytes, " \
-          "attempt #{attempt + 1}/#{attempts})"
+          "attempt #{attempt + 1}/#{attempts})#{params}"
         started = Time.now
 
         begin
@@ -180,13 +194,15 @@ module LLM
     # a re-send would duplicate an answer the caller already saw (LLM::StreamError). Framing,
     # threading and the full retry policy: doc/streaming_design.md.
     def chat_streamed(messages, tools, timeout, on_delta)
-      uri  = build_uri
-      req  = build_request(uri, messages, tools, true)
+      uri    = build_uri
+      body   = build_body(serialize_messages(messages), tools, stream: true)
+      req    = build_request(uri, body)
+      params = request_params(body)
 
       attempts = retry_count
       attempts.times do |attempt|
         logger.info "REQ: POST #{uri} (#{req.body.bytesize} bytes, " \
-          "attempt #{attempt + 1}/#{attempts}, streaming)"
+          "attempt #{attempt + 1}/#{attempts}, streaming)#{params}"
         started  = Time.now
         acc      = StreamAccumulator.new
         decoder  = StreamDecoder.new
