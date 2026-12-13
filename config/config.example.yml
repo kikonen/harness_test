@@ -117,15 +117,31 @@ compact:
 # output_result_bytes.
 # output_spill_keep: 50
 
-# How deep a sub-agent may nest under the job that started it (issue #520 / #631).
-# The main job is depth 0; a peer it starts is depth 1, and so on. A peer is only
-# OFFERED the agent.spawn / agent.explore launcher tools while it sits under this
-# cap - a sub-agent already at the limit never sees them - and the registry refuses
-# any spawn past it (NestingLimitError) regardless. Raise it above 1 to let a
-# sub-agent start its own peers (peer-to-peer spawning); set 1 to keep the flat
-# run where only the main job can launch. Omit the key for the built-in default
-# (3). Config-only (no CLI flag): it bounds how wide one run's nesting tree grows.
-# max_spawn_depth: 3
+# Sub-agents (issue #520 / #631 / #630): the nesting cap and the per-type model
+# routing live under one key.
+#   max_depth: how deep a sub-agent may nest under the job that started it. The
+#     main job is depth 0; a peer it starts is depth 1, and so on. A peer is only
+#     OFFERED the agent.spawn / agent.explore launcher tools while it sits under
+#     this cap - a sub-agent already at the limit never sees them - and the registry
+#     refuses any spawn past it (NestingLimitError) regardless. Raise it above 1 to
+#     let a sub-agent start its own peers; set 1 to keep the flat run where only the
+#     main job can launch. Omit for the built-in default (3). The top-level
+#     'max_spawn_depth' key is still read as a legacy spelling; max_depth wins if
+#     both are present.
+#   models: the profile EACH sub-agent type starts on, by profile id (one of the
+#     ids in 'models:' above). The launch kind is the axis: an agent.explore
+#     one-off researcher reads 'explore', an agent.spawn conversable peer reads
+#     'spawn', and any other sub-agent (a /jobs add) reads 'default'. A type left
+#     out, or the whole block omitted, falls back to the run's own profile. A name
+#     that matches no configured profile is reported and the run profile is used -
+#     it never crashes the spawn. Reasoning effort / context window follow the
+#     chosen profile, so a cheap research model can carry its own sampling.
+# sub_agents:
+#   max_depth: 3
+#   models:
+#     explore: local-cheap     # one-off read-only researchers (often a small model)
+#     spawn:   local           # conversable peers
+#     default: local           # any sub-agent kind not listed
 
 # Auto-save the session at every prompt boundary (crash-proof, issue #107).
 auto_save: true

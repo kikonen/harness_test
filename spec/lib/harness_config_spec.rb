@@ -209,17 +209,71 @@ RSpec.describe HarnessConfig do
   # issue #520 / #631: the sub-agent nesting cap is config-settable; nil means
   # "apply JobRegistry::DEFAULT_MAX_SPAWN_DEPTH", resolved where the registry is
   # built.
-  describe '#max_spawn_depth (issue #520)' do
-    it 'defaults to nil when the key is absent (built-in default applies)' do
+  # issue #520 / #631: the nesting cap is config-settable; nil means "apply
+  # JobRegistry::DEFAULT_MAX_SPAWN_DEPTH". It now lives under 'sub_agents.max_depth'
+  # (#630 grouped the sub-agent keys), with the top-level 'max_spawn_depth' still read
+  # as a legacy spelling and the nested key winning when both are present.
+  describe '#max_spawn_depth (issue #520, nested under sub_agents #630)' do
+    it 'defaults to nil when neither spelling is present' do
       expect(described_class.new({}).max_spawn_depth).to be_nil
     end
 
-    it 'reads the max_spawn_depth key' do
+    it 'reads the nested sub_agents.max_depth key' do
+      expect(described_class.new(sub_agents: { max_depth: 2 }).max_spawn_depth).to eq(2)
+    end
+
+    it 'still reads the legacy top-level max_spawn_depth key' do
       expect(described_class.new(max_spawn_depth: 2).max_spawn_depth).to eq(2)
     end
 
-    it 'mentions the key in the default template' do
+    it 'prefers the nested key over the legacy top-level when both are present' do
+      cfg = described_class.new(sub_agents: { max_depth: 4 }, max_spawn_depth: 2)
+      expect(cfg.max_spawn_depth).to eq(4)
+    end
+
+    it 'mentions the legacy key in the default template' do
       expect(template).to include('max_spawn_depth')
+    end
+  end
+
+  # issue #630: per-type sub-agent model profiles. A symbol-keyed hash naming a
+  # profile id per launch kind; the ids are resolved later (HarnessFactory), so they
+  # are NOT validated against the catalogue here. An unknown TYPE key is a load error
+  # (a typo would silently route nothing), a blank id is dropped.
+  describe '#sub_agent_models (issue #630)' do
+    it 'is empty when nothing is configured' do
+      expect(described_class.new({}).sub_agent_models).to eq({})
+      expect(described_class.new(sub_agents: {}).sub_agent_models).to eq({})
+    end
+
+    it 'reads the models map keyed by sub-agent type' do
+      cfg = described_class.new(sub_agents: { models: { explore: 'cheap', spawn: 'strong' } })
+      expect(cfg.sub_agent_models).to eq(explore: 'cheap', spawn: 'strong')
+    end
+
+    it 'drops a blank id and keeps the rest' do
+      cfg = described_class.new(sub_agents: { models: { explore: '  ', default: 'main' } })
+      expect(cfg.sub_agent_models).to eq(default: 'main')
+    end
+
+    it 'does NOT reject an id that names no configured profile (resolved at build)' do
+      cfg = described_class.new(sub_agents: { models: { explore: 'nope-not-configured' } })
+      expect(cfg.sub_agent_models).to eq(explore: 'nope-not-configured')
+    end
+
+    it 'rejects an unknown sub-agent type rather than routing nothing silently' do
+      expect { described_class.new(sub_agents: { models: { research: 'x' } }) }
+        .to raise_error(HarnessError, /unknown sub-agent type 'research'/)
+    end
+
+    it 'rejects a models value that is not a mapping' do
+      expect { described_class.new(sub_agents: { models: 'cheap' }) }
+        .to raise_error(HarnessError, /must be a mapping/)
+    end
+
+    it 'mentions the nested block in the default template' do
+      expect(template).to include('sub_agents')
+      expect(template).to include('max_depth')
     end
   end
 

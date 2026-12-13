@@ -62,6 +62,13 @@ class HarnessFactory
     harness.model_config.active_profile_name ||= @settings.resolved_profile_name
     harness.model_config.model ||= @settings.active_profile&.model
 
+    # A sub-agent may start on a different profile than the run: config
+    # 'sub_agents.models' names one per launch kind (#630). Applied AFTER the
+    # seed above, so it wins over the inherited run profile. Only a FRESH job is
+    # routed: a resumed job already restored its own saved profile (via resume),
+    # and re-routing it would undo that. The main job is never routed.
+    apply_sub_agent_profile(harness, job) if resume_data.nil?
+
     # The job's own harness reads its own job id, so a mid-loop save writes
     # THIS job's session file and not the foreground's.
     harness.session_manager.job_id = job.id
@@ -82,6 +89,30 @@ class HarnessFactory
       unless ToolManifest.manifests.key?(kind.to_sym)
 
     kind
+  end
+
+  # Route a sub-agent to the profile its type names in config 'sub_agents.models'
+  # (#630). Only kind :sub_agent is routed; an agent.explore / agent.spawn job is
+  # picked by its launch, anything else (a /jobs add sub_agent) by the 'default'
+  # entry. A missing id - or no entry at all - leaves the run's inherited profile in
+  # place: a bad id logs a warning rather than crashing the spawn, since the profile
+  # is just the model a research peer starts on, not something that should end a run.
+  # The apply goes through the job's own session_manager (the exact /model path), so
+  # the profile carries its per-connection params (context window, reasoning, sampling).
+  def apply_sub_agent_profile(harness, job)
+    return unless job.kind.to_sym == :sub_agent
+
+    models = @settings.sub_agent_models
+    profile_id = models[job.launch] || models[:default]
+    return if profile_id.nil?
+
+    profile = @settings.find_profile(profile_id)
+    if profile.nil?
+      @logger.warn "no model profile '#{profile_id}' for sub-agent " \
+        "#{job.launch || :default} - using the run's default profile"
+      return
+    end
+    harness.session_manager.apply_profile(profile)
   end
 
   def job_file_list(base_file_list = nil)

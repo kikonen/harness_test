@@ -241,6 +241,70 @@ RSpec.describe HarnessFactory do
     end
   end
 
+  # issue #630: a sub-agent can START on a different profile than the run, keyed by
+  # its launch kind (config 'sub_agents.models'). The main job is never routed; a
+  # /jobs add sub_agent (no launch) reads 'default'; an unknown id warns and keeps the
+  # run profile. Routing goes through the job's own SessionManager#apply_profile, so
+  # the chosen profile's params (context window, reasoning) ride along.
+  describe 'the per-type model a sub-agent starts on (issue #630)' do
+    def profile_factory(registry:, sub_agent_models:)
+      described_class.new(
+        registry:,
+        locator: SessionLocator.new(workdir, session_id: SESSION_ID),
+        settings: SystemSettings.from_options(
+          system_file: Harness::DEFAULT_SYSTEM_PROMPT_FILE,
+          default_profile_id: 'main',
+          model_profiles: [
+            { id: 'main', model: 'main-m', url: 'http://h/v1' },
+            { id: 'cheap', model: 'cheap-m', url: 'http://h/v1', reasoning_effort: 'low', num_ctx: 8192 },
+            { id: 'strong', model: 'strong-m', url: 'http://h/v1' }
+          ],
+          sub_agent_models:),
+        file_list: FileList.new([], workdir: workdir, logger: Logger.new(File::NULL)),
+        logger: Logger.new(File::NULL),
+        system_saver: nil)
+    end
+
+    def routed_job(sub_agent_models:, launch:)
+      registry = JobRegistry.new(logger: Logger.new(File::NULL))
+      build    = profile_factory(registry:, sub_agent_models:)
+      main     = build.add_harness_job(kind: :main)
+      [main, build.add_harness_job(kind: :sub_agent, requested_by: main, launch:)]
+    end
+
+    it 'routes an agent.explore sub-agent to its explore profile' do
+      _main, child = routed_job(sub_agent_models: { explore: 'cheap' }, launch: :explore)
+      expect(child.harness.model_config.active_profile_id).to eq('cheap')
+      expect(child.harness.model_config.model).to eq('cheap-m')
+      expect(child.harness.model_config.num_ctx).to eq(8192)
+    end
+
+    it 'routes an agent.spawn peer to its spawn profile' do
+      _main, child = routed_job(sub_agent_models: { spawn: 'strong' }, launch: :spawn)
+      expect(child.harness.model_config.active_profile_id).to eq('strong')
+    end
+
+    it 'routes an unlaunched sub-agent (/jobs add) to the default profile' do
+      _main, child = routed_job(sub_agent_models: { default: 'cheap' }, launch: nil)
+      expect(child.harness.model_config.active_profile_id).to eq('cheap')
+    end
+
+    it 'never routes the main job - it keeps the run profile' do
+      main, _child = routed_job(sub_agent_models: { default: 'cheap', explore: 'cheap' }, launch: :explore)
+      expect(main.harness.model_config.active_profile_id).to eq('main')
+    end
+
+    it 'falls back to the run profile when the id names no configured profile' do
+      _main, child = routed_job(sub_agent_models: { explore: 'does-not-exist' }, launch: :explore)
+      expect(child.harness.model_config.active_profile_id).to eq('main')
+    end
+
+    it 'keeps the run profile when nothing is configured' do
+      _main, child = routed_job(sub_agent_models: {}, launch: :explore)
+      expect(child.harness.model_config.active_profile_id).to eq('main')
+    end
+  end
+
   # The system half is written once by the run owner (the CLI) over the run
   # registry; a job SessionManager holds no saver of its own (#548).
   describe 'the system writer the factory holds' do

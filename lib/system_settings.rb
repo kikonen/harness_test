@@ -156,6 +156,15 @@ class SystemSettings
     @options[:mcp_servers]
   end
 
+  # The per-type sub-agent model profiles (issue #630): a symbol-keyed hash naming
+  # a profile id for each of explore / spawn / default. Empty when nothing is
+  # configured (the run-wide profile is then used for every sub-agent). HarnessFactory
+  # resolves an id against #find_profile and falls back to the run default with a
+  # warning when it names no configured profile.
+  def sub_agent_models
+    @options[:sub_agent_models] || {}
+  end
+
   # -- Consent posture -----------------------------------------------------
 
   def command_safety_check
