@@ -399,6 +399,84 @@ RSpec.describe CommandRunner do
     end
   end
 
+  # issue #648: a GUI launcher (explorer / open / xdg-open ...) opens its window
+  # and exits non-zero with no output; the bang path read that as a failure and
+  # said "nothing to inspect". Direction 1: on the bang path only, downgrade to a
+  # neutral warn line and drop the "nothing to inspect" note - the logged exit
+  # code stays honest, and the tool path is untouched.
+  context 'bang launcher spurious failure (issue #648)' do
+    def recording_logger
+      logged = []
+      logger = double('logger')
+      allow(logger).to receive(:info) { |m| logged << m }
+      allow(logger).to receive(:warn) { |m| logged << m }
+      [logged, logger]
+    end
+
+    # Stub the child so the launcher "exits 1 with no output" exactly like a real
+    # window-opening explorer.exe, regardless of whether explorer exists here.
+    def stub_launcher_run
+      allow_any_instance_of(described_class).to receive(:run_in_shell)
+                .and_return(['', Struct.new(:exitstatus).new(1)])
+    end
+
+    it 'softens a known launcher on the bang path to a warn line' do
+      Dir.mktmpdir do |dir|
+        stub_launcher_run
+        runner, out = make_main_runner(dir, auto_approve_all: true)
+        result = runner.run('explorer .')
+
+        expect(result).to start_with('exit code: 1')
+        expect(result).not_to include('nothing to inspect')
+        expect(out.string).to include('[shell] ⚠ explorer . (exit 1,')
+        expect(out.string).to include('may have opened a window')
+      end
+    end
+
+    it 'logs the soft launcher at info, not as a shell failure' do
+      Dir.mktmpdir do |dir|
+        logged, logger = recording_logger
+        stub_launcher_run
+        runner = described_class.new(
+          FileList.new([], workdir: dir, logger: Logger.new(File::NULL)),
+          SystemSettings.from_options({}), label: 'shell', list: :shell,
+          auto_approve_all: true,
+          ui: UI::Console.new(stdout: StringIO.new, stdin: StringIO.new),
+          logger:)
+        runner.run('explorer .')
+
+        expect(logged.any? { |m| m.include?('may have opened a window') }).to be true
+        expect(logged.any? { |m| m.include?('shell command failed') }).to be false
+      end
+    end
+
+    it 'keeps the warning for a non-launcher bang command' do
+      Dir.mktmpdir do |dir|
+        stub_launcher_run
+        runner, out = make_main_runner(dir, auto_approve_all: true)
+        result = runner.run('some-tool --flag')
+
+        expect(result).to start_with('exit code: 1')
+        expect(result).to include('nothing to inspect')
+        expect(out.string).to include('[shell] ✗ some-tool --flag (exit 1,')
+      end
+    end
+
+    it 'does not soften the tool path, even for a launcher' do
+      Dir.mktmpdir do |dir|
+        seed_allowlist(dir, 'explorer')
+        logged, logger = recording_logger
+        stub_launcher_run
+        runner = make_tool_runner(dir, {}, harness: harness_double(logger: logger))
+        result = runner.run('explorer .')
+
+        expect(result).to start_with('exit code: 1')
+        expect(result).to include('nothing to inspect')
+        expect(logged.any? { |m| m.include?('shell command failed') }).to be true
+      end
+    end
+  end
+
   # issue #224: a fake LLM client that records requests and answers with
   # one scripted verdict block (shared by the safety-check and the
   # auto-approve contexts below).
