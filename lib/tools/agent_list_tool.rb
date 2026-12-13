@@ -1,6 +1,7 @@
 # frozen_string_literal: true
 
 require_relative "../tool"
+require_relative "../agent_stats"
 
 module Tools
   # agent.list - the roster of the peer jobs THIS job started (issue #286 Step B,
@@ -15,8 +16,9 @@ module Tools
       super(
         name: "agent.list",
         description: "Lists the OPEN peer jobs THIS agent started - the ones " \
-          "still messageable with agent.send - with id, kind, status and " \
-          "lifetime. Finished/closed peers are not listed (they can no longer be " \
+          "still messageable with agent.send - with id, kind, status, lifetime, " \
+          "and the model/reasoning/context each peer runs on. Finished/closed " \
+          "peers are not listed (they can no longer be " \
           "messaged). It shows only your own peers - never another agent's. " \
           "Re-queries the run, so it is correct even after compaction.",
         parameters: {
@@ -41,7 +43,15 @@ module Tools
 
       lines = open.map do |job|
         lifetime = job.closes_on_done? ? "one-off" : "conversable"
-        "job ##{job.id} (#{job.kind}, #{job.status}, #{lifetime})"
+        cells = [job.kind, job.status, lifetime]
+        harness = job.harness
+        model = AgentStats.model_of(harness)
+        reason = AgentStats.reason_of(harness)
+        ctx = AgentStats.ctx_of(harness)
+        cells << "model=#{model}" unless model.empty?
+        cells << "reason=#{reason}" unless reason.empty?
+        cells << "ctx=#{ctx}" unless ctx.empty?
+        "job ##{job.id} (#{cells.join(', ')})"
       end
       "your open peer jobs (message these with agent.send):\n" + lines.join("\n")
     end

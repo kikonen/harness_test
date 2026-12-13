@@ -1,5 +1,6 @@
 # frozen_string_literal: true
 
+require_relative "agent_stats"
 require_relative "output_buffer"
 require_relative "job"
 require_relative "worker"
@@ -48,33 +49,10 @@ class JobRegistry
         job.launch,
         job.requester_id,
         job.status,
-        model_of(harness),
-        reason_of(harness),
-        ctx_of(harness),
+        AgentStats.model_of(harness),
+        AgentStats.reason_of(harness),
+        AgentStats.ctx_of(harness),
         depth)
-    end
-
-    def self.model_of(harness)
-      return "" unless harness.respond_to?(:model_config) && harness.model_config
-
-      harness.model_config.active_profile_name.to_s
-    end
-
-    def self.reason_of(harness)
-      return "" unless harness.respond_to?(:session_manager) &&
-        harness.session_manager.respond_to?(:param_overrides)
-
-      harness.session_manager.param_overrides.reasoning_effort_display.to_s
-    end
-
-    def self.ctx_of(harness)
-      return "" unless harness.respond_to?(:session) && harness.respond_to?(:model_config)
-
-      used = harness.session&.context_used
-      return "" if used.nil?
-
-      window = harness.model_config.num_ctx.to_i
-      window.positive? ? "#{used[:tokens]}/#{window}" : used[:tokens].to_s
     end
   end
 
