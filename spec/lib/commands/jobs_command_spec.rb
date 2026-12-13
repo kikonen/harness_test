@@ -342,14 +342,15 @@ RSpec.describe Commands::JobsCommand do
                           ['*', '#1', 'sub_agent', '#0', 'pending']])
     end
 
-    # The foreground is the only agent the run gives a JobRegistry to, so it is
-    # the only one whose tool set has agent.explore. A sub-agent the user added
-    # by hand must not be able to start peers of its own.
-    it 'does not give an added sub-agent the job-spawning tool' do
+    # A sub-agent added by hand sits under the nesting cap (depth 1 < the default
+    # max_spawn_depth 3), so it IS given the agent.* launchers and the run's
+    # JobRegistry - a peer may start peers of its own (issue #631). At the cap it
+    # would be offered neither (see harness_factory_spec).
+    it 'gives an added sub-agent the job-spawning tools (it sits under the cap)' do
       command, _io, registry, _main = add_run
       command.handle('add')
 
-      expect(registry.job(1).harness.tool_registry.get('agent.explore')).to be_nil
+      expect(registry.job(1).harness.tool_registry.get('agent.explore')).not_to be_nil
     end
 
     # The record must land in the NEW job's own buffer (the one a resume redraws

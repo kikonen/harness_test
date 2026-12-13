@@ -277,6 +277,11 @@ class CLIOptions
     # lets Memories fall back to its built-in default. Config-only: there is
     # no CLI flag (it is a store limit, not a per-run posture).
     opts[:max_memories] = config.max_memories
+    # issue #520 / #631: how deep a sub-agent may nest under its requester.
+    # Config-only (no CLI flag): it bounds how wide one run's peer-to-peer
+    # nesting tree may grow. nil here -> JobRegistry's built-in default.
+    opts[:max_spawn_depth] = config.max_spawn_depth
+
     # OutputBuffer tail limits per task (issue #286): config-derived for the whole
     # run, read once like the palette. tail_memory bounds the tail in RAM; tasks_kept
     # is the registry's retention limit (issue #286 increment 1): its first consumer.

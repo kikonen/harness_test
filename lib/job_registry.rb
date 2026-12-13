@@ -17,10 +17,10 @@ class JobRegistry
   class NestingLimitError < StandardError; end
 
   # The deepest a spawned job may sit under its requester (the main job is depth
-  # 0). Today the tool manifest keeps agent.spawn/agent.explore off every non-main
-  # job, so nesting never happens and this never bites; it is the guard for the day
-  # a peer-to-peer API lets a peer spawn, so a model-reasoning loop cannot nest
-  # itself without bound. (issue #520)
+  # 0). A peer is offered the launcher tools only while it sits under this cap
+  # (see #may_spawn?); spawn_job raises past it, so a model-reasoning loop cannot
+  # nest itself without bound. Overridable by the config 'max_spawn_depth' key.
+  # (issues #520, #631)
   DEFAULT_MAX_SPAWN_DEPTH = 3
 
   # A finished job that has left @jobs (trimmed past the retention cap), kept as a
@@ -163,6 +163,15 @@ class JobRegistry
       break if depth > @max_spawn_depth
     end
     depth
+  end
+
+  # Whether +job+ may start another peer under the cap: exactly the allowance
+  # spawn_job enforces (one level deeper stays within max_spawn_depth). HarnessFactory
+  # grants the JobRegistry - and so offers the agent.* launcher tools - only when
+  # this is true, so a job sitting at the cap never sees tools it could not use.
+  # (#520, #631)
+  def may_spawn?(job)
+    depth_of(job) + 1 <= @max_spawn_depth
   end
 
   def add_job(

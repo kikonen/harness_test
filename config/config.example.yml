@@ -117,6 +117,16 @@ compact:
 # output_result_bytes.
 # output_spill_keep: 50
 
+# How deep a sub-agent may nest under the job that started it (issue #520 / #631).
+# The main job is depth 0; a peer it starts is depth 1, and so on. A peer is only
+# OFFERED the agent.spawn / agent.explore launcher tools while it sits under this
+# cap - a sub-agent already at the limit never sees them - and the registry refuses
+# any spawn past it (NestingLimitError) regardless. Raise it above 1 to let a
+# sub-agent start its own peers (peer-to-peer spawning); set 1 to keep the flat
+# run where only the main job can launch. Omit the key for the built-in default
+# (3). Config-only (no CLI flag): it bounds how wide one run's nesting tree grows.
+# max_spawn_depth: 3
+
 # Auto-save the session at every prompt boundary (crash-proof, issue #107).
 auto_save: true
 

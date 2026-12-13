@@ -400,7 +400,7 @@ DAG is not enough.
 - **Phase 1** (`agent.explore`, #286): read-only sub-agent kind. Own session,
   restricted read-only registry, bounded iterations, returns SHORT FINDINGS rather
   than file contents. Built (Step A): `SubAgent` + `Tools::AgentExploreTool`, the
-  `sub_agent` manifest (no `agent.explore`, so a peer cannot nest a peer), and the
+  `sub_agent` read-only manifest (at this phase `agent.*` was kept off peers, so no nesting), and the
   handle-not-wait tool semantics.
 - **Phase 2** (#414): command jobs, real parallel execution under the cap,
   handle/poll API, consent dialog through the registry before start.

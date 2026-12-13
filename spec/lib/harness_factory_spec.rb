@@ -160,11 +160,41 @@ RSpec.describe HarnessFactory do
       main     = build.add_harness_job(kind: :main)
       child    = build.add_harness_job(kind: :sub_agent)
 
+      # The added sub-agent (depth 0, under the cap) is also offered the agent.*
+      # launchers on top of its per-kind manifest (issue #631).
       expect(child.harness.tool_registry.names)
-        .to eq(ToolManifest.manifests[:sub_agent].sort)
+        .to eq((ToolManifest.manifests[:sub_agent] +
+                ToolRegistryBuilder::AGENT_LAUNCHER_TOOLS).sort)
       expect(child.harness.tool_registry.names - main.harness.tool_registry.names)
         .to be_empty
     end
+  # The launcher offer is bounded by DEPTH, not kind (issue #520 / #631): a job
+  # still under max_spawn_depth is offered the agent.* tools and handed the run's
+  # JobRegistry to back them; a job at the cap is offered neither.
+  describe 'the launcher offer is bounded by nesting depth' do
+    def nested_factory(max_depth)
+      registry = JobRegistry.new(max_spawn_depth: max_depth, logger: Logger.new(File::NULL))
+      build    = factory(registry: registry)
+      main     = build.add_harness_job(kind: :main)
+      child    = build.add_harness_job(kind: :sub_agent, requested_by: main)
+      [main, child]
+    end
+
+    it 'offers the launchers and the registry to a sub-agent under the cap' do
+      _main, child = nested_factory(3)
+      expect(child.harness.tool_registry.get('agent.explore')).not_to be_nil
+      expect(child.harness.registry).not_to be_nil
+    end
+
+    it 'gives a sub-agent at the cap neither the launchers nor the registry' do
+      # max_spawn_depth 1: main (depth 0) may spawn, the child (depth 1) may not.
+      main, child = nested_factory(1)
+      expect(main.harness.tool_registry.get('agent.explore')).not_to be_nil
+      expect(child.harness.tool_registry.get('agent.explore')).to be_nil
+      expect(child.harness.registry).to be_nil
+    end
+  end
+
 
     it 'narrows the registry rather than rebuilding the tools' do
       registry = JobRegistry.new(logger: Logger.new(File::NULL))

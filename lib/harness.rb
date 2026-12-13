@@ -78,9 +78,10 @@ class Harness
   attr_accessor :history
 
   # The run's JobRegistry, injected by the run's job builder (HarnessFactory)
-  # for the agent that may start another job - a sub-agent's own harness gets
-  # none, so nesting is a wiring decision, not a tool's guess. Harness itself
-  # still holds no registry reference of its own (doc/harness_job_design.md).
+  # for an agent that may start another job - a job still under the nesting cap
+  # (JobRegistry#may_spawn?); a job at the cap gets none, so nesting is a wiring
+  # decision, not a tool's guess. Harness itself still holds no registry
+  # reference of its own (doc/harness_job_design.md).
   attr_accessor :registry
 
   # The console line naming WHY a steering submit was not applied: the turn that
@@ -129,12 +130,16 @@ class Harness
     logger:,
     resume_data: nil,
     # The job kind whose manifest (config/tool_manifests.yml) narrows this agent's tools.
-    manifest: ToolManifest::FULL
+    manifest: ToolManifest::FULL,
+    # Whether this job may start peers under the nesting cap (HarnessFactory
+    # computes JobRegistry#may_spawn?(job)) - gates the agent.* launcher tools.
+    may_spawn: false
   )
     @file_list = file_list
     @settings  = settings
     @locator   = locator
     @manifest  = manifest
+    @may_spawn = may_spawn
 
     # One shared cache for Session and the tool registry: a digest a tool
     # records must be the one a later write is checked against.
@@ -166,7 +171,8 @@ class Harness
       # reading agent's own ResultSpill, never another agent's.
       result_spill: -> { result_spill },
       harness: self,
-      manifest: @manifest)
+      manifest: @manifest,
+      may_spawn: @may_spawn)
 
     @tool_registry = builder.build
     @mcp           = builder.mcp

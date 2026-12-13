@@ -84,6 +84,7 @@ class HarnessConfig
     @output_result_bytes = int_or_nil(data[:output_result_bytes])
     @output_spill_keep   = int_or_nil(data[:output_spill_keep])
     @max_memories = int_or_nil(data[:max_memories])
+    @max_spawn_depth = int_or_nil(data[:max_spawn_depth])
 
     # Opt-in streamed LLM responses (default off: a profile or global key that does not ask
     # for it gets the buffered request unchanged).
@@ -287,6 +288,13 @@ class HarnessConfig
   # Max memory notes for one store (or nil; the built-in default applies).
   def max_memories
     @max_memories
+  end
+
+  # The deepest a sub-agent may nest under its requester (nil = the built-in default
+  # in JobRegistry). Config-only: it bounds how wide one run's peer-to-peer nesting
+  # tree may grow. (#520)
+  def max_spawn_depth
+    @max_spawn_depth
   end
 
   # Opt-in streamed LLM responses (global key). Default false; a model profile's own

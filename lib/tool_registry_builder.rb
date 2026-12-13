@@ -67,6 +67,14 @@ require_relative "tools/agent_close_tool"
 # tool. Its spill_reader is the standalone SpillReader (issue #582), not the
 # harness: a spill read needs the job's own ResultSpill, not the turn engine.
 class ToolRegistryBuilder
+  # The agent.* launcher set HarnessFactory grants to a job that may still nest
+  # (may_spawn:). No per-kind manifest names them - offering is depth, not kind -
+  # so the builder adds them to the allowlist only for a nesting-capable job.
+  # (#520, #631)
+  AGENT_LAUNCHER_TOOLS = %w[
+    agent.explore agent.spawn agent.list agent.send agent.close
+  ].freeze
+
   # The Mcp::Manager this build connected, so its owner can close it, report
   # its startup notes, save its connected_summary, and compare a resumed
   # session's saved servers against it (#48, #405). Built here, not in Harness.
@@ -83,7 +91,11 @@ class ToolRegistryBuilder
     result_spill: nil,
     harness: nil,
     # The job kind whose manifest (config/tool_manifests.yml) narrows this registry.
-    manifest: ToolManifest::FULL
+    manifest: ToolManifest::FULL,
+    # Whether this job may start peers under the nesting cap (HarnessFactory
+    # computes JobRegistry#may_spawn?(job)); when false the agent.* launchers are
+    # neither registered nor offered. (#631)
+    may_spawn: false
   )
     @file_list = file_list
     @file_cache = file_cache
@@ -93,6 +105,7 @@ class ToolRegistryBuilder
     @result_spill = result_spill
     @harness   = harness
     @manifest  = manifest
+    @may_spawn = may_spawn
     @mcp       = Mcp::Manager.new(logger:)
   end
 
@@ -178,20 +191,19 @@ class ToolRegistryBuilder
     # place that knows where sessions live) - no Harness, no resume, no delete.
     registry.register(Tools::SessionsSearchTool.new(@locator, logger:))
 
-    # agent.explore is registered only for an agent the run gave a JobRegistry
-    # to (HarnessFactory wires it for the main job): a sub-agent's harness has
-    # no registry, so a peer cannot nest a peer of its own.
-    if @harness.respond_to?(:registry)
+    # The agent.* launchers are registered only for a job HarnessFactory judged
+    # may_spawn? - still under max_spawn_depth (the main job plus any sub-agent
+    # with room left). A job at the cap never has them registered, so they are
+    # not offered at all. (#631, #520)
+    if @may_spawn
       registry.register(Tools::AgentExploreTool.new(@harness, logger:))
-      # agent.spawn is the same launcher with a stays-open lifetime; the
-      # sub_agent manifest whitelist keeps it off peers, so no nesting.
+      # agent.spawn is the same launcher with a stays-open lifetime.
       registry.register(Tools::AgentSpawnTool.new(@harness, logger:))
       # agent.list / agent.send are the parent-scoped half of the conversation:
-      # find your own peers, message them. Registry-gated like the launchers.
+      # find your own peers, message them.
       registry.register(Tools::AgentListTool.new(@harness, logger:))
       registry.register(Tools::AgentSendTool.new(@harness, logger:))
-      # agent.close ends the explicit-close lifetime: the parent closes a peer it
-      # started. Registry-gated and parent-only like list/send.
+      # agent.close: the parent closes a peer it started.
       registry.register(Tools::AgentCloseTool.new(@harness, logger:))
     end
 
@@ -199,6 +211,11 @@ class ToolRegistryBuilder
     # (the built-in wins) and the servers connect after the run's own tools exist.
     @mcp.load(registry, @settings.mcp_servers)
 
-    registry.only(ToolManifest.names_for(@manifest, registry))
+    # The per-kind manifest is the base allowlist. A nesting-capable job is also
+    # offered the agent.* launchers, which no manifest names (offering is depth,
+    # not kind), so add them only when may_spawn. (#520, #631)
+    allow = ToolManifest.names_for(@manifest, registry)
+    allow = allow | AGENT_LAUNCHER_TOOLS if @may_spawn
+    registry.only(allow)
   end
 end
