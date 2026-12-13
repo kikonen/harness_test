@@ -44,24 +44,27 @@ unnecessary: a bare word is a note-event, a `/x` is a command, both in one path.
 ## Shipped: mid-turn dispatch (state-only inline)
 
 The first routing step is in. A submitted block in the poll loop
-(`MainLoop#read_pending_note?`) classifies itself through the shared
-`InputKind` (`lib/input_kind.rb`) that BOTH the idle dispatcher and the live
-read use, so they can never disagree on what a line is - a `!` classified as a
-bang on one path and free text on the other was issue #647.
+(`MainLoop#read_pending_note?`) and the idle submit both go through ONE
+dispatcher, `CommandHandler#dispatch(text, live:)` (issue #661), so they can
+never disagree on what a line is - a `!` classified as a bang on one path and
+free text on the other was issue #647. `dispatch` reads the shared `InputKind`
+(`lib/input_kind.rb`) once and either CONSUMES the line or hands it back:
 
-- a `"/"`-prefixed submit (edit mode) goes to the run's `CommandHandler` through
-  the shared `InputPath#command_handler` (a callable wired by the CLI like
-  `target`/`registry`). The handler is a loop-level collaborator, NOT on the
-  Harness - the model layer must not own the CLI dispatcher.
+- a `"/"`-prefixed submit goes to `dispatch_slash`, the run's `CommandHandler`
+  registry on the MAIN thread. The handler is a loop-level collaborator, NOT on
+  the Harness - the model layer must not own the CLI dispatcher.
 - a `"!"`-prefixed submit runs the shell command on the MAIN thread
   (`CommandHandler#run_bang_command`), exactly as at the idle prompt: the worker
   is on its own thread and the bang path never touches the model or the queue,
   so it is safe while a turn is live and must never fall through to a note.
-- bare text keeps the note route exactly (`route_input` + `commit_note`), byte
-  for byte.
+- a bare line is NOT owned: `dispatch` returns `:text` so the CALLER decides -
+  an idle `#handle` records it and submits a turn; a live `#read_pending_note?`
+  commits it as a steering note (`route_input` + `commit_note`, byte for byte).
+  Only the caller knows whether a turn is live, so the note owner stays in the
+  loop, not the dispatcher.
 
-`CommandHandler#run_mid_turn` dispatches a `"/command"` INLINE on the main
-thread (the poll loop IS the main thread), gated by `Command.mid_turn_safe?`:
+`dispatch_slash` runs a `"/command"` INLINE on the main thread (the poll loop IS
+the main thread), gated by `Command.mid_turn_safe?` when `live` is true:
 
 - **default true** (edit mode allows all commands); a command opts OUT when it
   cannot run safely while a turn is live. The hazard is `#run_on_task` - driving
@@ -72,7 +75,7 @@ thread (the poll loop IS the main thread), gated by `Command.mid_turn_safe?`:
   Harness state writes and stay safe.
 
 This is what deleted `MainLoop#yolo_note_action` and the `commit_note` gesture
-branch: `/yolo` mid-turn is now just `CommandHandler#run_mid_turn('/yolo')`.
+branch: `/yolo` mid-turn is now just `dispatch('/yolo', live: true)`.
 
 ## Command routing in the unified loop
 
@@ -141,9 +144,9 @@ per-turn loop is still built for each turn.
 1. Add a mode/state to the poll loop (spinner vs edit) without changing routing
    yet - the shared `InputPath#edit_state?` is the seed.
 2. SHIPPED (state-only inline). Route a mid-turn `/command` submit to the shared
-   `CommandHandler` via `CommandHandler#run_mid_turn` + `Command.mid_turn_safe?`.
-   State-only commands run inline; a model/rebuild command is refused (see
-   "Shipped" above).
+   `CommandHandler` (now `CommandHandler#dispatch(text, live:)` after #661, then
+   `#dispatch_slash` + `Command.mid_turn_safe?`). State-only commands run inline;
+   a model/rebuild command is refused (see "Shipped" above).
 3. SHIPPED. Deleted `MainLoop#yolo_note_action` + the `commit_note` gesture
    branch; `/yolo` is an ordinary command through the handler.
 

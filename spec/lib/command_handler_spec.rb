@@ -227,7 +227,7 @@ logger: Logger.new(File::NULL),
     end
   end
 
-  describe '#run_mid_turn (issue #286 mid-turn command dispatch)' do
+  describe '#dispatch with live: true (issue #286 mid-turn command dispatch)' do
     # A harness double light enough for a read-only safe command (/ctx): it
     # answers no conversation, so /ctx reports and renders without an LLM.
     def ctx_harness
@@ -247,58 +247,60 @@ logger: Logger.new(File::NULL),
       )
     end
 
-    it 'ignores a non-slash submit (a bare note, not this dispatch)' do
+    # A bare line is NOT owned by the dispatcher (#661): it returns :text so the
+    # caller routes it (a live worker takes it as a steering note), and prints
+    # nothing itself.
+    it 'returns :text for a bare submit and prints nothing' do
       stdout = StringIO.new
-      mid_handler(stdout).run_mid_turn('please steer left')
+      expect(mid_handler(stdout).dispatch('please steer left', live: true)).to eq(:text)
 
       expect(stdout.string).to be_empty
     end
 
-    # #647: the shared classifier (InputKind) routes a "!cmd" to the bang path
-    # in both the idle and live reads, so it never reaches this slash-command
-    # dispatch. Pin that run_mid_turn does not itself run a bang line.
-    it 'ignores a bang submit (the bang path owns it, not this dispatch)' do
+    # #661: ONE dispatcher classifies both read paths, so a "!cmd" submitted
+    # while a turn is live reaches the bang path too (the old run_mid_turn only
+    # accepted "/"), and the line is consumed - the live worker never sees it.
+    it 'routes a live bang submit to the bang path' do
       stdout = StringIO.new
       handler = mid_handler(stdout)
       allow(handler).to receive(:run_bang_command)
 
-      handler.run_mid_turn('! echo hi')
+      expect(handler.dispatch('! echo hi', live: true)).to be_nil
 
-      expect(stdout.string).to be_empty
-      expect(handler).not_to have_received(:run_bang_command)
+      expect(handler).to have_received(:run_bang_command).with('echo hi')
     end
 
     it 'runs a safe command inline on the main thread' do
       stdout = StringIO.new
-      mid_handler(stdout).run_mid_turn('/ctx')
+      mid_handler(stdout).dispatch('/ctx', live: true)
 
       expect(stdout.string).to include('No conversation yet')
     end
 
     it 'refuses a command that would start a nested drain loop' do
       stdout = StringIO.new
-      mid_handler(stdout).run_mid_turn('/retry')
+      mid_handler(stdout).dispatch('/retry', live: true)
 
       expect(stdout.string).to include('/retry is not available while a turn is running')
     end
 
     it 'dispatches /jobs mid-turn (the list reaches the registry, not a refusal)' do
       stdout = StringIO.new
-      mid_handler(stdout).run_mid_turn('/jobs')
+      mid_handler(stdout).dispatch('/jobs', live: true)
 
       expect(stdout.string).to include('Jobs - live (foreground marked *)')
     end
 
     it 'refuses a run-ending command (exit) while a turn runs' do
       stdout = StringIO.new
-      mid_handler(stdout).run_mid_turn('/exit')
+      mid_handler(stdout).dispatch('/exit', live: true)
 
       expect(stdout.string).to include('/exit is not available while a turn is running')
     end
 
     it 'names an unknown slash command like the idle path' do
       stdout = StringIO.new
-      mid_handler(stdout).run_mid_turn('/xyzzy')
+      mid_handler(stdout).dispatch('/xyzzy', live: true)
 
       expect(stdout.string).to include('Unknown command: /xyzzy')
     end
