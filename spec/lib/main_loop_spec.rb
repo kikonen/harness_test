@@ -1160,6 +1160,48 @@ RSpec.describe MainLoop do
       expect(reads).to eq(2)
       loop_.worker&.stop
     end
+
+    # #604: a round whose work does not observe StopSignal (blocked below Ruby,
+    # in a C call the interpreter cannot interrupt) is STILL live when Worker#abort's
+    # grace expires. If abort_turn left it live, the loop read the user's next
+    # submit as a steering note into the abandoned turn and the prompt was lost -
+    # the "have to prompt twice" report. abort_turn must force-stop the stuck
+    # worker so the shown job reads idle and the next submit is a fresh turn.
+    it 'force-stops a turn that ignores StopSignal so the next prompt is fresh' do
+      registry = JobRegistry.new(logger: Logger.new(File::NULL))
+      registry.add_job(kind: :main)
+      ui = UI::Console.new(stdout: StringIO.new, stdin: StringIO.new)
+      commands = Object.new
+      def commands.exiting? = false
+      def commands.report_turn_error(_job, _error); end
+      loop_ = MainLoop.new(registry:, ui:, commands:,
+                                  input_path: InputPath.new(ui:), logger: Logger.new(File::NULL))
+      worker = loop_.worker
+      # Swallow the StopSignal Thread#raise sends, so the round never unwinds -
+      # the spec's stand-in for work that cannot be interrupted cooperatively.
+      loop_.begin_turn(
+        QueuedEvent.build(kind: :compact, job_id: 0, block: -> {
+          loop do
+            begin
+              sleep 0.05
+            rescue Interrupt
+              sleep 0.05
+            end
+          end
+        }))
+      deadline = Time.now + 2
+      sleep 0.01 until worker.turn_live? || Time.now > deadline
+      expect(worker.turn_live?).to be true
+
+      loop_.abort_turn(registry.foreground_job)
+
+      # Force-stopped and cleared, so the loop no longer treats the shown job as
+      # busy: MainLoop#worker rebuilds it and the next submit runs as a turn.
+      expect(registry.foreground_job.worker).to be_nil
+      expect(loop_.turn_busy?).to be false
+    ensure
+      registry.jobs.each { |j| j.worker&.stop }
+    end
   end
 
   # A round that asks for a dialog blocks in the WORKER's reply queue. The loop

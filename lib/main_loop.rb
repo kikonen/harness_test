@@ -342,7 +342,15 @@ class MainLoop
   end
 
   def abort_turn(job)
-    job&.worker&.abort
+    worker = job&.worker
+    worker&.abort
+    # A round that does not observe StopSignal within the abort grace (work
+    # blocked in a C call the interpreter cannot interrupt) is STILL live, so the
+    # loop would read the user's next submit as a steering note into a turn they
+    # already abandoned and the prompt is silently lost. Force-stop such a worker
+    # so the job reads idle and the next submit runs as a fresh turn
+    # (MainLoop#worker rebuilds it). (issue #604)
+    job.stop_worker if worker&.turn_live?
     ui.puts "[interrupted]"
     logger.info("Turn interrupted (job #{job&.id})")
   end
