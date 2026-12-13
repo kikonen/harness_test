@@ -415,14 +415,23 @@ RSpec.describe MainLoop do
   # note-gesture hack (#221/#267): /yolo is now just a command. Bare text keeps
   # the note route exactly. Design: doc/unified_loop_design.md.
   describe 'MainLoop mid-turn command dispatch (issue #286)' do
-    # A stand-in CommandHandler: records what the loop dispatched.
+    # A stand-in CommandHandler mirroring the real CommandHandler#dispatch:
+    # it classifies the line and consumes a "/command" (recorded in seen) or a
+    # "!cmd" (recorded in bangs), returning nil for both; a bare line returns
+    # :text so the loop commits it as a steering note.
     def fake_handler
       handler = Object.new
-      def handler.run_mid_turn(text)
-        (@seen ||= []) << text
-      end
-      def handler.run_bang_command(command)
-        (@bangs ||= []) << command
+      def handler.dispatch(text, **)
+        stripped = text.to_s.strip
+        if stripped.start_with?("/")
+          (@seen ||= []) << text
+          nil
+        elsif stripped.start_with?("!")
+          (@bangs ||= []) << stripped[1..].to_s.strip
+          nil
+        else
+          :text
+        end
       end
       def handler.seen
         @seen || []
@@ -623,7 +632,12 @@ RSpec.describe MainLoop do
                                                   result[:note]))
       ui = UI::Console.new(stdout: StringIO.new, stdin: stubbed_pending_stdin)
       path = InputPath.new(ui: ui, editor: editor)
-      loop_, worker = worker_loop(ui:, input_path: path)
+      # The loop consults the dispatcher for every note read (#661); a bare
+      # line returns :text, so the loop commits it (this block only exercises
+      # the editor round-trip, never the commit).
+      commands = Object.new
+      def commands.dispatch(_text, **) = :text
+      loop_, worker = worker_loop(ui:, input_path: path, commands:)
       worker.harness = note_harness
       [loop_, editor]
     end

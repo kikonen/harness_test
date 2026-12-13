@@ -136,45 +136,75 @@ class CommandHandler
     registry.foreground_job&.harness
   end
 
-  # Dispatch one submitted line (issue #286 increment 4c): the run loop hands
-  # EVERY idle submit here. A bare prompt is recorded and submitted to the
-  # worker as a :prompt event; a slash-command goes through the registry, and
-  # one that needs an LLM round posts its own :prompt event (#submit_turn);
-  # "!" runs
-  # a shell command locally (issue #129). The return value is the JOB whose
-  # :done the loop must drain. A command that submits its own round returns
-  # whatever its handle returns (nil for the idle /compact and /retry): the loop
-  # reads live-ness back off the JOB instead, so no submit can be posted without
-  # a drainer. No command blocks the main thread on a turn.
+  # Classify and route ONE submitted line (issue #661): the single
+  # decide-what-a-line-is point the idle loop (#handle) and the live note read
+  # (MainLoop#read_pending_note?) both call, so a "!cmd" can never classify as a
+  # bang on one path and free text on the other (issue #647). A "!" runs a shell
+  # command locally (issue #129); a "/command" goes through the registry. Both
+  # are CONSUMED here and return nil. A bare line returns :text: this dispatcher
+  # never owns it - only the caller knows whether a turn is live, so the caller
+  # decides whether bare text becomes an idle :submit turn or a live steering
+  # note. #live is whether a turn is running: it gates a slash command that
+  # would otherwise start a second drain loop over the single queue.
+  def dispatch(input, live:)
+    case InputKind.of(input)
+    when :bang
+      run_bang_command(input.to_s.strip[1..].to_s.strip)
+      nil
+    when :slash
+      dispatch_slash(input, live:)
+      nil
+    else
+      :text
+    end
+  end
+
+  # The slash half of #dispatch, shared by the idle and live paths (issue #661):
+  # one registry lookup and one unknown-command message, instead of the two
+  # copies the idle #handle and the old #run_mid_turn carried. A command that
+  # needs an LLM round or rebuilds the run is refused while a turn is live
+  # (#live) with a hint instead of silently starting a second drain loop - the
+  # poll loop IS the main thread.
+  def dispatch_slash(input, live:)
+    # Flatten multiline slash commands into one line.
+    name, args = input.to_s.gsub(/\s*\n\s*/, " ")[1..].split(" ", 2)
+    args ||= ""
+    cmd_class = COMMANDS[name]
+    if cmd_class.nil?
+      unknown_command(name)
+      return
+    end
+
+    if live && !cmd_class.mid_turn_safe?
+      emit_role(
+        :kind,
+        "/#{name} is not available while a turn is running",
+        origin: "note")
+      return
+    end
+
+    cmd = build_command(cmd_class)
+    cmd.handle(args)
+    @exiting = true if cmd.respond_to?(:exited?) && cmd.exited?
+  end
+
+  # An idle submit (issue #286 increment 4c): the run loop hands EVERY idle
+  # line here. #dispatch consumes a "!cmd" and a "/command"; a bare prompt is
+  # recorded and submitted to the worker as a :submit event, and the return
+  # value is the JOB whose :done the loop must drain (a command consumes the
+  # line and returns nil, so the loop reads live-ness back off the JOB - no
+  # submit can be posted without a drainer). No command blocks the main thread
+  # on a turn.
   def handle(input)
     input = input.strip
     return if input.empty?
+    return unless dispatch(input, live: false) == :text
 
-    case InputKind.of(input)
-    when :bang
-      run_bang_command(input[1..].to_s.strip)
-      nil
-    when :slash
-      # Flatten multiline slash commands into one line.
-      input = input.gsub(/\s*\n\s*/, " ")
-      name, args = input[1..].split(" ", 2)
-      args ||= ""
-      cmd_class = COMMANDS[name]
-      if cmd_class
-        cmd = build_command(cmd_class)
-        cmd.handle(args)
-        @exiting = true if cmd.respond_to?(:exited?) && cmd.exited?
-      else
-        unknown_command(name)
-      end
-      nil
-    else
-      # A bare prompt is a submit: record the user's line, then post it. The
-      # worker decides what it becomes from its own state.
-      registry.record_user_prompt(input)
-      submit_turn(
-        kind: :submit, job_id: registry.foreground_job.id, payload: input)
-    end
+    # A bare prompt is a submit: record the user's line, then post it. The
+    # worker decides what it becomes from its own state.
+    registry.record_user_prompt(input)
+    submit_turn(
+      kind: :submit, job_id: registry.foreground_job.id, payload: input)
   end
 
   # Post one QueuedEvent to the run loop's worker EventQueue and return the
@@ -186,39 +216,8 @@ class CommandHandler
       QueuedEvent.build(kind:, job_id:, payload:, block:))
   end
 
-  # Mid-turn dispatch (issue #286, doc/unified_loop_design.md): the poll loop
-  # IS the main thread, so a "/command" submitted while a turn runs is dispatched
-  # here. A command that declares mid_turn_safe? (a pure state write) runs inline;
-  # one that drives an LLM round or rebuilds the run is refused with a hint
-  # instead of silently starting a second drain loop over the single queue. This
-  # is what removes the old /yolo note-gesture special case: /yolo is now just a
-  # command like any other. A non-slash submit is ignored (the caller routes it
-  # as a note).
-  def run_mid_turn(input)
-    input = input.to_s.strip
-    return unless input.start_with?("/")
-
-    name, args = input.gsub(/\s*\n\s*/, " ")[1..].split(" ", 2)
-    args ||= ""
-    cmd_class = COMMANDS[name]
-    if cmd_class.nil?
-      unknown_command(name)
-      return
-    end
-
-    unless cmd_class.mid_turn_safe?
-      emit_role(
-        :kind,
-        "/#{name} is not available while a turn is running",
-        origin: "note")
-      return
-    end
-
-    build_command(cmd_class).handle(args)
-  end
-
-  # Build a command instance with the run's context. Shared by idle #handle and
-  # the mid-turn dispatcher so both construct identically.
+  # Build a command instance with the run's context. Shared by the idle and live
+  # slash paths (#dispatch_slash) so both construct identically.
   def build_command(cmd_class)
     cmd_class.new(
       file_list:,
