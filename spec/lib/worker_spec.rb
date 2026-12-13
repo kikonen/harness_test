@@ -916,16 +916,30 @@ RSpec.describe Worker do
       end
     end
 
-    # #run_round pushes :done with the block's value; JobRegistry#record is
-    # what turns that event into the job's finish + result.
+    # #run_round pushes :done with the block's value; JobRegistry#record turns
+    # that event into the job's finish + result - for a NON-foreground job. The
+    # foreground job is never finished by its own turn :done (see below), which
+    # is what kept the run's main job off the /jobs roster once its turn ended.
     it 'the block value lands as the :done result record finishes the job with' do
       registry = JobRegistry.new(logger: Logger.new(File::NULL))
-      job = registry.add_job(kind: :main)
+      registry.add_job(kind: :main) # the foreground job, kept out of the way
+      job = registry.add_job(kind: :sub_agent, requested_by: registry.jobs.first)
 
       registry.record(job.push_event(type: :done, result: :turn_value))
 
       expect(job.finished?).to be true
       expect(job.result).to eq(:turn_value)
+    end
+
+    # A foreground job's own round :done ends its TURN, not the job: it stays
+    # open so the live roster (and the next prompt) still has it. (issue #633)
+    it 'a foreground job is not finished by its own turn :done' do
+      registry = JobRegistry.new(logger: Logger.new(File::NULL))
+      main = registry.add_job(kind: :main)
+
+      registry.record(main.push_event(type: :done, result: :turn_value))
+
+      expect(main.finished?).to be false
     end
 
     # A worker failure is REPORTED, never fatal to the loop: the worker's own

@@ -119,6 +119,24 @@ RSpec.describe Commands::JobsCommand do
       expect(rows).to eq([['*', '#0', 'main']])
     end
 
+    # A foreground job's own turn :done ends its TURN, not the job, so after the
+    # run's main job finishes a turn /jobs STILL lists it. It was vanishing from
+    # the live roster the moment its turn ended (the same closes_on_done? path
+    # that closes a one-off), once a sub-agent had run alongside it. (issue #633)
+    it 'still lists the main job after its own turn :done' do
+      registry = JobRegistry.new(tasks_kept: 10, logger: Logger.new(File::NULL))
+      main = registry.add_job(kind: :main)
+      child = registry.add_job(kind: :sub_agent, requested_by: main, launch: :spawn)
+      child.mark_running
+      # The child answers (delivered to main, stays open); then main's turn ends.
+      registry.record({ type: :done, job: child.id, result: 'findings', round: :task })
+      registry.record({ type: :done, job: main.id, result: 'reply', round: :submit })
+
+      expect(main.finished?).to be false
+      rows = data_rows(run('', registry)).map { |l| split_row(l)[0, 3] }
+      expect(rows).to eq([['*', '#0', 'main'], ['', '#1', 'sub_agent']])
+    end
+
     it 'marks the job the foreground now points at' do
       registry = JobRegistry.new(logger: Logger.new(File::NULL))
       main = registry.add_job(kind: :main)

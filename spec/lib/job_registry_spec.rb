@@ -392,12 +392,14 @@ RSpec.describe JobRegistry do
       expect(peer.finished?).to be false
       expect(main.take_value(0)).to eq('findings')
 
-      # The PARENT's own turn ends. record finishes main but must NOT cascade:
-      # main is the foreground job and reopens for the next prompt.
+      # The PARENT's own turn ends: a foreground job's turn :done ends its TURN,
+      # not the job, so main is neither finished nor a cascade - its spawn peer
+      # stays open for the next message. (issue #633 follow-up)
       parent_done = { type: :done, job: main.id, result: 'parent reply', round: :submit }
       registry.record(parent_done)
       drain
 
+      expect(main.finished?).to be false
       expect(peer.finished?).to be false
     end
 

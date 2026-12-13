@@ -233,6 +233,16 @@ every job had before Step B. A stays-open job is never `:finished` by its own ro
 never enters the finished/trim set, which is why the retention cap needs NO conversable or
 liveness test (the earlier worker-liveness key was the wrong discriminator and was reverted).
 
+**The foreground job is exempt from its one-off close (issue #633 follow-up).** A
+foreground job (the run's main job, or one switched/added to the foreground) has a nil
+launch, so `closes_on_done?` is true - but its round's `:done` ends its TURN, not the JOB:
+it is the run's live, drivable agent and must stay in `/jobs`' live roster for the next
+prompt. `JobRegistry#record` checks `foreground?` before `finish`, so the foreground job
+is never finished by its own `:done`; only an explicit close ends it. Without that check
+main was dropped from the live roster the instant its turn ended, because `retain` and
+`/jobs` both read `finished?`. The `:running` the ended turn leaves is repaired back to
+`:pending` by the idle worker tick / the loop's idle branch.
+
 **deliver is NOT close - they are separate, and conflating them dropped an answer.** A
 round's answer reaches the requester via `Job#finish`'s delivery (`requested_by&.deliver`).
 If a stays-open job simply skipped `finish`, its first answer would be silently lost. So

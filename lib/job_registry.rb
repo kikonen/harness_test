@@ -264,8 +264,17 @@ class JobRegistry
         return nil
       end
 
-      # A one-off job's round answer finishes it (deliver to requester + close).
-      return target.finish(event[:result]) if target.closes_on_done?
+      # A one-off job's round answer finishes it (deliver to requester + close),
+      # EXCEPT for the foreground job: it is the run's live, drivable agent
+      # (main, or a job switched/added to the foreground) and a round's :done ends
+      # its TURN, not the JOB, so it stays in the live roster for the next prompt
+      # and only an explicit close ends it. The :running the ended turn left is
+      # repaired to :pending by the idle worker tick / the loop's idle branch.
+      if target.closes_on_done?
+        return nil if foreground?(target.id)
+
+        return target.finish(event[:result])
+      end
 
       # A stays-open peer (agent.spawn): deliver the round's answer to the
       # requester so the reply lands, but keep the job open for the next message.
