@@ -1,0 +1,17 @@
+#!/usr/bin/env bash
+
+set -euo pipefail
+
+# List every worktree of this repository: path, HEAD, and branch. The main
+# checkout is listed first. Add --porcelain for the machine-readable form.
+#
+#   bin/wt-list
+
+# shellcheck source=wt-common
+source "$(dirname "${BASH_SOURCE[0]}")/wt-common"
+
+if [ "${1:-}" = "--porcelain" ]; then
+    exec git -C "$WT_ROOT_DIR" worktree list --porcelain
+fi
+
+git -C "$WT_ROOT_DIR" worktree list

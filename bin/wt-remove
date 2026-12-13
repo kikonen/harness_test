@@ -1,0 +1,41 @@
+#!/usr/bin/env bash
+
+set -euo pipefail
+
+# Remove a worktree created by bin/wt-add. Accepts a path, branch name, PR
+# number, or worktree directory basename (anything bin/wt-list shows). Refuses
+# to touch the main checkout. Add --force when the worktree has uncommitted
+# changes you are willing to throw away.
+#
+#   bin/wt-remove 640
+#   bin/wt-remove --force fix/foo
+
+# shellcheck source=wt-common
+source "$(dirname "${BASH_SOURCE[0]}")/wt-common"
+
+force=""
+if [ "${1:-}" = "--force" ] || [ "${1:-}" = "-f" ]; then
+    force="--force"
+    shift
+fi
+
+target="${1:-}"
+if [ -z "$target" ]; then
+    echo "usage: bin/wt-remove [--force] <path|branch|PR-number|dirname>" >&2
+    exit 2
+fi
+
+path="$(wt_resolve_path "$target")"
+if [ -z "$path" ]; then
+    echo "error: no worktree matches '$target'" >&2
+    echo "       see: bin/wt-list" >&2
+    exit 1
+fi
+if [ "$path" = "$WT_ROOT_DIR" ]; then
+    echo "error: refusing to remove the main checkout: $path" >&2
+    exit 1
+fi
+
+git -C "$WT_ROOT_DIR" worktree remove $force "$path"
+git -C "$WT_ROOT_DIR" worktree prune
+echo "removed worktree: $path"
