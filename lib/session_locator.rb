@@ -31,6 +31,11 @@ class SessionLocator
   # rather than a bare id. Fixed window - the whole conversation is never dumped, only these windows.
   SNIPPET_RADIUS = 80
 
+  # A session tag: a short, human-chosen label, unique within the working
+  # directory and usable wherever an id is accepted (--resume). Alphanumerics plus
+  # '-' and '_', 1-32 chars, must start alphanumeric so it never reads as a flag.
+  TAG_PATTERN = /\A[A-Za-z0-9][A-Za-z0-9_-]{0,31}\z/
+
   # session_id: the id the run's owner settled (its own resolve_id, or a saved
   # one). Every path this object names is under it, so a consumer is handed a
   # locator that already knows which run it points at - never an id to repeat.
@@ -40,7 +45,10 @@ class SessionLocator
   end
 
   attr_reader :workdir
-  attr_accessor :session_id
+  # tag: the live session label for the run this locator names. Not part of the
+  # session's identity (the id / directory name is): it is set by /tag, shown
+  # beside the id, and written into the saved record so a resume restores it.
+  attr_accessor :session_id, :tag
 
   def sessions_dir
     File.join(@workdir, SESSIONS_DIR)
@@ -172,11 +180,37 @@ class SessionLocator
   end
 
   # The full directory name of a (possibly abbreviated) saved session id.
-  def find_id!(id)
-    path = find_session_file(id)
-    raise HarnessError, "no saved session matching '#{id}' (see /sessions)" unless path
+  # Resolve a resume reference to a saved session's full directory name. An id
+  # (possibly abbreviated, prefix-matched) is tried first; a reference that is not
+  # an id, or that no id matches, is then tried as a session TAG (#670). It never
+  # returns a fresh id - a typo must raise, not start an unrelated empty session.
+  def find_id!(ref)
+    if valid_id?(ref)
+      path = find_session_file(ref)
+      return File.basename(File.dirname(path)) if path
+    end
 
-    File.basename(File.dirname(path))
+    id = find_id_by_tag(ref)
+    return id if id
+
+    raise HarnessError, "no saved session matching '#{ref}' (see /sessions)"
+  end
+
+  # A label is unique within the working directory: it is taken if any saved
+  # session (optionally excluding the current one) already carries it.
+  def tag_taken?(tag, except_id: nil)
+    want = tag.to_s.strip.downcase
+    return false if want.empty?
+
+    session_files.any? do |path|
+      next false if except_id && File.basename(File.dirname(path)) == except_id
+
+      entry_tag(path) == want
+    end
+  end
+
+  def valid_tag?(tag)
+    tag.to_s.match?(TAG_PATTERN)
   end
 
   def newest_id
@@ -283,6 +317,7 @@ class SessionLocator
       {
         id:,
         path:,
+        tag: data[:tag],
         saved_at: File.mtime(path),
         messages: jobs.sum { |j| j[:messages] },
         job_breakdown: jobs,
@@ -319,6 +354,7 @@ class SessionLocator
       {
         id:,
         path:,
+        tag: data[:tag],
         saved_at:   File.mtime(path),
         messages:   job_breakdown(data).sum { |j| j[:messages] },
         workdir:    data[:workdir],
@@ -335,6 +371,35 @@ class SessionLocator
   # Resume keeps its own assemble_system - a listing never needs the conversation folded back in.
   def entry_data(path)
     JSON.parse(File.read(path), symbolize_names: true)
+  end
+
+  # The raw tag a saved session entry carries (system.json or session.json), or
+  # nil when it has none. The down-cased copy is what tag matching uses.
+  def entry_tag(path)
+    data = begin
+      entry_data(path)
+    rescue StandardError
+      nil
+    end
+    return nil if data.nil?
+
+    (data[:tag] || data["tag"]).to_s.strip.downcase
+  end
+
+  # The session id whose saved tag equals ref (case-insensitive): nil when none
+  # match, HarnessError when several sessions carry the same tag.
+  def find_id_by_tag(ref)
+    want = ref.to_s.strip.downcase
+    return nil if want.empty?
+
+    matches = session_files.select { |path| entry_tag(path) == want }
+    case matches.size
+    when 0 then nil
+    when 1 then File.basename(File.dirname(matches.first))
+    else
+      found = matches.map { |p| File.basename(File.dirname(p)) }.join(", ")
+      raise HarnessError, "ambiguous tag '#{ref}' - matches: #{found}"
+    end
   end
 
   # The system half of a layered resume: system.json AS IS (identity, postures, access, file_cache,
@@ -395,6 +460,8 @@ class SessionLocator
   def match_all(id, data, session_dir, query)
     found = []
     found << snippet(id.to_s, query) if id.to_s.downcase.include?(query)
+    tag = (data[:tag] || data["tag"]).to_s
+    found << snippet(tag, query) if tag.downcase.include?(query)
     job_texts(data, session_dir).each do |content|
       text = content.to_s
       found << snippet(text, query) if text.downcase.include?(query)

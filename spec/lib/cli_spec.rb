@@ -417,7 +417,6 @@ end
       expect(File.file?(locator.job_session_file_path(0))).to be true
       expect(File.file?(locator.job_replay_file_path(0))).to be true
       expect(File.file?(locator.job_file_path(0))).to be true
-
       # The conversation is NOT in system.json - it moved to the job's own file.
       system_data = JSON.parse(File.read(locator.system_file_path))
       expect(system_data).not_to have_key('messages')
@@ -446,6 +445,30 @@ end
       tail = resumed.registry.foreground_buffer.replay_tail
       expect(tail.map { |e| [e.type, e.origin, e.content] })
         .to include([:user, :user, 'fix the parser'])
+    end
+
+    # issue #670: a tag set on the run's locator is saved into system.json, then
+    # --resume <tag> resolves that session and restores the tag on the new locator.
+    it 'saves the tag and resumes by --resume <tag>' do
+      saver = described_class.new(layered_options, ui)
+      saver.setup
+      id = saver.locator.session_id
+      saver.locator.tag = 'demo-run'
+      saver.foreground_harness.session.add_user('a tagged turn')
+      saver.system_saver.save_run
+
+      # Resolved by tag, not by id, and the tag comes back on the resumed locator.
+      resumed = described_class.new(layered_options.merge(resume: 'demo-run'), ui)
+      resumed.setup
+
+      expect(resumed.locator.session_id).to eq(id)
+      expect(resumed.locator.tag).to eq('demo-run')
+
+      # A re-save keeps it, and the resume line names the tag over the long id.
+      resumed.system_saver.save_run
+      reader = SessionLocator.new(workdir)
+      expect(reader.find_id!('demo-run')).to eq(id)
+      expect(resumed.send(:resume_cli_string, id)).to include('--resume demo-run')
     end
 
     # issue #548: a save writes what a job's BUFFER holds, so a background job

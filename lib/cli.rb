@@ -84,6 +84,9 @@ class CLI
     @setup_done = true
 
     resume_data = resumed_run? ? @locator.read_session : nil
+    # The saved tag comes back with the session record (#670), so the banner,
+    # /about and /session show it and a re-save keeps it.
+    @locator.tag = resume_data[:tag] if resume_data
 
     @registry = JobRegistry.new(
       next_id: resume_data ? resume_data[:next_id].to_i : 0,
@@ -142,12 +145,10 @@ class CLI
     id = @delete_session.to_s.strip
     return if id.empty?
 
-    path = @locator.find_session_file(id)
-    raise HarnessError, "no saved session matching '#{id}' (see /sessions)" unless path
-
-    session_dir = File.dirname(path)
+    id = @locator.find_id!(id)
+    session_dir = File.join(@locator.sessions_dir, id)
     FileUtils.remove_entry(session_dir)
-    ui.puts "Deleted session #{File.basename(session_dir)} (#{session_dir})."
+    ui.puts "Deleted session #{id} (#{session_dir})."
 
     true
   end
@@ -237,7 +238,8 @@ class CLI
   end
 
   def resume_cli_string(id)
-    parts = ["bin/harness", "--resume #{id}"]
+    ref = @locator.tag || id
+    parts = ["bin/harness", "--resume #{ref}"]
     parts << "-d #{@locator.workdir}" unless @locator.workdir == Dir.pwd
     parts.join(" ")
   end

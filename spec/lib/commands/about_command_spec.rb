@@ -50,10 +50,22 @@ RSpec.describe Commands::AboutCommand do
   it 'shows the session id from the run locator' do
     locator = Object.new
     locator.define_singleton_method(:session_id) { 'sess-9be7' }
+    locator.define_singleton_method(:tag) { nil }
     out = run(settings: SystemSettings.from_options({}), harness: harness, locator:)
 
     expect(out).to include('Session id')
     expect(out).to include('sess-9be7')
+  end
+
+  # issue #670: the tag names the session beside its id, when one is set.
+  it 'shows the session tag from the run locator' do
+    locator = Object.new
+    locator.define_singleton_method(:session_id) { 'sess-9be7' }
+    locator.define_singleton_method(:tag) { 'auth-refactor' }
+    out = run(settings: SystemSettings.from_options({}), harness: harness, locator:)
+
+    expect(out).to include('Tag')
+    expect(out).to include('auth-refactor')
   end
 
   it 'omits the session id row when the run has no session id' do

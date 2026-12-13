@@ -73,7 +73,9 @@ class SystemRecord
   def write_system_files(locator, session_h)
     system_path = locator.system_file_path
     FileUtils.mkdir_p(File.dirname(system_path))
-    File.write(system_path, JSON.generate(system_json(locator.session_id, session_h)))
+    File.write(
+      system_path,
+      JSON.generate(system_json(locator.session_id, locator.tag, session_h)))
 
     # Every retained job gets its own job.json (what it was, how it ended, its
     # edges as ids) and its own replay.json (its own main-owned buffer), so a
@@ -99,10 +101,13 @@ class SystemRecord
   # a resumed system keeps the choice made for THIS session, and a session saved
   # before a key existed simply has none (#221/#28/#106/#303/#405).
   # foreground_job/next_id/jobs are the system -> job map read live from the registry.
-  def system_json(id, session_h)
+  # tag is the session's short label (#670), read off the locator like the id; nil
+  # when the run never set one, exactly as a session saved before tags existed.
+  def system_json(id, tag, session_h)
     {
       version: session_h[:version],
       session_id: id,
+      tag:,
       created_at: session_h[:created_at],
       workdir: session_h[:workdir],
       Session::FILE_CACHE_KEY => session_h[Session::FILE_CACHE_KEY],

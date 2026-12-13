@@ -29,7 +29,7 @@ module Commands
       emit_list(
         title: "Saved sessions (#{sessions.size}):",
         kind: :table,
-        columns: %i[id saved messages files jobs workdir],
+        columns: %i[id tag saved messages files jobs workdir],
         items: sessions.map { |session| session_item(session) },
         footer: [footer_text],
         origin: "sessions")
@@ -38,6 +38,7 @@ module Commands
     def session_item(session)
       {
         id: session[:id],
+        tag: session[:tag].to_s,
         saved: session[:saved_at].strftime("%Y-%m-%d %H:%M:%S"),
         messages: session[:messages],
         files: session[:files],

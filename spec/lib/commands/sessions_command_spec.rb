@@ -57,12 +57,12 @@ RSpec.describe Commands::SessionsCommand do
 
     expect(lines).to include('Saved sessions (1):')
     header = lines.find { |l| l.start_with?('|') && l.include?('workdir') }
-    expect(split_table_row(header)).to eq(%w[id saved messages files jobs workdir])
+    expect(split_table_row(header)).to eq(%w[id tag saved messages files jobs workdir])
     expect(lines).to include(a_string_matching(/\A\| [-| ]+\|\z/)) # the markdown rule row
     row = lines.find { |l| l.include?(sid) }
     # The jobs column is a per-job breakdown; a #207 flat session is the
     # degenerate one-job case (job 0), rendered as its own row.
-    expect(split_table_row(row)).to eq([sid, '2026-01-01 10:00:00', '1', '1', 'job 0: 1', workdir])
+    expect(split_table_row(row)).to eq([sid, '', '2026-01-01 10:00:00', '1', '1', 'job 0: 1', workdir])
     # The footer names the launcher the user actually types and no model: a
     # resumed run restores its own model profile.
     expect(lines.last).to include('`bin/harness --resume <id>`')
@@ -85,6 +85,28 @@ RSpec.describe Commands::SessionsCommand do
     expect(Dir.children(File.join(workdir, '.harness', 'sessions'))).to eq([sid])
   end
 
+  # issue #670: the tag column names a session so a listing is readable without
+  # eyeballing the id, and it is blank for a session that never set one.
+  it 'shows the tag in its own column (blank when none is set)' do
+    tagged = 'bbbbbbbb-1111-2222-3333-444444444444'
+    dir = File.join(workdir, '.harness', 'sessions', tagged)
+    FileUtils.mkdir_p(dir)
+    File.write(
+      File.join(dir, 'session.json'),
+      JSON.generate({ session_id: tagged, workdir:, tag: 'auth-refactor',
+                      messages: [{ role: 'user', content: 'm0' }] })
+    )
+    seed_saved_session(sid)
+
+    rows = run_command.lines.map(&:chomp)
+    tagged_row = rows.find { |l| l.include?(tagged) }
+    plain_row  = rows.find { |l| l.include?(sid) }
+
+    expect(split_table_row(tagged_row)).to include('auth-refactor')
+    expect(split_table_row(tagged_row)[1]).to eq('auth-refactor')
+    expect(split_table_row(plain_row)[1]).to eq('')
+  end
+
   # issue #548: a layered system's conversations are per-job, so the jobs column
   # is one row per job (the renderer stacks a multi-line cell), each with its own
   # recorded message count. A single fused "messages" number would be meaningless.
@@ -104,7 +126,7 @@ RSpec.describe Commands::SessionsCommand do
     seed_layered_system(sid)
 
     rows = run_command.lines.map(&:chomp).select { |l| l.include?('job ') }
-    expect(rows.map { |l| split_table_row(l)[4] }).to eq(['job 0: 1', 'job 1: 2'])
+    expect(rows.map { |l| split_table_row(l)[5] }).to eq(['job 0: 1', 'job 1: 2'])
     # The session id and workdir appear only on the first stacked row.
     first = rows.first
     expect(split_table_row(first)[0]).to eq(sid)

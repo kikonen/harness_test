@@ -8,13 +8,15 @@ require 'commands/session_command'
 RSpec.describe Commands::SessionCommand do
   def run_command(summary, locator: nil)
     session = Object.new
-    session.define_singleton_method(:summary) do |process_id: nil, session_id: nil|
+    session.define_singleton_method(:summary) do |process_id: nil, session_id: nil, tag: nil|
       @process_id = process_id
       @session_id = session_id
+      @tag        = tag
       summary
     end
     session.define_singleton_method(:process_id_seen) { @process_id }
     session.define_singleton_method(:session_id_seen) { @session_id }
+    session.define_singleton_method(:tag_seen) { @tag }
     harness = Object.new
     harness.define_singleton_method(:session) { session }
     harness.define_singleton_method(:markdown_max_width) { nil }
@@ -64,9 +66,21 @@ RSpec.describe Commands::SessionCommand do
   it 'supplies the run session id to the summary' do
     locator = Object.new
     locator.define_singleton_method(:session_id) { 'sess-9be7' }
+    locator.define_singleton_method(:tag) { nil }
     _, session = run_command([{ field: 'x', value: 'y' }], locator:)
 
     expect(session.session_id_seen).to eq('sess-9be7')
+  end
+
+  # issue #670: the tag is a run fact from the locator too, so /session can show
+  # it beside the id.
+  it 'supplies the run tag to the summary' do
+    locator = Object.new
+    locator.define_singleton_method(:session_id) { 'sess-9be7' }
+    locator.define_singleton_method(:tag) { 'auth-refactor' }
+    _, session = run_command([{ field: 'x', value: 'y' }], locator:)
+
+    expect(session.tag_seen).to eq('auth-refactor')
   end
 
   it 'declares its HELP entry in the session group' do
