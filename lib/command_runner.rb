@@ -23,6 +23,9 @@ class CommandRunner
   # Keep this many leading tokens as a command's handle once an earlier line
   # already printed the full command.
   HANDLE_TOKENS   = 4
+  # A GUI launcher opens a window and often exits non-zero with no output; on
+  # the bang path that reads as success, not failure (issue #648).
+  LAUNCHER_COMMANDS = %w[explorer explorer.exe start open xdg-open cygstart].freeze
   # The child's own process group, so a timeout kill reaches the whole tree.
   PGROUP_SPAWN_KEY = Gem.win_platform? ? :new_pgroup : :pgroup
   # After the kill the tree is gone, so the following wait cannot hang.
@@ -388,13 +391,17 @@ class CommandRunner
 
     out = truncate(output, limit)[0]
 
+    soft = soft_launcher_nonzero?(command, code, output)
     if code.zero?
       status(:ok, "#{name} (exit 0, #{elapsed}s)")
+    elsif soft
+      status(:warn, "#{name} (exit #{code}, #{elapsed}s - no output, " \
+                    "may have opened a window)")
     else
       status(:fail, "#{name} (exit #{code}, #{elapsed}s)")
     end
 
-    format_result(command, code, elapsed, output, out)
+    format_result(command, code, elapsed, output, out, soft_launcher: soft)
   end
 
   # A wait on the child leaves the outbox quiet, so the drain loop would replay
@@ -416,15 +423,31 @@ class CommandRunner
     head.join(" ") + (tokens.size > head.size ? " ..." : "")
   end
 
+  # Direction 1 for issue #648: on the bang path only, a known GUI launcher that
+  # exited non-zero with no output is read as a window that opened, not a
+  # failure. The logged exit code stays honest; only the reading softens.
+  def soft_launcher_nonzero?(command, code, stdout)
+    return false if @list != :shell || code.zero? || !stdout.strip.empty?
+
+    program = command.split(/\s+/).first.to_s.split(%r{[/\\]}).last
+    LAUNCHER_COMMANDS.include?(program)
+  end
+
   # A failed command that produced no output names why, so the model sees it;
   # the full raw output still goes to harness.log.
-  def format_result(command, code, elapsed, stdout, out)
+  def format_result(command, code, elapsed, stdout, out, soft_launcher: false)
     msg = "exit code: #{code} (#{elapsed}s)\n"
     msg += "--- output ---\n#{out}\n" if out.strip != ""
-    if !code.zero? && stdout.strip.empty?
+    if !code.zero? && stdout.strip.empty? && !soft_launcher
       msg += "(the command produced no output - nothing to inspect)\n"
     end
-    log_failure(command, "exit #{code}", stdout) unless code.zero?
+    unless code.zero?
+      if soft_launcher
+        log_soft_launcher(command, code)
+      else
+        log_failure(command, "exit #{code}", stdout)
+      end
+    end
     msg
   end
 
@@ -436,6 +459,13 @@ class CommandRunner
       parts << "--- output ---\n#{stdout.strip.empty? ? '(none)' : stdout}"
     end
     logger.warn "shell command failed:\n" + parts.join("\n")
+  end
+
+  # A soft launcher case still leaves a trace, but at info level - it is not a
+  # failure, so it must not print the 'shell command failed' line.
+  def log_soft_launcher(command, code)
+    logger.info "launcher returned #{code} with no output (may have opened a " \
+                "window): command: #{command}"
   end
 
   # Strips inherited bundler env: the harness may run from a shell polluted by
