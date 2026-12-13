@@ -111,6 +111,17 @@ never received. `ResultSpill::ALREADY_CAPPED_MARK` is what makes such a read
 recognisable to the guard, and `FileReadTool` only accepts the bypass result that
 carries it.
 
+### A whole result is returned byte-for-byte (issue #651)
+
+`fit` split the text on `"\n"` and rejoined it, but Ruby's `split("\n")` drops a
+trailing empty field - so a result that fit the budget yet ended in a newline came
+back one byte short, `bytes_dropped` was 1, `truncated?` was true, and
+`budget_tool_result` spilled it and appended a bogus "1 bytes omitted" notice.
+Measured on the old code: `fit("a\n", limit: 100_000)` reported `bytes_dropped: 1`
+and wrote a 3-byte spill file. `fit` now short-circuits a text already inside
+every gate (bytes, lines, and no oversized line) and returns it unchanged, so
+`truncated?` stays false and a result that was never too large never spills.
+
 ### The shell is the other way in, and it is not closed
 
 A second session pulled a spilled result into its chain with `cat
