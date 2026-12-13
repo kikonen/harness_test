@@ -163,6 +163,15 @@ Keep this in mind:
   exist), and you do the work there - never by switching the main checkout.
   `bin/wt-add <PR-number>` checks an existing PR's branch into
   `.worktrees/pr-<N>` to inspect it or run its tests.
+- A worktree is only coherent if every call is scoped to it. The session's
+  declared `working_dir` (and where the session is saved) may be the main
+  checkout while the branch you edit lives in `.worktrees/<slug>`; the file
+  tools, the bare `git.*` tools, and a bare `bin/rspec` then resolve against
+  `master`, not your branch, and can silently test or edit the wrong tree.
+  Cleanest: root the session AT the worktree (its seeded `.harness/` makes that
+  work), so `working_dir`, grants, and the command CWD all agree. Otherwise
+  prefix every file path with `.worktrees/<slug>/` and `cd` into it (or
+  `git -C <path>`) for every shell/git command.
 - The helpers keep each worktree under `.worktrees/` inside the repo root
   (gitignored), and seed the gitignored setup a fresh checkout does not inherit
   (`.env`, `.harness/{sandbox,config.yml,allowed_commands.yml,
