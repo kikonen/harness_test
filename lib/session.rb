@@ -236,17 +236,18 @@ class Session
     @messages.size - 1
   end
 
-  # process_id: a RUN fact the caller supplies (#527). Session is the per-LLM
-  # conversation and has no business knowing the OS process, so the value is
-  # passed in and only displayed here; nil (the default) shows no row.
-  def summary(process_id: nil)
+  # process_id and session_id are RUN facts the caller supplies: Session is the
+  # per-LLM conversation and knows neither the OS process nor the session
+  # directory the run owns, so both are passed in and only displayed here; nil
+  # (the default) shows no row.
+  def summary(process_id: nil, session_id: nil)
     counts = Hash.new(0)
     @messages.each { |m| counts[m[:role]] += 1 }
 
-    items = [
-      { field: "Session started", value: created_at.strftime("%Y-%m-%d %H:%M:%S") },
-      { field: "Messages", value: "#{@messages.size} total" }
-    ]
+    items = []
+    items << { field: "Session id", value: session_id.to_s } if session_id
+    items << { field: "Session started", value: created_at.strftime("%Y-%m-%d %H:%M:%S") }
+    items << { field: "Messages", value: "#{@messages.size} total" }
     counts.each { |role, n| items << { field: role, value: n.to_s } }
     items << { field: "User prompts", value: @user_prompts.to_s }
     items << {
