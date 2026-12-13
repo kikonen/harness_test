@@ -56,6 +56,14 @@ RSpec.describe ToolManifest do
       expect(described_class.manifests[:sub_agent]).to include('file.read', 'ui.dialog')
     end
 
+    # The launcher tools are declared here, not hardcoded: 'agent.*' makes config
+    # the source of truth for WHICH kind is offered them (a job's depth then decides
+    # whether it keeps them - see the sub_agent note in config/tool_manifests.yml).
+    it 'declares the agent.* launchers for a sub-agent' do
+      expect(described_class.manifests[:sub_agent]).to include('agent.*')
+      expect(described_class.admits_namespace?(:sub_agent, 'agent')).to be(true)
+    end
+
     it 'names no write or execute tool for a sub-agent' do
       expect(described_class.manifests[:sub_agent])
         .not_to include('run.command', 'file.write', 'file.patch', 'file.delete',
