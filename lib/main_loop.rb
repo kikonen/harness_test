@@ -24,8 +24,9 @@ class MainLoop
   # round that is not running. The suffix is the run's own modeline.
   IDLE_SPINNER_GLYPH = "\u2022"
   # The run's save heartbeat: every interval the tick posts a :save ask onto
-  # every job's queue, so a job whose own safe points are rare (a job parked
-  # between turns, a sub-agent waiting) still persists at a steady cadence.
+  # every LIVE job's queue, so a job whose own safe points are rare (a job
+  # parked between turns, a sub-agent waiting) still persists at a steady
+  # cadence. A finished job is not asked - its chain is static until it reopens.
   SAVE_HEARTBEAT_INTERVAL = 60.0
 
   # How many of a sub-agent's recent buffer entries to replay when its dialog is
@@ -199,17 +200,21 @@ class MainLoop
   # performs the write on its own thread when it takes the :save event (an
   # idle worker takes it on its next tick, a live one at its next safe point).
   # Only a job with a HARNESS (a chain of its own) AND A LIVE WORKER (a reader
-  # that will take the event) is asked. A restored or stopped job has no reader,
-  # so an ask to it would sit in its queue forever and grow it - main writes
-  # those jobs itself at the exit save. The ask is never gated on auto_save
-  # (the worker-side gates decide whether a write actually happens).
+  # that will take the event) AND NOT ALREADY FINISHED is asked. A restored or
+  # stopped job has no reader, so an ask to it would sit in its queue forever
+  # and grow it. A FINISHED one-off is skipped too: it keeps a parked-but-alive
+  # worker until the retention trim retires it, but its chain is static, so
+  # re-saving it every beat is churn that never changes the file - the exit
+  # save (SystemSaver#save_run) writes it whatever its status, and it reopens to
+  # :running (resuming the beat) only when a new round claims it. The ask is
+  # never gated on auto_save (the worker-side gates decide whether a write runs).
   def post_save_beat
     now = Process.clock_gettime(Process::CLOCK_MONOTONIC)
     return if now < @next_save_beat
 
     @next_save_beat = now + SAVE_HEARTBEAT_INTERVAL
     registry.jobs.each do |job|
-      next if job.harness.nil? || !job.worker&.alive?
+      next if job.finished? || job.harness.nil? || !job.worker&.alive?
 
       job.request_save
       logger.info("job #{job.id} save requested (heartbeat)")

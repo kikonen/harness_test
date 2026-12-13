@@ -1695,5 +1695,27 @@ RSpec.describe MainLoop do
     ensure
       loop_&.stop_all_workers
     end
+
+    # A finished one-off keeps a PARKED-BUT-ALIVE worker until the retention
+    # trim retires it, so the liveness guard alone never excludes it and the
+    # heartbeat re-saved its now-static chain every beat forever (#665). The
+    # exit save writes a finished job regardless, so the beat must skip it while
+    # a live job on the same roster is still asked.
+    it 'asks no finished job whose parked worker is still alive (#665)' do
+      loop_, main, background = beat_loop
+      main.worker       = registry_worker(loop_, main)
+      background.worker = registry_worker(loop_, background)
+      background.finish # finished, but its worker thread stays alive until trim
+      expect(background.finished?).to be true
+      expect(background.worker.alive?).to be true
+      loop_.instance_variable_set(:@next_save_beat, 0)
+
+      loop_.post_save_beat
+
+      expect(posted_save?(main)).to be true
+      expect(posted_save?(background)).to be false
+    ensure
+      loop_&.stop_all_workers
+    end
   end
 end
