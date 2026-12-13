@@ -173,6 +173,66 @@ RSpec.describe SessionLocator do
     end
   end
 
+  # issue #670: a session tag is a short human label that resolves like an id in
+  # --resume, is unique in the working directory, and shows in /sessions/search.
+  describe 'session tags (issue #670)' do
+    def seed_tagged(id, tag)
+      dir  = File.join(workdir, '.harness', 'sessions', id)
+      path = File.join(dir, 'system.json')
+      FileUtils.mkdir_p(dir)
+      File.write(path, JSON.generate({ session_id: id, workdir:, tag:,
+                                       jobs: [{ id: 0, dir: 'jobs/0', messages: 1 }] }))
+      path
+    end
+
+    it 'resolves a resume reference to the session whose tag matches (case-insensitive)' do
+      seed_tagged(sid_a, 'Auth-Refactor')
+
+      expect(locator.find_id!('auth-refactor')).to eq(sid_a)
+      expect(locator.resolve_id(resume: 'AUTH-REFACTOR')).to eq(sid_a)
+    end
+
+    it 'prefers an id match, and reports no match rather than a fresh id for a stray tag' do
+      seed_session(sid_a)
+
+      expect { locator.find_id!('no-such-tag') }
+        .to raise_error(HarnessError, /no saved session matching 'no-such-tag'/)
+    end
+
+    it 'is ambiguous when two saved sessions carry the same tag' do
+      seed_tagged(sid_a, 'dup')
+      seed_tagged(sid_b, 'dup')
+
+      expect { locator.find_id!('dup') }.to raise_error(HarnessError, /ambiguous tag 'dup'/)
+    end
+
+    it '#tag_taken? is true for another session and false for the current run' do
+      seed_tagged(sid_b, 'taken')
+
+      expect(locator.tag_taken?('taken')).to be true
+      expect(locator.tag_taken?('taken', except_id: sid_a)).to be true
+      expect(locator.tag_taken?('taken', except_id: sid_b)).to be false
+      expect(locator.tag_taken?('unused')).to be false
+    end
+
+    it '#valid_tag? accepts letters/digits/dash/underscore and rejects the rest' do
+      expect(locator.valid_tag?('wt_test-2')).to be true
+      expect(locator.valid_tag?('9lives')).to be true
+      expect(locator.valid_tag?('')).to be false
+      expect(locator.valid_tag?('-lead')).to be false
+      expect(locator.valid_tag?('has space')).to be false
+      expect(locator.valid_tag?('x' * 33)).to be false
+    end
+
+    it 'reports the tag in #list and matches it in #search' do
+      seed_tagged(sid_a, 'parser-work')
+
+      expect(locator.list.find { |s| s[:id] == sid_a }[:tag]).to eq('parser-work')
+      expect(locator.search('parser-work').map { |m| m[:id] }).to eq([sid_a])
+      expect(locator.search('parser-work').first[:tag]).to eq('parser-work')
+    end
+  end
+
   describe '#resolve_id (the point of this class)' do
     it 'mints a fresh UUID when no resume is asked for' do
       id = locator.resolve_id

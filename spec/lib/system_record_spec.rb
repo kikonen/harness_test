@@ -139,6 +139,34 @@ RSpec.describe SystemRecord do
     end
   end
 
+  # issue #670: the run's locator tag is written into system.json (read off the
+  # locator like the id), and a later locator resolves the session by that tag.
+  it 'writes the locator tag into system.json so it resolves on resume' do
+    Dir.mktmpdir do |dir|
+      id      = 't1t1t1t1-0000-0000-0000-000000000000'
+      locator = SessionLocator.new(dir, session_id: id)
+      locator.tag = 'auth-refactor'
+
+      # A realistic access shape (nested per-tier hashes), so SessionLocator#list
+      # can count grants instead of dropping the entry on a malformed record.
+      described_class.new(nil).write_system_files(locator, {
+                                                    version: 1, session_id: id,
+                                                    created_at: '2026-01-01T00:00:00+00:00', workdir: dir,
+                                                    Session::FILE_CACHE_KEY => {},
+                                                    access: { both: { files: [], dirs: [], flat_dirs: [] } }
+                                                  })
+
+      run = JSON.parse(File.read(locator.system_file_path), symbolize_names: true)
+      expect(run[:tag]).to eq('auth-refactor')
+
+      # A fresh locator over the same workdir resolves the session by tag and
+      # reports the tag in its listing.
+      reader = SessionLocator.new(dir)
+      expect(reader.find_id!('auth-refactor')).to eq(id)
+      expect(reader.list.find { |s| s[:id] == id }[:tag]).to eq('auth-refactor')
+    end
+  end
+
   def session_h(id, workdir)
     {
       version: 1,

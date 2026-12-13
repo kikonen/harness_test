@@ -27,6 +27,14 @@ class StartupBanner
 
   private
 
+  # The session's name at a glance: "tag (id)" once a tag is set (#670), the bare
+  # id otherwise. The id is always shown so the log path and a future --resume
+  # stay unambiguous.
+  def session_display
+    tag = @locator.tag
+    tag.nil? || tag.empty? ? @locator.session_id : "#{tag} (#{@locator.session_id})"
+  end
+
   def print_banner
     # The banner is a glanceable one-liner (issue #607); the bulk of the run facts
     # moved to /about. What stays here is the identity a user needs at a glance and
@@ -35,7 +43,7 @@ class StartupBanner
 
     # Show the session id so the user knows where its log is written and which id a
     # later /save or --resume refers to.
-    @ui.puts "Session: #{@locator.session_id} (log: #{session_log_path_display})"
+    @ui.puts "Session: #{session_display} (log: #{session_log_path_display})"
 
     # The pid is here because the case it serves is a run that must be killed from
     # outside - a hung run no longer responds to its own prompt loop. /session
