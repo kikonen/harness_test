@@ -792,8 +792,8 @@ RSpec.describe SessionManager do
       expect(prompt).to include('## Planning mode (advisory)')
       expect(prompt).to include('Planning mode is ON')
       expect(prompt).to include('Do not rush to edit files')
-      # The real instruction still follows the advisory section.
-      expect(prompt).to include("## Instruction\n\nfix the bug")
+      # The real instruction still follows the advisory section, with no header.
+      expect(prompt).to end_with("\n\nfix the bug")
     end
 
     it 'states nothing about planning when the mode is off' do
@@ -801,6 +801,27 @@ RSpec.describe SessionManager do
       prompt = manager.build_user_prompt('fix the bug')
 
       expect(prompt).not_to include('Planning mode')
+    end
+  end
+
+  # issue #601: the working directory and the "## Instruction" header used to ride
+  # in EVERY user turn, re-sending a constant path each prompt and wasting context.
+  # build_user_prompt now emits only the instruction (trimmed); the working
+  # directory lives in the system message (see Harness#build_system_prompt).
+  describe 'user prompt is just the instruction (issue #601)' do
+    it 'returns only the trimmed instruction when planning is off' do
+      harness.plan = false
+      prompt = manager.build_user_prompt("  do the thing \n")
+
+      expect(prompt).to eq('do the thing')
+    end
+
+    it 'names no working directory and no instruction header' do
+      harness.plan = false
+      prompt = manager.build_user_prompt('ping')
+
+      expect(prompt).not_to include('Working Directory')
+      expect(prompt).not_to include('## Instruction')
     end
   end
 end
@@ -963,7 +984,7 @@ RSpec.describe SessionManager, 'in-loop compaction (issue #108)' do
   def inloop_messages
     [
       { role: 'system', content: 'system prompt' },
-      { role: 'user', content: '## Instruction\n\nimplement feature X' },
+      { role: 'user', content: 'implement feature X' },
       { role: 'assistant', content: nil,
         tool_calls: [{ id: 'call_1', function: { name: 'file.read', arguments: '{}' } }] },
       { role: 'tool', tool_call_id: 'call_1', content: 'sha256: abc\n---\nline 1' },
