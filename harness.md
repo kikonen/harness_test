@@ -169,7 +169,9 @@ Keep this in mind:
   allowed_hosts.yml}`; `local/` opt-in via `WT_LINK_LOCAL=1`) and run
   `bundle check/install`. In a worktree `bin/rspec` uses that worktree's own
   `Gemfile.lock` (the shared gemset usually satisfies it, so bundle is a no-op).
-  Helpers: `wt-add` (above), `wt-list`, `wt-remove [--force]
+  Helpers: `wt-add` (above), `wt-list [id|glob]` (path, branch and a brief
+  status per worktree - uncommitted counts, ahead/behind, plus `--pr` for the
+  PR state; an id or glob argument scopes the list), `wt-remove [--force]
   <path|branch|PR-number|dir>` (refuses the main checkout), and `wt-update`
   (fetch + fast-forward each linked worktree).
 - Cleanup: KEEP a worktree until its PR is MERGED. A worktree holding active
