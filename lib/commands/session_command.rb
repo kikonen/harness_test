@@ -22,7 +22,8 @@ module Commands
         # The kill hint is here rather than in the banner: the case this serves is a
         # run that has to be stopped from outside, and the command differs per OS.
         items: foreground_harness.session.summary(
-          process_id: "#{Process.pid} (#{kill_hint})"),
+          process_id: "#{Process.pid} (#{kill_hint})",
+          session_id: @locator&.session_id),
         origin: "session")
     end
 

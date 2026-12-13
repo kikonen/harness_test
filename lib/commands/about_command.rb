@@ -4,40 +4,62 @@ require_relative "../command"
 
 module Commands
   # /about - the run facts the startup banner no longer prints (issue #607).
-  # The banner is now a one-liner; the bulk of it (model, image posture, consent
-  # postures, palette, streaming, MCP status, input tips) lives here so it is
-  # available mid-session instead of only at startup and gone after one scroll.
+  # The banner is now a one-liner; the bulk of it (session id, model, image
+  # posture, consent postures, palette, streaming, MCP status, input tips) lives
+  # here so it is available mid-session instead of only at startup and gone after
+  # one scroll. The compact scalar facts render as a field/value table (the same
+  # shape /session uses); the long explanatory lines and the tips stay prose,
+  # because a whole sentence in a table cell wraps inside the narrow value column
+  # and reads worse.
   class AboutCommand < Command
     HELP = CommandHelp.new(
       usage: "about",
-      summary: "Show the run's facts: model and endpoint, image posture, " \
-        "consent postures, palette, streaming, MCP servers and the input tips",
+      summary: "Show the run's facts: session id, model and endpoint, image " \
+        "posture, consent postures, palette, streaming, MCP servers and the input tips",
       group: :general,
       see_also: %w[help session models palette stream mcp input notes])
 
     def handle(_args)
-      items = facts
-      items.each { |field, value| emit_role(:note, "#{field}: #{value}") }
+      emit_list(
+        title: nil, kind: :table, columns: %i[field value],
+        items: table_facts, origin: "about")
+      prose = prose_facts
+      emit_role(:note, prose) unless prose.empty?
       tips.each { |tip| emit_role(:note, tip) }
     end
 
     private
 
-    # The facts the old banner printed, in the same order. Each is read from the
-    # run's own state; nothing here invents a value the banner used to compute.
-    def facts
+    # The compact run facts, one field/value row each, read from the run's own
+    # state. A row is skipped only when its value has no meaning yet (no MCP
+    # servers declared) or the run has no session id.
+    def table_facts
       out = []
-      out << ["Model", model_display]
+      sid = session_id
+      out << { field: "Session id", value: sid } if sid
+      out << { field: "Model", value: model_display }
       image = image_mode_display
-      out << ["Tool-result images", image] if image
-      out << ["Working directory", @file_list.workdir]
-      posture = command_consent_display
-      out << ["Command consent", posture] if posture
-      out << ["File consent", file_access_display]
-      out << ["Output palette", @settings.output_palette.name]
-      out << ["LLM responses", @settings.stream? ? "streamed" : "buffered"]
-      mcp_notes.each { |note| out << ["MCP", note] }
+      out << { field: "Tool-result images", value: image } if image
+      out << { field: "Output palette", value: @settings.output_palette.name }
+      out << { field: "LLM responses", value: @settings.stream? ? "streamed" : "buffered" }
       out
+    end
+
+    # The facts whose value is a whole sentence - too long to sit in a table cell,
+    # so they stay labeled prose lines.
+    def prose_facts
+      out = ["Working directory: #{@file_list.workdir}"]
+      posture = command_consent_display
+      out << "Command consent: #{posture}" if posture
+      out << "File consent: #{file_access_display}"
+      mcp_notes.each { |note| out << "MCP: #{note}" }
+      out
+    end
+
+    # The run's session id, read from its locator (the startup banner prints the
+    # same value; the session itself carries no id, so the locator is the source).
+    def session_id
+      @locator&.session_id
     end
 
     def model_display
