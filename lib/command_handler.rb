@@ -7,6 +7,7 @@ require_relative "worker"
 require_relative "reporting"
 require_relative "command_runner"
 require_relative "command"
+require_relative "input_kind"
 
 # Individual command classes.
 require_relative "commands/grant_command"
@@ -149,33 +150,31 @@ class CommandHandler
     input = input.strip
     return if input.empty?
 
-    unless input.start_with?("/")
-      if input.start_with?("!")
-        run_bang_command(input[1..].to_s.strip)
-        return nil
+    case InputKind.of(input)
+    when :bang
+      run_bang_command(input[1..].to_s.strip)
+      nil
+    when :slash
+      # Flatten multiline slash commands into one line.
+      input = input.gsub(/\s*\n\s*/, " ")
+      name, args = input[1..].split(" ", 2)
+      args ||= ""
+      cmd_class = COMMANDS[name]
+      if cmd_class
+        cmd = build_command(cmd_class)
+        cmd.handle(args)
+        @exiting = true if cmd.respond_to?(:exited?) && cmd.exited?
+      else
+        unknown_command(name)
       end
+      nil
+    else
       # A bare prompt is a submit: record the user's line, then post it. The
       # worker decides what it becomes from its own state.
       registry.record_user_prompt(input)
-      return submit_turn(
+      submit_turn(
         kind: :submit, job_id: registry.foreground_job.id, payload: input)
     end
-
-    # Flatten multiline slash commands into one line.
-    input = input.gsub(/\s*\n\s*/, " ")
-
-    name, args = input[1..].split(" ", 2)
-    args ||= ""
-
-    cmd_class = COMMANDS[name]
-    if cmd_class
-      cmd = build_command(cmd_class)
-      cmd.handle(args)
-      @exiting = true if cmd.respond_to?(:exited?) && cmd.exited?
-    else
-      unknown_command(name)
-    end
-    nil
   end
 
   # Post one QueuedEvent to the run loop's worker EventQueue and return the

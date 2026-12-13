@@ -2,6 +2,7 @@
 
 require "io/console"
 require_relative "input_path"
+require_relative "input_kind"
 require_relative "worker"
 require_relative "queued_event"
 require_relative "ui/renderer"
@@ -593,7 +594,15 @@ class MainLoop
     when :submitted
       shown_job.note_draft = nil
       text = result.text.to_s
-      if text.strip.start_with?("/")
+      # One classifier (InputKind) for both read paths (#647): a "!cmd" typed
+      # while a turn is live runs on the main thread (the worker is on its own
+      # thread, the bang path never touches the model or the queue), and the
+      # line never falls through to become a steering note.
+      case InputKind.of(text)
+      when :bang
+        commands.run_bang_command(text.strip[1..].to_s.strip)
+        return false
+      when :slash
         commands.run_mid_turn(text)
         return false
       end
