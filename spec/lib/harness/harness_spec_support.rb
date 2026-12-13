@@ -104,8 +104,12 @@ module HarnessSpecSupport
     # the four session-persisted postures are applied over it by
     # Harness#apply_resume_state (SystemSettings#restore_persisted), so the saved
     # choice wins over the config (#221); the config-only flags stay as resolved.
+    # A spec may pin a non-default job manifest (e.g. :sub_agent) to exercise what
+    # that kind is given - notably that a restricted manifest does not connect MCP.
+    manifest = opts.delete(:manifest)
     Harness.new(file_list, settings: SystemSettings.from_options(opts),
-                        locator: run_locator, logger:, resume_data:)
+                        locator: run_locator, logger:, resume_data:,
+                        manifest: manifest || ToolManifest::FULL)
   end
 
   DEFAULT_AUTO_SAVE = { auto_save: true }.freeze

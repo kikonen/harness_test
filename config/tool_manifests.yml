@@ -1,13 +1,42 @@
-main: full
-command: full
-timed: full
-
+# Per-kind tool manifests (issue #286). A job kind gets the tools its entry names.
+#
+# An entry is either `full` (every tool the run built) or a LIST OF PATTERNS. A
+# pattern selects tools by name; a tool is given if it matches at least one
+# positive pattern and no negation:
+#   file.read     an exact tool name
+#   file.*        every tool in the `file` namespace (trailing-".*" wildcard)
+#   "*"           every tool - the catch-all (quote it: bare * is a YAML alias);
+#                 `full` is the idiomatic way to say "everything"
+#   "!file.delete" a NEGATION - drop this name / namespace / catch-all from the
+#                 admitted set ('!' is a YAML tag char, so quote the entry)
+#
+# MCP tools are named "<server>.<tool>", so a kind gets an MCP server's tools
+# exactly when its patterns admit that server's namespace. This is also what
+# decides whether a server is connected at all: a server whose namespace no
+# pattern admits has every tool filtered out anyway, so HarnessFactory does not
+# spawn it - the read-only sub_agent below grants no MCP namespace and therefore
+# connects no MCP server, while the `full` kinds get every configured one. MCP
+# availability is declared here, never decided in code (issue #652).
+#
+# To give a restricted kind a specific MCP server, name its namespace, e.g. a kind
+# that wants the Blender MCP server plus read-only files:
+#   researcher:
+#     - file.*
+#     - blender.*        # connects the 'blender' MCP server and keeps its tools
+#
 # The agent.* launchers are deliberately NOT listed here: whether a job is offered
 # them is decided at build time by its nesting depth, not by this per-kind list.
 # HarnessFactory passes may_spawn: JobRegistry#may_spawn?(job) into the agent's
 # tool build, and ToolRegistryBuilder adds the launcher set to the allowlist only
 # for a job still under max_spawn_depth - so a sub-agent at the cap never sees
 # them, and a manifest entry could not express that (it is depth, not kind).
+
+main: full
+command: full
+timed: full
+
+# Read-only research sub-agent: an explicit list of the built-in tools it may use.
+# It names no MCP namespace, so it connects no MCP server (see the note above).
 
 sub_agent:
   - file.list
