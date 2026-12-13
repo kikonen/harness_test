@@ -12,11 +12,24 @@ class JobRegistry
   # Same timeout as the drain loop, so a poll costs the same everywhere.
   DEFAULT_POLL_TIMEOUT = 0.1
 
+  # Refusal raised from #spawn_job when a spawn would nest deeper than the cap.
+  # The agent tools rescue it and answer the model, rather than crashing the round.
+  class NestingLimitError < StandardError; end
+
+  # The deepest a spawned job may sit under its requester (the main job is depth
+  # 0). Today the tool manifest keeps agent.spawn/agent.explore off every non-main
+  # job, so nesting never happens and this never bites; it is the guard for the day
+  # a peer-to-peer API lets a peer spawn, so a model-reasoning loop cannot nest
+  # itself without bound. (issue #520)
+  DEFAULT_MAX_SPAWN_DEPTH = 3
+
   # A finished job that has left @jobs (trimmed past the retention cap), kept as a
   # lightweight record so the roster can still name it instead of silently losing
   # it (issue #618). Holds no harness/buffer - those were retired with the job - so
   # the per-agent stats (model / reasoning / context) are read out here, at trim
   # time, while the harness is still attached, and kept for the history listing.
+  # depth is the same nesting depth the live roster shows, captured at trim (the
+  # parent may itself be trimmed later, so it cannot be recomputed after the fact).
   HistoryEntry = Struct.new(
     :id,
     :kind,
@@ -25,8 +38,9 @@ class JobRegistry
     :status,
     :model,
     :reason,
-    :ctx) do
-    def self.from_job(job)
+    :ctx,
+    :depth) do
+    def self.from_job(job, depth)
       harness = job.harness
       new(
         job.id,
@@ -36,7 +50,8 @@ class JobRegistry
         job.status,
         model_of(harness),
         reason_of(harness),
-        ctx_of(harness))
+        ctx_of(harness),
+        depth)
     end
 
     def self.model_of(harness)
@@ -72,11 +87,13 @@ class JobRegistry
     tasks_kept: nil,
     settings: nil,
     next_id: 0,
+    max_spawn_depth: DEFAULT_MAX_SPAWN_DEPTH,
     logger:
   )
     @max_memory = max_memory
     @max_saved  = max_saved
     @tasks_kept = tasks_kept
+    @max_spawn_depth = max_spawn_depth
     @inbox      = Thread::Queue.new
     @jobs       = []
     # Finished jobs trimmed past the cap leave @jobs but stay here (bounded, run-
@@ -116,9 +133,36 @@ class JobRegistry
   def spawn_job(kind:, requester:, launch: nil, &task)
     return nil if @job_factory.nil?
 
+    # Nesting guard at the single spawn choke point: a job may not be created
+    # deeper than the cap under its requester. See DEFAULT_MAX_SPAWN_DEPTH - today
+    # only the main job has the spawn tools so this never fires; it is the floor for
+    # a future peer-to-peer API. (issue #520)
+    if depth_of(requester) + 1 > @max_spawn_depth
+      message = "a sub-agent started by job ##{requester.id} would exceed the " \
+        "nesting limit (max depth #{@max_spawn_depth})"
+      raise NestingLimitError, message
+    end
+
     job = @job_factory.add_harness_job(kind:, requested_by: requester, launch:)
     job.worker&.submit_block(kind: :task, block: task)
     job
+  end
+
+  # The nesting depth of +job+: the number of edges up to the root job that has no
+  # requester (the main job is depth 0). A dangling parent edge (a trimmed/dropped
+  # requester) ends the walk, so a saved run whose ancestor was trimmed does not
+  # count phantom depth. The walk is bounded, so a malformed cycle cannot hang it.
+  def depth_of(job)
+    depth = 0
+    cursor = job
+    while cursor && (parent_id = cursor.requester_id)
+      cursor = job(parent_id)
+      break if cursor.nil?
+
+      depth += 1
+      break if depth > @max_spawn_depth
+    end
+    depth
   end
 
   def add_job(
@@ -374,7 +418,7 @@ class JobRegistry
         # Replaces the old silent drop: a finished job leaving @jobs becomes a
         # lightweight history record (bounded at tasks_kept, oldest evicted), so
         # past the cap finished jobs are still named by the roster (issue #618).
-        dropped.each { |j| @history << HistoryEntry.from_job(j) }
+        dropped.each { |j| @history << HistoryEntry.from_job(j, depth_of(j)) }
         @history = @history.last(@tasks_kept)
         @jobs = @jobs - dropped
       end
@@ -382,6 +426,9 @@ class JobRegistry
     # Retire OUTSIDE the lock: Worker#stop reads the job list (answer_owed_requests)
     # and ends another thread - keep both off the writer lock to avoid reentry.
     dropped.each(&:retire)
+    # A trimmed job that still had OPEN children would orphan them; cascade the
+    # teardown the same way an explicit close does. (issue #608)
+    dropped.each { |j| close_open_children(j.id) }
     job
   end
 
@@ -392,10 +439,30 @@ class JobRegistry
     job.pending_peer_deliveries.positive? || job.awaiting?
   end
 
+  # When a job ends (closed, retired at trim, or removed), any peer it started
+  # that is still OPEN is orphaned: its requester is gone and nothing will ever
+  # close or message it. Cascade the teardown - post a :close for each such child
+  # so the drain closes it, and its own open children recurse the same way (close
+  # runs through #record, which calls this again). Cooperation is not required:
+  # the child's close stops its worker mid-round if needed. This is what makes
+  # stuck/orphaned agents self-cleaning, so no job outlives the job that started
+  # it and nobody has to clean up the sub-tree by hand. (issue #608)
+  def close_open_children(parent_id)
+    Array(@jobs).each do |child|
+      next unless child.requester_id == parent_id && !child.finished?
+
+      child.push_event(type: :close)
+    end
+  end
+
   # Take one job off @jobs; the disk half is SystemSaver#remove_job's.
   def remove_job(job)
     return nil if job.nil?
 
+    # Orphan reaping for an explicit removal too: close the removed job's open
+    # children before its edge disappears, so deleting a parent does not strand
+    # its peers. (issue #608)
+    close_open_children(job.id)
     job.retire
     @jobs_lock.synchronize { @jobs = @jobs - [job] }
     job

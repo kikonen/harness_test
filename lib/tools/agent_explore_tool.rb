@@ -49,21 +49,24 @@ module Tools
       # batch would overwrite a shared slot. spawn_job adds the job BEFORE
       # posting the round, so it is set by the time the peer's thread calls.
       peer = nil
-      job = registry.spawn_job(kind: :sub_agent, requester:, launch: :explore) do
-        SubAgent.new(job: peer, instruction:).run
+      begin
+        peer = registry.spawn_job(kind: :sub_agent, requester:, launch: :explore) do
+          SubAgent.new(job: peer, instruction:).run
+        end
+      rescue JobRegistry::NestingLimitError => e
+        return "error: #{e.message}"
       end
-      return "error: this run has no job builder" if job.nil?
-
-      peer = job
+      return "error: this run has no job builder" if peer.nil?
 
       # Record the ask so the answer arrives in the parent labelled with the
       # question it answers. Without it an idle parent's relay turn sees only a
       # bare findings line and a small model answers it lazily (issue #612).
-      requester.note_asked(job.id, instruction)
+      requester.note_asked(peer.id, instruction)
 
-      status(:info, "job ##{job.id} exploring: #{instruction[0, 60]}")
-      "job ##{job.id} started (read-only sub-agent, its own tool loop). Its " \
-        "findings arrive as a message from job ##{job.id} - do not wait for them here."
+      status(:info, "job ##{peer.id} exploring: #{instruction[0, 60]}")
+      "job ##{peer.id} started (read-only sub-agent, its own tool loop). " \
+        "Its findings arrive as a message from job ##{peer.id} - " \
+        "do not wait for them here."
     end
   end
 end

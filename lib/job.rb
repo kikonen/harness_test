@@ -334,6 +334,11 @@ class Job
     # (doc/task_model_design.md, keep-open lifecycle)
     requested_by&.deliver(result, from: id)
     registry.retain(self)
+    # An ended job must not leave its own open peers running: cascade-close them
+    # (recursively, via the drain), so a closed or finished job never orphans its
+    # sub-tree and nobody cleans up stuck agents by hand. Posting is lock-free, so
+    # it stays off #retain's writer lock. (issue #608)
+    registry.close_open_children(id)
     result
   end
 

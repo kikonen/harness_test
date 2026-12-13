@@ -284,8 +284,10 @@ An empty `items` list is the renderer's decision, not each command's. A `:table`
 with no rows would otherwise draw its header and rule with nothing under them,
 which reads as a broken table; `#list_line` instead draws one placeholder line,
 `  (none)` by default or the payload's `:empty` text when the emitter names it (so
-`/jobs` with only finished jobs says `no live jobs` and `/jobs history` with none
-says `no job history`). A command that has a store-wide empty message to give
+`/jobs history` with no finished jobs says `no job history`). The live `/jobs`
+roster never needs it: the run's main job (#0) is always present and never
+finished while a session is live, and `/jobs delete` refuses to remove it, so the
+live table is never empty. A command that has a store-wide empty message to give
 (`/memory` "no memories stored") still states its own note instead of calling
 `emit_list` empty; the placeholder is the floor, so an unguarded empty list never
 renders a header with no rows.

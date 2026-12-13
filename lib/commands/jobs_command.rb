@@ -24,7 +24,8 @@ module Commands
         "jobs add [prompt]" => "add a sub-agent job built through the run's " \
           "HarnessFactory and make it foreground, so the next prompt goes to it",
         "jobs delete <id>" => "remove a job from the run and its saved dir; the " \
-          "foreground job cannot be deleted, a running job cannot be interrupted here",
+          "foreground job and the run's main job cannot be deleted, a running job " \
+          "cannot be interrupted here",
         "jobs history" => "list finished jobs: those still retained on the live " \
           "list plus those trimmed past the cap (the oldest roll off past it)"
       },
@@ -57,15 +58,14 @@ module Commands
     private
 
     def show_registry(registry)
-      # An empty live set renders the renderer's placeholder line (named "no live
-      # jobs"), not a header+rule with no rows: /jobs with only finished jobs still
-      # reads as a list. (issue #618)
+      # The live roster is never empty: the run's main job (#0) is always present
+      # and never finished while a session is live, and #delete refuses to remove
+      # it, so no live-table placeholder is drawn here. (issue #618)
       emit_list(
         title: "Jobs - live (foreground marked *)",
         kind: :table,
-        columns: %i[mark job kind parent status model reason ctx],
+        columns: %i[mark job kind parent status model reason ctx depth],
         items: registry.jobs.reject(&:finished?).map { |job| job_row(registry, job) },
-        empty: "no live jobs",
         origin: "jobs")
 
       # Live roster stays lean: finished jobs are only a count here; `/jobs history`
@@ -90,7 +90,8 @@ module Commands
           parent_cell(job.requester_id),
           cell_model(job.harness),
           cell_reason(job.harness),
-          cell_ctx(job.harness))
+          cell_ctx(job.harness),
+          registry.depth_of(job))
       end
       trimmed = registry.history.map do |h|
         history_row(
@@ -100,12 +101,13 @@ module Commands
           parent_cell(h.requester_id),
           h.model,
           h.reason,
-          h.ctx)
+          h.ctx,
+          h.depth)
       end
       emit_list(
         title: "Job history (finished jobs; oldest trimmed past the cap roll off)",
         kind: :table,
-        columns: %i[job kind status parent model reason ctx],
+        columns: %i[job kind status parent model reason ctx depth],
         items: kept + trimmed,
         empty: "no job history",
         origin: "jobs")
@@ -115,7 +117,7 @@ module Commands
       registry.jobs.count(&:finished?) + registry.history.size
     end
 
-    def history_row(id, kind, status, parent, model, reason, ctx)
+    def history_row(id, kind, status, parent, model, reason, ctx, depth)
       {
         job: "##{id}",
         kind: kind.to_s,
@@ -123,7 +125,8 @@ module Commands
         parent:,
         model:,
         reason:,
-        ctx:
+        ctx:,
+        depth:
       }
     end
 
@@ -142,7 +145,8 @@ module Commands
         status: job.status.to_s,
         model: cell_model(harness),
         reason: cell_reason(harness),
-        ctx: cell_ctx(harness)
+        ctx: cell_ctx(harness),
+        depth: registry.depth_of(job)
       }
     end
 
@@ -252,6 +256,15 @@ module Commands
       if registry.foreground?(id)
         return emit_role(:error, "cannot delete the foreground job ##{id}")
       end
+
+      # The run's main job is the anchor of the live roster: removing it would
+      # leave /jobs with an empty live table and orphan the run itself, so it is
+      # never deletable - even when the foreground has been switched elsewhere.
+      if target.kind == :main
+        msg = "job ##{id} is the run's main job; it cannot be deleted"
+        return emit_role(:error, msg)
+      end
+
       if target.running?
         return emit_role(:error, "job ##{id} is running; it cannot be interrupted here")
       end
