@@ -376,6 +376,31 @@ RSpec.describe JobRegistry do
       expect(grandchild.finished?).to be true
     end
 
+    # The cascade's one exception: the foreground job's round :done ends its
+    # TURN, not the job - it reopens for the next prompt - so it must not tear
+    # down a conversable (spawn) peer it started the instant that turn ends.
+    # Without this guard a spawn peer self-closed and delivered an empty result
+    # as soon as the parent turn finished.
+    it 'a foreground turn ending does not cascade-close its open spawn peer' do
+      main = registry.add_job(kind: :main)
+      peer = registry.add_job(kind: :sub_agent, requested_by: main, launch: :spawn)
+      peer.mark_running
+
+      # The peer answers its task round: delivered to the requester, stays open.
+      task_done = { type: :done, job: peer.id, result: 'findings', round: :task }
+      registry.record(task_done)
+      expect(peer.finished?).to be false
+      expect(main.take_value(0)).to eq('findings')
+
+      # The PARENT's own turn ends. record finishes main but must NOT cascade:
+      # main is the foreground job and reopens for the next prompt.
+      parent_done = { type: :done, job: main.id, result: 'parent reply', round: :submit }
+      registry.record(parent_done)
+      drain
+
+      expect(peer.finished?).to be false
+    end
+
     it 'removing a job cascade-closes the open peers it started' do
       main = registry.add_job(kind: :main)
       parent = registry.add_job(kind: :sub_agent, requested_by: main)
