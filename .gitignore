@@ -5,6 +5,9 @@
 tmp/**
 !tmp/.gitkeep
 local/**
+# Linked git worktrees created by bin/wt-add live inside the repo but are not
+# repo content.
+.worktrees/
 *_copy.rb
 
 # Harness state stays ignored, EXCEPT the project's own skills: a skill is repo

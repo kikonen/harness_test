@@ -5,15 +5,15 @@ set -euo pipefail
 # Create a git worktree for a PR (by number), an existing branch, or a NEW
 # branch (created off the default base when it does not exist yet), seed it with
 # the gitignored setup it would not inherit, and make its gems available. The
-# worktree directory name is derived from the branch name.
+# worktree goes under .worktrees/ inside the repo root, named for the branch.
 #
-#   bin/wt-add 640                  -> ../pr-640        (PR #640's head branch)
-#   bin/wt-add fix/foo              -> ../fix-foo       (existing or new branch)
+#   bin/wt-add 640                  -> .worktrees/pr-640    (PR #640's head branch)
+#   bin/wt-add fix/foo              -> .worktrees/fix-foo   (existing or new branch)
 #   bin/wt-add fix/foo ../somewhere -> explicit path
 #
-# Existing branch -> checked out; existing remote branch -> tracked; anything
-# else -> a new branch off origin's default branch. Run bin/wt-list to see the
-# result, bin/wt-remove to drop it.
+# Existing branch -> checked out; existing remote branch -> tracked; anything else
+# -> a new branch off origin's default branch. Run bin/wt-list to see the result,
+# bin/wt-remove to drop it.
 
 # shellcheck source=wt-common
 source "$(dirname "${BASH_SOURCE[0]}")/wt-common"
@@ -45,9 +45,9 @@ fi
 if [ -n "$explicit_path" ]; then
     path="$explicit_path"
 elif [ "$is_pr" = 1 ]; then
-    path="$WT_PARENT_DIR/pr-$target"
+    path="$WT_WORKTREES_DIR/pr-$target"
 else
-    path="$WT_PARENT_DIR/$(wt_slug "$branch")"
+    path="$WT_WORKTREES_DIR/$(wt_slug "$branch")"
 fi
 
 # Refuse if this branch is already checked out somewhere (git would too).
