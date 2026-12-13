@@ -33,6 +33,7 @@ class SystemSettings
     compact_auto_threshold
     compact_reserved
     compact_max_size
+    compact_traces_keep
     auto_save
     mcp_images_dir
     verbose

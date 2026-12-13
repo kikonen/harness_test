@@ -61,6 +61,14 @@ compact:
   auto_threshold: 88       # auto-compact when context usage reaches this % of the window
   max_size: 500            # max length (words) of the compaction summary
   reserved_tokens: 8192    # absolute headroom (tokens) kept free before auto-compact (issue #151)
+  # Each compaction parks the messages it drops from the chain in the job's own
+  # trace dir (.harness/sessions/<id>/jobs/<job>/compacts/compact-<n>.json) and
+  # prints the path, so the pre-compaction chain stays inspectable after it is
+  # summarized away (issue #611). traces_keep is how many of those snapshots one
+  # job keeps; the oldest are pruned at the next compaction, the only moment a
+  # trace is written. Omit the key for the built-in default (10); 0 keeps every
+  # trace for the life of the session. Config-only, like the keys above.
+  traces_keep: 10
 
 # Resume replay (issue #458): when a session is resumed (--resume / --continue
 # or a mid-run /resume), the harness redraws the tail of what the user actually

@@ -144,7 +144,8 @@ class HarnessConfig
       recent_messages: int_or_nil(data.dig(:compact, :recent_messages)),
       auto_threshold:  float_or_nil(data.dig(:compact, :auto_threshold)),
       max_size:        int_or_nil(data.dig(:compact, :max_size)),
-      reserved_tokens: int_or_nil(data.dig(:compact, :reserved_tokens))
+      reserved_tokens: int_or_nil(data.dig(:compact, :reserved_tokens)),
+      traces_keep:     int_or_nil(data.dig(:compact, :traces_keep))
     }
 
     @resume = {
@@ -363,6 +364,13 @@ class HarnessConfig
   # fires (or nil; the built-in default then applies).
   def compact_reserved_tokens
     @compact[:reserved_tokens]
+  end
+
+  # How many pre-compaction chain snapshots one job keeps in its trace dir
+  # (nil = the built-in default in CompactArchive). Config-only, like the other
+  # compaction keys: it bounds harness state a run writes as it goes.
+  def compact_traces_keep
+    @compact[:traces_keep]
   end
 
   # How many OutputBuffer entries a resumed session redraws at startup. nil = the built-in
