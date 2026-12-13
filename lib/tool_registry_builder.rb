@@ -67,14 +67,6 @@ require_relative "tools/agent_close_tool"
 # tool. Its spill_reader is the standalone SpillReader (issue #582), not the
 # harness: a spill read needs the job's own ResultSpill, not the turn engine.
 class ToolRegistryBuilder
-  # The agent.* launcher set HarnessFactory grants to a job that may still nest
-  # (may_spawn:). No per-kind manifest names them - offering is depth, not kind -
-  # so the builder adds them to the allowlist only for a nesting-capable job.
-  # (#520, #631)
-  AGENT_LAUNCHER_TOOLS = %w[
-    agent.explore agent.spawn agent.list agent.send agent.close
-  ].freeze
-
   # The Mcp::Manager this build connected, so its owner can close it, report
   # its startup notes, save its connected_summary, and compare a resumed
   # session's saved servers against it (#48, #405). Built here, not in Harness.
@@ -191,10 +183,11 @@ class ToolRegistryBuilder
     # place that knows where sessions live) - no Harness, no resume, no delete.
     registry.register(Tools::SessionsSearchTool.new(@locator, logger:))
 
-    # The agent.* launchers are registered only for a job HarnessFactory judged
-    # may_spawn? - still under max_spawn_depth (the main job plus any sub-agent
-    # with room left). A job at the cap never has them registered, so they are
-    # not offered at all. (#631, #520)
+    # The launcher tools exist for a job that may still nest (may_spawn: under
+    # max_spawn_depth). WHICH kind is offered them is config/tool_manifests.yml
+    # (its 'agent.*' pattern); here depth only decides whether the tools are
+    # present for that pattern to match, so a job at the cap simply has none.
+    # (#631, #520)
     if @may_spawn
       registry.register(Tools::AgentExploreTool.new(@harness, logger:))
       # agent.spawn is the same launcher with a stays-open lifetime.
@@ -217,11 +210,11 @@ class ToolRegistryBuilder
     # config/tool_manifests.yml, not decided here.
     @mcp.load(registry, admitted_mcp_servers)
 
-    # The per-kind manifest is the base allowlist. A nesting-capable job is also
-    # offered the agent.* launchers, which no manifest names (offering is depth,
-    # not kind), so add them only when may_spawn. (#520, #631)
+    # The per-kind manifest is the whole allowlist (config/tool_manifests.yml).
+    # It names 'agent.*' for the kinds that may nest; the launchers were registered
+    # above only for a may_spawn job, so for a job at the cap the 'agent.*'
+    # wildcard matches nothing and admits nothing. (#520, #631)
     allow = ToolManifest.names_for(@manifest, registry)
-    allow = allow | AGENT_LAUNCHER_TOOLS if @may_spawn
     registry.only(allow)
   end
 

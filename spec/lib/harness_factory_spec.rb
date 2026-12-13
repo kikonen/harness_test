@@ -160,11 +160,12 @@ RSpec.describe HarnessFactory do
       main     = build.add_harness_job(kind: :main)
       child    = build.add_harness_job(kind: :sub_agent)
 
-      # The added sub-agent (depth 0, under the cap) is also offered the agent.*
-      # launchers on top of its per-kind manifest (issue #631).
-      expect(child.harness.tool_registry.names)
-        .to eq((ToolManifest.manifests[:sub_agent] +
-                ToolRegistryBuilder::AGENT_LAUNCHER_TOOLS).sort)
+      # 'agent.*' is in the sub_agent manifest, so the launchers come from config
+      # too: the depth-0 sub-agent (under the cap) has them registered and the
+      # wildcard admits exactly what the full registry holds under agent.* (#631).
+      admitted = ToolManifest.names_for(:sub_agent, main.harness.tool_registry)
+      expect(child.harness.tool_registry.names).to eq(admitted)
+      expect(admitted).to include('agent.explore', 'agent.close')
       expect(child.harness.tool_registry.names - main.harness.tool_registry.names)
         .to be_empty
     end

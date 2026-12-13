@@ -24,19 +24,21 @@
 #     - file.*
 #     - blender.*        # connects the 'blender' MCP server and keeps its tools
 #
-# The agent.* launchers are deliberately NOT listed here: whether a job is offered
-# them is decided at build time by its nesting depth, not by this per-kind list.
-# HarnessFactory passes may_spawn: JobRegistry#may_spawn?(job) into the agent's
-# tool build, and ToolRegistryBuilder adds the launcher set to the allowlist only
-# for a job still under max_spawn_depth - so a sub-agent at the cap never sees
-# them, and a manifest entry could not express that (it is depth, not kind).
+# The agent.* launchers ARE declared here as a pattern: 'agent.*' below gives the
+# sub_agent kind its launchers. This file is the source of truth for WHICH KIND is
+# offered them. Whether a SPECIFIC job keeps them is its nesting depth, not its
+# kind: ToolRegistryBuilder registers the launchers only for a job still under
+# max_spawn_depth (may_spawn), so for a job at the cap the 'agent.*' wildcard
+# matches nothing and they are not admitted - depth narrows what the manifest
+# offers, with no hardcoded tool list in code.
 
 main: full
 command: full
 timed: full
 
-# Read-only research sub-agent: an explicit list of the built-in tools it may use.
-# It names no MCP namespace, so it connects no MCP server (see the note above).
+# Read-only research sub-agent: the read-only built-in tools it may use, plus the
+# agent.* launchers it gets only while it can still nest (depth). It names no MCP
+# namespace, so it connects no MCP server (see the note above).
 
 sub_agent:
   - file.list
@@ -60,3 +62,4 @@ sub_agent:
   - plan.search
   - sessions.search
   - ui.dialog
+  - agent.*
