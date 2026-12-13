@@ -149,3 +149,28 @@ Keep this in mind:
   A rebase merge rewrites the commit so `git branch -d` refuses ("not fully
   merged"): confirm the content is identical to `master` first
   (`git diff <branch> master --stat` is empty), then force-delete.
+
+## Worktrees: Testing Several PRs At Once
+
+- Do NOT switch branches in the main checkout to work on or test another PR:
+  that swaps the harness's working context, so only one branch is "active" at a
+  time and a live session sees its files change under it. Use a `git worktree`
+  instead - a second full checkout sharing the one object store, so several PR
+  branches sit on disk at once and are tested independently.
+- Use the `bin/wt-*` helpers. They live under `.worktrees/` inside the repo
+  root (gitignored), and seed the gitignored setup a fresh checkout does not
+  inherit (`.env`, `.harness/{sandbox,config.yml,allowed_commands.yml,
+  allowed_hosts.yml}`; `local/` opt-in via `WT_LINK_LOCAL=1`) and run
+  `bundle check/install`:
+  - `bin/wt-add <PR-number|branch> [path]` - checks out an existing local
+    branch, tracks an existing origin branch, or creates a new one off origin's
+    default branch (it fetches first). Dir is `.worktrees/pr-<N>` for a PR
+    number, else `.worktrees/<slug-of-branch>`.
+  - `bin/wt-list` - list every worktree; `bin/wt-remove [--force]
+    <path|branch|PR-number|dir>` - drop one (refuses the main checkout);
+    `bin/wt-update` - fetch + fast-forward each linked worktree.
+- To test a PR: `bin/wt-add 640`, then `cd .worktrees/pr-640 && bin/rspec`,
+  then `bin/wt-remove 640`. `bin/rspec` in a worktree uses that worktree's own
+  `Gemfile.lock` (the shared gemset usually satisfies it, so bundle is a no-op).
+- Keep the main checkout on the branch you are actively editing (often
+  `master`); remove throwaway test worktrees when done.
