@@ -9,6 +9,7 @@ require_relative "param_overrides"
 require_relative "error_text"
 require_relative "harness_config"
 require_relative "compactor"
+require_relative "compact_archive"
 
 # Manages all session-related logic: prompt flow, compaction, rules file,
 # model switching, and persistence (save/resume/list).
@@ -257,6 +258,9 @@ class SessionManager
       })
 
     summary_text = compactor.summarize(chain, Compactor::END_INSTRUCTION)
+    # Park the conversation about to be replaced in the job's trace dir BEFORE
+    # compact() mutates the chain (issue #611).
+    trace_path = archive_compacted(@harness.session.messages[1..])
     @harness.session.compact(summary_text, recent_count: @harness.settings.compact_recent_messages)
     after = @harness.session.messages.size
     retained = [after - 3, 0].max
@@ -277,7 +281,8 @@ class SessionManager
       after:,
       retained:,
       context_before:,
-      context_line: @harness.context_indicator
+      context_line: @harness.context_indicator,
+      trace_path:
     }
   end
 
@@ -329,6 +334,10 @@ class SessionManager
       }
     ]
     before = messages.size
+
+    # Park the full work trail leaving the chain (issue #611) BEFORE the
+    # replace, which drops it from the live chain and the next save.
+    archive_compacted(messages[1..])
 
     @harness.session.messages.replace(new_chain)
     @harness.session.reset_stats
@@ -487,6 +496,34 @@ class SessionManager
       "#{ResultSpill::DEFAULT_KEEP} or the configured output_spill_keep)"
   rescue SystemCallError => e
     logger.warn "spill prune failed: #{ErrorText.label(e)}"
+  end
+
+  # Park the messages a compaction drops from the chain in the job's trace dir,
+  # then trim that dir to its newest window (issue #611). The path is reported so
+  # the user can open the old chain; only the harness' save path writes it, the
+  # model never reads it back. Best-effort: a harness without an archive, or a
+  # failed write, must not fail a compaction that already succeeded. Returns the
+  # saved path, or nil when nothing was written.
+  def archive_compacted(conversation)
+    return nil if conversation.nil? || conversation.empty?
+    return nil unless @harness.respond_to?(:compact_archive)
+
+    archive = @harness.compact_archive
+    path    = archive.write(conversation)
+    pruned  = archive.prune
+    Worker.emit(
+      :compact,
+      origin: :session_manager,
+      content: { label: "trace", message: "previous chain saved to #{path}" })
+    logger.info "compaction trace saved: #{path}" \
+      "#{pruned.empty? ? '' : " (#{pruned.size} older trace(s) pruned)"}"
+    path
+  rescue SystemCallError, JSON::GeneratorError => e
+    Worker.emit(
+      :warn,
+      origin: :session_manager,
+      content: "could not save compaction trace: #{ErrorText.label(e)}")
+    nil
   end
 
   def build_system_prompt

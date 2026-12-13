@@ -14,6 +14,7 @@ require 'system_saver'
 require 'fileutils'
 require 'tmpdir'
 require 'result_spill'
+require 'compact_archive'
 
 # The id a spec hands the run-owner save path. Session carries no id (the id is
 # the session directory name), so a spec naming one names it here.
@@ -1585,5 +1586,145 @@ RSpec.describe SessionManager, 'spill-window pruning (issue #595)' do
       expect { manager.compact_session }.not_to raise_error
       expect(log_io.string).to include('spill prune failed')
     end
+  end
+end
+
+# issue #611: a compaction drops the pre-compaction chain out of session.json.
+# Each compaction parks that chain in the job's own trace dir (one file per
+# compaction), reports the path on auto/manual compact, and trims the dir to a
+# newest window - the same per-job-dir-bounded-at-compaction shape as spills.
+RSpec.describe SessionManager, 'compaction-trace archiving (issue #611)' do
+  let(:log_io) { StringIO.new }
+  let(:logger) { Logger.new(log_io) }
+  let(:session) { Session.new('system prompt', file_cache: SessionFileCache.new) }
+  let(:client) { double('client', chat: { choices: [{ message: { content: 'HANDOFF' } }] }) }
+
+  def emit_task
+    registry = JobRegistry.new(logger: Logger.new(File::NULL))
+    job = registry.add_job(kind: :main)
+    Worker.new(registry:, job:, logger: Logger.new(File::NULL))
+  end
+
+  def drain(task)
+    events = []
+    loop do
+      msg = task.poll(0)
+      break unless msg
+      events << msg
+    end
+    events
+  end
+
+  def with_traces(keep:, count:)
+    Dir.mktmpdir do |dir|
+      archive = CompactArchive.new(SessionLocator.new(dir, session_id: SESSION_ID), keep:)
+      count.times { |i| archive.write([{ role: 'user', content: "old #{i}" }]) }
+      harness = double('harness', session: session, client: client, logger: logger,
+                       settings: SystemSettings.from_options({ compact_recent: 2 }),
+                       tools_payload: nil, context_indicator: nil,
+                       model_config: ModelConfig.new({ num_ctx: 1000 }),
+                       compact_trigger_tokens: 1,
+                       compact_archive: archive,
+                       locator: SessionLocator.new(dir, session_id: SESSION_ID))
+      yield described_class.new(harness, FileList.new([], workdir: dir, logger: Logger.new(File::NULL)), logger: logger), archive, dir
+    end
+  end
+
+  def trace_dir(dir)
+    File.join(dir, '.harness', 'sessions', SESSION_ID, 'jobs', '0', 'compacts')
+  end
+
+  def trace_names(dir)
+    Dir.glob(File.join(trace_dir(dir), '*.json')).map { |p| File.basename(p) }
+       .sort_by { |n| n[/-(\d+)\.json/, 1].to_i }
+  end
+
+  it 'parks the pre-compaction chain in the job trace dir on compact_session' do
+    with_traces(keep: 10, count: 0) do |manager, _archive, dir|
+      4.times { |i| session.add_user("msg #{i}"); session.add_assistant("reply #{i}") }
+
+      manager.compact_session
+
+      expect(trace_names(dir)).to eq(['compact-1.json'])
+      expect(log_io.string).to include('compaction trace saved')
+      data = JSON.parse(File.read(File.join(trace_dir(dir), 'compact-1.json')),
+                        symbolize_names: true)
+      expect(data.map { |m| m[:content] }).to include('msg 0', 'reply 3')
+    end
+  end
+
+  it 'prunes the trace dir to the newest window on compact' do
+    with_traces(keep: 3, count: 4) do |manager, _archive, dir|
+      4.times { |i| session.add_user("msg #{i}") }
+
+      manager.compact_session
+
+      # 4 pre-parked traces + 1 this compaction = 5; the window keeps the newest 3.
+      expect(trace_names(dir)).to eq(%w[compact-3.json compact-4.json compact-5.json])
+    end
+  end
+
+  it 'archives the work trail on in-loop compaction too' do
+    with_traces(keep: 10, count: 0) do |manager, _archive, dir|
+      messages = [
+        { role: 'system', content: 'system prompt' },
+        { role: 'user', content: 'implement X' },
+        { role: 'assistant', content: nil,
+          tool_calls: [{ id: 't1', function: { name: 'x', arguments: '{}' } }] },
+        { role: 'tool', tool_call_id: 't1', content: 'r1' },
+        { role: 'assistant', content: 'done' }
+      ]
+
+      expect(manager.check_inloop_compaction(messages, 1000)).to be(true)
+
+      expect(trace_names(dir)).to eq(['compact-1.json'])
+      data = JSON.parse(File.read(File.join(trace_dir(dir), 'compact-1.json')),
+                        symbolize_names: true)
+      # The system message is not parked; the work trail (messages[1..]) is.
+      expect(data.map { |m| m[:role] }).to eq(%w[user assistant tool assistant])
+    end
+  end
+
+  it 'reports where the old chain was saved (auto or manual compact)' do
+    with_traces(keep: 10, count: 0) do |manager, _archive, _dir|
+      task = emit_task
+      old = Thread.current[:harness_worker]
+      Thread.current[:harness_worker] = task
+      begin
+        4.times { |i| session.add_user("msg #{i}"); session.add_assistant('r') }
+        manager.compact_session
+      ensure
+        Thread.current[:harness_worker] = old
+      end
+
+      note = drain(task).find { |e| e[:type] == :compact && e.dig(:content, :label) == 'trace' }
+      expect(note).not_to be_nil
+      expect(note[:content][:message])
+        .to include(File.join('jobs', '0', 'compacts', 'compact-1.json'))
+    end
+  end
+
+  it 'a failed trace write does not fail the compaction' do
+    with_traces(keep: 10, count: 0) do |manager, archive, _dir|
+      allow(archive).to receive(:write).and_raise(Errno::EACCES, 'read-only file system')
+      4.times { |i| session.add_user("msg #{i}"); session.add_assistant("reply #{i}") }
+
+      expect { manager.compact_session }.not_to raise_error
+      expect(session.messages.size).to be < 9
+    end
+  end
+
+  # A harness double (or a sub-agent harness) without an archive still compacts -
+  # the archive call is guarded by respond_to?, so the gate is that check alone.
+  it 'compacts without a trace when the harness exposes no archive' do
+    harness = double('harness', session: session, client: client, logger: logger,
+                     settings: SystemSettings.from_options({ compact_recent: 2 }),
+                     tools_payload: nil, context_indicator: nil,
+                     locator: SessionLocator.new(Dir.pwd, session_id: SESSION_ID))
+    manager = described_class.new(harness, FileList.new([], workdir: Dir.pwd, logger: Logger.new(File::NULL)), logger: logger)
+    4.times { |i| session.add_user("msg #{i}") }
+
+    expect { manager.compact_session }.not_to raise_error
+    expect(session.messages.size).to be < 9
   end
 end

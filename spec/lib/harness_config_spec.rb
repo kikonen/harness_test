@@ -63,6 +63,21 @@ RSpec.describe HarnessConfig do
     end
   end
 
+  describe '#compact_traces_keep (issue #611)' do
+    it 'defaults to nil when the key is absent (built-in default applies)' do
+      expect(described_class.new({}).compact_traces_keep).to be_nil
+    end
+
+    it 'reads the compact.traces_keep key' do
+      cfg = described_class.new(compact: { traces_keep: 4 })
+      expect(cfg.compact_traces_keep).to eq(4)
+    end
+
+    it 'includes traces_keep in the default template' do
+      expect(template).to include('traces_keep')
+    end
+  end
+
   # issue #458: how many OutputBuffer entries a RESUMED run redraws at startup.
   # nil (key absent) = the built-in default (SystemSettings::DEFAULT_RESUME_REPLAY_ENTRIES);
   # 0 is a legitimate value that disables the redraw, so it must survive as 0.

@@ -212,4 +212,18 @@ RSpec.describe SystemSettings do
       expect(build(output_spill_keep: 0).output_spill_keep).to eq(0)
     end
   end
+
+  # issue #611: the compaction-trace window travels the same static-config route
+  # as the spill window - nil here means "apply the built-in default", which
+  # Harness fills in from CompactArchive::DEFAULT_KEEP.
+  describe '#compact_traces_keep (issue #611)' do
+    it 'is nil when the key is absent' do
+      expect(build.compact_traces_keep).to be_nil
+    end
+
+    it 'passes the configured value through' do
+      expect(build(compact_traces_keep: 5).compact_traces_keep).to eq(5)
+      expect(build(compact_traces_keep: 0).compact_traces_keep).to eq(0)
+    end
+  end
 end

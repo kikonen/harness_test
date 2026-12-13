@@ -28,6 +28,7 @@ require_relative "image_store"
 require_relative "image_delivery"
 require_relative "output_budget"
 require_relative "result_spill"
+require_relative "compact_archive"
 require_relative "system_settings"
 require_relative "model_config"
 require_relative "tool_registry_builder"
@@ -422,6 +423,18 @@ class Harness
       @locator,
       job_id: @session_manager.job_id,
       keep: settings.output_spill_keep || ResultSpill::DEFAULT_KEEP)
+  end
+
+  # Where each compaction parks the messages it drops from the chain (issue
+  # #611). Same per-job, newest-window shape as the spill dir: the model is
+  # told the path, it does not read it back.
+  def compact_archive
+    return @compact_archive if defined?(@compact_archive)
+
+    @compact_archive = CompactArchive.new(
+      @locator,
+      job_id: @session_manager.job_id,
+      keep: settings.compact_traces_keep || CompactArchive::DEFAULT_KEEP)
   end
 
   # The narrow view the tool-call half is allowed to see (issue #582). State

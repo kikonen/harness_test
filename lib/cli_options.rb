@@ -252,6 +252,7 @@ class CLIOptions
     opts[:compact_auto_threshold] = config.compact_auto_threshold
     opts[:compact_max_size] = config.compact_max_size
     opts[:compact_reserved] = config.compact_reserved_tokens
+    opts[:compact_traces_keep] = config.compact_traces_keep
 
     # issue #458: how many output entries a resumed run redraws at startup.
     # Config-only (no CLI flag): it is a display preference of the project,
