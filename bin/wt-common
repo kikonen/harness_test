@@ -8,7 +8,9 @@
 
 # Main repo root = parent of the bin/ directory this file lives in.
 WT_ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-WT_PARENT_DIR="$(dirname "$WT_ROOT_DIR")"
+# Linked worktrees live under .worktrees/ inside the repo root (gitignored),
+# not as siblings of the repo.
+WT_WORKTREES_DIR="$WT_ROOT_DIR/.worktrees"
 
 # rbenv is often absent from a non-interactive shell's PATH (mirrors bin/rspec).
 wt_setup_ruby() {
