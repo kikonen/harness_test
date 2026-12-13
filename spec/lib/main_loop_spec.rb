@@ -1016,8 +1016,9 @@ RSpec.describe MainLoop do
           })))
 
         expect(harness.session_manager.ran_on).to eq('job-0')
-        # The round's own :done finishes the job.
-        expect(loop_.shown_job.finished?).to be true
+        # The round's :done ends the FOREGROUND job's TURN, not the job: it is
+        # not finished, so the next prompt still has it.
+        expect(loop_.shown_job.finished?).to be false
         expect(reported).to eq([[0, nil]])
       end
 
@@ -1030,6 +1031,11 @@ RSpec.describe MainLoop do
                             block: -> { live = job.running? })))
 
         expect(live).to be true
+        # The foreground job is no longer finished by its turn :done, so its
+        # :running claim clears via the idle worker repair, not the finish.
+        # Live-ness stays the JOB's status: once the round ends it is not live.
+        deadline = Time.now + 5
+        sleep 0.05 while job.running? && Time.now < deadline
         expect(job.running?).to be false
       end
     end
@@ -1088,14 +1094,15 @@ RSpec.describe MainLoop do
       expect { loop_.run(trap_int: false) }.not_to raise_error
 
       # The worker's own rescue ends the turn with :error_ctrl + :done, so the
-      # JOB finishes, the drain ends, and the loop re-prompts - no main-thread
-      # Interrupt, no abort_turn. The worker SURVIVES the abort and is still
-      # alive mid-run; it is the run's ensure (stop_all_workers) that ends it
-      # when the Ctrl-D read quits.
+      # drain ends and the loop re-prompts - no main-thread Interrupt, no
+      # abort_turn. The turn :done ends the foreground job's TURN, not the job,
+      # so it is not finished. The worker SURVIVES the abort and is still alive
+      # mid-run; it is the run's ensure (stop_all_workers) that ends it when the
+      # Ctrl-D read quits.
       job = registry.foreground_job
       expect(job.worker).not_to be_nil
       expect(job.worker.alive?).to be false
-      expect(job.finished?).to be true
+      expect(job.finished?).to be false
       expect(errors).to eq(['Interrupt: Interrupt', 'Interrupt: Interrupt'])
       # read #1 -> turn #1 aborted -> read #2 -> turn #2 aborted -> read #3 Ctrl-D quits.
       expect(input_path).to have_received(:read).exactly(3).times
@@ -1147,9 +1154,10 @@ RSpec.describe MainLoop do
       job = registry.foreground_job
       # The abort ends the turn, and the unwound round's ensure DOES post its
       # :done (Worker#wait_for_turn_end waits for exactly that). The drain
-      # records it, which finishes the job - the run keeps looping because the
-      # LOOP is not the job: the run's ensure (stop_all_workers) ends the worker.
-      expect(job.finished?).to be true
+      # records it, but a foreground job's turn :done ends its TURN, not the job,
+      # so it is not finished - the run keeps looping because the LOOP is not
+      # the job: the run's ensure (stop_all_workers) ends the worker.
+      expect(job.finished?).to be false
       # The abort is REPORTED on the tick that saw it instead of being swallowed
       # by the next drain_tick's catch, and the console says why. The unwound
       # round's own StopSignal :error_ctrl is a control event the drain discards,
@@ -1257,7 +1265,8 @@ RSpec.describe MainLoop do
 
       job = registry.foreground_job
       expect(answer).to eq('allow')
-      expect(job.finished?).to be true
+      # The completed turn's :done ends the foreground job's TURN, not the job.
+      expect(job.finished?).to be false
       expect(loop_.ui.stdout.string).to include('after dialog')
       loop_.worker&.stop
     end
