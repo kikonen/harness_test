@@ -337,8 +337,11 @@ class Job
     # An ended job must not leave its own open peers running: cascade-close them
     # (recursively, via the drain), so a closed or finished job never orphans its
     # sub-tree and nobody cleans up stuck agents by hand. Posting is lock-free, so
-    # it stays off #retain's writer lock. (issue #608)
-    registry.close_open_children(id)
+    # it stays off #retain's writer lock. The foreground job is the exception:
+    # for it a finish is the end of a TURN, not of the job - it reopens for the
+    # next prompt - so closing it must not tear down the conversable peers it
+    # started the instant that turn ends.
+    registry.close_open_children(id) unless registry.foreground?(id)
     result
   end
 
