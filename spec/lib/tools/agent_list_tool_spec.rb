@@ -101,4 +101,42 @@ RSpec.describe Tools::AgentListTool do
       expect(tool.execute({})).to include('no registry')
     end
   end
+
+  # issue #617: the roster carries what each peer's OWN agent runs on - the model
+  # profile, reasoning effort and context use - the same cells the human /jobs
+  # list shows, read through the shared AgentStats readers. A peer built without
+  # a harness (the bare registry.add_job jobs above) has nothing to report, so
+  # its line keeps the old compact form.
+  describe 'the per-peer stats cells' do
+    it 'shows model, reasoning effort and ctx for a peer that has run' do
+      main = main_job
+      peer = factory.add_harness_job(kind: :sub_agent, requested_by: main, launch: :spawn)
+      peer.harness.model_config.active_profile_name = 'gpt-probe'
+      peer.harness.model_config.num_ctx = 4096
+      peer.harness.session_manager.param_overrides.set(:reasoning_effort, 'low')
+      peer.harness.session.record_stats(
+        usage: { prompt_tokens: 100, completion_tokens: 20, total_tokens: 120 })
+
+      row = tool.execute({}).lines.find { |l| l.include?("job ##{peer.id}") }
+
+      expect(row.strip).to eq(
+        "job ##{peer.id} (sub_agent, pending, conversable, model=gpt-probe, reason=low, ctx=100/4096)")
+    end
+
+    # A peer whose agent has run no turn yet has no context to report - blank, not
+    # a fabricated zero (model and effort are still known), so the ctx cell is
+    # omitted rather than shown empty.
+    it 'omits the ctx cell for a peer that has not run yet' do
+      main = main_job
+      peer = factory.add_harness_job(kind: :sub_agent, requested_by: main, launch: :spawn)
+      peer.harness.model_config.active_profile_name = 'plain-peer'
+      peer.harness.session_manager.param_overrides.set(:reasoning_effort, 'medium')
+
+      row = tool.execute({}).lines.find { |l| l.include?("job ##{peer.id}") }
+
+      expect(row.strip).to eq(
+        "job ##{peer.id} (sub_agent, pending, conversable, model=plain-peer, reason=medium)")
+      expect(row).not_to include('ctx=')
+    end
+  end
 end
