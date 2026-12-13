@@ -2,10 +2,15 @@
 
 set -euo pipefail
 
-# List every worktree of this repository: path, HEAD, and branch. The main
-# checkout is listed first. Add --porcelain for the machine-readable form.
+# List every worktree with a brief git status: path, HEAD, branch, how much
+# uncommitted work it holds, and how far ahead/behind its upstream it sits. The
+# main checkout is listed first. An argument scopes which worktrees are shown:
 #
-#   bin/wt-list
+#   bin/wt-list              all worktrees
+#   bin/wt-list 640          one worktree (path | branch | PR number | dir name)
+#   bin/wt-list 'feat/*'     every worktree whose branch/dir/path matches a glob
+#   bin/wt-list --pr 640     also append the branch's PR state (needs gh)
+#   bin/wt-list --porcelain  raw machine-readable form (unchanged)
 
 # shellcheck source=wt-common
 source "$(dirname "${BASH_SOURCE[0]}")/wt-common"
@@ -14,4 +19,113 @@ if [ "${1:-}" = "--porcelain" ]; then
     exec git -C "$WT_ROOT_DIR" worktree list --porcelain
 fi
 
-git -C "$WT_ROOT_DIR" worktree list
+show_pr=0
+while [ "${1:-}" = "--pr" ]; do
+    show_pr=1
+    shift
+done
+
+pattern="${1:-}"
+# An exact id (path | branch | PR number | dir basename) resolves to one
+# worktree path; a glob or unknown argument resolves to nothing, and the raw
+# pattern is then matched against branch/dir/path instead.
+exact=""
+if [ -n "$pattern" ]; then
+    exact="$(wt_resolve_path "$pattern")"
+fi
+
+# Print one worktree's status row, unless the argument filters it out.
+wt_show() {
+    local path="$1" branch="$2" head="$3"
+
+    if [ -n "$pattern" ]; then
+        local base hit
+        base="$(basename "$path")"
+        hit=0
+        if [ -n "$exact" ] && [ "$path" = "$exact" ]; then
+            hit=1
+        elif [[ "$branch" == $pattern || "$base" == $pattern || "$path" == $pattern ]]; then
+            hit=1
+        fi
+        [ "$hit" = 1 ] || return 0
+    fi
+
+    local sb header dirty untracked modified c status sync pr line
+    sb="$(git -C "$path" status --porcelain=v1 --branch)"
+    header="${sb%%$'\n'*}"
+
+    # Count change lines (the leading "## ..." header is not a change).
+    dirty=0
+    untracked=0
+    while IFS= read -r c; do
+        case "$c" in
+            '##'*) continue ;;
+            '') continue ;;
+        esac
+        dirty=$((dirty + 1))
+        case "$c" in
+            '??'*) untracked=$((untracked + 1)) ;;
+        esac
+    done <<<"$sb"
+    modified=$((dirty - untracked))
+
+    if [ "$dirty" -eq 0 ]; then
+        status="clean"
+    else
+        status=""
+        if [ "$modified" -gt 0 ]; then
+            status="${modified} modified"
+        fi
+        if [ "$untracked" -gt 0 ]; then
+            if [ -n "$status" ]; then
+                status+=", "
+            fi
+            status+="${untracked} untracked"
+        fi
+    fi
+
+    # ahead/behind comes from the header: "## br...up [ahead 1, behind 2]".
+    if [[ "$header" == *"["* ]]; then
+        sync="${header#*[}"
+        sync="${sync%]*}"
+    elif [[ "$header" == *"..."* ]]; then
+        sync="in sync"
+    else
+        sync="no upstream"
+    fi
+
+    pr=""
+    if [ "$show_pr" = 1 ] && [ "$branch" != "detached" ] && command -v gh >/dev/null 2>&1; then
+        pr="$(gh pr view "$branch" --json state,number \
+              -q '.state + " #" + (.number | tostring)' 2>/dev/null || true)"
+    fi
+
+    line="$path ${head:0:7} [$branch]  $status  ($sync)"
+    if [ -n "$pr" ]; then
+        line+="  PR: $pr"
+    fi
+    echo "$line"
+}
+
+path=""
+branch="detached"
+head=""
+while IFS= read -r line; do
+    case "$line" in
+        worktree\ *) path="${line#worktree }" ;;
+        branch\ *) branch="${line#branch refs/heads/}" ;;
+        detached) branch="detached" ;;
+        HEAD\ *) head="${line#HEAD }" ;;
+        '')
+            if [ -n "$path" ]; then
+                wt_show "$path" "$branch" "$head"
+            fi
+            path=""
+            branch="detached"
+            head=""
+            ;;
+    esac
+done < <(git -C "$WT_ROOT_DIR" worktree list --porcelain)
+if [ -n "$path" ]; then
+    wt_show "$path" "$branch" "$head"
+fi
