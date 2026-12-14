@@ -32,7 +32,7 @@ class StartupBanner
   # stay unambiguous.
   def session_display
     tag = @locator.tag
-    tag.nil? || tag.empty? ? @locator.session_id : "#{tag} (#{@locator.session_id})"
+    tag.nil? ? @locator.session_id : "#{tag} (#{@locator.session_id})"
   end
 
   def print_banner
