@@ -165,6 +165,23 @@ class SystemSettings
     @options[:sub_agent_models] || {}
   end
 
+  # The per-type sub-agent round budget (issue #622): a symbol-keyed hash
+  # { explore:, spawn:, default: } each a { max_iterations:, max_findings: }
+  # mapping. Empty when nothing is configured - SubAgent then uses its built-in
+  # default for every kind. Resolved by the job's LAUNCH (:explore / :spawn),
+  # the same axis sub_agent_models is keyed on.
+  def sub_agent_limits
+    @options[:sub_agent_limits] || {}
+  end
+
+  # The master switch for sub-agent usage (config 'sub_agents.enabled',
+  # default ON): when OFF, HarnessFactory forces may_spawn false for every
+  # job, so no agent.* tool is offered and no peer can start. An explicit
+  # false is the only thing that turns it off.
+  def sub_agents_enabled?
+    @options.fetch(:sub_agents_enabled, true) != false
+  end
+
   # -- Consent posture -----------------------------------------------------
 
   def command_safety_check

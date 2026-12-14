@@ -99,6 +99,16 @@ class HarnessConfig
     @sub_agent_models = normalize_sub_agent_models(sub_agents[:models])
     @max_spawn_depth =
       int_or_nil(sub_agents[:max_depth]) || int_or_nil(data[:max_spawn_depth])
+    # The per-round sub-agent budget (issue #622), keyed by sub-agent type like
+    # 'models': how many tool-loop rounds one round may run, and the size of
+    # what it hands back. A kind with no entry falls to SubAgent's built-in
+    # default; bounds a fixating peer that repeats one search forever.
+    @sub_agent_limits = normalize_sub_agent_limits(sub_agents[:limits])
+    # Master switch (issue #622): false turns the whole sub-agent subsystem off -
+    # no job is offered the agent.* launcher tools and no peer can be started,
+    # regardless of depth. Default on; only an explicit false disables it, and
+    # HarnessFactory reads it as the gate on may_spawn for every job.
+    @sub_agents_enabled = sub_agents[:enabled].nil? ? true : !!sub_agents[:enabled]
 
     # Opt-in streamed LLM responses (default off: a profile or global key that does not ask
     # for it gets the buffered request unchanged).
@@ -317,6 +327,21 @@ class HarnessConfig
   # sub-agent is built, not here - see HarnessFactory#apply_sub_agent_profile.
   def sub_agent_models
     @sub_agent_models
+  end
+
+  # The per-type sub-agent round budget (issue #622): a symbol-keyed hash
+  # { explore:, spawn:, default: } each a { max_iterations:, max_findings: }
+  # mapping, empty when nothing is configured. Resolved by launch type where the
+  # SubAgent reads it; an unnamed kind/key falls to the built-in default there.
+  def sub_agent_limits
+    @sub_agent_limits
+  end
+
+  # Master switch for the whole sub-agent subsystem (issue #622): true (default)
+  # allows agent.explore / agent.spawn; false means no job is offered the
+  # launcher tools and no peer can be started. Read by HarnessFactory.
+  def sub_agents_enabled?
+    @sub_agents_enabled
   end
 
   # Opt-in streamed LLM responses (global key). Default false; a model profile's own
@@ -573,6 +598,37 @@ class HarnessConfig
       models[type] = ident unless ident.nil?
     end
     models
+  end
+
+  # The 'sub_agents.limits' map (issue #622): per-type round budget, keyed on the
+  # SAME type axis as 'models' (explore / spawn / default). Each value is a small
+  # mapping of max_iterations / max_findings. An unknown TYPE key raises (a typo
+  # would silently bound nothing). A kind with no entry, or a missing key within
+  # one, is left nil and falls through to SubAgent's built-in default at build
+  # time - the limits are a cap, not a thing that must be named to work.
+  def normalize_sub_agent_limits(val)
+    return {} if val.nil?
+    raise HarnessError,
+      "'sub_agents.limits' must be a mapping of sub-agent type to its limits" unless
+      val.is_a?(Hash)
+
+    limits = {}
+    val.each do |key, entry|
+      type = key.to_sym
+      unless SUB_AGENT_MODEL_TYPES.include?(type)
+        raise HarnessError,
+          "unknown sub-agent type '#{key}' in 'sub_agents.limits' " \
+            "(known: #{SUB_AGENT_MODEL_TYPES.join(', ')})"
+      end
+      raise HarnessError, "'sub_agents.limits.#{key}' must be a mapping" unless entry.is_a?(Hash)
+
+      budget = {
+        max_iterations: int_or_nil(entry[:max_iterations]),
+        max_findings:   int_or_nil(entry[:max_findings])
+      }.compact
+      limits[type] = budget unless budget.empty?
+    end
+    limits
   end
 
   # command_safety_auto_approve accepts the enum or a legacy boolean. An unrecognised value is

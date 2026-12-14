@@ -277,6 +277,67 @@ RSpec.describe HarnessConfig do
     end
   end
 
+  # issue #622: the per-round sub-agent budget, keyed by the SAME type axis as
+  # 'models'. A kind/key left unconfigured stays nil (SubAgent's built-in default
+  # applies there), so this is a cap the operator may raise per kind - not a
+  # thing that must be named for the run to work.
+  describe '#sub_agent_limits (issue #622)' do
+    it 'is empty when nothing is configured' do
+      expect(described_class.new({}).sub_agent_limits).to eq({})
+      expect(described_class.new(sub_agents: {}).sub_agent_limits).to eq({})
+    end
+
+    it 'reads the per-type limits map' do
+      cfg = described_class.new(
+        sub_agents: { limits: { explore: { max_iterations: 8, max_findings: 1500 } } })
+      expect(cfg.sub_agent_limits).to eq(explore: { max_iterations: 8, max_findings: 1500 })
+    end
+
+    it 'drops a kind whose entry is empty or all-nil' do
+      cfg = described_class.new(
+        sub_agents: { limits: { spawn: { max_iterations: 20 }, explore: {} } })
+      expect(cfg.sub_agent_limits).to eq(spawn: { max_iterations: 20 })
+    end
+
+    it 'rejects an unknown sub-agent type rather than bounding nothing silently' do
+      expect { described_class.new(sub_agents: { limits: { research: { max_iterations: 1 } } }) }
+        .to raise_error(HarnessError, /unknown sub-agent type 'research'/)
+    end
+
+    it 'rejects a limits value that is not a mapping' do
+      expect { described_class.new(sub_agents: { limits: 'big' }) }
+        .to raise_error(HarnessError, /must be a mapping/)
+    end
+
+    it 'mentions the limits block in the default template' do
+      expect(template).to include('limits')
+      expect(template).to include('max_iterations')
+    end
+  end
+
+  # issue #622: the master switch for sub-agent usage. Default ON: a config that
+  # predates the key keeps the behaviour it had before it existed, and only an
+  # explicit false turns the whole subsystem off.
+  describe '#sub_agents_enabled? (issue #622)' do
+    it 'defaults to on when the key is absent' do
+      expect(described_class.new({}).sub_agents_enabled?).to be(true)
+      expect(described_class.new(sub_agents: {}).sub_agents_enabled?).to be(true)
+      expect(described_class.new(sub_agents: { enabled: nil }).sub_agents_enabled?).to be(true)
+    end
+
+    it 'honours an explicit false (the whole agent.* family goes away)' do
+      expect(described_class.new(sub_agents: { enabled: false }).sub_agents_enabled?).to be(false)
+    end
+
+    it 'honours an explicit true' do
+      expect(described_class.new(sub_agents: { enabled: true }).sub_agents_enabled?).to be(true)
+    end
+
+    it 'mentions the key in the default template (commented out)' do
+      expect(template).to include('enabled: true')
+    end
+  end
+
   # issue #595: the spill window is config-settable for the same reason the byte
   # budget is - it bounds harness state a run writes as it goes.
   describe '#output_spill_keep (issue #595)' do

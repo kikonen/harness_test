@@ -240,6 +240,34 @@ RSpec.describe SystemSettings do
     end
   end
 
+  # issue #622: the per-type sub-agent round budget travels the same static-config
+  # route; it defaults to an empty hash so SubAgent can read it unconditionally and
+  # fall to its built-in default per kind.
+  describe '#sub_agent_limits (issue #622)' do
+    it 'is empty when the key is absent' do
+      expect(build.sub_agent_limits).to eq({})
+    end
+
+    it 'passes the configured map through' do
+      limits = { explore: { max_iterations: 8 }, default: { max_findings: 4000 } }
+      expect(build(sub_agent_limits: limits).sub_agent_limits).to eq(limits)
+    end
+  end
+
+  # issue #622: the master switch travels the same static-config route; a
+  # hand-built options hash without the key keeps sub-agents on (the default
+  # the config applies too), and only an explicit false turns them off.
+  describe '#sub_agents_enabled? (issue #622)' do
+    it 'is on when the key is absent' do
+      expect(build.sub_agents_enabled?).to be(true)
+    end
+
+    it 'is off only for an explicit false' do
+      expect(build(sub_agents_enabled: false).sub_agents_enabled?).to be(false)
+      expect(build(sub_agents_enabled: true).sub_agents_enabled?).to be(true)
+    end
+  end
+
   # issue #611: the compaction-trace window travels the same static-config route
   # as the spill window - nil here means "apply the built-in default", which
   # Harness fills in from CompactArchive::DEFAULT_KEEP.
