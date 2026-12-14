@@ -914,6 +914,51 @@ RSpec.describe Worker do
         expect { task.dispatch(job.event_queue.admit_next(timeout: 0)) }.not_to raise_error
         expect(drain_outbox(task).map { |e| e[:type] }).to eq([])
       end
+
+      # One sweep writes the chain ONCE whatever its asks carry (issue #673). The
+      # asks the run posts are byte-identical and already collapse in
+      # EventQueue#dispatch - an Event is a VALUE struct, so Array#delete drops
+      # every equal one (measured: analysis/673/measure.rb) - so these asks are
+      # deliberately NOT equal: the rule must not rest on that accident.
+      it 'a sweep of several asks performs one write, whatever the asks carry' do
+        registry = JobRegistry.new(logger: Logger.new(File::NULL))
+        job      = registry.add_job(kind: :main)
+        job.attach_harness(Object.new)
+        3.times do |i|
+          job.event_queue.post(
+            QueuedEvent.build(kind: :save, job_id: job.id, correlation: "beat#{i}"))
+        end
+        manager = recording_manager
+        harness = Object.new
+        harness.define_singleton_method(:session_manager) { manager }
+        task = Worker.new(registry:, job:, logger: Logger.new(File::NULL)).prepare(harness:)
+
+        task.service_block_events
+
+        expect(manager.hits).to eq(1)
+        expect(job.event_queue.staged_size).to eq(0)
+      end
+
+      # The collapse must not reorder what a write captures: the one write comes
+      # AFTER the sweep's block events, so a :compact served beside the asks is
+      # in the chain that lands on disk.
+      it 'the single write lands after the block events of the same sweep' do
+        registry = JobRegistry.new(logger: Logger.new(File::NULL))
+        job      = save_job(registry)
+        order    = []
+        manager  = Object.new
+        manager.define_singleton_method(:save_job_session) { order << :save }
+        harness  = Object.new
+        harness.define_singleton_method(:session_manager) { manager }
+        job.request_save
+        job.event_queue.post(QueuedEvent.build(kind: :compact, job_id: job.id,
+                                               block: -> { order << :compact }))
+        task = Worker.new(registry:, job:, logger: Logger.new(File::NULL)).prepare(harness:)
+
+        task.service_block_events
+
+        expect(order).to eq([:compact, :save])
+      end
     end
 
     # #run_round pushes :done with the block's value; JobRegistry#record turns
