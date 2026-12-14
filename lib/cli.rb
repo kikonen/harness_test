@@ -257,8 +257,13 @@ class CLI
 
     logger.info "dropped job ids: #{dropped.join(', ')}"
 
-    ui.puts "  (jobs #{dropped.join(', ')} were dropped from this session - " \
-            "their output is not resumed)"
+    # Parenthetical aside as renderer prose: the indent belongs to the :note
+    # role, not to this emitter (#469 follow-up).
+    ui.puts(
+      renderer.line(
+        type: :note,
+        content: "(jobs #{dropped.join(', ')} were dropped from this session - " \
+                 "their output is not resumed)"))
   end
 
   def restore_jobs(resume_data, saved_fg)

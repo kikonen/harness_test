@@ -779,6 +779,19 @@ RSpec.describe MainLoop do
       )
       expect(note_harness.notes).to be_empty
     end
+
+    # issue #469 follow-up: the draft-kept aside is a :note role line, not a
+    # hand-indented string - same bytes, but the indent (and the wrap of a
+    # longer note) belong to the renderer.
+    it 'the idle round-trip aside prints as the :note role line, byte-identical' do
+      ui = UI::Console.new(stdout: StringIO.new, stdin: StringIO.new)
+      loop_ = spec_loop(ui: ui)
+
+      loop_.idle_read_eof_result?(UI::Editor::EDITOR_RESULT.new('draft', :edited, 'edited with vim'))
+
+      line = "  (edited with vim - draft kept; press the submit key to send)"
+      expect(ui.stdout.string).to eq("#{line}\n")
+    end
   end
 
   # issue #473: the loop holds a REAL-TTY stdin in raw mode so a lone
