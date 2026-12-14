@@ -171,23 +171,6 @@ RSpec.describe Tools::FileRenameTool do
     end
   end
 
-  # session is OPTIONAL here, and the cache re-keying is a Session's own business,
-  # so no session means nothing to re-key. The one-hop guard @session&.file_cache
-  # called .rename on nil AFTER the file had already moved (&. covers only the NEXT
-  # send), so the model was told a successful rename had failed (issue #335).
-  it 'renames fine with no session at all (the cache step is optional)' do
-    Dir.mktmpdir do |dir|
-      File.write(File.join(dir, 'a.txt'), "content\n")
-      list = granted_list(dir)
-
-      out = described_class.new(list, logger: Logger.new(File::NULL)).execute('old_path' => 'a.txt', 'new_path' => 'b.txt')
-
-      expect(out).to eq('ok: renamed a.txt to b.txt')
-      expect(File.read(File.join(dir, 'b.txt'))).to eq("content\n")
-      expect(File.exist?(File.join(dir, 'a.txt'))).to be false
-    end
-  end
-
   it 'never writes to $stdout (issue #40)' do
     Dir.mktmpdir do |dir|
       File.write(File.join(dir, 'a.txt'), "x\n")
@@ -201,7 +184,7 @@ RSpec.describe Tools::FileRenameTool do
 
   it 'advertises old_path and new_path as required' do
     Dir.mktmpdir do |dir|
-      schema = described_class.new(file_list(dir), logger: Logger.new(File::NULL)).to_openai[:function][:parameters]
+      schema = described_class.new(file_list(dir), cache, logger: Logger.new(File::NULL)).to_openai[:function][:parameters]
       expect(schema[:properties].keys).to contain_exactly(:old_path, :new_path)
       expect(schema[:required]).to contain_exactly('old_path', 'new_path')
     end

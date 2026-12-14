@@ -7,10 +7,10 @@ require "fileutils"
 module Tools
 
   class FileRenameTool < Tool
-    def initialize(file_list, file_cache = nil, logger)
+    def initialize(file_list, file_cache, logger)
       @file_list = file_list
-      # issue #170: optional digest cache - when given, the cache entry
-      # travels with the file (contents unchanged).
+      # issue #170: the run's digest cache, always injected by the builder; the
+      # cache entry travels with the file (contents unchanged).
       @file_cache = file_cache
       super(
         name: "file.rename",
@@ -67,7 +67,7 @@ module Tools
       FileUtils.mv(old_path, new_path)
 
       # issue #170: the digest travels with the file - re-key the cache.
-      @file_cache&.rename(old_path, new_path, workdir: @file_list.workdir)
+      @file_cache.rename(old_path, new_path, workdir: @file_list.workdir)
 
       status(:ok, "#{old_shown} → #{new_shown}")
       "ok: renamed #{old_shown} to #{new_shown}"

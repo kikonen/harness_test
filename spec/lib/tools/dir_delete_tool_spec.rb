@@ -5,6 +5,7 @@ require 'logger'
 require 'stringio'
 require 'tmpdir'
 require 'fileutils'
+require 'session_file_cache'
 require 'tools/dir_delete_tool'
 
 # Issue #290: dir.delete deletes the whole tree, and every deleted path is
@@ -52,7 +53,7 @@ RSpec.describe Tools::DirDeleteTool do
     junction && File.symlink?(link)
   end
 
-  def build(list, file_cache: nil, logger: Logger.new(File::NULL))
+  def build(list, file_cache: SessionFileCache.new, logger: Logger.new(File::NULL))
     described_class.new(list, file_cache: file_cache, logger: logger)
   end
 
