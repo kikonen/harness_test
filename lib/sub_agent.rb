@@ -144,7 +144,13 @@ class SubAgent
         "error: no such tool #{name.inspect} in this sub-agent's tool set"
       else
         args = tool.normalize_arguments(parse_arguments(call[:function][:arguments]))
-        TextNormalizer.normalize(tool.execute(args))
+        # Route through the SAME budget + spill path the foreground turn uses
+        # (#619): an uncapped read/search result would otherwise grow this
+        # sub-agent's OWN chain toward the token wall OutputBudget keeps every
+        # agent off. It also honours the already-capped file.read mark, so a
+        # tool that capped its own read is not capped twice.
+        harness.tool_call_runner.budget_tool_result(
+          name, TextNormalizer.normalize(tool.execute(args)), harness.tool_call_ports)
       end
     { role: "tool", tool_call_id: call[:id], content: }
   rescue StandardError => e

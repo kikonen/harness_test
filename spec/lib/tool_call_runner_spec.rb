@@ -410,4 +410,57 @@ RSpec.describe ToolCallRunner do
       expect(p.session.instance_variable_get(:@notes)).to be_nil
     end
   end
+
+  # issue #619: the budget + spill a tool result must pass through is exposed as
+  # a public seam so a caller that builds its own tool result - a sub-agent's
+  # read loop - reuses the SAME cap instead of bypassing it. A sub-agent that
+  # reads a big file had no cap on its own chain at all.
+  describe '#budget_tool_result (issue #619)' do
+    # A self-contained fixture with a clean session layout (the log lives under
+    # .harness/logs, so the FIRST spill under .harness/sessions/<id>/jobs never
+    # collides with a log file already sitting there) - the shared build_fixture
+    # parks its log at sessions/spec, which an actual spill write trips on.
+    def cap_ports(output_result_bytes)
+      wd = Dir.mktmpdir('cap-spec')
+      (@workdirs ||= []) << wd
+      locator = SessionLocator.new(wd, session_id: "cap")
+      logger  = SessionLogger.build(locator.session_log_path)
+      spill   = ResultSpill.new(locator, job_id: 0)
+      settings = SystemSettings.from_options(output_result_bytes:)
+      ToolCallPorts.new(
+        logger:, settings:, tool_registry: ToolRegistry.new,
+        session: Session.new("s", file_cache: SessionFileCache.new),
+        model_config: ModelConfig.new({}), file_list: FileList.new([], workdir: wd, logger:),
+        spill_reader: nil, result_spill: -> { spill }, text_tool_call_parser: nil,
+        tool_wait_suffix: -> { nil }, client: -> { nil }
+      )
+    end
+
+    it 'caps an oversized result and appends the output-too-large notice' do
+      p = cap_ports(300)
+      huge = Array.new(60) { |i| "needle #{i} #{'x' * 40}" }.join("\n")
+
+      capped = runner.budget_tool_result('file.search', huge, p)
+
+      expect(capped.bytesize).to be < huge.bytesize
+      expect(capped).to include('output too large')
+      # Head-biased: the first line is kept, a late one is dropped.
+      expect(capped).to include('needle 0 ')
+      expect(capped).not_to include('needle 59 ')
+    end
+
+    it 'passes an in-budget result through whole (no notice)' do
+      p = cap_ports(300)
+      small = "line one\nline two"
+
+      expect(runner.budget_tool_result('file.search', small, p)).to eq(small)
+    end
+
+    it 'honours the already-capped file.read mark (no double cap)' do
+      p = cap_ports(300)
+      marked = "#{ResultSpill::ALREADY_CAPPED_MARK}already capped body"
+
+      expect(runner.budget_tool_result('file.read', marked, p)).to eq('already capped body')
+    end
+  end
 end
