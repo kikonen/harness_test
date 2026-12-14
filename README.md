@@ -310,6 +310,16 @@ unless the prefix is already allowlisted or the posture you picked accepts it
 (AUTO-APPROVE on a "safe:" verdict, or YOLO for everything); timeout-guarded,
 output truncated)
 
+**Session** - `harness.restart` (off unless config `restart_tool: true`): the
+model ends the run and the `bin/harness` launcher re-enters the saved session
+(`--resume` the exact id, handed over per invocation - with several harnesses
+on one repo "the newest session" is a race, not a fact) on the code currently
+on disk - the gesture for a session that develops the harness itself and has
+just merged its own changes. The model leaves a note for its restarted self,
+which the new run posts to the model as its first prompt. The session saves on
+the way out; the launcher loops on exactly that one exit status, so crashes
+and errors still exit through unchanged.
+
 **Ruby scripts** - the harness seeds a per-project sandbox Gemfile at
 `.harness/sandbox/Gemfile` so a model-run Ruby script gets pinned gem versions
 instead of whatever happens to be installed on the box: run it through

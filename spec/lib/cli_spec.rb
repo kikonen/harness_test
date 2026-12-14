@@ -1079,4 +1079,106 @@ end
       expect(File.file?(saved_run_entry(id))).to be(true)
     end
   end
+
+  # issue #695: the relaunch handshake. The harness.restart flag ends the run
+  # like /exit does (through CommandHandler#exiting?), so by the time #run
+  # decides the status the normal save path has run; EXIT_RELAUNCH is what
+  # the bin/harness launcher loops on - and ONLY what it loops on.
+  describe 'relaunch exit status (issue #695)' do
+    it 'exits EXIT_RELAUNCH when the tool set the request' do
+      cli = build_cli
+      cli.settings.request_relaunch!('merge: git merge --ff-only origin/master')
+      allow(ui).to receive(:puts)
+      stub_prompt_reader
+
+      expect(cli.run).to eq(CLI::EXIT_RELAUNCH)
+      # The request survives #run: it is the launcher's cue, not cleared here.
+      expect(cli.settings.relaunch_requested?).to be true
+    end
+
+    it 'hands the launcher the id, the reason and the model note (per-invocation file)' do
+      handoff = File.join(workdir, "relaunch-handoff")
+      cli = build_cli
+      cli.setup
+      cli.foreground_harness.session.add_user('a real prompt')
+      cli.settings.request_relaunch!('harness.restart', 'continue the rebase of #42')
+      allow(ui).to receive(:puts)
+      stub_prompt_reader
+
+      begin
+        ENV['HARNESS_RELAUNCH_FILE'] = handoff
+        expect(cli.run).to eq(CLI::EXIT_RELAUNCH)
+      ensure
+        ENV.delete('HARNESS_RELAUNCH_FILE')
+      end
+
+      # #run takes the handoff env out of OUR environment at once: nothing the
+      # run spawns (shell children, a nested harness) may inherit the path.
+      expect(ENV['HARNESS_RELAUNCH_FILE']).to be_nil
+
+      lines = File.read(handoff).split("\n", 3)
+      expect(lines[0]).to eq(cli.locator.session_id)
+      expect(lines[1]).to eq('harness.restart')
+      expect(lines[2]).to eq('continue the rebase of #42')
+    end
+
+    it 'writes no handoff when nothing saved (the launcher must NOT --continue a stranger)' do
+      handoff = File.join(workdir, "relaunch-handoff")
+      cli = build_cli
+      # A pending history entry would make the run a settings-only change and
+      # save an id (issue #188) - the no-save state needs a clean history.
+      Reline::HISTORY.clear
+      cli.settings.request_relaunch!
+      allow(ui).to receive(:puts)
+      stub_prompt_reader
+
+      begin
+        ENV['HARNESS_RELAUNCH_FILE'] = handoff
+        expect(cli.run).to eq(CLI::EXIT_RELAUNCH)
+      ensure
+        ENV.delete('HARNESS_RELAUNCH_FILE')
+      end
+
+      expect(File.file?(handoff)).to be false
+    end
+
+    it 'a relaunched re-entry posts the restart prompt (generic + the model note)' do
+      cli = build_cli
+      allow(ui).to receive(:puts)
+      # #run builds the CommandHandler inside setup, so the stub must catch
+      # whichever instance it creates.
+      posted = []
+      allow_any_instance_of(CommandHandler).to receive(:handle) do |_handler, input|
+        posted << input
+      end
+      stub_prompt_reader
+      stub_prompt_reader
+
+      begin
+        ENV['HARNESS_RESTARTED']      = 'harness.restart'
+        ENV['HARNESS_RESTART_NOTE']  = "mid-rebase; re-run bin/rspec first"
+        cli.run
+      ensure
+        ENV.delete('HARNESS_RESTARTED')
+        ENV.delete('HARNESS_RESTART_NOTE')
+      end
+
+      expect(ENV['HARNESS_RESTARTED']).to be_nil
+      expect(ENV['HARNESS_RESTART_NOTE']).to be_nil
+      expect(posted.size).to eq(1)
+      expect(posted.first).to match(/RESTART NOTE[\s\S]*harness\.restart[\s\S]*mid-rebase; re-run bin\/rspec first/)
+    end
+
+    it 'EXIT_RELAUNCH is the launcher\'s loop code and the pins match (bin/harness)' do
+      expect(CLI::EXIT_RELAUNCH).to eq(75)
+      launcher = File.read(File.expand_path('../../bin/harness', __dir__))
+      expect(launcher).to include('-ne 75')
+      # The launcher consumes exactly what #run writes: pinned resume by the
+      # handed-over id, and the reason/note envs that drive the restart prompt.
+      expect(launcher).to include('--resume "$session_id"')
+      expect(launcher).to include('HARNESS_RESTARTED')
+      expect(launcher).to include('HARNESS_RESTART_NOTE')
+      expect(launcher).to include('HARNESS_RELAUNCH_FILE')
+    end
+  end
 end

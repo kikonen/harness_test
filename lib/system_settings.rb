@@ -182,6 +182,37 @@ class SystemSettings
     @options.fetch(:sub_agents_enabled, true) != false
   end
 
+  # -- Self-relaunch (issue #695) --------------------------------------------
+
+  # Config 'restart_tool': registers the harness.restart tool for this run.
+  # Off by default - relaunching into updated code is a development stance,
+  # not something every deployment of the harness should offer the model.
+  def restart_tool?
+    @options[:restart_tool] == true
+  end
+
+  # The relaunch request itself: run-wide mutable state, set by the
+  # harness.restart tool; CommandHandler#exiting? reads it so the run ends
+  # like an /exit, and CLI#run turns it into the EXIT_RELAUNCH status. It is
+  # never saved with a session - the request belongs to the process that got it.
+  # The note is the model's own briefing for the restarted run ("I was
+  # mid-rebase of #42, re-run the suite first"); it rides the handoff file
+  # into the restart prompt.
+  attr_reader :relaunch_reason, :relaunch_note
+
+  def request_relaunch!(reason = "manual", note = nil)
+    @relaunch_reason = reason
+    @relaunch_note   = note.to_s.strip.empty? ? nil : note.to_s.strip
+  end
+
+  def relaunch_requested?
+    !@relaunch_reason.nil?
+  end
+
+  def clear_relaunch!
+    @relaunch_reason = nil
+  end
+
   # -- Consent posture -----------------------------------------------------
 
   def command_safety_check

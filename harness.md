@@ -11,6 +11,11 @@ Keep this in mind:
 - After modifying harness code, prefer to verify the change is complete and
   consistent (re-read the file, check that referenced methods exist) before
   declaring the task done.
+- After a merge lands on `master` and changes the harness code this session
+  runs on (its own tools, loop, or prompts), call `harness.restart`: it ends
+  the run through the normal save path and `bin/harness` re-enters the same
+  session on the new code. A long-lived session otherwise keeps running the
+  classes it booted with, no matter what master moved to.
 - If you change a tool's behavior (e.g. its parameters, return format, or
   error messages), also update the system prompt (`config/system_prompt.txt`)
   and/or the tool's own description so the LLM (you, in future sessions)

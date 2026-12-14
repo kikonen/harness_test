@@ -187,6 +187,9 @@ class CLIOptions
     # issue #224: opt-in model self-check for unapproved shell commands
     # (advisory verdict in the consent dialog; never auto-approves).
     opts[:command_safety_check] = config.command_safety_check_enabled
+    # issue #695: registers the harness.restart tool for the run. Config-only:
+    # relaunching into updated code is a per-project (development) stance.
+    opts[:restart_tool] = config.restart_tool?
 
     # issue #224 follow-up: initial command consent posture for the safety
     # check (MANUAL / AUTO-APPROVE; config-derived for the whole run).
