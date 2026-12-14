@@ -1718,4 +1718,59 @@ RSpec.describe MainLoop do
       loop_&.stop_all_workers
     end
   end
+
+  # issue #671: a session left mid-turn - a round that failed (a lost LLM
+  # connection), an interrupted turn, a resumed job saved as interrupted - is
+  # replayable with /retry. The idle line names it so the user sees the retry is
+  # possible instead of trying /retry blind. The predicate is the one /retry
+  # itself gates on (Session#pending?), and it shows on the idle line only.
+  describe 'idle line retry indicator (issue #671)' do
+    def modeline_harness(pending)
+      session = Object.new
+      session.define_singleton_method(:pending?) { pending }
+      manager = Object.new
+      manager.define_singleton_method(:active_profile_name) { 'm' }
+      overrides = Object.new
+      overrides.define_singleton_method(:reasoning_effort_display) { nil }
+      manager.define_singleton_method(:param_overrides) { overrides }
+      settings = Object.new
+      settings.define_singleton_method(:command_mode_label) { nil }
+      settings.define_singleton_method(:stream_mode_label) { nil }
+      h = Object.new
+      h.define_singleton_method(:session_manager) { manager }
+      h.define_singleton_method(:settings) { settings }
+      h.define_singleton_method(:plan_mode_label) { nil }
+      h.define_singleton_method(:session) { session }
+      h.define_singleton_method(:context_indicator) { nil }
+      h
+    end
+
+    def loop_with_pending_shown(pending)
+      registry = JobRegistry.new(logger: Logger.new(File::NULL))
+      registry.add_job(kind: :main, harness: modeline_harness(pending))
+      ui = UI::Console.new(stdout: StringIO.new, stdin: StringIO.new)
+      MainLoop.new(registry:, ui:, commands: Object.new,
+                          input_path: InputPath.new(ui:), logger: Logger.new(File::NULL))
+    end
+
+    it 'retry_badge flags a session left mid-turn' do
+      expect(described_class.retry_badge(modeline_harness(true))).to eq('[retry?]')
+    end
+
+    it 'retry_badge is nil when the session ends on an answered reply' do
+      expect(described_class.retry_badge(modeline_harness(false))).to be_nil
+    end
+
+    it 'retry_badge is nil with no session at all' do
+      expect(described_class.retry_badge(nil)).to be_nil
+    end
+
+    it 'the idle modeline carries the retry hint when a retry is possible' do
+      expect(loop_with_pending_shown(true).modeline_text).to include('[retry?]')
+    end
+
+    it 'the idle modeline omits it when nothing is left to retry' do
+      expect(loop_with_pending_shown(false).modeline_text).not_to include('[retry?]')
+    end
+  end
 end
