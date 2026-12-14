@@ -325,12 +325,11 @@ class MainLoop
         return ended
       end
 
-      # The line is cleared for output that is about to be PRINTED, never for a
-      # :spinner_detail: that event is the wait's live view, and clearing it here
-      # meant a wait announced behind a rendered line (an auto-compact that
-      # reports first, then summarises) erased its own spinner line and never got
-      # another frame - the inbox only empties once that wait is over.
-      clear_spinner if visible_spinner && msg[:type] != :spinner_detail
+      # The status line gives up its row at the PRINT (#print_line), never here:
+      # an erase keyed to the batch's FIRST event left the frame in place for every
+      # later event of the batch, which is the routine shape under streaming - a
+      # wait re-points itself on every chunk, so a batch opens with a
+      # :spinner_detail and the tool's status line printed behind the frame.
       while msg
         mine = shown_event?(msg)
         case msg[:type]
@@ -339,6 +338,9 @@ class MainLoop
         when :error_ctrl
           error[0] = msg[:content] if mine
         when :__request__
+          # A request is answered on THIS thread and its answer prints, so the
+          # status line must give up its row first.
+          erase_status_line
           handle_request(msg)
         when :spinner_detail
           # Re-points the spinner (keeps it alive for the next tick).
@@ -363,7 +365,7 @@ class MainLoop
     # so the job reads idle and the next submit runs as a fresh turn
     # (MainLoop#worker rebuilds it). (issue #604)
     job.stop_worker if worker&.turn_live?
-    ui.puts "[interrupted]"
+    print_line("[interrupted]")
     logger.info("Turn interrupted (job #{job&.id})")
   end
 
@@ -372,6 +374,8 @@ class MainLoop
   # (issue #286 formatter sweep - a client cannot be expected to know a pattern
   # baked into the loop).
   def report_finished_turn(job, error_value)
+    # The turn's output takes the row the spinner last drew.
+    erase_status_line
     drain_remaining
     commands.report_turn_error(job, error_value)
     ui.puts
@@ -532,6 +536,21 @@ class MainLoop
     @spinner.clear_line if @spinner.running?
     @spinner.stop
     @spinner = nil
+  end
+
+  # One console line of the loop's own output. It always owns a row of its own,
+  # so a status line still on screen gives that row up FIRST. The erase belongs
+  # to the print, not to the drain tick: a tick-level erase keyed to the batch's
+  # first event let everything later in that batch print behind the frame.
+  def print_line(line)
+    erase_status_line
+    ui.puts(line)
+  end
+
+  # Erase the status line and leave the spinner running: its next frame redraws
+  # the line once the output is through, so the animation does not restart.
+  def erase_status_line
+    visible_spinner&.clear_line
   end
 
   # The spinner's badge: the job that is working then the posture tags.
@@ -700,6 +719,8 @@ class MainLoop
     job = registry.job(job) if job.is_a?(Integer)
     return if job.nil? || job.finished?
 
+    # The replay and the ask both print, so they take the status line's row.
+    erase_status_line
     render_sub_agent_context(job)
     answer_request(job, dialog.perform_direct(ui:))
   end
@@ -759,10 +780,10 @@ class MainLoop
       ensure_spinner_running unless visible_spinner
       visible_spinner&.update_detail(**payload)
     when :text
-      ui.puts(renderer.line(type:, content: msg[:content], origin: msg[:origin]))
+      print_line(renderer.line(type:, content: msg[:content], origin: msg[:origin]))
     else
       line = renderer.line(type:, content: msg[:content], origin: msg[:origin])
-      ui.puts(line) unless msg[:content].nil?
+      print_line(line) unless msg[:content].nil?
     end
   end
 

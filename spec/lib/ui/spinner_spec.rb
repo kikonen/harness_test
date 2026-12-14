@@ -252,6 +252,20 @@ RSpec.describe UI::Spinner do
       end
       expect(out).to include("\e[2K")
     end
+
+    # A spinner re-pointed by a :spinner_detail has not drawn a frame yet, so it
+    # occupies no row. The erase that hands the row to printed output must then
+    # write nothing - erasing a row nothing was drawn on clears someone else's
+    # text (issue #614).
+    it 'writes nothing when no frame was ever drawn' do
+      out = capture('Working') do |spinner|
+        spinner.start
+        spinner.clear_line
+        spinner.clear_line
+        spinner.stop
+      end
+      expect(out).to eq('')
+    end
   end
 
   describe '#line (deterministic frame text)' do

@@ -71,6 +71,7 @@ module UI
       @message   = message
       @suffix    = suffix
       @active    = false  # between #start and #stop
+      @drawn     = false  # a frame of ours is sitting on the line right now
       @resumable = false  # started and not yet stopped
       @frame     = 0
       @badge     = nil
@@ -122,13 +123,19 @@ module UI
       ui.print("\r\e[2K#{text}")
       ui.flush
       @frame += 1
+      @drawn = true
     end
 
     # Clear the spinner line with an ANSI erase-entire-line escape on the injected console. Called by
     # the main thread transitioning from rendering to idle. Same injected-console contract as #render!.
+    # A line nothing was drawn on needs no erase: an installed spinner that has not had a frame yet
+    # occupies no row, and writing the escape there would clear a row holding someone else's output.
     def clear_line
+      return unless @drawn
+
       ui.print("\r\e[2K")
       ui.flush
+      @drawn = false
     end
 
     # Re-point the message and/or suffix without restarting the animation (used to apply a
