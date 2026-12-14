@@ -40,7 +40,7 @@ module Commands
       out = []
       sid = session_id
       out << { field: "Session id", value: sid } if sid
-      tag = @locator&.tag
+      tag = @locator.tag
       out << { field: "Tag", value: tag } if tag && !tag.to_s.empty?
       out << { field: "Model", value: model_display }
       image = image_mode_display
@@ -65,7 +65,7 @@ module Commands
     # The run's session id, read from its locator (the startup banner prints the
     # same value; the session itself carries no id, so the locator is the source).
     def session_id
-      @locator&.session_id
+      @locator.session_id
     end
 
     def model_display

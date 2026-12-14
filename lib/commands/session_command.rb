@@ -23,8 +23,8 @@ module Commands
         # run that has to be stopped from outside, and the command differs per OS.
         items: foreground_harness.session.summary(
           process_id: "#{Process.pid} (#{kill_hint})",
-          session_id: @locator&.session_id,
-          tag: @locator&.tag),
+          session_id: @locator.session_id,
+          tag: @locator.tag),
         origin: "session")
     end
 
