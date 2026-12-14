@@ -271,12 +271,21 @@ class Worker
   # boundary (TurnRunner), and a delivered value waits for that same claim point.
   def service_block_events
     event_queue.admit_arrived
+    # One ask writes the WHOLE current chain, so the asks this sweep takes out
+    # are one write, not N: a long round accumulates one ask per heartbeat beat
+    # and every one after the first would rewrite byte-identical state (#673).
+    # Each ask is still removed from the window; the single write comes AFTER the
+    # sweep's block events, so a :compact served beside them is captured.
+    save = false
     loop do
       event = event_queue.peek_processable(accepted_kinds: SERVICE_KINDS)
       break if event.nil?
 
       event_queue.dispatch(event)
-      next perform_save if event.kind == :save
+      if event.kind == :save
+        save = true
+        next
+      end
 
       begin
         event.block.call
@@ -285,6 +294,7 @@ class Worker
         record_worker_error(e)
       end
     end
+    perform_save if save
   end
 
   # Write THIS job's own session, on the worker thread that owns its chain.
