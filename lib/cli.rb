@@ -182,7 +182,10 @@ class CLI
     rescue Interrupt
       # Ctrl+C at the prompt: treat as a normal exit so history and the session save.
       logger.info "prompt read interrupted (Ctrl+C)"
-      ui.puts "\n  [interrupted]"
+      # The bracketed line is the :ack role: the bracket shape and the indent
+      # are pattern the renderer owns, not this emitter (#469).
+      ui.puts
+      ui.puts(renderer.line(type: :ack, content: "interrupted"))
     end
 
     # An MCP server is a subprocess this run spawned; closing them stops a server
@@ -311,8 +314,13 @@ class CLI
   end
 
   def cli_report(role, message, origin:)
-    renderer = UI::Renderer.new(
-      palette: UI::Renderer.palette_for(ui:, settings: @settings), ui:)
     ui.puts(renderer.line(type: role, content: { message: }, origin:))
+  end
+
+  # Resolved PER RENDER, so a mid-session /palette switch reaches the CLI's
+  # own report lines - the same rule as MainLoop#renderer.
+  def renderer
+    UI::Renderer.new(
+      palette: UI::Renderer.palette_for(ui:, settings: @settings), ui:)
   end
 end

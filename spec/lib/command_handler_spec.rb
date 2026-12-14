@@ -50,6 +50,37 @@ logger: Logger.new(File::NULL),
     [make_handler(dir, console), stdout]
   end
 
+  # issue #469: the turn's failure line is the painted :error role - the same
+  # alert hue as the bang-runner error - and the label is the renderer's, not
+  # baked into the emitted string.
+  describe '#report_turn_error role line (issue #469)' do
+    it 'states the failure with the renderer-added error label' do
+      Dir.mktmpdir do |dir|
+        console = UI::Console.new(stdout: StringIO.new, stdin: StringIO.new,
+                                  palette: UI::Palette.fetch('none'))
+        handler = make_handler(dir, console)
+
+        handler.report_turn_error(nil, 'RuntimeError: boom')
+
+        expect(console.stdout.string).to include('error: RuntimeError: boom')
+      end
+    end
+
+    it 'paints the line with the :error role (the deliberate alert hue)' do
+      Dir.mktmpdir do |dir|
+        stdout  = StringIO.new
+        console = UI::Console.new(stdout: stdout, stdin: StringIO.new,
+                                  palette: UI::Palette.fetch('default'))
+        handler = make_handler(dir, console)
+
+        handler.report_turn_error(nil, 'boom')
+
+        expect(stdout.string).to include("\e[")
+        expect(stdout.string.gsub(/\e\[[0-9;]*m/, "")).to include('error: boom')
+      end
+    end
+  end
+
   describe '#handle bang syntax (issue #129)' do
     it 'runs an allowed command and prints the result to the console' do
       Dir.mktmpdir do |dir|

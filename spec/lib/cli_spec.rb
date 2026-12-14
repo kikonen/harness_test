@@ -684,6 +684,24 @@ end
     end
   end
 
+  # issue #469: the Ctrl+C-at-prompt line used to bake "  [interrupted]" into
+  # the emitted string. It is now the renderer's :ack role - same bytes, but
+  # the pattern is the renderer's - and the run still exits cleanly so
+  # history and the session save.
+  describe 'CLI prompt interrupt line (issue #469)' do
+    it 'renders the ack line through the renderer and exits 0' do
+      cli = build_cli
+      allow(ui).to receive(:puts)
+      allow_any_instance_of(MainLoop).to receive(:run).and_raise(Interrupt)
+
+      expect(cli.run).to eq(0)
+      # Byte-identical to the pre-#469 hand-bracketed line.
+      expect(ui).to have_received(:puts).with('  [interrupted]')
+      # The quit path still says goodbye (the run was not aborted by the rescue).
+      expect(ui).to have_received(:puts).with('Goodbye.')
+    end
+  end
+
   # issue #553: the replay block is printed BEFORE the startup banner, so the
   # run's own facts stay one contiguous block instead of wrapping the replay.
   # resume.replay_on_startup (default on) gates the automatic redraw; /replay
