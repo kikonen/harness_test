@@ -381,9 +381,9 @@ class SessionLocator
     rescue StandardError
       nil
     end
-    return nil if data.nil?
+    return nil if data.nil? || data[:tag].nil?
 
-    (data[:tag] || data["tag"]).to_s.strip.downcase
+    data[:tag].strip.downcase
   end
 
   # The session id whose saved tag equals ref (case-insensitive): nil when none
@@ -460,8 +460,8 @@ class SessionLocator
   def match_all(id, data, session_dir, query)
     found = []
     found << snippet(id.to_s, query) if id.to_s.downcase.include?(query)
-    tag = (data[:tag] || data["tag"]).to_s
-    found << snippet(tag, query) if tag.downcase.include?(query)
+    tag = data[:tag]
+    found << snippet(tag, query) if tag&.downcase&.include?(query)
     job_texts(data, session_dir).each do |content|
       text = content.to_s
       found << snippet(text, query) if text.downcase.include?(query)

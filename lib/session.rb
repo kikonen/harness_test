@@ -246,7 +246,7 @@ class Session
 
     items = []
     items << { field: "Session id", value: session_id.to_s } if session_id
-    items << { field: "Tag", value: tag.to_s } if tag && !tag.to_s.empty?
+    items << { field: "Tag", value: tag } if tag
     items << { field: "Session started", value: created_at.strftime("%Y-%m-%d %H:%M:%S") }
     items << { field: "Messages", value: "#{@messages.size} total" }
     counts.each { |role, n| items << { field: role, value: n.to_s } }
