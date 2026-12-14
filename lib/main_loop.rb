@@ -365,7 +365,7 @@ class MainLoop
     # so the job reads idle and the next submit runs as a fresh turn
     # (MainLoop#worker rebuilds it). (issue #604)
     job.stop_worker if worker&.turn_live?
-    print_line("[interrupted]")
+    print_line(renderer.line(type: :ack, content: "interrupted"))
     logger.info("Turn interrupted (job #{job&.id})")
   end
 

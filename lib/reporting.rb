@@ -10,8 +10,8 @@ require_relative "tool"
 # (Command#submit_turn / CommandHandler#submit_turn). Without this, Worker.emit
 # events (spinner, response lines) are silently dropped and any dialog blocks
 # the console - the log moves but the
-# console looks stuck. A task error is the :kind role, so the bracket shape
-# belongs to UI::Renderer and not to this emitter (#474, increment 22).
+# console looks stuck. An error line states the painted :error role, so the
+# label and color belong to UI::Renderer and not to this emitter (#469).
 module Reporting
   # Issue #286: the JobRegistry the RUN owns is the home of the run record, so
   # main-thread reports land in its buffers. The host's registry is never nil:

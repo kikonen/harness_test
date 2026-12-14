@@ -285,10 +285,11 @@ class CommandHandler
   end
 
   # A turn ended with a task error: report it the way the old run_on_task did -
-  # a :kind role line plus the aborted-turn summary (printed, not emitted: the
-  # turn is over, an event would be read by the next one, #567).
+  # the painted :error role - the same alert hue as a bang-runner error, the
+  # owner's #469 call - plus the aborted-turn summary (printed, not emitted:
+  # the turn is over, an event would be read by the next one, #567).
   def report_turn_error(job, error)
-    emit_role(:kind, error, origin: "task error") if error
+    emit_role(:error, error) if error
     summary = job&.harness&.aborted_turn_stats_line(job.id)
     return if summary.nil?
 

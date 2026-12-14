@@ -1335,6 +1335,8 @@ RSpec.describe MainLoop do
       # so the read's reason is the report this path carries.
       expect(errors).to eq(['stdin closed (Ctrl+D)'])
       expect(loop_.ui.stdout.string).to include('[interrupted]')
+      # The bracket and indent are the renderer's :ack pattern (#469).
+      expect(loop_.ui.stdout.string).to include('  [interrupted]')
       # read #1 submit -> read #2 note EOF aborts the turn; the run then ends.
       expect(reads).to eq(2)
       loop_.worker&.stop
