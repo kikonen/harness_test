@@ -197,3 +197,7 @@ after a read grant on the zone, `file.list '.git/**/*'` is still refused, and
   goes through the grant model, as it should.
 - No mtime watcher: skills are read at call time, so an edit takes effect on the next
   `skills.read`.
+- No registry support: nothing is fetched from outside the project, and the store is
+  the per-project directory only. The design for changing that (catalog discovery,
+  a shared home store, pinning, updates, search) is `doc/skill_registries_design.md`
+  (issue #696) - proposal, not built.
