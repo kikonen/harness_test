@@ -1773,4 +1773,62 @@ RSpec.describe MainLoop do
       expect(loop_with_pending_shown(false).modeline_text).not_to include('[retry?]')
     end
   end
+
+  # issue #680: the marker next to the shown job's id names how many OTHER
+  # live agents the run has - every registry job that is not the shown one
+  # and not finished (working peers, idle open conversable peers, /jobs
+  # additions). A finished one-off researcher stops counting; the marker is
+  # absent at zero. Re-read every frame, like the posture tags.
+  describe 'the other-agents marker in the spinner (issue #680)' do
+    def peer_registry(*others)
+      registry = JobRegistry.new(logger: Logger.new(File::NULL))
+      main = registry.add_job(kind: :main)
+      others.each { |kind| registry.add_job(kind:, requested_by: main) }
+      [registry, main]
+    end
+
+    def peer_loop(registry)
+      ui = UI::Console.new(stdout: StringIO.new, stdin: StringIO.new)
+      MainLoop.new(registry:, ui:, commands: Object.new,
+                          input_path: InputPath.new(ui:), logger: Logger.new(File::NULL))
+    end
+
+    it 'job_tag carries +N inside the brackets and nothing at zero' do
+      _, main = peer_registry
+      expect(described_class.job_tag(main, peers: 2)).to eq('[job 0 main +2]')
+      expect(described_class.job_tag(main)).to eq('[job 0 main]')
+    end
+
+    it 'turn_badge carries the marker through to the spinner' do
+      _, main = peer_registry
+      expect(described_class.turn_badge(job: main, peers: 1)).to eq('[job 0 main +1]')
+    end
+
+    it 'active_agent_count counts every live job but no finished one' do
+      registry, _main = peer_registry(:sub_agent, :sub_agent, :command)
+      registry.job(2).finish
+      loop_ = peer_loop(registry)
+
+      expect(loop_.active_agent_count).to eq(2)
+    end
+
+    it 'the live badge re-reads the count every frame' do
+      registry, main = peer_registry
+      loop_ = peer_loop(registry)
+      loop_.ensure_spinner_running
+      badge = loop_.visible_spinner.badge
+
+      expect(badge.call).to eq('[job 0 main]')
+      peer = registry.add_job(kind: :sub_agent, requested_by: main, launch: :spawn)
+      expect(badge.call).to eq('[job 0 main +1]')
+      peer.finish
+      expect(badge.call).to eq('[job 0 main]')
+      loop_.clear_spinner
+    end
+
+    it 'the idle modeline carries the marker too' do
+      registry, _main = peer_registry(:sub_agent)
+      expect(peer_loop(registry).modeline_text).to include('[job 0 main +1]')
+    end
+  end
 end
