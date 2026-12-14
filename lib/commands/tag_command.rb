@@ -47,7 +47,7 @@ module Commands
 
     def show
       tag = @locator.tag
-      if tag.nil? || tag.empty?
+      if tag.nil?
         emit_role(
           :note,
           "No tag set. Set one with /tag <label> (short, unique in this " \
@@ -67,7 +67,7 @@ module Commands
     end
 
     def clear_tag
-      if @locator.tag.nil? || @locator.tag.to_s.empty?
+      if @locator.tag.nil?
         emit_role(:note, "No tag set.")
         return
       end

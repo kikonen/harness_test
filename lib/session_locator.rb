@@ -199,8 +199,8 @@ class SessionLocator
   # A label is unique within the working directory: it is taken if any saved
   # session (optionally excluding the current one) already carries it.
   def tag_taken?(tag, except_id: nil)
-    want = tag.to_s.strip.downcase
-    return false if want.empty?
+    want = tag&.strip&.downcase
+    return false if want.nil? || want.empty?
 
     session_files.any? do |path|
       next false if except_id && File.basename(File.dirname(path)) == except_id
@@ -210,7 +210,7 @@ class SessionLocator
   end
 
   def valid_tag?(tag)
-    tag.to_s.match?(TAG_PATTERN)
+    tag&.match?(TAG_PATTERN) || false
   end
 
   def newest_id
@@ -389,8 +389,8 @@ class SessionLocator
   # The session id whose saved tag equals ref (case-insensitive): nil when none
   # match, HarnessError when several sessions carry the same tag.
   def find_id_by_tag(ref)
-    want = ref.to_s.strip.downcase
-    return nil if want.empty?
+    want = ref&.strip&.downcase
+    return nil if want.nil? || want.empty?
 
     matches = session_files.select { |path| entry_tag(path) == want }
     case matches.size
