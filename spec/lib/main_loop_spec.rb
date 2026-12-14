@@ -449,8 +449,10 @@ RSpec.describe MainLoop do
       loop_.drain_tick(main)
 
       out = loop_.ui.stdout.string
-      # The wait's frame really was on screen before the status arrived.
-      expect(out).to include('Sending... [job 0 main]')
+      # The wait's frame really was on screen before the status arrived. The job
+      # tag carries the run's live-peer count (#680), so the frame is matched by
+      # pattern: a literal badge text moves with every marker the badge grows.
+      expect(out).to match(/Sending\.\.\. \[job 0 main( \+\d+)?\]/)
       status = out.index('[agent.send]')
       erase  = out.rindex(erase_seq, status)
       expect(erase).not_to be_nil
