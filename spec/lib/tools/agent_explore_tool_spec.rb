@@ -149,6 +149,11 @@ RSpec.describe Tools::AgentExploreTool do
       main = main_job
       main.mark_running
       allow(main.harness.client).to receive(:chat)
+      # This example claims the held delivery on the SPEC thread, so main's own
+      # worker must not be reading that queue: its staged window belongs to the
+      # first admit's thread forever (EventQueue#claim_worker_step), and which
+      # thread wins is a 0.1s pop timeout. End it before the peer can answer.
+      main.stop_worker
       peer = nil
       allow(registry).to receive(:spawn_job) do |kind:, requester:, launch:, &task|
         peer = factory.add_harness_job(kind:, requested_by: requester, launch:)
