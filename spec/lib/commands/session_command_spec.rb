@@ -6,7 +6,16 @@ require 'job_registry'
 require 'commands/session_command'
 
 RSpec.describe Commands::SessionCommand do
-  def run_command(summary, locator: nil)
+  # A locator double: /session reads the session id and tag off it, so the default
+  # run supplies one (the command dereferences it without a safe-nav now).
+  def stub_locator(session_id:, tag: nil)
+    Object.new.tap do |l|
+      l.define_singleton_method(:session_id) { session_id }
+      l.define_singleton_method(:tag) { tag }
+    end
+  end
+
+  def run_command(summary, locator: stub_locator(session_id: 'sess-default', tag: 'tag-default'))
     session = Object.new
     session.define_singleton_method(:summary) do |process_id: nil, session_id: nil, tag: nil|
       @process_id = process_id

@@ -24,7 +24,17 @@ RSpec.describe Commands::AboutCommand do
     end
   end
 
-  def run(settings:, harness:, workdir: Dir.pwd, locator: nil)
+  # A locator double: /about reads the session id and tag off it, so the default
+  # run supplies one (the command dereferences it without a safe-nav now).
+  def stub_locator(session_id:, tag: nil)
+    Object.new.tap do |l|
+      l.define_singleton_method(:session_id) { session_id }
+      l.define_singleton_method(:tag) { tag }
+    end
+  end
+
+  def run(settings:, harness:, workdir: Dir.pwd,
+          locator: stub_locator(session_id: 'sess-default', tag: 'tag-default'))
     io = StringIO.new
     registry = JobRegistry.new(logger: Logger.new(File::NULL))
     registry.add_job(kind: :main, harness:)
@@ -48,9 +58,7 @@ RSpec.describe Commands::AboutCommand do
   # The session id lives on the run's locator (the session carries none); /about
   # must print it, as the startup banner always did.
   it 'shows the session id from the run locator' do
-    locator = Object.new
-    locator.define_singleton_method(:session_id) { 'sess-9be7' }
-    locator.define_singleton_method(:tag) { nil }
+    locator = stub_locator(session_id: 'sess-9be7')
     out = run(settings: SystemSettings.from_options({}), harness: harness, locator:)
 
     expect(out).to include('Session id')
@@ -59,9 +67,7 @@ RSpec.describe Commands::AboutCommand do
 
   # issue #670: the tag names the session beside its id, when one is set.
   it 'shows the session tag from the run locator' do
-    locator = Object.new
-    locator.define_singleton_method(:session_id) { 'sess-9be7' }
-    locator.define_singleton_method(:tag) { 'auth-refactor' }
+    locator = stub_locator(session_id: 'sess-9be7', tag: 'auth-refactor')
     out = run(settings: SystemSettings.from_options({}), harness: harness, locator:)
 
     expect(out).to include('Tag')
@@ -69,7 +75,8 @@ RSpec.describe Commands::AboutCommand do
   end
 
   it 'omits the session id row when the run has no session id' do
-    out = run(settings: SystemSettings.from_options({}), harness: harness)
+    locator = stub_locator(session_id: nil)
+    out = run(settings: SystemSettings.from_options({}), harness: harness, locator:)
 
     expect(out).not_to include('Session id')
   end
