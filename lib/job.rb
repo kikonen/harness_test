@@ -216,6 +216,31 @@ class Job
     event_queue.post(QueuedEvent.build(kind: :save, job_id: id))
   end
 
+  # The chain of a job that has just ended must reach disk without waiting for
+  # the exit save: the save heartbeat never re-asks a finished job (#665) and
+  # auto-save OFF leaves a one-off no other mid-run writer (#674). It is routed
+  # exactly as SystemSaver#save_run routes a save: a worker with a ROUND running
+  # is mutating its chain, so it gets the ask and writes on its own thread; a
+  # parked or missing worker mutates nothing, so THIS thread writes it. A failed
+  # write is reported, never fatal - the exit save still covers the job.
+  def save_finished_chain
+    return nil unless @harness
+
+    return request_save if @worker&.turn_live?
+
+    # A stand-in harness has no session manager (Job#attach_harness), so there is
+    # no chain of its own to write.
+    manager = @harness.respond_to?(:session_manager) ? @harness.session_manager : nil
+    return nil if manager.nil?
+
+    manager.save_job_session
+    @registry.logger&.info("job #{id} saved (finish)")
+    nil
+  rescue StandardError => e
+    @registry.logger&.warn("job #{id} finish save failed: #{e.class}: #{e.message}")
+    nil
+  end
+
   # A resumed run restores a job's SAVED status, but :running is a claim about
   # a live worker round and a resume has no live rounds - the saved :running is
   # what a killed or interrupted run left behind. Restoring it made the job
@@ -328,6 +353,9 @@ class Job
     # no one left to read it and nothing keeps the child alive forever.
     # (doc/task_model_design.md, keep-open lifecycle)
     requested_by&.deliver(result, from: id)
+    # The ended chain must not wait for the exit save (#674); routed like
+    # SystemSaver#save_run, so the write is done by the time finish returns.
+    save_finished_chain
     registry.retain(self)
     # An ended job must not leave its own open peers running: cascade-close them
     # (recursively, via the drain), so a closed or finished job never orphans its

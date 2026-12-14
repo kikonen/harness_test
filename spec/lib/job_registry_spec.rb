@@ -397,6 +397,24 @@ RSpec.describe JobRegistry do
       expect(grandchild.finished?).to be true
     end
 
+    # The close path is the one a queue ask could lose: #record finishes the peer
+    # and stops its worker in the SAME step, so an ask posted at finish can die
+    # with the thread. The finished chain is written here instead, so a closed
+    # peer's conversation is on disk whatever its worker then does (issue #674).
+    it "an explicit close writes the closed peer's chain" do
+      manager = double('manager', save_job_session: nil)
+      allow(manager).to receive(:owner_job=)
+      main  = registry.add_job(kind: :main)
+      child = registry.add_job(kind: :sub_agent, requested_by: main, launch: :spawn)
+      child.attach_harness(double('harness', session_manager: manager))
+
+      child.push_event(type: :close)
+      drain
+
+      expect(child.finished?).to be true
+      expect(manager).to have_received(:save_job_session)
+    end
+
     # The cascade's one exception: the foreground job's round :done ends its
     # TURN, not the job - it reopens for the next prompt - so it must not tear
     # down a conversable (spawn) peer it started the instant that turn ends.

@@ -409,6 +409,81 @@ RSpec.describe Job do
     end
   end
 
+  # issue #674: the heartbeat never re-asks a finished job (#665), and auto-save
+  # OFF leaves a finished one-off no other mid-run writer, so finish saves the
+  # ended chain once itself. Routed like SystemSaver#save_run: a worker with a
+  # round running is asked (it owns its chain); a parked or missing worker is
+  # written on the calling thread. The write is therefore DONE when finish
+  # returns - no save outlives the job's own ending.
+  describe '#finish saves the finished chain once (issue #674)' do
+    # attach_harness wires the manager to its job, so the stub answers that too.
+    def manager_double
+      manager = double('manager', save_job_session: nil)
+      allow(manager).to receive(:owner_job=)
+      manager
+    end
+
+    def harness_with(manager)
+      harness = Object.new
+      harness.define_singleton_method(:session_manager) { manager }
+      harness
+    end
+
+    it 'asks the worker while its own round is still live' do
+      manager = manager_double
+      job = add(:sub_agent)
+      job.attach_harness(harness_with(manager))
+      job.worker = double('worker', alive?: true, turn_live?: true)
+
+      job.finish('findings')
+
+      expect(job.event_queue.admit_next(timeout: 0)).to have_attributes(kind: :save)
+      expect(manager).not_to have_received(:save_job_session)
+    end
+
+    it 'writes it itself when the worker is parked with no round running' do
+      manager = manager_double
+      job = add(:sub_agent)
+      job.attach_harness(harness_with(manager))
+      job.worker = double('worker', alive?: true, turn_live?: false)
+
+      job.finish('findings')
+
+      expect(manager).to have_received(:save_job_session)
+      expect(job.event_queue.inbox_empty?).to be true
+    end
+
+    it 'writes it itself when the job has no worker at all' do
+      manager = manager_double
+      job = add(:sub_agent)
+      job.attach_harness(harness_with(manager))
+
+      job.finish('findings')
+
+      expect(manager).to have_received(:save_job_session)
+      expect(job.event_queue.inbox_empty?).to be true
+    end
+
+    it 'saves nothing for a job with no harness (no chain of its own)' do
+      job = add(:command)
+      job.worker = double('worker', alive?: true, turn_live?: false)
+
+      job.finish('findings')
+
+      expect(job.event_queue.inbox_empty?).to be true
+    end
+
+    it 'still finishes when the write fails: the exit save covers the job' do
+      manager = manager_double
+      allow(manager).to receive(:save_job_session).and_raise(Errno::EACCES)
+      job = add(:sub_agent)
+      job.attach_harness(harness_with(manager))
+
+      expect(job.finish('findings')).to eq('findings')
+      expect(job.finished?).to be true
+    end
+  end
+
   describe 'the event queue (the ONE incoming queue)' do
     it 'receives a value from the registry side' do
       job = add(:main)

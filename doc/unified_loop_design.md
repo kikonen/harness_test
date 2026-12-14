@@ -457,6 +457,22 @@ that no-reader class. Jobs with no live worker are quiescent, and quiescent
 jobs are exactly the ones `SystemSaver#save_run` writes itself at `/save` and
 at exit, so nothing is left unsaved by the rule.
 
+A FINISHED job is skipped by the beat (issue #665): a finished one-off keeps a
+parked-but-alive worker until the retention trim retires it, so the liveness guard
+alone never excludes it, and its chain is static - the beat re-saved the same bytes
+every interval forever. It is not left to the exit save either: `Job#finish` takes
+exactly ONE save of that chain, routed as `SystemSaver#save_run` routes a save
+(issue #674): a worker with a ROUND running is asked (`:save` on its own queue - it
+owns its chain), a parked or missing worker is written by the drain thread that runs
+`finish`. The write is complete when `finish` returns, which is what the `agent.close`
+path needs: `JobRegistry#record` finishes the peer and stops its worker in the SAME
+step, so an ask posted there could die with the thread. The beat covered a case the
+job's own save points do not: `maybe_auto_save` is gated on `settings.auto_save`
+while `Worker#perform_save` is not, so with auto-save OFF a short one-off had no
+mid-run writer at all and a hard kill before the exit save lost its chain. Only the
+job's own chain file is written there - a per-job `finish` cannot assemble the
+layered record, so `system.json` stays the run owner's (the exit save).
+
 `:save` is a `QueuedEvent` kind of
 shape `:none` and one of the worker's SERVICE_KINDS, so a `:save` staged
 behind a live round is taken at that round's next safe point instead of
