@@ -139,6 +139,13 @@ Keep this in mind:
   so commits land on `master` as a clean linear history - no merge
   commits. Only fall back to a regular merge if the rebase fails
   (e.g. conflicts) and say so explicitly.
+- BEFORE merging, bring the branch up to date IN THE WORKTREE: fetch, then
+  rebase it onto the current `origin/master` (`git rebase origin/master`).
+  A GitHub rebase-merge only proves the commits apply cleanly TEXTUALLY;
+  if `master` moved since the branch was cut, interacting changes can be a
+  semantic conflict - no textual conflict, broken code and/or tests on
+  `master`. After the worktree rebase, re-run the FULL suite (`bin/rspec`)
+  on that merged shape: what you test must be what lands on `master`.
 - Do NOT merge a PR automatically. Open the PR, then stop and let the
   user test the changes first - merge only after the user explicitly
   says to.
@@ -149,6 +156,15 @@ Keep this in mind:
   A rebase merge rewrites the commit so `git branch -d` refuses ("not fully
   merged"): confirm the content is identical to `master` first
   (`git diff <branch> master --stat` is empty), then force-delete.
+- A rebase merge lands its rewritten commits on `origin/master`, so the
+  main checkout silently falls behind and the next branch cut or session
+  starts from a stale tip. As the LAST step of post-merge cleanup,
+  fast-forward the main checkout's `master` to `origin/master`
+  (`git -C <main-checkout> fetch --prune` then `merge --ff-only
+  origin/master`; `bin/wt-update` does the same for the linked worktrees).
+  Local `master` never diverges - merges happen on GitHub - so `--ff-only`
+  cannot fail; if it does, local `master` carries commits of its own and
+  that is investigated first, never force-pushed past.
 
 ## Worktrees: Working On and Testing Several PRs At Once
 
