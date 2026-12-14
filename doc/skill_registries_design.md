@@ -122,10 +122,11 @@ in three places:
 
 Why these three:
 
-- **Home, not home-config.** `HARNESS_CONFIG_DIR` is `.config/harness` and only ever
-  holds `config.yml` (`lib/harness_config.rb:22`, `home_config_path` at `:27`). A
-  downloaded tree of third-party files is data, not configuration, and putting it in
-  the config directory would make "delete my harness config" a data-destroying act.
+- **Home, not home-config.** `HOME_CONFIG_DIR` is `.config/harness` and the home tier
+  resolves exactly one file in it, `config.yml` (`lib/harness_config.rb:22`,
+  `home_config_path` at `:27`). A downloaded tree of third-party files is data, not
+  configuration, and putting it in the config directory would make "delete my harness
+  config" a data-destroying act.
   `.local/share` is also the thing to override on Windows via `XDG_DATA_HOME` /
   a `data_home` config key, resolved per call the way `home_config_path` is, so specs
   can stub it.
