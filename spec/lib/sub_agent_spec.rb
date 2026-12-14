@@ -45,6 +45,23 @@ RSpec.describe SubAgent do
     factory.add_harness_job(kind:, requested_by:, base_file_list: granted_list)
   end
 
+  # A job launched a specific way (:explore / :spawn) under a factory whose run
+  # settings carry a config sub_agents.limits map, so a spec drives the per-kind
+  # round budget from config (#622). The default factory stays for every other
+  # example.
+  def build_launched(fac, kind: :sub_agent, requested_by: nil, launch: nil)
+    fac.add_harness_job(kind:, requested_by:, launch:, base_file_list: granted_list)
+  end
+
+  def factory_with(settings_opts)
+    HarnessFactory.new(
+      registry:, locator: SessionLocator.new(workdir, session_id: SESSION_ID),
+      settings: SystemSettings.from_options(
+        { system_file: Harness::DEFAULT_SYSTEM_PROMPT_FILE, num_ctx: 65_536 }.merge(settings_opts)),
+      file_list: FileList.new([], workdir: workdir, logger: Logger.new(File::NULL)),
+      logger: Logger.new(File::NULL), system_saver: nil)
+  end
+
   def granted_list
     FileList.new([], workdir: workdir, logger: Logger.new(File::NULL)).tap { |list| list.add_dir(workdir) }
   end
@@ -122,6 +139,59 @@ RSpec.describe SubAgent do
 
       expect(findings).to include('exceeded its iteration limit (3)')
       expect(calls).to eq(3)
+    end
+
+    # issue #622: the launcher tools pass no cap, so the round budget comes from
+    # config 'sub_agents.limits' keyed by the job's launch kind. A fixating peer
+    # that repeats one search is bounded by the configured number, not the
+    # hardcoded constant.
+    it 'caps its iterations at the config limit for its launch kind (#622)' do
+      fac   = factory_with(sub_agent_limits: { explore: { max_iterations: 2 } })
+      main  = build_launched(fac, kind: :main)
+      child = build_launched(fac, requested_by: main, launch: :explore)
+      calls = 0
+      allow(child.harness.client).to receive(:chat) do |*_args, **_kwargs|
+        calls += 1
+        tool_call_round('file.info', '{"path":"lib"}')
+      end
+
+      findings = SubAgent.new(job: child, instruction: 'loop forever').run
+
+      expect(findings).to include('exceeded its iteration limit (2)')
+      expect(calls).to eq(2)
+    end
+
+    # A launch kind with no entry reads the map's :default entry - so one config
+    # line bounds every unlisted kind.
+    it 'falls back to the :default limits entry when the kind has none (#622)' do
+      fac   = factory_with(sub_agent_limits: { default: { max_iterations: 3 } })
+      main  = build_launched(fac, kind: :main)
+      child = build_launched(fac, requested_by: main, launch: :spawn)
+      calls = 0
+      allow(child.harness.client).to receive(:chat) do |*_args, **_kwargs|
+        calls += 1
+        tool_call_round('file.info', '{"path":"lib"}')
+      end
+
+      findings = SubAgent.new(job: child, instruction: 'loop').run
+
+      expect(findings).to include('exceeded its iteration limit (3)')
+      expect(calls).to eq(3)
+    end
+
+    # An explicit keyword still beats config (the size-a-round seam stays), so a
+    # caller/spec can override the configured budget.
+    it 'lets an explicit max_iterations keyword win over config (#622)' do
+      fac   = factory_with(sub_agent_limits: { explore: { max_iterations: 8 } })
+      main  = build_launched(fac, kind: :main)
+      child = build_launched(fac, requested_by: main, launch: :explore)
+      allow(child.harness.client).to receive(:chat) do |*_args, **_kwargs|
+        tool_call_round('file.info', '{"path":"lib"}')
+      end
+
+      findings = SubAgent.new(job: child, instruction: 'loop', max_iterations: 1).run
+
+      expect(findings).to include('exceeded its iteration limit (1)')
     end
 
     it 'truncates findings head+tail at its own cap (#621)' do

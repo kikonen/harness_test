@@ -46,8 +46,10 @@ class HarnessFactory
 
     # Whether this job may start peers (still under the nesting cap) decides both
     # whether the agent.* launcher tools are offered and whether it gets the run's
-    # JobRegistry to back them. A job at the cap gets neither. (#631, #520)
-    may_spawn = @registry.may_spawn?(job)
+    # JobRegistry to back them. A job at the cap gets neither. Config
+    # 'sub_agents.enabled: false' denies this to EVERY job (#622) - one lever
+    # hides the whole agent.* family and blocks starting peers. (#631, #520)
+    may_spawn = @settings.sub_agents_enabled? && @registry.may_spawn?(job)
 
     harness = Harness.new(
       job_file_list(base_file_list),

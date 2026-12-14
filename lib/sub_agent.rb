@@ -21,22 +21,28 @@ require_relative "text_normalizer"
 class SubAgent
   # Phase-1 cap on a sub-agent's own tool loop. The foreground's
   # max_tool_iterations is deliberately NOT reused: a peer that reads on
-  # someone else's behalf gets its own bound.
+  # someone else's behalf gets its own bound. A config 'sub_agents.limits' entry
+  # for the job's launch kind overrides it; this constant is the built-in
+  # fallback when that kind (or the key) is unconfigured.
   DEFAULT_MAX_ITERATIONS = 12
 
   # Findings are a summary, not a file dump: the point of a sub-agent is that
   # the asking context stays small, so the cap is enforced in code rather than
-  # asked of the model.
+  # asked of the model. Overridable per launch kind by config (same as the
+  # iteration cap); this is the fallback.
   DEFAULT_MAX_FINDINGS = 2000
 
   attr_reader :job, :instruction
 
-  def initialize(job:, instruction:, max_iterations: DEFAULT_MAX_ITERATIONS,
-                 max_findings: DEFAULT_MAX_FINDINGS)
+  def initialize(job:, instruction:, max_iterations: nil, max_findings: nil)
     @job            = job
     @instruction    = instruction.to_s
-    @max_iterations = max_iterations.to_i
-    @max_findings   = max_findings.to_i
+    # Production launchers pass neither cap, so the bound comes from config
+    # 'sub_agents.limits' keyed by this job's LAUNCH (:explore / :spawn, the
+    # same axis 'models' uses), falling back to that map's :default entry and
+    # then to the built-in constant. An explicit keyword still wins (specs).
+    @max_iterations = cap(max_iterations, :max_iterations, DEFAULT_MAX_ITERATIONS)
+    @max_findings   = cap(max_findings, :max_findings, DEFAULT_MAX_FINDINGS)
   end
 
   def harness
@@ -61,6 +67,25 @@ class SubAgent
   end
 
   private
+
+  # The cap for one key: an explicit keyword, else the config budget for this
+  # job's launch kind, else the built-in default. A kind with no entry (or a
+  # key absent from its entry) leaves nil here and falls to the constant.
+  def cap(explicit, key, default)
+    (explicit || limits_for_launch[key] || default).to_i
+  end
+
+  # The configured budget for this job's launch kind. The map is keyed by
+  # SUB_AGENT_MODEL_TYPES (explore / spawn / default); a job whose launch has no
+  # entry (a /jobs-added sub_agent, launch nil) reads the :default entry. A
+  # harness-less job (the missing-agent path) has no settings and reads empty.
+  def limits_for_launch
+    settings = @job.harness&.settings
+    return {} unless settings.respond_to?(:sub_agent_limits)
+
+    limits = settings.sub_agent_limits || {}
+    limits.fetch(@job.launch, limits[:default] || {})
+  end
 
   # A job with no agent has no chain to build and nothing was learned, so this
   # is the one failure that must reach the caller instead of becoming a value.

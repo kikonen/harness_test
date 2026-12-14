@@ -117,8 +117,13 @@ compact:
 # output_result_bytes.
 # output_spill_keep: 50
 
-# Sub-agents (issue #520 / #631 / #630): the nesting cap and the per-type model
-# routing live under one key.
+# Sub-agents (issue #520 / #631 / #630 / #622): the master switch, the nesting
+# cap and the per-type model routing live under one key.
+#   enabled: the master switch for sub-agent usage (issue #622). Default true.
+#     Set false and EVERY job loses the right to start peers: the whole agent.*
+#     tool family is never offered (not to the main job, not to a sub-agent) and
+#     no peer can be started by any route. The one lever to turn the subsystem
+#     off for a project; config-only, no CLI flag, not saved with the session.
 #   max_depth: how deep a sub-agent may nest under the job that started it. The
 #     main job is depth 0; a peer it starts is depth 1, and so on. A peer is only
 #     OFFERED the agent.spawn / agent.explore launcher tools while it sits under
@@ -136,12 +141,26 @@ compact:
 #     that matches no configured profile is reported and the run profile is used -
 #     it never crashes the spawn. Reasoning effort / context window follow the
 #     chosen profile, so a cheap research model can carry its own sampling.
+#   limits: the round budget EACH sub-agent type runs under, keyed on the SAME
+#     type axis as 'models' (explore / spawn / default). Each entry maps two
+#     keys: 'max_iterations' (how many tool-loop rounds one round may run before
+#     its findings are reported as partial - bounds a peer that fixates on one
+#     search forever) and 'max_findings' (the character cap on what it hands back
+#     to the asking context - the interface width of the whole sub-agent system;
+#     a longer answer is kept head+tail). A type with no entry, or a key left out,
+#     falls to the built-in default (12 iterations, 2000 findings). This is the
+#     only way to size a sub-agent round: the launcher tools pass no limit.
 # sub_agents:
+#   enabled: true
 #   max_depth: 3
 #   models:
 #     explore: local-cheap     # one-off read-only researchers (often a small model)
 #     spawn:   local           # conversable peers
 #     default: local           # any sub-agent kind not listed
+#   limits:
+#     explore: { max_iterations: 12, max_findings: 2000 }
+#     spawn:   { max_iterations: 20, max_findings: 4000 }
+#     default: { max_iterations: 12, max_findings: 2000 }
 
 # Auto-save the session at every prompt boundary (crash-proof, issue #107).
 auto_save: true

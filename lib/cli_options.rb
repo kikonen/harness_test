@@ -286,6 +286,16 @@ class CLIOptions
     # model a sub-agent TYPE starts with is a property of how this project is
     # worked on, resolved in HarnessFactory where the job's kind/launch are known.
     opts[:sub_agent_models] = config.sub_agent_models
+    # issue #622: the per-type sub-agent round budget (a symbol-keyed hash of
+    # explore:/spawn:/default -> { max_iterations:, max_findings: }). Config-only
+    # (no CLI flag): the budget a sub-agent TYPE runs under is a property of how
+    # this project works, and SubAgent resolves it by the job's launch. nil entry
+    # (a kind or key absent) -> SubAgent's built-in default for that value.
+    opts[:sub_agent_limits] = config.sub_agent_limits
+    # issue #622: the master switch (config 'sub_agents.enabled', default true).
+    # Config-only like the rest of the sub_agents block; when false the factory
+    # denies may_spawn to every job, hiding the whole agent.* family.
+    opts[:sub_agents_enabled] = config.sub_agents_enabled?
 
     # OutputBuffer tail limits per task (issue #286): config-derived for the whole
     # run, read once like the palette. tail_memory bounds the tail in RAM; tasks_kept

@@ -196,6 +196,41 @@ RSpec.describe HarnessFactory do
     end
   end
 
+  # config 'sub_agents.enabled: false' (#622) denies may_spawn to EVERY job,
+  # the main one included: one lever hides the whole agent.* tool family and
+  # withholds the run registry that backs it. It bounds STARTING peers, not
+  # running a job - the jobs themselves still get their harnesses.
+  describe 'the sub_agents.enabled master switch (issue #622)' do
+    def disabled_factory
+      described_class.new(
+        registry: JobRegistry.new(logger: Logger.new(File::NULL)),
+        locator: SessionLocator.new(workdir, session_id: SESSION_ID),
+        settings: SystemSettings.from_options(
+          system_file: Harness::DEFAULT_SYSTEM_PROMPT_FILE,
+          sub_agents_enabled: false),
+        file_list: FileList.new([], workdir: workdir, logger: Logger.new(File::NULL)),
+        logger: Logger.new(File::NULL),
+        system_saver: nil)
+    end
+
+    it 'hides the launchers and withholds the registry from the MAIN job' do
+      main = disabled_factory.add_harness_job(kind: :main)
+
+      expect(main.harness.tool_registry.get('agent.explore')).to be_nil
+      expect(main.harness.tool_registry.get('agent.spawn')).to be_nil
+      expect(main.harness.registry).to be_nil
+    end
+
+    it 'still builds every job its own harness' do
+      build = disabled_factory
+      main  = build.add_harness_job(kind: :main)
+      child = build.add_harness_job(kind: :sub_agent, requested_by: main)
+
+      expect(child.harness).to be_a(Harness)
+      expect(child.harness.registry).to be_nil
+    end
+  end
+
 
     it 'narrows the registry rather than rebuilding the tools' do
       registry = JobRegistry.new(logger: Logger.new(File::NULL))
