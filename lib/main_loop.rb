@@ -279,7 +279,14 @@ class MainLoop
     when *InputPath::ROUND_TRIP
       @draft = result.text.to_s
       note = result.note
-      ui.puts "  (#{note} - draft kept; press the submit key to send)" if note
+      # The parenthetical aside is renderer prose: the indent and the wrap
+      # belong to the :note role, not to this emitter (#469 follow-up).
+      if note
+        ui.puts(
+          renderer.line(
+            type: :note,
+            content: "(#{note} - draft kept; press the submit key to send)"))
+      end
       return false
     end
 

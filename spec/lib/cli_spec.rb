@@ -702,6 +702,27 @@ end
     end
   end
 
+  # issue #469 follow-up: the dropped-jobs aside is a :note role line - the
+  # indent is the renderer's, and a long list may now wrap where the old
+  # single puts did not. Bytes for one line are unchanged.
+  describe '#report_dropped_jobs note line (issue #469 follow-up)' do
+    it 'prints the aside with the renderer-owned indent, byte-identical' do
+      stdout  = StringIO.new
+      console = UI::Console.new(stdout: stdout, stdin: StringIO.new,
+                                palette: UI::Palette.fetch('none'))
+      cli = described_class.new(options, console)
+      cli.setup
+      saver = Object.new
+      def saver.dropped_job_ids = [1, 2]
+      cli.instance_variable_set(:@system_saver, saver)
+
+      cli.send(:report_dropped_jobs)
+
+      line = "  (jobs 1, 2 were dropped from this session - their output is not resumed)"
+      expect(stdout.string).to eq("#{line}\n")
+    end
+  end
+
   # issue #553: the replay block is printed BEFORE the startup banner, so the
   # run's own facts stay one contiguous block instead of wrapping the replay.
   # resume.replay_on_startup (default on) gates the automatic redraw; /replay
