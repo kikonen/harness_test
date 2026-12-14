@@ -299,9 +299,10 @@ job carries its SAVED status and can come back `:running` with no worker, so the
 rule is `MainLoop#turn_busy?` (status AND a worker the job owns). A job the factory
 builds has its worker from the moment it gets a harness (`HarnessFactory#attach`),
 so `MainLoop#worker`'s lazy `worker_for` is the fallback for a job built outside the
-factory, not the normal path. `MainLoop#drain_tick` clears the line
-only for output about to be PRINTED: a `:spinner_detail` is the wait's live view and
-must not erase the line it is drawing. See `doc/worker_design.md`.
+factory, not the normal path. The status line gives up its row AT THE PRINT
+(`MainLoop#print_line`), never per drained event: a `:spinner_detail` is the wait's
+live view and must not erase the line it is drawing, and nothing the loop prints may
+share that line with the frame (issue #614). See `doc/worker_design.md`.
 **A stale :running claim is REPAIRED, not just gated (the e63caae8 report).**
 `turn_busy?` gating saved the spinner, but a job left claiming :running with no
 live worker round still made every tick take the live input path (a prompt read

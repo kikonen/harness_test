@@ -148,9 +148,14 @@ registry inbox constantly, so gating there made the shown job's spinner flash on
 and off while that job idled. A `:spinner_detail` event re-points what the
 current wait looks like (message + optional suffix) and keeps the spinner alive
 after that batch - it is the wait's live view, so it never clears the line it is
-re-pointing. Data that is about to be PRINTED clears the line first (output
-lines must never land under a stale spin frame), and the frame returns on the
-next tick while the job is still working.
+re-pointing. The erase that hands that line over to output belongs to the PRINT
+(`MainLoop#print_line`), not to the drain tick's FIRST event: a batch that opens
+with a `:spinner_detail` - what streaming makes routine, the wait re-pointing
+itself on every chunk - used to print everything later in that batch behind the
+frame, clipped at the terminal width (issue #614). The erase is written only when
+a frame actually occupies the row (`UI::Spinner#clear_line`), so a spinner that was
+re-pointed but never drawn clears nothing, and the frame returns on the next tick
+while the job is still working.
 
 **An IDLE job draws a line too** (issue #286, "always spinner mode"): the run's tick
 renders a status line every time, so an idle foreground is not a blank console. That

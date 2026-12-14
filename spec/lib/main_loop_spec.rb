@@ -385,6 +385,98 @@ RSpec.describe MainLoop do
     end
   end
 
+  # issue #614: with streaming on, a wait re-points itself on every chunk, so a
+  # drain batch routinely OPENS with a :spinner_detail - and the printed line
+  # that follows it in the SAME batch landed on the spinner's own row. The erase
+  # belongs to the PRINT, not to the tick's first event.
+  describe 'a printed line never shares the spinner row (issue #614)' do
+    # The erase-then-draw escape every frame starts with, used as a row boundary.
+    def erase_seq
+      "\r\e[2K"
+    end
+
+    # The sink must answer a terminal size, or a spinner frame is never drawn.
+    def shared_sink
+      Class.new(StringIO) do
+        def winsize
+          [24, 80]
+        end
+        def tty?
+          true
+        end
+      end.new
+    end
+
+    # A round the worker is really inside: an idle worker clears a :running claim
+    # no round of its own backs, and a turn's status line is only drawable while
+    # a live round backs the claim.
+    def running_round(loop_, main)
+      worker = loop_.worker
+      worker.submit_block(kind: :compact, block: -> { sleep 0.5 })
+      main.mark_running
+      200.times do
+        break if worker.turn_live?
+
+        sleep 0.01
+      end
+      worker
+    end
+
+    def shared_loop
+      registry = JobRegistry.new(logger: Logger.new(File::NULL))
+      main = registry.add_job(kind: :main)
+      background = registry.add_job(kind: :command, requested_by: main)
+      ui = UI::Console.new(stdout: shared_sink, stdin: StringIO.new)
+      loop_ = MainLoop.new(registry:, ui:, commands: Object.new,
+                                  input_path: InputPath.new(ui:), logger: Logger.new(File::NULL))
+      [loop_, main, background]
+    end
+
+    it 'a status line after a spinner detail prints on its own row' do
+      loop_, main, = shared_loop
+      worker = running_round(loop_, main)
+      # The wait's line is on screen: one tick drained a detail and drew the frame.
+      worker.push_event(type: :spinner_detail, origin: :session_manager,
+                        content: { message: 'Sending' })
+      loop_.drain_tick(main)
+      loop_.render_status_line(true)
+
+      # The next batch carries the wait's NEXT detail and then the tool's own
+      # status line - what streaming makes routine.
+      worker.push_event(type: :spinner_detail, origin: :session_manager,
+                        content: { message: 'Sending' })
+      worker.push_event(type: :status_ok, origin: 'agent.send', content: 'sent to job #65')
+      loop_.drain_tick(main)
+
+      out = loop_.ui.stdout.string
+      # The wait's frame really was on screen before the status arrived.
+      expect(out).to include('Sending... [job 0 main]')
+      status = out.index('[agent.send]')
+      erase  = out.rindex(erase_seq, status)
+      expect(erase).not_to be_nil
+      # The frame's row is handed over WHOLE: the status line starts at that
+      # row's own column 0, with no frame text surviving in front of it.
+      expect(out[(erase + erase_seq.length)...status]).to eq(UI::Renderer::INDENT)
+      worker.stop
+    end
+
+    it "another job's event leaves the shown line alone" do
+      loop_, main, background = shared_loop
+      running_round(loop_, main)
+      loop_.drain_tick(main) # nothing pending: one frame
+      background.push_event(type: :text, origin: :task, content: 'not shown')
+      loop_.drain_tick(main)
+      loop_.render_status_line(true) # what the rest of the tick does
+
+      # Nothing was printed for a foreign event, so nothing may have erased the
+      # shown line either: every erase is followed by a drawn frame.
+      out = loop_.ui.stdout.string
+      expect(out).not_to include('not shown')
+      expect(out.split(erase_seq)[1..]).to all(satisfy { |frame| !frame.strip.empty? })
+      loop_.worker&.stop
+    end
+  end
+
   describe 'MainLoop#read_pending_note? with no harness (the guard, at unit level)' do
     # The CLI always builds the worker with the job's harness, so the
     # harness-less loop is not a production path any more. The guard itself is
