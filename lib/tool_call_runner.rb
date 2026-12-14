@@ -260,6 +260,15 @@ class ToolCallRunner
     true
   end
 
+  # The cap + spill one tool result must pass through before it enters a chain.
+  # A caller that builds its own tool result OUTSIDE this runner - a sub-agent's
+  # read loop (#619) - calls this so its results are bounded by the same
+  # OutputBudget + spill the foreground turn uses, instead of bypassing them and
+  # growing its own chain toward the token wall the budget keeps every agent off.
+  def budget_tool_result(name, result, ports)
+    budget_result(name, result, ports)
+  end
+
   private
 
   def log_response(reasoning, content, logger)

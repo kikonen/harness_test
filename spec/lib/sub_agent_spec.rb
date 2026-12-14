@@ -140,6 +140,40 @@ RSpec.describe SubAgent do
       expect(findings).to match(/truncated: \d+ chars omitted from the middle/)
     end
 
+    # issue #619: a sub-agent's OWN tool results must pass through the same
+    # output budget + spill the foreground turn uses. A read-only explore that
+    # searches a big file used to push the whole raw match list onto its own
+    # chain, unbounded - walking it toward the token wall the budget exists to
+    # keep every agent off.
+    it 'caps its own oversized tool result via the shared budget path (#619)' do
+      small_output = HarnessFactory.new(
+        registry:, locator: SessionLocator.new(workdir, session_id: SESSION_ID),
+        settings: SystemSettings.from_options(
+          system_file: Harness::DEFAULT_SYSTEM_PROMPT_FILE, num_ctx: 65_536,
+          output_result_bytes: 300),
+        file_list: FileList.new([], workdir: workdir, logger: Logger.new(File::NULL)),
+        logger: Logger.new(File::NULL), system_saver: nil)
+      main  = small_output.add_harness_job(kind: :main, base_file_list: granted_list)
+      child = small_output.add_harness_job(kind: :sub_agent, requested_by: main,
+                                           base_file_list: granted_list)
+      chains = []
+      allow(child.harness.client).to receive(:chat) do |messages, **_kwargs|
+        chains << messages.dup
+        chains.size == 1 ? tool_call_round('file.search', '{"pattern":"needle"}') : reply('done')
+      end
+
+      File.write(File.join(workdir, 'hay.txt'),
+                 (0...60).map { |i| "needle #{i} #{'y' * 40}" }.join("\n"))
+      SubAgent.new(job: child, instruction: 'search for needle').run
+
+      tool_msg = chains[1].last
+      expect(tool_msg[:role]).to eq('tool')
+      # The raw 60-line match list is far over 300 B: the budget capped it and
+      # said so, exactly as the foreground tool path does.
+      expect(tool_msg[:content]).to include('output too large')
+      expect(tool_msg[:content].bytesize).to be < 60 * 50
+    end
+
     # Every exit path delivers: a requester waiting for a value must not be
     # left waiting because the round raised.
     it 'returns an error value when the request itself fails' do
