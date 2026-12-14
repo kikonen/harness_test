@@ -350,15 +350,19 @@ RSpec.describe SubAgent do
       expect(child.harness.session.context_used).to eq(tokens: 250, estimated: false)
     end
 
-    it 'leaves ctx blank when the backend reports no usage (issue #657)' do
+    it 'estimates ctx when the backend reports no usage (issue #657, #677)' do
       main  = build_job(kind: :main)
       child = build_job(requested_by: main)
       allow(child.harness.client).to receive(:chat).and_return(reply('no usage'))
 
       SubAgent.new(job: child, instruction: 'read').run
 
-      expect(child.harness.session.context_used).to be_nil
-      expect(AgentStats.ctx_of(child.harness)).to eq('')
+      # #677 moved the round onto the job's own chain, so the session is no longer
+      # empty after a round: a backend reporting no usage now falls back to the same
+      # char estimate the foreground shows, not a blank and not a measured lie.
+      expect(child.harness.session.context_used).to include(estimated: true)
+      expect(child.harness.session.context_used[:tokens]).to be_positive
+      expect(AgentStats.ctx_of(child.harness)).to match(/\A\d+\z/)
     end
 
     it 'refuses a job with no agent' do
@@ -366,6 +370,58 @@ RSpec.describe SubAgent do
 
       expect { SubAgent.new(job:, instruction: 'x').run }
         .to raise_error(HarnessError, /has no agent/)
+    end
+  end
+  # issue #677: the chain must say it belongs to a sub-agent (so it stops acting
+  # as the primary agent), and a follow-up round must run over the SAME chain so
+  # the peer does not forget its own first answer.
+  describe 'its identity and one chain (issue #677)' do
+    it 'carries a sub-agent identity block in the single system message' do
+      main  = build_job(kind: :main)
+      child = build_job(requested_by: main)
+      prompt = child.harness.session.system_prompt
+
+      expect(prompt).to include('You Are a Sub-Agent')
+      expect(prompt).to include("job ##{child.id}")
+      expect(prompt).to include("started by job ##{main.id}")
+      expect(prompt).to include('not the primary agent')
+      # The base prompt tells the foreground to use ui.notify; the block corrects
+      # that for a peer that has no such tool, and defuses the empty agent.list
+      # trap (no peers of your own, not "you are top level").
+      expect(prompt).to include('do not have the ui.notify tool')
+      expect(prompt).to include('does NOT mean you are the top-level agent')
+      # A depth-1 peer sits under the cap, so it may still start its own peers.
+      expect(prompt).to include('may start your own read-only peers')
+      # Chain shape is unchanged: identity rides the one system message.
+      expect(child.harness.session.messages.first[:role]).to eq('system')
+    end
+
+    # The whole point of the one-chain fix: round 1 lands on the job's own session,
+    # so a later round over that session already carries the first answer.
+    it 'runs round 1 on the job chain so a follow-up round sees it' do
+      main  = build_job(kind: :main)
+      child = build_job(requested_by: main)
+      allow(child.harness.client).to receive(:chat)
+        .and_return(tool_call_round('file.info', '{"path":"lib"}'), reply('the answer'))
+
+      SubAgent.new(job: child, instruction: 'find it').run
+
+      chain = child.harness.session.messages
+      expect(chain.map { |m| m[:role] }).to eq(%w[system user assistant tool assistant])
+      contents = chain.map { |m| m[:content] }
+      expect(contents).to include('find it')
+      expect(contents).to include('the answer')
+
+      # A follow-up (the relay round answers over this same session): what the peer
+      # next sends already holds round 1's instruction and its own answer.
+      sent = nil
+      allow(child.harness.client).to receive(:chat) do |messages, **_kwargs|
+        sent = messages
+        reply('round 2 sees it')
+      end
+      child.harness.session.add_user('follow up please')
+      child.harness.client.chat(child.harness.session.messages, tools: nil, stream: false)
+      expect(sent.map { |m| m[:content] }).to include('the answer')
     end
   end
 end
