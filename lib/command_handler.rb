@@ -129,6 +129,11 @@ class CommandHandler
   attr_accessor :main_loop
 
   def exiting?
+    # The harness.restart tool's request (issue #695) ends the run exactly
+    # like /exit does - the loop breaks on exiting?, the normal save path
+    # runs, and CLI#run maps the still-set flag to the relaunch status.
+    return true if @settings&.relaunch_requested?
+
     @exiting
   end
 

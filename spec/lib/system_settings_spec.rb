@@ -268,6 +268,32 @@ RSpec.describe SystemSettings do
     end
   end
 
+  # issue #695: the harness.restart tool gate + the run-wide request flag.
+  describe 'self-relaunch gate and flag (issue #695)' do
+    it 'the tool gate is off unless the key is an explicit true' do
+      expect(build.restart_tool?).to be false
+      expect(build(restart_tool: 'yes').restart_tool?).to be false
+      expect(build(restart_tool: true).restart_tool?).to be true
+    end
+
+    it 'the flag starts clear, a request names its reason and note, clear ends it' do
+      settings = build
+      expect(settings.relaunch_requested?).to be false
+
+      settings.request_relaunch!('merge: git merge --ff-only ...')
+
+      expect(settings.relaunch_requested?).to be true
+      expect(settings.relaunch_reason).to eq('merge: git merge --ff-only ...')
+      expect(settings.relaunch_note).to be_nil
+
+      settings.request_relaunch!('harness.restart', "continue the rebase")
+      expect(settings.relaunch_note).to eq('continue the rebase')
+
+      settings.clear_relaunch!
+      expect(settings.relaunch_requested?).to be false
+    end
+  end
+
   # issue #611: the compaction-trace window travels the same static-config route
   # as the spill window - nil here means "apply the built-in default", which
   # Harness fills in from CompactArchive::DEFAULT_KEEP.

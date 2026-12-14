@@ -110,6 +110,10 @@ class HarnessConfig
     # HarnessFactory reads it as the gate on may_spawn for every job.
     @sub_agents_enabled = sub_agents[:enabled].nil? ? true : !!sub_agents[:enabled]
 
+    # The harness.restart tool gate (issue #695): off by default, a per-project
+    # opt-in (relaunching into updated code serves developing the harness itself).
+    @restart_tool = data[:restart_tool] == true
+
     # Opt-in streamed LLM responses (default off: a profile or global key that does not ask
     # for it gets the buffered request unchanged).
     @streaming = data[:streaming] == true
@@ -342,6 +346,12 @@ class HarnessConfig
   # launcher tools and no peer can be started. Read by HarnessFactory.
   def sub_agents_enabled?
     @sub_agents_enabled
+  end
+
+  # The harness.restart tool gate (issue #695): only an explicit true offers
+  # the tool; ToolRegistryBuilder registers it when set.
+  def restart_tool?
+    @restart_tool
   end
 
   # Opt-in streamed LLM responses (global key). Default false; a model profile's own

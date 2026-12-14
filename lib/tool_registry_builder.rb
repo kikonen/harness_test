@@ -54,6 +54,7 @@ require_relative "tools/agent_spawn_tool"
 require_relative "tools/agent_list_tool"
 require_relative "tools/agent_send_tool"
 require_relative "tools/agent_close_tool"
+require_relative "tools/harness_restart_tool"
 
 # Builds the run's ToolRegistry from collaborators handed in, not from Harness
 # state (#286): the file cache, the run settings, the logger and the session
@@ -182,6 +183,14 @@ class ToolRegistryBuilder
     # just count them. Read-only, over the run's own SessionLocator (the single
     # place that knows where sessions live) - no Harness, no resume, no delete.
     registry.register(Tools::SessionsSearchTool.new(@locator, logger:))
+
+    # harness.restart (issue #695): opt-in per run by config 'restart_tool'.
+    # Restricted kinds never see it - their manifests (tool_manifests.yml) name
+    # no 'harness.*' - and it only records a request: the run ends like /exit
+    # and the bin/harness launcher re-enters the saved session on fresh code.
+    if @settings.restart_tool?
+      registry.register(Tools::HarnessRestartTool.new(@settings, logger:))
+    end
 
     # The launcher tools exist for a job that may still nest (may_spawn: under
     # max_spawn_depth). WHICH kind is offered them is config/tool_manifests.yml

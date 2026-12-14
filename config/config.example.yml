@@ -165,6 +165,15 @@ compact:
 # Auto-save the session at every prompt boundary (crash-proof, issue #107).
 auto_save: true
 
+# Register the harness.restart tool (issue #695): the model ends the run and
+# the bin/harness launcher re-enters the saved session (--continue) on the
+# code currently on disk - for a session that develops the harness itself and
+# merges its own changes. Off by default: it only makes sense where the code
+# under the session actually moves. Only an explicit true enables it; normal
+# exits and errors still exit the launcher through unchanged (it loops on
+# exactly the relaunch status 75).
+# restart_tool: true
+
 # Max tool-loop iterations for a single turn before the loop is aborted
 # (issue #226). Built-in default: 200.
 # max_tool_iterations: 200

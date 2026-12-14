@@ -338,6 +338,28 @@ RSpec.describe HarnessConfig do
     end
   end
 
+  # issue #695: the harness.restart tool gate. Off by default - relaunching
+  # into updated code is a development posture, only an explicit true registers
+  # the tool.
+  describe '#restart_tool? (issue #695)' do
+    it 'defaults to off when the key is absent' do
+      expect(described_class.new({}).restart_tool?).to be(false)
+    end
+
+    it 'honours an explicit true' do
+      expect(described_class.new(restart_tool: true).restart_tool?).to be(true)
+    end
+
+    it 'treats anything else as off' do
+      expect(described_class.new(restart_tool: 'yes').restart_tool?).to be(false)
+      expect(described_class.new(restart_tool: nil).restart_tool?).to be(false)
+    end
+
+    it 'mentions the key in the default template (commented out)' do
+      expect(template).to include('# restart_tool: true')
+    end
+  end
+
   # issue #595: the spill window is config-settable for the same reason the byte
   # budget is - it bounds harness state a run writes as it goes.
   describe '#output_spill_keep (issue #595)' do

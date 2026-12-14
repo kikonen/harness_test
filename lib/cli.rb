@@ -23,6 +23,11 @@ require_relative "startup_banner"
 # -- CLI ------------------------------------------------------------------
 
 class CLI
+  # Exit status meaning "relaunch me into the current code" (issue #695).
+  # 75 is the BSD EX_TEMPFAIL slot - a "retry the whole invocation" code no
+  # ordinary run path produces; the bin/harness launcher loops on exactly it.
+  EXIT_RELAUNCH = 75
+
   attr_reader :settings,
     :registry,
     :file_list,
@@ -157,6 +162,16 @@ class CLI
     status = process_args
     return status if status
 
+    # The relaunch handshake (issue #695): capture the launcher's three
+    # handoff envs NOW and delete them from OUR environment. Everything this
+    # run later spawns - MCP servers, every run.command child, a nested
+    # harness started through bin/harness (this very repo does that) -
+    # inherits ENV; a nested run must never write into the outer launcher's
+    # handoff file nor read this run's restart note.
+    @relaunch_handoff = ENV.delete("HARNESS_RELAUNCH_FILE")
+    @relaunch_reason  = ENV.delete("HARNESS_RESTARTED")
+    @relaunch_note    = ENV.delete("HARNESS_RESTART_NOTE")
+
     setup
 
     @history.load
@@ -178,6 +193,7 @@ class CLI
         logger:)
 
       @main_loop = @commands.main_loop
+      post_relaunch_prompt
       @main_loop.run
     rescue Interrupt
       # Ctrl+C at the prompt: treat as a normal exit so history and the session save.
@@ -201,7 +217,69 @@ class CLI
       ui.puts "Session saved as #{id} (#{@locator.relative_path(@locator.system_file_path)})."
       ui.puts "Resume it later with: #{resume_cli_string(id)}"
     end
+    # The relaunch handshake (issue #695): the harness.restart tool set the
+    # flag, exiting? ended the run like /exit did, and the save above is
+    # done. EXIT_RELAUNCH tells the bin/harness launcher to re-enter the
+    # SAME session on the reloaded code; any other status - system errors
+    # included - exits as before.
+    if @settings&.relaunch_requested?
+      handoff_relaunch_id(id)
+      return CLI::EXIT_RELAUNCH
+    end
     0
+  end
+
+  # The relaunch handoff (issue #695): --continue could resume ANOTHER
+  # instance's newest save - several harnesses on one repo make 'latest' a
+  # race, not a fact. The launcher exports a per-invocation file path; the
+  # id written here pins the re-entry to exactly this session.
+  def handoff_relaunch_id(id)
+    path = @relaunch_handoff
+    return if path.nil? || path.empty?
+
+    if id.nil?
+      logger.warn "relaunch requested but the session did not save; the " \
+                  "launcher cannot pin the resume"
+      return
+    end
+    reason = @settings.relaunch_reason.to_s
+    note   = @settings.relaunch_note.to_s
+    begin
+      # Line 1: the session id the launcher resumes; line 2: why the run
+      # ended; line 3+: the model's note for the restarted run (may be
+      # multi-line, which is why it goes last).
+      File.write(path, [id, reason, note].reject(&:empty?).join("\n"))
+    rescue SystemCallError => e
+      logger.warn "relaunch handoff write failed: #{e.message}"
+    end
+  end
+
+  # The restart prompt (issue #695): the launcher re-entered this session
+  # after a relaunch and names the reason through the per-invocation
+  # HARNESS_RESTARTED env. A resumed run cannot otherwise tell a relaunch
+  # from a plain resume - the model would keep assuming the pre-restart code
+  # is under it, which is the whole thing the restart was for. Posted like an
+  # idle submit (record + submit_turn), so the run loop drains it as its
+  # first turn.
+  def post_relaunch_prompt
+    reason = @relaunch_reason.to_s.strip
+    return if reason.empty?
+
+    cli_report(
+      :note,
+      "(restarted run - the previous turns ran on the " \
+        "pre-restart code; relaunching into updated code)",
+      origin: "restart")
+    note = @relaunch_note.to_s.strip
+    briefing = note.empty? ? "" : " Instructions left by the process that " \
+                                  "restarted you - follow them: #{note}"
+    commands.handle(
+      "RESTART NOTE: this session was just restarted (reason: #{reason}) " \
+        "and is now running on the updated code - everything above this line " \
+        "was produced by the PREVIOUS process, whose code and tools may " \
+        "differ. Continue where the session left off, re-verifying anything " \
+        "that assumed the old state (re-run tests, re-read files you " \
+        "patched).#{briefing}")
   end
 
   private

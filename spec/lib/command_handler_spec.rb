@@ -50,6 +50,26 @@ logger: Logger.new(File::NULL),
     [make_handler(dir, console), stdout]
   end
 
+  # issue #695: the harness.restart tool's request ends the run through the
+  # SAME exiting? the /exit dispatch feeds - the loop code never learns about
+  # the relaunch, it just sees an exit request.
+  describe '#exiting? and the relaunch request (issue #695)' do
+    it 'is false while nothing asked' do
+      Dir.mktmpdir do |dir|
+        handler, = drive_bang(dir)
+        expect(handler.exiting?).to be false
+      end
+    end
+
+    it 'is true once the run-wide relaunch flag is set (no /exit typed)' do
+      Dir.mktmpdir do |dir|
+        handler, = drive_bang(dir)
+        handler.instance_variable_get(:@settings).request_relaunch!('harness.restart')
+        expect(handler.exiting?).to be true
+      end
+    end
+  end
+
   # issue #469: the turn's failure line is the painted :error role - the same
   # alert hue as the bang-runner error - and the label is the renderer's, not
   # baked into the emitted string.
