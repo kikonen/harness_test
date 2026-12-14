@@ -414,7 +414,7 @@ class MainLoop
   # the job has a harness yet - it names WHICH job the next prompt goes to.
   def modeline_text
     harness = shown_job&.harness
-    tags = [self.class.job_tag(shown_job)].compact
+    tags = [self.class.job_tag(shown_job, peers: active_agent_count)].compact
 
     if harness
       manager = harness.session_manager
@@ -450,7 +450,10 @@ class MainLoop
       ui:)
     spinner.badge = lambda do
       tags = [
-        self.class.turn_badge(job: shown_job, harness: worker.harness),
+        self.class.turn_badge(
+          job: shown_job,
+          harness: worker.harness,
+          peers: active_agent_count),
         wants_input_badge
       ]
       tags.compact.join(" ")
@@ -489,6 +492,15 @@ class MainLoop
     parts.join(", ")
   end
 
+  # How many OTHER live agents the run has (issue #680): every registry job
+  # that is not the shown one and not finished - working peers, idle open
+  # conversable peers, live /jobs additions. The badge shows this as +N next
+  # to the shown job's id; a finished one-off researcher stops counting.
+  def active_agent_count
+    shown = shown_job
+    registry.jobs.count { |job| job != shown && !job.finished? }
+  end
+
   # Background jobs blocked on an outstanding dialog the user has not answered
   # (deferred or being served): the count the status line flags so a background
   # ask is never silent. Reads awaiting? - no new cross-thread state.
@@ -523,16 +535,19 @@ class MainLoop
   end
 
   # The spinner's badge: the job that is working then the posture tags.
-  def self.turn_badge(job:, harness: nil)
-    tags = [job_tag(job), mode_badge(harness)].compact
+  def self.turn_badge(job:, harness: nil, peers: 0)
+    tags = [job_tag(job, peers:), mode_badge(harness)].compact
     tags.empty? ? nil : tags.join(" ")
   end
 
-  # Which job a turn belongs to. EVERY job is named, main included.
-  def self.job_tag(job)
+  # Which job a turn belongs to. EVERY job is named, main included. +N
+  # (issue #680) marks how many OTHER live agents the run has, read live so
+  # a peer starting or finishing reaches the next frame.
+  def self.job_tag(job, peers: 0)
     return nil if job.nil?
 
-    "[job #{job.id} #{job.kind}]"
+    marker = peers.positive? ? " +#{peers}" : ""
+    "[job #{job.id} #{job.kind}#{marker}]"
   end
 
   def self.mode_badge(harness)
