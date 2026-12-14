@@ -554,6 +554,6 @@ class CommandRunner
   end
 
   def output_result_bytes
-    @settings&.output_result_bytes || OutputBudget::DEFAULT_RESULT_BYTES
+    @settings.output_result_bytes || OutputBudget::DEFAULT_RESULT_BYTES
   end
 end

@@ -8,10 +8,10 @@ require_relative "../file_list"
 module Tools
 
   class FileDeleteTool < Tool
-    def initialize(file_list, file_cache = nil, logger)
+    def initialize(file_list, file_cache, logger)
       @file_list = file_list
-      # issue #170: optional digest cache - when given, its entry is dropped
-      # when the file is deleted.
+      # issue #170: the run's digest cache, always injected by the builder; its
+      # entry is dropped when the file is deleted.
       @file_cache = file_cache
       super(
         name: "file.delete",
@@ -55,7 +55,7 @@ module Tools
       # re-created path of the same name needs a fresh consent decision.
       @file_list.revoke_grants(path)
       # issue #170: the file is gone - drop its cache entry.
-      @file_cache&.clear(path, workdir: @file_list.workdir)
+      @file_cache.clear(path, workdir: @file_list.workdir)
 
       "ok: file '#{shown}' has been deleted"
     end

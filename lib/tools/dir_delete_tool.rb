@@ -12,9 +12,10 @@ require_relative "../file_list"
 module Tools
 
   class DirDeleteTool < Tool
-    def initialize(file_list, file_cache: nil, logger:)
+    def initialize(file_list, file_cache:, logger:)
       @file_list  = file_list
-      # issue #170: deleted files lose their digest-cache entry.
+      # issue #170: the run's digest cache, always injected by the builder; each
+      # deleted file loses its digest-cache entry.
       @file_cache = file_cache
       @logger     = logger
       super(
@@ -163,7 +164,7 @@ module Tools
           File.unlink(entry)
           files += 1
           @file_list.revoke_grants(entry)
-          @file_cache&.clear(entry, workdir: @file_list.workdir)
+          @file_cache.clear(entry, workdir: @file_list.workdir)
         end
         log("deleted #{dir ? 'directory' : 'file'} #{@file_list.display_path(entry)}")
       end
