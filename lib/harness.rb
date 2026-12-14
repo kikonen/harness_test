@@ -133,13 +133,19 @@ class Harness
     manifest: ToolManifest::FULL,
     # Whether this job may start peers under the nesting cap (HarnessFactory
     # computes JobRegistry#may_spawn?(job)) - gates the agent.* launcher tools.
-    may_spawn: false
+    may_spawn: false,
+    # A run-supplied block stating this agent's identity in the system message
+    # (a sub-agent gets one; the foreground gets none). It rides the single system
+    # message so it survives compaction and every round of a conversable peer's
+    # one chain (issue #677).
+    role_note: nil
   )
     @file_list = file_list
     @settings  = settings
     @locator   = locator
     @manifest  = manifest
     @may_spawn = may_spawn
+    @role_note = role_note
 
     # One shared cache for Session and the tool registry: a digest a tool
     # records must be the one a later write is checked against.
@@ -230,7 +236,9 @@ class Harness
     prompt = "#{base}\n\n#{working_directory_section}"
 
     project_file = File.join(@file_list.workdir, "harness.md")
-    return prompt unless File.file?(project_file)
+    unless File.file?(project_file)
+      return with_role_note(prompt)
+    end
 
     source  = File.read(project_file)
     content = TextNormalizer.normalize(source).strip
@@ -238,9 +246,18 @@ class Harness
     @rules_repair_note = byte_repair_note(source)
 
     logger.info "harness.md read: #{@rules_repair_note}" if @rules_repair_note
-    return prompt if content.empty?
+    return with_role_note(prompt) if content.empty?
 
-    "#{prompt}\n\n## Project-Specific Rules\n\n#{content}\n"
+    with_role_note("#{prompt}\n\n## Project-Specific Rules\n\n#{content}\n")
+  end
+
+  # The run-supplied identity block (a sub-agent's role), appended last so it
+  # reads after the base instructions that contradict it (the foreground's advice
+  # to use ui.notify, for one). nil for the foreground, so its prompt is unchanged.
+  def with_role_note(prompt)
+    return prompt if @role_note.nil? || @role_note.to_s.strip.empty?
+
+    "#{prompt}\n\n#{@role_note}"
   end
 
   # The fixed run's working directory, stated once for the model (#601).

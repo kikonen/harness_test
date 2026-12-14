@@ -69,13 +69,16 @@ class SubAgent
   end
 
   def round
-    messages = [
-      { role: "system", content: harness.build_system_prompt },
-      { role: "user", content: @instruction }
-    ]
+    # The round runs over THIS job's own session chain, not a private array, so a
+    # conversable peer's follow-up (a :relay round over the same session) sees what
+    # this round read and answered - one chain, not two (issue #677). The session
+    # already carries the system message, so the chain still opens on it.
+    session = harness.session
+    session.add_user(@instruction)
+    messages = session.messages
+    @messages = messages
     payload = harness.tools_payload
     registry = harness.tool_registry
-    @messages = messages
     iteration = 0
 
     loop do
@@ -94,18 +97,23 @@ class SubAgent
       if message[:tool_calls]
         names = message[:tool_calls].map { |tc| tc[:function][:name] }.join(", ")
         report("iteration #{iteration}: #{names}")
-        messages << {
-          role: "assistant",
-          content: message[:content],
-          tool_calls: message[:tool_calls]
-        }
+        session.add_assistant_message(
+          {
+            role: "assistant",
+            content: message[:content],
+            tool_calls: message[:tool_calls]
+          })
         message[:tool_calls].each do |tc|
           messages << tool_result(registry, tc)
         end
         next
       end
 
-      return clamp(message[:content])
+      # Commit the final answer to the chain so a follow-up round continues from
+      # it rather than from the last tool result.
+      answer = message[:content].to_s
+      session.add_assistant(answer) unless answer.strip.empty?
+      return clamp(answer)
     end
   end
 

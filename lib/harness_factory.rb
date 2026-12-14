@@ -56,7 +56,8 @@ class HarnessFactory
       resume_data:,
       logger: @logger,
       manifest: manifest_for(job.kind),
-      may_spawn:)
+      may_spawn:,
+      role_note: sub_agent_role_note(job, may_spawn))
 
     harness.model_config.active_profile_id ||= @settings.resolved_profile_id
     harness.model_config.active_profile_name ||= @settings.resolved_profile_name
@@ -89,6 +90,50 @@ class HarnessFactory
       unless ToolManifest.manifests.key?(kind.to_sym)
 
     kind
+  end
+
+  # The identity block a sub-agent carries in its system message (issue #677). A
+  # peer had no statement of what it was, so it concluded it was the primary
+  # agent, addressed the user it never reaches, and read an empty agent.list as
+  # "I am top level" rather than "I have no peers of my own". The block corrects
+  # all of that and names the tools it actually has, since the base prompt's
+  # advice (use ui.notify) does not apply to a job that has no such tool. It is
+  # built here because only this factory knows the job id, its requester, and the
+  # nesting allowance; it rides the single system message, so it survives a
+  # rules re-read and every round of a conversable peer's chain.
+  def sub_agent_role_note(job, may_spawn)
+    return nil unless job.kind.to_sym == :sub_agent
+
+    asked_by =
+      job.requester_id ? "job ##{job.requester_id}" : "the agent that started you"
+    nesting  =
+      if may_spawn
+        "You may start your own read-only peers with agent.explore / agent.spawn, " \
+          "up to the run's nesting limit."
+      else
+        "You sit at the nesting limit, so you cannot start sub-agents: the agent " \
+          "launcher tools are not offered to you."
+      end
+
+    [
+      "## You Are a Sub-Agent",
+      "You are a background research sub-agent (job ##{job.id}) started by " \
+        "#{asked_by} to work the instruction below with your own restricted, " \
+        "read-only tool set. You are not the primary agent, and the user is not " \
+        "reading this conversation directly.",
+      "Your final answer is handed back to #{asked_by} as a message - that text is " \
+        "the only thing it receives. Write it as a self-contained report for that " \
+        "agent, not as a reply to a user.",
+      "You do not have the ui.notify tool: where the instructions above say to use " \
+        "it for progress, that does not apply to you. Put progress and findings in " \
+        "your final answer instead.",
+      "ui.dialog is available, but you run in the background and a dialog would " \
+        "interrupt the user mid-run. Prefer stating a reasonable assumption in your " \
+        "answer; only ask when you truly cannot proceed without an answer.",
+      "agent.list showing no peers means you have not started sub-agents of your own " \
+        "- it does NOT mean you are the top-level agent. You were started by one.",
+      nesting
+    ].join("\n\n")
   end
 
   # Route a sub-agent to the profile its type names in config 'sub_agents.models'

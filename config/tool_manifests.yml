@@ -39,6 +39,14 @@ timed: full
 # Read-only research sub-agent: the read-only built-in tools it may use, plus the
 # agent.* launchers it gets only while it can still nest (depth). It names no MCP
 # namespace, so it connects no MCP server (see the note above).
+#
+# ui.notify is deliberately NOT granted: a sub-agent's final text is delivered to
+# its requester as a message, never printed for the user, so it has no console to
+# notify (the base system prompt's advice to use ui.notify is overridden by the
+# identity block HarnessFactory adds to a sub-agent's system message, issue #677).
+# ui.dialog IS granted - a peer can still ask a question - but the identity block
+# warns it runs in the background and to prefer a stated assumption, since a
+# background dialog surfaces to the user mid-run and blocks that job.
 
 sub_agent:
   - file.list

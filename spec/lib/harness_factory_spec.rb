@@ -319,6 +319,39 @@ RSpec.describe HarnessFactory do
     end
   end
 
+  # issue #677: a sub-agent carries an identity block in its system message so it
+  # knows it is not the primary agent; the foreground carries none. The nesting
+  # line follows the depth allowance (may_spawn), not the kind.
+  describe 'the sub-agent identity in the system message (issue #677)' do
+    def nested_pair(max_depth: 3)
+      registry = JobRegistry.new(max_spawn_depth: max_depth, logger: Logger.new(File::NULL))
+      build    = factory(registry:)
+      main     = build.add_harness_job(kind: :main)
+      child    = build.add_harness_job(kind: :sub_agent, requested_by: main)
+      [main, child]
+    end
+
+    it 'states the identity in a sub-agent but not in the main agent' do
+      main, child = nested_pair
+      expect(child.harness.session.system_prompt).to include('You Are a Sub-Agent')
+      expect(child.harness.session.system_prompt).to include("job ##{child.id}")
+      expect(main.harness.session.system_prompt).not_to include('You Are a Sub-Agent')
+    end
+
+    it 'says a peer under the cap may start its own peers' do
+      _main, child = nested_pair(max_depth: 3)
+      expect(child.harness.session.system_prompt)
+        .to include('may start your own read-only peers')
+    end
+
+    it 'says a peer at the cap cannot start sub-agents' do
+      # max_spawn_depth 1: main (depth 0) may spawn, the child (depth 1) may not.
+      _main, child = nested_pair(max_depth: 1)
+      expect(child.harness.session.system_prompt)
+        .to include('You sit at the nesting limit')
+    end
+  end
+
   # The one writer every job delegates its system half to. Built over the run's
   # registry so a job harness cannot write a one-job system.json: with no
   # registry the record falls back to a degenerate single job, and a resume of a

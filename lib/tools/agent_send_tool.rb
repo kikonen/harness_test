@@ -66,6 +66,11 @@ module Tools
       # Deliver, do not run: the target's own worker takes a :relay round and its
       # answer comes back to this job (the stays-open :done routing already exists).
       target.deliver(text, from: me.id)
+      # Record this send as the ask THIS job is waiting on, so the peer's answer
+      # arrives labelled with the message it answers rather than the original spawn
+      # instruction. Without it a follow-up answer reads as if it answered the
+      # first question (issue #677).
+      me.note_asked(target.id, text)
       status(:info, "sent to job ##{id}: #{text[0, 60]}")
       "queued for job ##{id} - its reply arrives as a message from job ##{id} " \
         "in a later turn"

@@ -138,4 +138,32 @@ RSpec.describe Tools::AgentSendTool do
       expect(peer.worker.alive?).to be true
     end
   end
+  # C: agent.send must record THIS send as the ask, so the peer's answer arrives
+  # labelled with the message it answers, not the original spawn instruction.
+  describe 'labelling the follow-up answer (issue #677)' do
+    it 'labels the peer reply with the send, not the earlier ask' do
+      main = main_job
+      main.worker.stop
+      peer = factory.add_harness_job(kind: :sub_agent, requested_by: main, launch: :spawn)
+      main.note_asked(peer.id, 'read the parser at spawn time')
+
+      allow(peer.harness.client).to receive(:chat).and_return(
+        { choices: [{ message: { content: 'specs pass', reasoning: nil, tool_calls: nil } }] }
+      )
+
+      tool.execute('to' => peer.id, 'text' => 'also check the specs')
+
+      deadline = Time.now + 5
+      while main.pending_peer_deliveries.zero? && Time.now < deadline
+        registry.tick
+      end
+
+      # The parent claims the reply as a peer note; its label carries the send it
+      # answers, and NOT the spawn-time ask the stale record would have shown.
+      note = main.take_held_notes.find { |(_text, kind)| kind == :peer }&.first
+      expect(note).to include('answering: also check the specs')
+      expect(note).not_to include('read the parser at spawn time')
+    end
+  end
+
 end
