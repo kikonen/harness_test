@@ -474,6 +474,20 @@ RSpec.describe Session do
       expect(value_for(session.summary(session_id: 'sess-9be7'), 'Session id')).to eq('sess-9be7')
     end
 
+    # The tag is a run fact the caller passes in (issue #670); Session carries no
+    # label of its own, so with no argument there is no row.
+    it 'shows no tag row unless the caller supplies a tag' do
+      session.add_user('go')
+
+      expect(value_for(session.summary, 'Tag')).to be_nil
+    end
+
+    it 'shows the tag the caller supplied' do
+      session.add_user('go')
+
+      expect(value_for(session.summary(tag: 'auth-refactor'), 'Tag')).to eq('auth-refactor')
+    end
+
     it 'names the cache depth and the rates in the last-request row' do
       session.add_user('go')
       session.add_assistant('done')

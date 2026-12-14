@@ -41,7 +41,7 @@ module Commands
       sid = session_id
       out << { field: "Session id", value: sid } if sid
       tag = @locator.tag
-      out << { field: "Tag", value: tag } if tag && !tag.to_s.empty?
+      out << { field: "Tag", value: tag } if tag
       out << { field: "Model", value: model_display }
       image = image_mode_display
       out << { field: "Tool-result images", value: image } if image
