@@ -87,3 +87,26 @@ ask is HELD (`@deferred_dialogs`) and flagged on the status line ("N job(s) want
 input"), and it is served on the first idle tick. Before asking, the loop prints
 a short replay of that sub-agent's own recent work (its buffer tail) so the ask
 is answerable; the richer contextual presentation is issue #609.
+
+## Multiple dialogs in one batch (issue #658)
+
+The model can ask several `ui.dialog` questions in a single tool batch. A later
+question can change how the user reads an earlier one, so they should know the
+questions travel together: each dialog's head is labelled `[dialog i/N]` (a
+standalone dialog keeps the plain `[dialog]`).
+
+The foreground worker blocks on each dialog's reply, so the loop that SERVES a
+dialog cannot know how many are coming. The count is only knowable where the
+whole batch is visible - `TurnRunner`, the batch owner. It counts the batch's
+`ui.dialog` calls and packs each call's batch slot into a per-call **options bag**:
+`ToolCallRunner#execute(tool_call, ports, truncated:, options:)` is a generic
+dispatcher that splats that bag into the call (`tool.execute(args, **options)`),
+so it names nothing dialog-specific and needs no guard - an empty bag is no
+keyword at all. The tool unpacks only the keyword it declares
+(`DialogTool#execute(args, position:)`). The slot is therefore CALL-scoped data
+the batch owner computes and threads, not state parked on any shared object (the
+`Worker` knows nothing about dialogs); a batch of fewer than two passes an empty
+bag, so a lone dialog reads as plain `[dialog]`.
+
+This is presentation only: the position rides the `Dialog` object, which is built
+on the worker thread and rendered unchanged by whichever thread serves it.

@@ -170,8 +170,23 @@ class TurnRunner
 
         # Single run.command calls check themselves inside CommandRunner.
         tool_calls.precheck_batch_safety(message[:tool_calls], ports)
+        # A batch may ask several ui.dialog questions (#658): a later one changes how
+        # the user reads an earlier one, so each is labelled "i of N". The total is
+        # only knowable HERE, the batch owner, before each dialog blocks. Its batch
+        # slot is packed into the per-call options bag the dispatcher threads to the
+        # tool (which unpacks the one keyword it declares); the counter is a local
+        # that dies with this loop, and nothing dialog-specific reaches the runner.
+        dialog_total = message[:tool_calls].count { |tc| tc.dig(:function, :name) == "ui.dialog" }
+        dialog_index = 0
         message[:tool_calls].each do |tc|
-          raw = tool_calls.execute(tc, ports, truncated:)
+          options =
+            if tc.dig(:function, :name) == "ui.dialog" && dialog_total >= 2
+              dialog_index += 1
+              { position: [dialog_index, dialog_total] }
+            else
+              {}
+            end
+          raw = tool_calls.execute(tc, ports, truncated:, options:)
           tool_msg = tool_calls.result_message(tc, raw, delivery, ports)
           tool_calls.capture_note(tc, tool_msg[:content], ports)
           messages << tool_msg

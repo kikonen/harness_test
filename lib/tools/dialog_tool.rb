@@ -94,7 +94,7 @@ module Tools
         logger:)
     end
 
-    def execute(args)
+    def execute(args, position: nil)
       title = args["title"]
       # Title is model-optional (issue #427): a missing or blank title is not an
       # error - it gets the neutral DEFAULT_TITLE so the dialog still has a head.
@@ -144,15 +144,18 @@ module Tools
         )
       end
 
+      # position is the batch slot the caller passed when ONE batch asked several
+      # dialogs (#658): nil (a standalone or single-dialog batch) keeps the plain head.
       choice = UI::Dialog.new(
         title:,
         options:,
         note: args["note"],
         free_text: true,
         free_text_prompt: args["free_text_prompt"],
-        multi_select: args["multi_select"] == true
-        # ui: nil - tools run on the worker thread, so the dialog is routed
-        # through the worker and the MAIN THREAD services the I/O (issue #40).
+        multi_select: args["multi_select"] == true,
+        position:
+        # ui: nil - the worker routes the dialog to the MAIN THREAD, which serves
+        # the I/O (issue #40).
       ).show(ui: nil)
 
       format_choice(choice)

@@ -527,6 +527,52 @@ RSpec.describe TurnRunner do
     end
   end
 
+  # issue #658: one tool batch asking several ui.dialog questions labels them
+  # "i of N". The batch owner (TurnRunner) counts them and threads each call's slot
+  # through the runner into the tool - no position state lives on the worker.
+  describe 'ui.dialog batch position threading (issue #658)' do
+    def dialog_round(ids)
+      { content: nil,
+        tool_calls: ids.map do |id|
+          { id: id, function: { name: 'ui.dialog',
+                                arguments: '{"options":[{"title":"A","value":"a"}]}' } }
+        end }
+    end
+
+    # A stand-in ui.dialog that records the position the runner forwards to it.
+    def capturing_dialog(seen)
+      Class.new(Tool) do
+        define_method(:execute) do |_args, position: nil|
+          seen << position
+          'ok'
+        end
+      end.new(name: 'ui.dialog', description: 'capture',
+              parameters: { properties: {} }, logger: Logger.new(File::NULL))
+    end
+
+    it 'numbers each dialog of the batch in batch order' do
+      h = build_harness_with_responses([dialog_round(%w[d1 d2 d3]), { content: 'done' }])
+      seen = []
+      h.tool_registry.register(capturing_dialog(seen))
+      h.session.add_user('ask me three things')
+
+      h.call_llm
+
+      expect(seen).to eq([[1, 3], [2, 3], [3, 3]])
+    end
+
+    it 'passes no slot to a lone dialog (a batch of one is not labelled)' do
+      h = build_harness_with_responses([dialog_round(%w[d1]), { content: 'done' }])
+      seen = []
+      h.tool_registry.register(capturing_dialog(seen))
+      h.session.add_user('ask me one thing')
+
+      h.call_llm
+
+      expect(seen).to eq([nil])
+    end
+  end
+
   # issue #345: a response cut by the token budget is an EVENT, not a bad model
   # answer. The plumbing (finish_reason in the normalized shape) belongs to the
   # spec/lib/llm/ specs; this is what Harness#call_llm does with it.

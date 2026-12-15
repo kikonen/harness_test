@@ -656,6 +656,40 @@ RSpec.describe UI::Dialog do
       end
     end
   end
+
+  # #658: when the model asks several ui.dialog questions in one tool batch, each
+  # dialog's head is labelled "[dialog i/N]" so the user knows a later question may
+  # change their mind about an earlier one. A standalone (or total<2) head stays the
+  # plain "[dialog]" the pre-#658 specs pin.
+  describe 'multi-dialog group head (#658)' do
+    def head_line(position:)
+      out = StringIO.new
+      described_class.new(title: 't', options: options, position:)
+                   .perform_direct(ui: UI::Console.new(stdout: out, stdin: StringIO.new("\n")))
+      out.string.lines.find { |l| l.include?('[dialog') }.chomp
+    end
+
+    it 'labels the head "[dialog i/N]" within a group of two or more' do
+      expect(head_line(position: [2, 3])).to include('[dialog 2/3]')
+      expect(head_line(position: [1, 2])).to include('[dialog 1/2]')
+    end
+
+    it 'keeps the plain "[dialog]" head for a standalone dialog' do
+      expect(head_line(position: nil)).to include('  [dialog] ⚠  t')
+    end
+
+    # A single dialog is never part of a group, even if a caller passes a position
+    # whose total is one: only real groups are labelled.
+    it 'ignores a position whose total is one (not a group)' do
+      expect(head_line(position: [1, 1])).to include('  [dialog] ⚠  t')
+    end
+
+    it 'labels each dialog in a group with its own slot' do
+      expect(head_line(position: [1, 3])).to include('[dialog 1/3]')
+      expect(head_line(position: [3, 3])).to include('[dialog 3/3]')
+    end
+  end
+
   # issue #476: a long note, option description or option title re-wraps to a
   # PERCENTAGE of the detected terminal width (the plan/say markdown basis,
   # not a fixed column count). A wide terminal fills its room; a narrow one

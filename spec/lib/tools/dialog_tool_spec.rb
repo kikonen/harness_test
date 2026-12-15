@@ -19,13 +19,13 @@ RSpec.describe Tools::DialogTool do
 
   # Stub UI::Dialog.new, execute the tool with the given args, and return
   # [tool output, kwargs the dialog was built with].
-  def run_tool(args, choice)
+  def run_tool(args, choice, position: nil)
     captured = nil
     allow(UI::Dialog).to receive(:new) do |**kw|
       captured = kw
       instance_double(UI::Dialog, show: choice)
     end
-    out = tool.execute(args)
+    out = tool.execute(args, position:)
     [out, captured]
   end
 
@@ -168,6 +168,21 @@ RSpec.describe Tools::DialogTool do
     it 'treats a truthy non-boolean multi_select as false' do
       _out, kwargs = run_tool(base_args.merge('multi_select' => 'yes'), :a)
       expect(kwargs[:multi_select]).to be(false)
+    end
+  end
+
+  # #658: when ONE batch asks several ui.dialog questions, the batch owner passes each
+  # call its slot and the tool hands it to UI::Dialog, so the head reads "[dialog i/N]".
+  # A standalone call (no position) keeps the plain "[dialog]" head.
+  context 'batch position (#658)' do
+    it 'passes the batch slot through to the dialog' do
+      _out, kwargs = run_tool(base_args, :b, position: [2, 3])
+      expect(kwargs[:position]).to eq([2, 3])
+    end
+
+    it 'passes no position for a call outside a multi-dialog batch' do
+      _out, kwargs = run_tool(base_args, :a)
+      expect(kwargs[:position]).to be_nil
     end
   end
 

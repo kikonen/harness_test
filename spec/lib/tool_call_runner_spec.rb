@@ -357,6 +357,40 @@ RSpec.describe ToolCallRunner do
     end
   end
 
+  # #658: the batch owner packs per-call state into a generic options bag and the
+  # dispatcher splats it into the tool call. The runner names nothing tool-specific;
+  # a tool receives only the keywords it declares (an empty bag is no keyword at all,
+  # so a tool that declares none is called exactly as before).
+  describe '#execute call options bag (#658)' do
+    def capture_tool(seen)
+      Class.new(Tool) do
+        define_method(:execute) do |_args, position: nil|
+          seen << position
+          'ok'
+        end
+      end.new(name: 'ui.dialog', description: 'capture', parameters: { properties: {} },
+              logger: Logger.new(File::NULL))
+    end
+
+    let(:call) { { id: 'c1', function: { name: 'ui.dialog', arguments: '{}' } } }
+
+    it 'splats the slot from the bag into the tool call when the caller set one' do
+      seen = []
+      ports.tool_registry.register(capture_tool(seen))
+
+      expect(runner.execute(call, ports, options: { position: [2, 3] })).to eq('ok')
+      expect(seen).to eq([[2, 3]])
+    end
+
+    it 'passes no keyword at all when the bag is empty' do
+      seen = []
+      ports.tool_registry.register(capture_tool(seen))
+
+      expect(runner.execute(call, ports)).to eq('ok')
+      expect(seen).to eq([nil])
+    end
+  end
+
   describe '#capture_note (issue #138)' do
     def note_call(text)
       { id: 'c1', function: { name: 'session.note', arguments: JSON.dump(text: text) } }
