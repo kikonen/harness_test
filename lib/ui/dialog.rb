@@ -79,7 +79,7 @@ module UI
       end
     end
 
-    attr_reader :title, :options, :notes
+    attr_reader :title, :options, :notes, :position
 
     # title:         what the dialog is about (required, non-empty).
     # options:       non-empty array of Option; Cancel is appended automatically
@@ -92,8 +92,12 @@ module UI
     # multi_select:  allow picking several options in one line ("1 3"). Without it,
     #                at most one regular option may be picked, though "Additional
     #                details" still counts alongside it; Cancel does not.
+    # position: [index, total] when this dialog is one of SEVERAL the model asked
+    #   in one tool batch (#658) - the head then reads "[dialog 2/3]" so the user
+    #   knows a later dialog may change their mind about an earlier one. nil for a
+    #   standalone dialog, whose head stays the plain "[dialog]".
     def initialize(title:, options:, note: nil, free_text: false, free_text_prompt: nil,
-                   multi_select: false, grant: false)
+                   multi_select: false, grant: false, position: nil)
       raise ArgumentError, "dialog title must be a non-empty string" if title.to_s.strip.empty?
       unless options.is_a?(Array) && !options.empty?
         raise ArgumentError, "dialog requires a non-empty array of Dialog::Option"
@@ -119,6 +123,7 @@ module UI
       options << Option.new(title: "Cancel", value: CANCEL_VALUE)
       @options = options
       @multi_select = multi_select ? true : false
+      @position = position
     end
 
     # True when this dialog asks for a consent GRANT (never deniable for a job).
@@ -232,7 +237,17 @@ module UI
     # terminal's own colour. The marker keeps its exact pre-colour bytes so a plain
     # console still produces the dialog it always did.
     def dialog_head(ui, title_line)
-      "#{paint(ui, :marker, "#{HEAD_INDENT}[dialog] ⚠  ")}#{title_line}"
+      "#{paint(ui, :marker, "#{HEAD_INDENT}[#{head_label}] ⚠  ")}#{title_line}"
+    end
+
+    # The bracket's label: "[dialog]" alone, or "[dialog i/N]" when this dialog is
+    # one of several asked in a batch (#658). The position is only shown when it is
+    # a real group (total >= 2), so a mislabelled single never reads as part of one.
+    def head_label
+      index, total = @position
+      return "dialog" unless index && total && total >= 2
+
+      "dialog #{index}/#{total}"
     end
 
     # A note wrapped to the content width; each continuation carries the note indent

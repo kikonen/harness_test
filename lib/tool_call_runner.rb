@@ -42,7 +42,8 @@ class ToolCallRunner
   def execute(
     tool_call,
     ports,
-    truncated: false
+    truncated: false,
+    options: {}
   )
     func_name = tool_call[:function][:name]
     args, parse_error = parse_arguments(tool_call[:function][:arguments])
@@ -72,7 +73,11 @@ class ToolCallRunner
     announce(func_name, ports)
 
     begin
-      result = tool.execute(args)
+      # Call-scoped options are a generic bag the batch owner fills per call (issue
+      # #658 packs a dialog's batch slot into it). They are splatted into the call, so
+      # a tool receives only the keywords it declares; an empty bag is no keyword at
+      # all, leaving every non-participating tool called exactly as before.
+      result = tool.execute(args, **options)
       logger.info "tool #{func_name} → #{OutputBudget.log_excerpt(result)}"
       # A ToolResult is normalized where its text is built and carries raw image
       # bytes beside it; flattening the object to #to_s would lose the images.
