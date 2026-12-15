@@ -1173,6 +1173,11 @@ end
       expect(CLI::EXIT_RELAUNCH).to eq(75)
       launcher = File.read(File.expand_path('../../bin/harness', __dir__))
       expect(launcher).to include('-ne 75')
+      # The FIRST run must carry the caller's arguments: the relaunch loop
+      # nearly shipped with run_args=(--verbose), silently dropping every
+      # flag (--resume, --continue, -m, --list-sessions...) from EVERY
+      # launcher invocation, not just restarts.
+      expect(launcher).to include('run_args=(--verbose "$@")')
       # The launcher consumes exactly what #run writes: pinned resume by the
       # handed-over id, and the reason/note envs that drive the restart prompt.
       expect(launcher).to include('--resume "$session_id"')
