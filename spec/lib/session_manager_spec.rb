@@ -855,6 +855,27 @@ RSpec.describe SessionManager do
       expect(prompt).not_to include('## Instruction')
     end
   end
+
+  # issue #705: the verbose prompt dump used to write the whole system prompt
+  # (base prompt + harness.md's rules) to harness.log every turn. It now keeps
+  # head + tail and snips the middle, so the log shows WHICH prompt/rules loaded
+  # without a constant multi-KB block.
+  describe '#truncate_for_log (issue #705)' do
+    it 'returns text unchanged when it fits the window' do
+      text = 'x' * (2 * described_class::LOG_SNIP_WINDOW)
+      expect(manager.truncate_for_log(text)).to eq(text)
+    end
+
+    it 'keeps the head and tail and marks the snipped middle with its size' do
+      text = ('H' * 700) + ('M' * 500) + ('T' * 700) # 1900 chars, 600 kept each end
+      out  = manager.truncate_for_log(text)
+
+      expect(out).to start_with('H' * described_class::LOG_SNIP_WINDOW)
+      expect(out).to end_with('T' * described_class::LOG_SNIP_WINDOW)
+      expect(out).to include('[700 chars snipped]')
+      expect(out).not_to include('M')
+    end
+  end
 end
 
 RSpec.describe SessionManager, 'session-level param overrides (issue #219)' do
