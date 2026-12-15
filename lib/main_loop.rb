@@ -63,6 +63,9 @@ class MainLoop
     @raw_stdin   = nil
     # Background dialogs held over a live foreground turn, served when it ends.
     @deferred_dialogs = []
+    # A dialog being served non-blocking: its header is printed and the answer
+    # is collected across ticks so other jobs can drain (issue #639).
+    @active_dialog = nil
     @next_save_beat = Process.clock_gettime(Process::CLOCK_MONOTONIC) + SAVE_HEARTBEAT_INTERVAL
   end
 
@@ -171,6 +174,13 @@ class MainLoop
     repair_stale_turn_flag
     live = turn_busy?
     post_save_beat
+
+    if @active_dialog
+      service_active_dialog
+      live = turn_busy?
+      render_status_line(live)
+      return false
+    end
 
     # The one input path: a live job takes the submit as a note or a mid-turn
     # command, an idle one as a prompt. On a host that holds stdin raw the idle
@@ -708,9 +718,13 @@ class MainLoop
     dialog.source = "job #{target.id} #{target.kind}" if dialog.respond_to?(:source=)
     if registry.foreground?(target.id)
       # The shown job's own dialog: its worker is blocked on this very reply, so
-      # deferring would deadlock the turn that asked - serve it on the main
-      # thread now.
-      answer_request(target, dialog.perform_direct(ui:))
+      # deferring the ANSWER would deadlock the turn that asked - but we still
+      # serve it non-blocking (the drain continues while the user reads it).
+      if @active_dialog
+        @deferred_dialogs << { job: target.id, dialog: }
+      else
+        start_dialog(target.id, dialog)
+      end
       return
     end
 
@@ -718,22 +732,67 @@ class MainLoop
     # sub-agent that needs its PARENT asks it with agent.send, so a dialog
     # reaching here is precisely the "only a person can answer" case. Escalate it
     # to the user instead of cancelling in silence - but never over a live
-    # foreground turn: hold it (the status line flags it) and serve it once the
-    # shown job is idle.
-    if turn_busy?
+    # foreground turn or over a dialog already being served: hold it (the status
+    # line flags it) and serve it once both are clear.
+    if turn_busy? || @active_dialog
       @deferred_dialogs << { job: target.id, dialog: }
     else
-      escalate_background_dialog(target, dialog)
+      start_dialog(target.id, dialog, context: true)
     end
   end
 
-  # Serve a background job's dialog: replay what it was doing, then ask the user
-  # and route the answer back to the blocked worker.
+  # Begin a dialog non-blocking: print its header (with context replay for a
+  # background job) and set @active_dialog. The answer is collected on later
+  # ticks by #service_active_dialog.
+  def start_dialog(job_id, dialog, context: false)
+    erase_status_line
+    if context
+      job = registry.job(job_id)
+      render_sub_agent_context(job) if job
+    end
+    dialog.render_header(ui)
+    @active_dialog = { dialog:, job_id:, draft: nil }
+  end
+
+  # Service the active dialog: when input is available (peek-gated like the
+  # idle read), read one choice line and resolve it. When the dialog completes,
+  # answer the requesting job and drain any deferred dialogs behind it.
+  def service_active_dialog
+    return unless dialog_input_ready?
+
+    state = @active_dialog
+    res = state[:dialog].perform_choice_read(ui, state[:draft])
+    done, value = state[:dialog].resolve_choice(res, ui)
+
+    if done
+      finish_dialog(state[:job_id], value)
+    else
+      state[:draft] = value
+    end
+  end
+
+  # The peek gate for the active dialog: on hosts where stdin can be peeked
+  # (raw mode), wait for a keypress before entering the editor read. Elsewhere
+  # (tests, Windows) read immediately — same as the idle read on those hosts.
+  def dialog_input_ready?
+    !idle_read_peek_gated? || input_path.pending?
+  end
+
+  # A dialog resolved: route the answer to the waiting job and start the next
+  # deferred one if any.
+  def finish_dialog(job_id, value)
+    @active_dialog = nil
+    target = registry.job(job_id)
+    answer_request(target, value) if target
+    drain_deferred_dialogs
+  end
+
+  # Serve a background job's dialog (blocking path for callers that need it):
+  # replay what it was doing, then ask the user and route the answer back.
   def escalate_background_dialog(job, dialog)
     job = registry.job(job) if job.is_a?(Integer)
     return if job.nil? || job.finished?
 
-    # The replay and the ask both print, so they take the status line's row.
     erase_status_line
     render_sub_agent_context(job)
     answer_request(job, dialog.perform_direct(ui:))
@@ -759,13 +818,13 @@ class MainLoop
   end
 
   # The idle half of escalation: a dialog held over a busy foreground turn is
-  # served as soon as the shown job is idle, so it never interrupts a live turn.
+  # started as soon as the shown job is idle, so it never interrupts a live turn.
   def drain_deferred_dialogs
     return if @deferred_dialogs.empty?
+    return if @active_dialog
 
-    while (pending = @deferred_dialogs.shift)
-      escalate_background_dialog(pending[:job], pending[:dialog])
-    end
+    pending = @deferred_dialogs.shift
+    start_dialog(pending[:job], pending[:dialog], context: true)
   end
 
   # A request is answered on the CHANNEL the requester waits on: a live worker
