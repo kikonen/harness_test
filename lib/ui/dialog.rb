@@ -163,26 +163,57 @@ module UI
     # Perform the dialog I/O directly on the given console - reached by show when no
     # worker is active, and by the main thread when servicing a :dialog request (on the
     # worker's injected console, so output lands on the same stream the drain loop uses).
-    def perform_direct(ui:)
+    # Render the dialog header: title, notes, options, and choice prompt.
+    # Non-blocking (output only). Used by the main loop's peek-gated path.
+    def render_header(ui)
       title_lines = @title.split("\n")
       ui.puts
-      # The head is chrome, the title is in the terminal's own colour, and each note
-      # line carries the KIND its emitter stated - no caller names a colour.
       ui.puts dialog_head(ui, title_lines.first)
-      # A long title body re-wraps to the same percentage basis.
       dialog_wrap(title_lines[1..].join("\n"), TITLE_INDENT).each { |line| ui.puts line }
-
       @notes.each { |note| paint_note(ui, note).each { |line| ui.puts line } }
-
       @options.each_with_index do |opt, i|
         option_lines(ui, i, opt).each { |line| ui.puts line }
         if opt.description && !opt.description.strip.empty?
-          # dialog_wrap already prefixes each line with the indent.
           dialog_wrap(opt.description, NOTE_INDENT).each { |line| ui.puts line }
         end
       end
-
       print_choice_prompt(ui)
+    end
+
+    # Read one choice line from the console (blocking on this call).
+    # Public for the main loop's peek-gated dialog path.
+    def perform_choice_read(ui, draft)
+      read_choice_line(ui, draft)
+    end
+
+    # Process one choice-line read result for the non-blocking dialog path.
+    # Returns [true, value] when the dialog is resolved,
+    # [false, nil] when re-prompting (prompt already printed),
+    # [false, draft] when re-prompting with a prefilled draft.
+    def resolve_choice(res, ui)
+      return [true, CANCEL_VALUE] if res.nil? || res[:status] == :eof
+
+      if res[:status] == :cancelled
+        draft = res[:text]
+        return [false, draft] if draft && !draft.to_s.strip.empty?
+        return [false, nil]
+      end
+      return [false, nil] if res[:status] == :empty
+
+      answer = res[:text].to_s.strip
+      return [false, nil] if answer.empty?
+
+      chosen = parse_choice_line(answer, ui)
+      return [false, nil] if chosen.nil?
+
+      result = finalize(chosen, ui)
+      return [false, nil] if result.nil?
+
+      [true, result]
+    end
+
+    def perform_direct(ui:)
+      render_header(ui)
 
       # The choice is one line of option numbers (or a cancel number + reason). On a
       # tty it comes from UI::Editor; otherwise a plain gets() that only dismisses on

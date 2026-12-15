@@ -999,6 +999,9 @@ RSpec.describe MainLoop do
       d = Object.new
       d.define_singleton_method(:grant?) { false }
       d.define_singleton_method(:perform_direct) { |_ui| answer }
+      d.define_singleton_method(:render_header) { |_ui| nil }
+      d.define_singleton_method(:perform_choice_read) { |_ui, _draft| { text: '1', status: :submitted } }
+      d.define_singleton_method(:resolve_choice) { |_res, _ui| [true, answer] }
       d
     end
 
@@ -1009,6 +1012,7 @@ RSpec.describe MainLoop do
       loop_.handle_request(
         { type: :__request__, kind: :dialog, job: background.id, dialog: }
       )
+      loop_.send(:service_active_dialog)
 
       # Not cancelled: the answer came back to the background job, and a short
       # replay of its context was shown first so the ask is answerable.
@@ -1040,6 +1044,7 @@ RSpec.describe MainLoop do
       allow(loop_).to receive(:turn_busy?).and_return(false)
 
       loop_.drain_deferred_dialogs
+      loop_.send(:service_active_dialog)
 
       expect(background.take_value(0)).to eq('confirmed')
     end
@@ -1049,15 +1054,68 @@ RSpec.describe MainLoop do
     it 'names the asking job on the dialog head' do
       loop_, background = dialog_loop
       stamped = nil
-      d = Object.new
-      d.define_singleton_method(:grant?) { false }
+      d = dialog_double('confirmed')
       d.define_singleton_method(:source=) { |v| stamped = v }
-      d.define_singleton_method(:perform_direct) { |_ui| 'confirmed' }
       loop_.handle_request(
         { type: :__request__, kind: :dialog, job: background.id, dialog: d }
       )
       expect(stamped).to eq("job #{background.id} #{background.kind}")
     end
+
+    it 'drains other jobs while a dialog is active (issue #639)' do
+      loop_, background = dialog_loop
+      dialog = dialog_double('confirmed')
+
+      loop_.handle_request(
+        { type: :__request__, kind: :dialog, job: background.id, dialog: }
+      )
+
+      # The dialog is active but NOT answered yet - the drain is free.
+      expect(loop_.instance_variable_get(:@active_dialog)).not_to be_nil
+      expect(background.take_value(0)).to be_nil
+
+      # Another job posts events while the dialog waits for input: the drain
+      # processes them instead of being blocked inside perform_direct.
+      main = loop_.shown_job
+      other = loop_.registry.add_job(kind: :command, requested_by: main)
+      other.push_event(type: :text, origin: :task, content: 'drained during dialog')
+
+      ended = loop_.drain_tick(main)
+      expect(ended).to be false
+      # The event was consumed from the inbox and stored in the other job's buffer.
+      expect(other.buffer.tail(1).first.content).to eq('drained during dialog')
+
+      # The dialog can still be resolved after draining other events.
+      loop_.send(:service_active_dialog)
+      expect(background.take_value(0)).to eq('confirmed')
+    end
+
+    it 'defers a second dialog while one is already active' do
+      loop_, background = dialog_loop
+      d1 = dialog_double('first')
+      d2 = dialog_double('second')
+
+      loop_.handle_request(
+        { type: :__request__, kind: :dialog, job: background.id, dialog: d1 }
+      )
+      loop_.handle_request(
+        { type: :__request__, kind: :dialog, job: background.id, dialog: d2 }
+      )
+
+      # Second dialog deferred, first active.
+      expect(loop_.instance_variable_get(:@active_dialog)).not_to be_nil
+      expect(loop_.instance_variable_get(:@deferred_dialogs).size).to eq(1)
+
+      # Finish the first, second starts.
+      loop_.send(:service_active_dialog)
+      expect(background.take_value(0)).to eq('first')
+      expect(loop_.instance_variable_get(:@active_dialog)).not_to be_nil
+
+      # Finish the second.
+      loop_.send(:service_active_dialog)
+      expect(background.take_value(0)).to eq('second')
+    end
+
     # The steering-note case that silently lost a line: while the turn waits on
     # a dialog its worker is blocked in the reply pop and dispatches NOTHING, so
     # posting the note on that queue meant no drain ever ran to take it. The
@@ -1423,6 +1481,9 @@ RSpec.describe MainLoop do
       Class.new do
         def grant? = true
         def perform_direct(_ui) = 'allow'
+        def render_header(_ui) = nil
+        def perform_choice_read(_ui, _draft) = { text: '1', status: :submitted }
+        def resolve_choice(_res, _ui) = [true, 'allow']
       end.new
     end
 
