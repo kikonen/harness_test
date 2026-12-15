@@ -27,22 +27,6 @@ class SessionManager
   # work is unsaved until it ends.
   SAVE_DURING_LOOP_INTERVAL = 60.0
 
-  # A relay turn (an idle job answering peer messages) has no user prompt to
-  # frame what it received: the model sees only bare peer lines at the tail of a
-  # long tool trail, and a small model answers them lazily - the e63caae8 relay
-  # returned just "From" and stopped. Each peer message keeps its own user entry
-  # so the chain stays faithful to what arrived; ONE framing entry then trails
-  # them - last, so it is the freshest thing the model reads - and states the
-  # relay's job once, whatever the count, instead of repeating it inline in each.
-  # doc/task_model_design.md.
-  RELAY_INSTRUCTION = "The message above is from another agent. Reply to it in " \
-    "full now: carry out what it asks, or present what it reports, in the " \
-    "conversation you are already in. Do not answer with a fragment."
-
-  RELAY_INSTRUCTION_PLURAL = "The messages above are from other agents. Reply " \
-    "to them in full now: carry out what they ask, or present what they report, " \
-    "in the conversation you are already in. Do not answer with a fragment."
-
   # A save writes this job's OWN jobs/<id>/session.json, never the foreground's.
   # The run's owner sets it; the main turn is job 0 (the default).
   attr_accessor :job_id
@@ -102,13 +86,34 @@ class SessionManager
     # entry that states the relay's job once rather than repeating it inline in
     # each. The framing trails the messages so it is the last thing read.
     messages.each { |text, _kind| @harness.session.add_user(text) }
-    @harness.session.add_user(
-      messages.size > 1 ? RELAY_INSTRUCTION_PLURAL : RELAY_INSTRUCTION)
+    @harness.session.add_user(relay_instruction(messages.size))
     # The reply is returned so the worker's relay round hands it back as the
     # round's value: a stays-open peer routes it to the peer it is answering
     # (JobRegistry#record), which is how a conversable sub-agent's follow-up
     # answer reaches its parent.
     send_session
+  end
+
+  # The framing entry that trails a relay's peer messages. It has no user
+  # prompt to lean on, and a long tool trail makes a positional "the messages
+  # above" ambiguous (it could read as the whole conversation, most of which is
+  # NOT from peers) - so it scopes by the Job::PEER_MESSAGE_PREFIX header each
+  # peer entry already carries, and names the count, both of which hold however
+  # long the trail is. Count-aware because a small model answered a bare relay
+  # lazily (the e63caae8 stub); the directive trails the messages so it is the
+  # freshest thing read. doc/task_model_design.md.
+  def relay_instruction(count)
+    head = Job::PEER_MESSAGE_PREFIX
+    if count == 1
+      "The message above headed '#{head}' is a message from another agent. " \
+        "Reply to it in full now: carry out what it asks, or present what it " \
+        "reports, in the conversation you are already in. Do not answer with a fragment."
+    else
+      "The #{count} messages above headed '#{head}' are messages from other " \
+        "agents. Reply to them in full now: carry out what they ask, or present " \
+        "what they report, in the conversation you are already in. Do not answer " \
+        "with a fragment."
+    end
   end
 
   # A failed request leaves the prompt pending so #retry can re-send it.
