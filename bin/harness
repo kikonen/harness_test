@@ -42,14 +42,15 @@ fi
 # The re-entry is pinned to the EXITING session's id, handed over through a
 # per-invocation file the harness writes on the relaunch path: several
 # harnesses share one repo, so --continue's "newest save" is a race, not a
-# fact. Original flags are NOT replayed: a resumed run restores its own
-# profile and file list, and re-naming -m could only contradict it (same
-# reasoning as #502's resume hint).
+# fact. The FIRST run gets the caller's own arguments ("$@"); original flags
+# are NOT replayed on a RELAUNCH: a resumed run restores its own profile and
+# file list, and re-naming -m could only contradict it (same reasoning as
+# #502's resume hint), so a relaunch re-enters with --resume <id> only.
 # The handoff file is "<session id>\n<reason>\n<note for the restarted run>";
 # reason and note ride back to the new process through the environment, which
 # makes it post a restart prompt to the model - without that the model cannot
 # tell a relaunch from a plain resume and the restart achieves nothing.
-run_args=(--verbose)
+run_args=(--verbose "$@")
 restart_reason=""
 restart_note=""
 while true; do
