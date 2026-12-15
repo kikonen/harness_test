@@ -163,9 +163,9 @@ class ToolRegistryBuilder
     # /skills build the same store from the same workdir - the dir is the single
     # source of truth, so the tool side and the command side cannot drift (#286).
     # The note cap is the config 'max_memories:' key (#435); nil -> the default.
-    skills    = Skills.new(@file_list.workdir)
-    memories  = Memories.new(@file_list.workdir, max_memories: @settings.max_memories)
-    plans     = Plans.new(@file_list.workdir)
+    skills    = Skills.new(@locator.workdir)
+    memories  = Memories.new(@locator.workdir, max_memories: @settings.max_memories)
+    plans     = Plans.new(@locator.workdir)
 
     registry.register(Tools::SkillsListTool.new(skills, logger:))
     registry.register(Tools::SkillsReadTool.new(skills, logger:))

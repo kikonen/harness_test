@@ -40,7 +40,10 @@ class SessionLocator
   # one). Every path this object names is under it, so a consumer is handed a
   # locator that already knows which run it points at - never an id to repeat.
   def initialize(workdir, session_id: nil)
-    @workdir    = workdir
+    # The single owner of the working directory: expand it here so every derived
+    # path and every consumer reads the SAME canonical form, whichever value the
+    # caller started from (#627).
+    @workdir    = workdir && File.expand_path(workdir)
     @session_id = session_id
   end
 

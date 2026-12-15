@@ -72,16 +72,16 @@ module Commands
           verdict: before.zero? ? :info : :ok,
           message: "Access list cleared.")
       when :commands
-        cleared_line(CommandAllowlist.new(@file_list.workdir).clear, :commands)
+        cleared_line(CommandAllowlist.new(@locator.workdir).clear, :commands)
       when :shell
         cleared_line(shell_allowlist.clear, :shell)
       else
-        cleared_line(WebHostAllowlist.new(@file_list.workdir).clear, :hosts)
+        cleared_line(WebHostAllowlist.new(@locator.workdir).clear, :hosts)
       end
     end
 
     def shell_allowlist
-      CommandAllowlist.new(@file_list.workdir, file: CommandAllowlist::SHELL_FILENAME)
+      CommandAllowlist.new(@locator.workdir, file: CommandAllowlist::SHELL_FILENAME)
     end
 
     def cleared_line(count, key)

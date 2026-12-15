@@ -5,16 +5,16 @@ require 'stringio'
 require 'tmpdir'
 require 'fileutils'
 require 'memories'
-require 'file_list'
+require 'session_locator'
 require 'system_settings'
 require 'commands/memory_command'
 
 RSpec.describe Commands::MemoryCommand do
-  # The command builds its own FS-backed store from the run's FileList workdir
-  # (#286), so the harness double no longer answers .memories - the real FileList
-  # carries the workdir instead.
-  def file_list_with(dir)
-    FileList.new([], workdir: dir, logger: Logger.new(File::NULL))
+  # The command builds its own FS-backed store from the run's workdir (#286),
+  # which it now reads off the locator (#627) - a /memory command needs a
+  # locator, not a FileList (it never touched file access).
+  def locator_with(dir)
+    SessionLocator.new(dir)
   end
 
   # The run's settings carry the palette (issue #286): the main-thread renderer
@@ -28,7 +28,7 @@ RSpec.describe Commands::MemoryCommand do
 
   def run_command(dir, args = '')
     stdout = StringIO.new
-    described_class.new(file_list: file_list_with(dir),
+    described_class.new(locator: locator_with(dir),
                         ui: UI::Console.new(stdout: stdout)).handle(args)
     stdout.string
   end
@@ -36,7 +36,7 @@ RSpec.describe Commands::MemoryCommand do
   def run_with_palette(dir, args = '', palette = 'default')
     stdout = StringIO.new
     described_class.new(settings: settings_with_palette(palette),
-                        file_list: file_list_with(dir),
+                        locator: locator_with(dir),
                         ui: UI::Console.new(stdout: stdout)).handle(args)
     stdout.string
   end

@@ -25,16 +25,19 @@ RSpec.describe Commands::AboutCommand do
   end
 
   # A locator double: /about reads the session id and tag off it, so the default
-  # run supplies one (the command dereferences it without a safe-nav now).
-  def stub_locator(session_id:, tag: nil)
+  # run supplies one (the command dereferences it without a safe-nav now). It also
+  # answers #workdir, which /about now reads off the locator (#627).
+  def stub_locator(session_id:, tag: nil, workdir: Dir.pwd)
     Object.new.tap do |l|
       l.define_singleton_method(:session_id) { session_id }
       l.define_singleton_method(:tag) { tag }
+      l.define_singleton_method(:workdir) { workdir }
     end
   end
 
   def run(settings:, harness:, workdir: Dir.pwd,
-          locator: stub_locator(session_id: 'sess-default', tag: 'tag-default'))
+          locator: stub_locator(session_id: 'sess-default', tag: 'tag-default',
+                                workdir: Dir.pwd))
     io = StringIO.new
     registry = JobRegistry.new(logger: Logger.new(File::NULL))
     registry.add_job(kind: :main, harness:)

@@ -33,7 +33,7 @@ module Commands
       # Same rule as CLI#resume_cli_string: bin/harness is what the user runs,
       # and the resumed run restores its own model profile, so no -m.
       parts = ["bin/harness", "--resume #{id}"]
-      parts << "-d #{@file_list.workdir}" unless @file_list.workdir == Dir.pwd
+      parts << "-d #{@locator.workdir}" unless @locator.workdir == Dir.pwd
       parts.join(" ")
     end
   end

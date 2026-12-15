@@ -54,7 +54,7 @@ module Commands
     # The facts whose value is a whole sentence - too long to sit in a table cell,
     # so they stay labeled prose lines.
     def prose_facts
-      out = ["Working directory: #{@file_list.workdir}"]
+      out = ["Working directory: #{@locator.workdir}"]
       posture = command_consent_display
       out << "Command consent: #{posture}" if posture
       out << "File consent: #{file_access_display}"
@@ -117,7 +117,7 @@ module Commands
         return "per-path consent - every file and directory asks (grant_workdir: false)"
       end
 
-      "standing grant on #{@file_list.workdir} - read, write and delete inside " \
+      "standing grant on #{@locator.workdir} - read, write and delete inside " \
         "the project run without asking (.git/.harness/.env* and any path outside " \
         "it still ask; /clear removes the grant, /grant shows it)"
     end

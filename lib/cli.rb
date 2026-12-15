@@ -121,7 +121,7 @@ class CLI
       @harness_factory.add_harness_job(kind: :main, base_file_list: @file_list)
     end
 
-    @history  = HistoryManager.new(@file_list.workdir, session_id: @locator.session_id)
+    @history  = HistoryManager.new(@locator.workdir, session_id: @locator.session_id)
     foreground_harness.history = @history
 
     @commands = CommandHandler.new(
