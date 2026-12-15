@@ -94,25 +94,22 @@ class SessionManager
     send_session
   end
 
-  # The framing entry that trails a relay's peer messages. It has no user
-  # prompt to lean on, and a long tool trail makes a positional "the messages
-  # above" ambiguous (it could read as the whole conversation, most of which is
-  # NOT from peers) - so it scopes by the Job::PEER_MESSAGE_PREFIX header each
-  # peer entry already carries, and names the count, both of which hold however
-  # long the trail is. Count-aware because a small model answered a bare relay
-  # lazily (the e63caae8 stub); the directive trails the messages so it is the
-  # freshest thing read. doc/task_model_design.md.
+  # The directive that trails a relay's peer messages (last, so it is the
+  # freshest thing a small model reads). It carries ONLY what the per-message
+  # header does not: the peer entries already say who they are from, so this
+  # just states the job - answer them IN FULL. It exists only because a tiny
+  # model answered a bare relay with a 2-token stub ("From") and stopped
+  # (e63caae8, #612); it is a behavioural guard, not labelling. Count-aware for
+  # grammar only. doc/task_model_design.md.
   def relay_instruction(count)
-    head = Job::PEER_MESSAGE_PREFIX
     if count == 1
-      "The message above headed '#{head}' is a message from another agent. " \
-        "Reply to it in full now: carry out what it asks, or present what it " \
-        "reports, in the conversation you are already in. Do not answer with a fragment."
+      "Reply in full to the agent message just above: carry out what it asks, " \
+        "or present what it reports, in the conversation you are already in. " \
+        "Do not answer with a fragment."
     else
-      "The #{count} messages above headed '#{head}' are messages from other " \
-        "agents. Reply to them in full now: carry out what they ask, or present " \
-        "what they report, in the conversation you are already in. Do not answer " \
-        "with a fragment."
+      "Reply in full to the agent messages just above: carry out what they ask, " \
+        "or present what they report, in the conversation you are already in. " \
+        "Do not answer with a fragment."
     end
   end
 
