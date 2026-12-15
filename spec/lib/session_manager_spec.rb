@@ -352,7 +352,10 @@ RSpec.describe SessionManager do
       # into it); the framing is a separate entry that trails it.
       relay = session.messages[-2][:content]
       expect(relay).to eq("#{Job::PEER_MESSAGE_PREFIX} (job #7): 4 * 8 = 32")
-      expect(session.messages.last[:content]).to eq(SessionManager::RELAY_INSTRUCTION)
+      # The framing scopes to the peer entry by its header, not by a vague
+      # "above" that could read as the whole (mostly non-peer) chain.
+      expect(session.messages.last[:content])
+        .to include("The message above headed '#{Job::PEER_MESSAGE_PREFIX}'")
       expect(client).to have_received(:chat)
       expect(held.pending_peer_deliveries).to eq(0)
     end
@@ -372,7 +375,9 @@ RSpec.describe SessionManager do
 
       expect(session.messages[-2][:content])
         .to eq("#{Job::PEER_MESSAGE_PREFIX} (job #7): the finding")
-      expect(session.messages.last[:content]).to eq(SessionManager::RELAY_INSTRUCTION)
+      framing = session.messages.last[:content]
+      expect(framing).to include("headed '#{Job::PEER_MESSAGE_PREFIX}'")
+      expect(framing).to include("Reply to it in full now")
     end
 
     # Several peers can answer while a job idles (agent.spawn ping-pong,
@@ -391,8 +396,12 @@ RSpec.describe SessionManager do
       expect(contents).to include(
         "#{Job::PEER_MESSAGE_PREFIX} (job #7): finding one",
         "#{Job::PEER_MESSAGE_PREFIX} (job #8): finding two")
-      expect(session.messages.last[:content])
-        .to eq(SessionManager::RELAY_INSTRUCTION_PLURAL)
+      # Scope is the two headed peer entries, bounded by the count - so "the
+      # messages above" cannot be read back over the whole prior chain.
+      framing = session.messages.last[:content]
+      expect(framing)
+        .to include("The 2 messages above headed '#{Job::PEER_MESSAGE_PREFIX}'")
+      expect(framing).to include("Reply to them in full now")
       # Framing appears exactly once, not once per message.
       expect(contents.count { |c| c.include?("Do not answer with a fragment") }).to eq(1)
     end
