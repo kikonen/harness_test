@@ -26,6 +26,15 @@ module OutputBudget
   LOG_RESULT_BYTES     = 2_000
   NO_LINE_LIMIT        = Float::INFINITY
 
+  # A capped result reaches the chain WITH one notice line after it, so the byte
+  # limit bounds the text PLUS that notice. The clamp reserves this much room for
+  # whatever notice the caller appends (a spill path is only known outside the
+  # budget), and it is longer than any notice #notice can produce - pinned by
+  # spec. Without the reservation a clamped result landed over the limit by the
+  # notice length, and near the limit a "cap" made the result LONGER than the
+  # output it came from (issue #606).
+  NOTICE_RESERVE = 320
+
   Result = Struct.new(:text, :lines_dropped, :lines_clipped, :bytes_dropped) do
     def truncated?
       lines_dropped.positive? || lines_clipped.positive? || bytes_dropped.positive?
@@ -75,13 +84,31 @@ module OutputBudget
       clip_line(line, line_bytes)
     end
 
-    kept          = clamp_bytes(kept.join("\n"), limit)
-    dropped_bytes = [source.bytesize - kept.bytesize, 0].max
-    Result.new(kept, dropped, clipped, dropped_bytes)
+    joined  = kept.join("\n")
+    clamped = clamp_bytes(joined, content_limit(limit))
+    # A byte clamp has to pay for the notice it brings: if the clamped text plus
+    # one notice is no smaller than the result it came from, the chain receives a
+    # longer message than the original. Keep the text and let it run over budget
+    # instead - an over-budget result is a cost, a grown one is a trap.
+    if clamped.bytesize < joined.bytesize &&
+        clamped.bytesize + NOTICE_RESERVE >= source.bytesize
+      clamped = joined
+    end
+    dropped_bytes = [source.bytesize - clamped.bytesize, 0].max
+    Result.new(clamped, dropped, clipped, dropped_bytes)
   end
 
-  # Drops WHOLE lines from the tail so `text` fits `limit` bytes, naming how
-  # many bytes went. Only reached when line clipping was not enough.
+  # The budget a clamp works to: one notice is reserved out of it, so the capped
+  # text plus that notice fits the limit. The floor keeps the reservation from
+  # eating a small limit whole - half of it is the most the notice may cost.
+  def self.content_limit(limit)
+    [limit - NOTICE_RESERVE, limit / 2].max
+  end
+
+  # Drops WHOLE lines from the tail so `text` fits `limit` bytes. Only reached
+  # when line clipping was not enough. The text comes back WITHOUT a notice: the
+  # caller appends the single notice it can actually describe, and embedding one
+  # here as well gave every byte-clamped result two "output too large" lines.
   def self.clamp_bytes(text, limit)
     return text if text.bytesize <= limit
 
@@ -95,9 +122,7 @@ module OutputBudget
       kept << line
       budget -= cost
     end
-
-    dropped = text.bytesize - kept.sum { |l| l.bytesize } - (kept.size - 1)
-    kept.join("\n") + notice(dropped)
+    kept.join("\n")
   end
 
   # A tool result as it goes to a log line: the head, with the size named. A
@@ -137,6 +162,7 @@ module OutputBudget
 
   # The line a capped result ends with: what went, and what to do about it.
   # `spill` is the workdir-relative path of the full text when it was saved.
+  # Exactly ONE of these belongs on a capped result - see NOTICE_RESERVE.
   def self.notice(bytes_dropped, spill: nil)
     head = "... (output too large: #{bytes_dropped} bytes omitted - pipe the " \
       "command through head or tail to see more"

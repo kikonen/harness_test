@@ -917,6 +917,25 @@ RSpec.describe CommandRunner do
     end
   end
 
+  # issue #606: the byte notice used to be appended twice on this path (once
+  # inside the clamp, once here) and the result overshot the byte budget by the
+  # length of those notes. One notice, and the budget holds.
+  it 'bounds byte-truncated shell output inside the budget, with one notice' do
+    Dir.mktmpdir do |dir|
+      seed_allowlist(dir, 'seq 3')
+      runner = make_tool_runner(dir)
+      allow_any_instance_of(described_class).to receive(:run_in_shell) do
+        stdout = (1..5).map { |_i| 'x' * 20_000 }.join("\n") + "\n"
+        [stdout, Struct.new(:exitstatus).new(0)]
+      end
+
+      out = runner.run('seq 3', limit: 500)
+
+      expect(out.scan('output too large').size).to eq(1)
+      expect(out.bytesize).to be <= 100_000
+    end
+  end
+
   it 'uses the dialog title from its configuration' do
     Dir.mktmpdir do |dir|
       runner, out = make_main_runner(dir, '4', # Allow(1), grants(2,3), Cancel(4)

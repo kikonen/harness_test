@@ -49,8 +49,10 @@ the session file by hand.
    (issue #537's win: a runner's failure block is at the tail), and any single
    line over `OVERSIZED_LINE_BYTES` is clipped within itself, head and tail of
    THAT line, on character boundaries via `split_bytes`. `clamp_bytes` then drops
-   WHOLE lines if clipping alone did not fit, and the notice names the bytes
-   dropped plus what to do about it.
+   WHOLE lines if clipping alone did not fit. The notice naming the bytes dropped
+   is appended by the CALLER, exactly once, and the limit bounds the result
+   including it (issue #606, below) - what to do about it is the notice's own
+   content.
 2. **Overflow goes to disk** - `ResultSpill` (`lib/result_spill.rb`) files the
    full text at `.harness/sessions/<id>/jobs/<job>/results/<tool>-<seq>.txt`,
    beside the job that produced it.
@@ -121,6 +123,41 @@ Measured on the old code: `fit("a\n", limit: 100_000)` reported `bytes_dropped: 
 and wrote a 3-byte spill file. `fit` now short-circuits a text already inside
 every gate (bytes, lines, and no oversized line) and returns it unchanged, so
 `truncated?` stays false and a result that was never too large never spills.
+
+### A capped result is bounded INCLUDING its notice (issue #606)
+
+The reported line made no sense: `tool run.command result 165 B capped to 164 B`.
+Its 1-byte cause was #651, but measuring the same call on master found three more
+defects hiding behind that log line, all in the byte-clamp path:
+
+| input (budget) | before | after |
+|---|---|---|
+| 165 B (100) | 307 B sent, 2 notices | kept whole, no cap at all |
+| 102 B (100) | 306 B sent, 2 notices | kept whole, no cap at all |
+| 3079 B (2000) | 2234 B sent, over by 234, 2 notices | 1832 B, 1 notice |
+| 3049 B (600) | 860 B sent, over by 260, 2 notices | 515 B, 1 notice |
+
+1. **One notice, appended by the caller.** `clamp_bytes` used to append a notice
+   itself while `ToolCallRunner#budget_result` appended the one that can name the
+   spill path, so every byte-clamped result carried the same "output too large"
+   line TWICE on its way to the model. Only the caller knows whether the full text
+   was spilled, so the clamp now returns text alone and each caller adds exactly
+   one note (`CommandRunner#truncate` gained the byte note the clamp used to
+   supply, next to its own line note).
+2. **The limit bounds the result plus that notice.** `NOTICE_RESERVE` comes off
+   the limit before the clamp, through `content_limit`, which floors the
+   reservation so a notice can never cost more than half of a small limit -
+   otherwise a tiny budget is squeezed to nothing and the notice becomes the
+   whole result. Before this, a clamped result overshot `output_result_bytes` by
+   the length of its notes every single time.
+3. **A cap has to pay for its notice.** If the clamped text plus one notice is no
+   smaller than the text it came from, the "cap" makes the chain message LONGER
+   than the output it was meant to bound - the exact failure the budget exists to
+   prevent - so `fit` returns the text whole and untruncated: no spill, no WARN.
+
+The WARN line names the size the chain actually receives (`capped.bytesize`), not
+`fit.text.bytesize`; the old number was understated by the notice, which is what
+made a capped result read as if it had been cut by a single byte.
 
 ### The shell is the other way in, and it is not closed
 
