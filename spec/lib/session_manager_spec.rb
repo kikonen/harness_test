@@ -348,8 +348,11 @@ RSpec.describe SessionManager do
 
       manager.run_peer_messages
 
-      relay = session.messages.last[:content]
-      expect(relay).to include("#{Job::PEER_MESSAGE_PREFIX} (job #7): 4 * 8 = 32")
+      # The peer message is its own faithful user entry (no instruction spliced
+      # into it); the framing is a separate entry that trails it.
+      relay = session.messages[-2][:content]
+      expect(relay).to eq("#{Job::PEER_MESSAGE_PREFIX} (job #7): 4 * 8 = 32")
+      expect(session.messages.last[:content]).to eq(SessionManager::RELAY_INSTRUCTION)
       expect(client).to have_received(:chat)
       expect(held.pending_peer_deliveries).to eq(0)
     end
@@ -357,7 +360,8 @@ RSpec.describe SessionManager do
     # The e63caae8 relay returned a lazy 2-token stub ("From") and stopped: a
     # bare peer line at the tail of a long tool trail gives a small model
     # nothing framing the ask. The relay turn states its job so the answer
-    # arrives whole, not as a fragment the user must continue.
+    # arrives whole, not as a fragment the user must continue. The framing is
+    # the LAST entry, so it is the freshest thing the model reads.
     it 'frames the message with the relay instruction so the answer comes whole' do
       held = JobRegistry.new(logger: Logger.new(File::NULL)).add_job(kind: :main)
       held.deliver('the finding', from: 7)
@@ -366,9 +370,31 @@ RSpec.describe SessionManager do
 
       manager.run_peer_messages
 
-      relay = session.messages.last[:content]
-      expect(relay).to include("#{Job::PEER_MESSAGE_PREFIX} (job #7): the finding")
-      expect(relay).to include(SessionManager::RELAY_INSTRUCTION)
+      expect(session.messages[-2][:content])
+        .to eq("#{Job::PEER_MESSAGE_PREFIX} (job #7): the finding")
+      expect(session.messages.last[:content]).to eq(SessionManager::RELAY_INSTRUCTION)
+    end
+
+    # Several peers can answer while a job idles (agent.spawn ping-pong,
+    # issue #612's open question): each keeps its own faithful entry, and the
+    # framing is stated ONCE at the end rather than repeated inline in each.
+    it 'keeps each message its own entry and frames a multi-message relay once' do
+      held = JobRegistry.new(logger: Logger.new(File::NULL)).add_job(kind: :main)
+      held.deliver('finding one', from: 7)
+      held.deliver('finding two', from: 8)
+      manager.owner_job = held
+      allow(client).to receive(:chat)
+
+      manager.run_peer_messages
+
+      contents = session.messages.map { |m| m[:content] }
+      expect(contents).to include(
+        "#{Job::PEER_MESSAGE_PREFIX} (job #7): finding one",
+        "#{Job::PEER_MESSAGE_PREFIX} (job #8): finding two")
+      expect(session.messages.last[:content])
+        .to eq(SessionManager::RELAY_INSTRUCTION_PLURAL)
+      # Framing appears exactly once, not once per message.
+      expect(contents.count { |c| c.include?("Do not answer with a fragment") }).to eq(1)
     end
 
     it 'sends nothing when no peer message is held' do
