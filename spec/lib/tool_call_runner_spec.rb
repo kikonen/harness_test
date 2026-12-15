@@ -449,6 +449,43 @@ RSpec.describe ToolCallRunner do
       expect(capped).not_to include('needle 59 ')
     end
 
+    # The budget embedded a notice and this side appended one too, so a capped
+    # result reached the model with the same "output too large" line twice, and
+    # it landed over the byte budget by the length of those notes (issue #606).
+    it 'appends exactly one notice and stays inside the byte budget' do
+      # A budget that can afford one: the clamp holds room for the notice, so the
+      # result the chain receives is inside the limit it was given.
+      p = cap_ports(600)
+      huge = Array.new(60) { |i| "needle #{i} #{'x' * 40}" }.join("\n")
+
+      capped = runner.budget_tool_result('file.search', huge, p)
+
+      expect(capped.scan('output too large').size).to eq(1)
+      expect(capped.bytesize).to be <= 600
+      expect(capped).to include('needle 0 ')
+    end
+
+    # A cap that grows the result is a trap, not a bound: under a budget the
+    # notice cannot fit in, the chain gets the whole text and nothing spills.
+    it 'passes a slightly-over result whole rather than enlarging it' do
+      p = cap_ports(100)
+      text = 'x' * 165
+
+      expect(runner.budget_tool_result('run.command', text, p)).to eq(text)
+    end
+
+    # The WARN line names the size the chain receives. It used to name the bare
+    # kept text, understated by the notice - which is the number that read as
+    # "165 B capped to 164 B" in the owner's log (issue #606).
+    it 'logs the size actually sent, not the kept text alone' do
+      p = cap_ports(300)
+      huge = Array.new(60) { |i| "needle #{i} #{'x' * 40}" }.join("\n")
+
+      capped = runner.budget_tool_result('file.search', huge, p)
+
+      expect(File.read(fixture.log_path)).to include("capped to #{capped.bytesize} B")
+    end
+
     it 'passes an in-budget result through whole (no notice)' do
       p = cap_ports(300)
       small = "line one\nline two"

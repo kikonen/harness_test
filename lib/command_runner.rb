@@ -542,7 +542,11 @@ class CommandRunner
   # also bounds the kept window in bytes. Returns [text, truncated?].
   def truncate(text, limit, bytes: output_result_bytes)
     budget = OutputBudget.fit(text, limit: bytes, limit_lines: limit)
-    [budget.text + line_notice(budget), budget.truncated?]
+    note = line_notice(budget)
+    if budget.bytes_dropped.positive?
+      note += "\n#{OutputBudget.notice(budget.bytes_dropped)}"
+    end
+    [budget.text + note, budget.truncated?]
   end
 
   # Names the dropped line count too; 'limit' is the knob for that half.

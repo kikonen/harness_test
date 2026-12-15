@@ -67,8 +67,63 @@ RSpec.describe OutputBudget do
       text = Array.new(100) { blob(30_000) }.join("\n")
       fit  = described_class.fit(text, limit: 48_000)
 
-      expect(fit.text.bytesize).to be <= 48_000 + 200
-      expect(fit.text).to include("bytes omitted")
+      expect(fit.bytes_dropped).to be > 0
+      # The clamp reserves room for the notice, so the capped result lands INSIDE
+      # the limit rather than over it by the notice length (issue #606).
+      full = fit.text + described_class.notice(fit.bytes_dropped,
+                                               spill: '.harness/sessions/x/results/run-1.txt')
+      expect(full.bytesize).to be <= 48_000
+      expect(full).to include('bytes omitted')
+    end
+
+    # The notice belongs to the CALLER - it is the only side that knows the spill
+    # path. The clamp embedded one as well, so every byte-clamped result reached
+    # the model with the same "output too large" line twice (issue #606).
+    it 'returns the clamped text with no notice of its own' do
+      text = Array.new(100) { blob(30_000) }.join("\n")
+      fit  = described_class.fit(text, limit: 48_000)
+
+      expect(fit.text).not_to include('output too large')
+      full = fit.text + described_class.notice(fit.bytes_dropped,
+                                               spill: '.harness/sessions/x/results/run-1.txt')
+      expect(full.scan('output too large').size).to eq(1)
+    end
+
+    # A cap has to shrink what the chain receives. Under a budget too small to
+    # hold the notice as well, capping produced a LONGER message than the output
+    # it came from, so the text is kept whole and nothing is dropped (issue #606).
+    it 'keeps a result whole when the notice would cost more than the cap saves' do
+      text = blob(165)
+      fit  = described_class.fit(text, limit: 100)
+
+      expect(fit.text).to eq(text)
+      expect(fit).not_to be_truncated
+      expect(fit.bytes_dropped).to eq(0)
+    end
+
+    # The reservation is floored at half the limit: on a small limit the notice
+    # may cost at most that much, so the capped result still carries content even
+    # when the notice takes it a little over the line.
+    it 'never lets the notice cost more than half of a small limit' do
+      text = Array.new(60) { |i| "needle #{i} #{'x' * 40}" }.join("\n")
+      fit  = described_class.fit(text, limit: 300)
+
+      expect(fit.text).to include('needle 0 ')
+      expect(fit.text.bytesize).to be <= 150
+      expect(fit.bytes_dropped).to be > 0
+    end
+
+    # NOTICE_RESERVE is only a bound if it really is the longest note a caller
+    # appends: the tool runner's notice with a session-shaped spill path, and the
+    # shell's pair (its line notice plus the byte notice). Measured here.
+    it 'reserves at least what the callers actually append' do
+      spill  = '.harness/sessions/11111111-2222-3333-4444-555555555555/jobs/0/results/run.command-368.txt'
+      runner = described_class.notice(9_999_999, spill:)
+      shell  = described_class.notice(9_999_999) +
+               "\n... (output truncated: 999 line(s) omitted from the middle - " \
+               "raise 'limit' or narrow the command to see them)"
+
+      expect([runner.bytesize, shell.bytesize].max).to be <= described_class::NOTICE_RESERVE
     end
 
     it 'names the spill path in the notice it appends' do

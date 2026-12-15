@@ -302,9 +302,13 @@ class ToolCallRunner
 
     @result_seq = (@result_seq || 0) + 1
     spill       = ports.result_spill.call.write(name, @result_seq, text)
+    capped      = fit.text + OutputBudget.notice(fit.bytes_dropped, spill:)
+    # The size named is the size the chain actually receives: naming fit.text
+    # alone understated it by the notice, which is what made a capped result look
+    # wrong-sized in the log (issue #606).
     logger.warn "tool #{name} result #{text.bytesize} B capped to " \
-      "#{fit.text.bytesize} B (#{spill || 'not spilled'})"
-    fit.text + OutputBudget.notice(fit.bytes_dropped, spill:)
+      "#{capped.bytesize} B (#{spill || 'not spilled'})"
+    capped
   end
 
   # The mark FileReadTool#read_spilled sets: returns the stripped text, or nil.
