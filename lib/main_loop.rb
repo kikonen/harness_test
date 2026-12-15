@@ -378,6 +378,7 @@ class MainLoop
   def abort_turn(job)
     worker = job&.worker
     worker&.abort
+    @active_dialog = nil if @active_dialog&.dig(:job_id) == job&.id
     # A round that does not observe StopSignal within the abort grace (work
     # blocked in a C call the interpreter cannot interrupt) is STILL live, so the
     # loop would read the user's next submit as a steering note into a turn they
@@ -759,6 +760,16 @@ class MainLoop
   # answer the requesting job and drain any deferred dialogs behind it.
   def service_active_dialog
     return unless dialog_input_ready?
+
+    # The worker is alive but no longer awaiting: the request was answered from
+    # elsewhere (abort/stop sent INTERRUPTED_ANSWER). The active dialog is stale.
+    state = @active_dialog
+    job = registry.job(state[:job_id])
+    if job.nil? || (job.worker&.alive? && !job.awaiting?)
+      @active_dialog = nil
+      drain_deferred_dialogs
+      return
+    end
 
     state = @active_dialog
     res = state[:dialog].perform_choice_read(ui, state[:draft])
