@@ -27,13 +27,6 @@ class SessionManager
   # work is unsaved until it ends.
   SAVE_DURING_LOOP_INTERVAL = 60.0
 
-  # The verbose prompt dump logs the whole system prompt every turn: base prompt
-  # plus harness.md's "Project-Specific Rules" - a constant multi-KB block that
-  # buries the log and that the reader already knows is loaded. Keep this many
-  # chars at each end so the log still shows WHICH prompt and rules are there,
-  # and snip the middle with its size (#705).
-  LOG_SNIP_WINDOW = 600
-
   # A save writes this job's OWN jobs/<id>/session.json, never the foreground's.
   # The run's owner sets it; the main turn is job 0 (the default).
   attr_accessor :job_id
@@ -145,7 +138,11 @@ class SessionManager
     user_prompt = build_user_prompt(instruction)
 
     if @harness.settings.verbose
-      logger.info "--- system ---\n#{truncate_for_log(@harness.session.system_prompt)}"
+      # The system prompt (base + working dir + harness.md rules) is constant and
+      # multi-KB; dumping it every turn buried the log (#705). Log a manifest -
+      # each section's size plus the working directory - instead of the body.
+      # Harness#system_prompt_manifest computes it; it never re-reads the files.
+      logger.info "--- system --- #{@harness.system_prompt_manifest}"
       logger.info "--- user ---\n#{user_prompt}"
       config = @harness.model_config
       logger.info "--- #{config.active_profile_name} @ #{config.base_url} ---"
@@ -490,18 +487,6 @@ class SessionManager
   def log_text_or_none(text)
     s = text.to_s.strip
     s.empty? ? "(none)" : text.to_s
-  end
-
-  # Head + snip + tail, so a large-but-constant block (the system prompt with
-  # harness.md in it) is still identifiable in the log without being written in
-  # full every turn (#705). Returns text unchanged when it already fits the
-  # window; the snip marker carries the omitted byte count so a reader knows how
-  # much is not shown.
-  def truncate_for_log(text, window: LOG_SNIP_WINDOW)
-    return text if text.length <= 2 * window
-
-    omitted = text.length - (2 * window)
-    "#{text[0, window]}\n... [#{omitted} chars snipped] ...\n#{text[-window..]}"
   end
 
   # The system prompt is identical every compaction, so it is skipped; content

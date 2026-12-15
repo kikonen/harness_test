@@ -235,20 +235,42 @@ class Harness
     # re-read and a resume. It names the dir the file tools resolve against.
     prompt = "#{base}\n\n#{working_directory_section}"
 
+    rules_chars = 0
     project_file = File.join(@locator.workdir, "harness.md")
-    unless File.file?(project_file)
-      return with_role_note(prompt)
+    if File.file?(project_file)
+      source  = File.read(project_file)
+      content = TextNormalizer.normalize(source).strip
+
+      @rules_repair_note = byte_repair_note(source)
+      logger.info "harness.md read: #{@rules_repair_note}" if @rules_repair_note
+
+      unless content.empty?
+        rules_chars = content.length
+        prompt = "#{prompt}\n\n## Project-Specific Rules\n\n#{content}\n"
+      end
     end
 
-    source  = File.read(project_file)
-    content = TextNormalizer.normalize(source).strip
+    full = with_role_note(prompt)
+    # The manifest (#705): the size of each section plus the working directory,
+    # logged instead of the multi-KB body every turn. This is the one place the
+    # sections are separate, so it records them here; it never re-reads the files.
+    role_chars = @role_note.to_s.strip.empty? ? 0 : @role_note.to_s.length
+    parts = [
+      "total #{full.length}ch",
+      "base #{base.length}ch",
+      "harness.md #{rules_chars}ch"
+    ]
+    parts << "role note #{role_chars}ch" unless role_chars.zero?
+    parts << "workdir #{@locator.workdir}"
+    @system_prompt_manifest = "system prompt: #{parts.join(', ')}"
+    full
+  end
 
-    @rules_repair_note = byte_repair_note(source)
-
-    logger.info "harness.md read: #{@rules_repair_note}" if @rules_repair_note
-    return with_role_note(prompt) if content.empty?
-
-    with_role_note("#{prompt}\n\n## Project-Specific Rules\n\n#{content}\n")
+  # The compact description of the loaded system prompt for the verbose log
+  # (#705) - section sizes plus the working directory, not the body. Built by
+  # #build_system_prompt; reading it never re-reads the files.
+  def system_prompt_manifest
+    @system_prompt_manifest || "system prompt (unmeasured)"
   end
 
   # The run-supplied identity block (a sub-agent's role), appended last so it
