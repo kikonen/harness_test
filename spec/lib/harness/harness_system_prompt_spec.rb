@@ -165,6 +165,37 @@ RSpec.describe Harness, 'system prompt and async job self-save (issues #223, #34
     end
   end
 
+  # issue #705: the verbose prompt dump used to write the whole system prompt to
+  # harness.log every turn. It now logs this manifest - each section's size plus
+  # the working directory - so the log shows WHICH prompt/rules loaded without a
+  # constant multi-KB body that buries it.
+  describe '#system_prompt_manifest (issue #705)' do
+    it 'reports the working directory and each section size, not the body' do
+      sys = File.join(workdir, 'sys.txt')
+      File.write(sys, 'A' * 100)
+      File.write(File.join(workdir, 'harness.md'), 'B' * 250)
+      harness = build_harness(system_file: sys)
+
+      manifest = harness.system_prompt_manifest
+
+      expect(manifest).to include("workdir #{workdir}")
+      expect(manifest).to include('base 100ch')
+      expect(manifest).to include('harness.md 250ch')
+      expect(manifest).to match(/total \d+ch/)
+      # A manifest, not a dump: the prompt and rule text must not leak in.
+      expect(manifest).not_to include('AAAA')
+      expect(manifest).not_to include('BBBB')
+    end
+
+    it 'reports zero rules when harness.md is absent' do
+      sys = File.join(workdir, 'sys.txt')
+      File.write(sys, 'A' * 100)
+      harness = build_harness(system_file: sys)
+
+      expect(harness.system_prompt_manifest).to include('harness.md 0ch')
+    end
+  end
+
   describe '#format_elapsed (issue #226)' do
     it 'returns seconds with 2dp when under 60s' do
       expect(build_harness.format_elapsed(42.37)).to eq('42.37s')
