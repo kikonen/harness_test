@@ -4,6 +4,7 @@ require 'spec_helper'
 require 'stringio'
 require 'fileutils'
 require 'tmpdir'
+require 'session_locator'
 require 'commands/grant_command'
 
 # issue #101: /grant shows ALL current grants in one place - file/dir access
@@ -19,7 +20,10 @@ RSpec.describe Commands::GrantCommand do
   # StringIO and reads it back instead of swapping $stdout.
   def run_command
     io      = StringIO.new
-    command = described_class.new(file_list:, ui: UI::Console.new(stdout: io))
+    # The command-listing and the working-directory label read the workdir off
+    # the locator (#627); the access grant display still reads the FileList.
+    command = described_class.new(file_list:, locator: SessionLocator.new(workdir),
+                                  ui: UI::Console.new(stdout: io))
     command.handle('')
     io.string
   end

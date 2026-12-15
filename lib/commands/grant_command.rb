@@ -50,11 +50,11 @@ module Commands
   "#{scope}/ (except #{except}) - not a stored grant")
       end
 
-      tool_list = CommandAllowlist.new(@file_list.workdir).prefixes
-      shell_list = CommandAllowlist.new(@file_list.workdir,
+      tool_list = CommandAllowlist.new(@locator.workdir).prefixes
+      shell_list = CommandAllowlist.new(@locator.workdir,
                                         file: CommandAllowlist::SHELL_FILENAME)
                              .prefixes
-      hosts = WebHostAllowlist.new(@file_list.workdir).hosts
+      hosts = WebHostAllowlist.new(@locator.workdir).hosts
 
       unless hosts.empty?
         # issue #474: a 1-field bullet list emitted as STRUCTURE (the host is
@@ -111,7 +111,7 @@ module Commands
       section[:dirs].each do |d|
         # The standing grant is on the working directory, whose display form is
         # "."; "./" reads as noise, so name it.
-        label = d == @file_list.workdir ? "the working directory" \
+        label = d == @locator.workdir ? "the working directory" \
                                         : "#{@file_list.display_path(d)}/"
         items << { number: items.size + 1, path: label, annotation: "(recursive)" }
       end

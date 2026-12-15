@@ -43,7 +43,7 @@ module Commands
     private
 
     def plans
-      Plans.new(@file_list.workdir)
+      Plans.new(@locator.workdir)
     end
 
     # The listing IS the numbering: the number printed here is the number

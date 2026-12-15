@@ -4,12 +4,15 @@ require 'spec_helper'
 require 'stringio'
 require 'tmpdir'
 require 'file_list'
+require 'session_locator'
 require 'commands/clear_command'
 
 RSpec.describe Commands::ClearCommand do
   def run_command(list, args = '')
     stdout = StringIO.new
-    described_class.new(file_list: list,
+    # The allowlist forms read the workdir off the locator (#627); the access
+    # form still clears the FileList, so both collaborators are passed here.
+    described_class.new(file_list: list, locator: SessionLocator.new(list.workdir),
                         ui: UI::Console.new(stdout: stdout)).handle(args)
     stdout.string
   end

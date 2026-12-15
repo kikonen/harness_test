@@ -531,7 +531,7 @@ class SessionManager
   end
 
   def current_rules_mtime
-    path = File.join(@file_list.workdir, RULES_FILE)
+    path = File.join(@locator.workdir, RULES_FILE)
     File.file?(path) ? File.mtime(path) : nil
   end
 

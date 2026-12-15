@@ -156,10 +156,10 @@ class Harness
 
     @session.restore(resume_data, @file_list) if resume_data
 
-    StateMigrator.run(@file_list.workdir, HARNESS_DIR)
+    StateMigrator.run(@locator.workdir, HARNESS_DIR)
 
     @sandbox_gemfile = SandboxGemfile.new(
-      @file_list.workdir,
+      @locator.workdir,
       logger:).setup!
 
     # A live lambda so a mid-turn /yolo flip applies to the next call and off
@@ -199,7 +199,7 @@ class Harness
 
     # A dir under this session id, so a saved path still resolves on resume.
     @image_store = ImageStore.new(
-      @file_list.workdir,
+      @locator.workdir,
       dir: @locator.image_content_dir(settings.mcp_images_dir || ImageStore::DEFAULT_DIR))
 
     # The tool-call half of a turn (issue #582): it sees the ports below and
@@ -235,7 +235,7 @@ class Harness
     # re-read and a resume. It names the dir the file tools resolve against.
     prompt = "#{base}\n\n#{working_directory_section}"
 
-    project_file = File.join(@file_list.workdir, "harness.md")
+    project_file = File.join(@locator.workdir, "harness.md")
     unless File.file?(project_file)
       return with_role_note(prompt)
     end
@@ -262,7 +262,7 @@ class Harness
 
   # The fixed run's working directory, stated once for the model (#601).
   def working_directory_section
-    "## Working Directory\n\n#{@file_list.workdir}"
+    "## Working Directory\n\n#{@locator.workdir}"
   end
 
   # Same payload for every request: omitting tools makes a different prompt.

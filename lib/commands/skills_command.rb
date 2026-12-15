@@ -18,7 +18,7 @@ module Commands
       see_also: %w[tools])
 
     def handle(args)
-      skills = Skills.new(@file_list.workdir)
+      skills = Skills.new(@locator.workdir)
       name   = args.to_s.strip
 
       return list_skills(skills) if name.empty?
