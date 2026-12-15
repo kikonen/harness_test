@@ -27,15 +27,21 @@ class SessionManager
   # work is unsaved until it ends.
   SAVE_DURING_LOOP_INTERVAL = 60.0
 
-  # A relay turn (an idle job answering a peer message) has no user prompt to
-  # frame the message it received: the model sees only a bare peer line at the
-  # tail of a long tool trail, and a small model answers it lazily - the
-  # e63caae8 relay returned just "From" and stopped, the full answer only
-  # coming after a forced continue. The relay's job is to bring the peer's
-  # work back whole, so the turn states that. doc/task_model_design.md.
+  # A relay turn (an idle job answering peer messages) has no user prompt to
+  # frame what it received: the model sees only bare peer lines at the tail of a
+  # long tool trail, and a small model answers them lazily - the e63caae8 relay
+  # returned just "From" and stopped. Each peer message keeps its own user entry
+  # so the chain stays faithful to what arrived; ONE framing entry then trails
+  # them - last, so it is the freshest thing the model reads - and states the
+  # relay's job once, whatever the count, instead of repeating it inline in each.
+  # doc/task_model_design.md.
   RELAY_INSTRUCTION = "The message above is from another agent. Reply to it in " \
     "full now: carry out what it asks, or present what it reports, in the " \
     "conversation you are already in. Do not answer with a fragment."
+
+  RELAY_INSTRUCTION_PLURAL = "The messages above are from other agents. Reply " \
+    "to them in full now: carry out what they ask, or present what they report, " \
+    "in the conversation you are already in. Do not answer with a fragment."
 
   # A save writes this job's OWN jobs/<id>/session.json, never the foreground's.
   # The run's owner sets it; the main turn is job 0 (the default).
@@ -92,9 +98,12 @@ class SessionManager
     messages = take_peer_messages
     return nil if messages.empty?
 
-    messages.each do |text, _kind|
-      @harness.session.add_user("#{text}\n\n#{RELAY_INSTRUCTION}")
-    end
+    # One faithful user entry per message that arrived, then a single framing
+    # entry that states the relay's job once rather than repeating it inline in
+    # each. The framing trails the messages so it is the last thing read.
+    messages.each { |text, _kind| @harness.session.add_user(text) }
+    @harness.session.add_user(
+      messages.size > 1 ? RELAY_INSTRUCTION_PLURAL : RELAY_INSTRUCTION)
     # The reply is returned so the worker's relay round hands it back as the
     # round's value: a stays-open peer routes it to the peer it is answering
     # (JobRegistry#record), which is how a conversable sub-agent's follow-up
