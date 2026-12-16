@@ -6,9 +6,11 @@ source "https://rubygems.org"
 # starting from Ruby 3.5.0. Declaring them here silences the
 # "will no longer be part of the default gems" warnings.
 gem "logger"
-gem "fiddle"
+gem "fiddle", "1.1.8"
 
 gem "racc"
+
+gem "reline", ">= 0.8.0"
 
 # XML parser for a text-shaped tool call (issue #461): some models (qwen) write
 # a tool call as malformed pseudo-XML instead of a structured tool_calls array.
