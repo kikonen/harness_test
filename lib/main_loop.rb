@@ -699,6 +699,10 @@ class MainLoop
     return answer_request(target, nil) unless msg[:kind] == :dialog
 
     dialog = msg[:dialog]
+    # Name the asking job on the dialog head. With the parent's own dialog and a
+    # sub-agent's both on screen they share the "[dialog]" head otherwise, and the
+    # user cannot tell which editor they are typing into (issue #633).
+    dialog.source = "job #{target.id} #{target.kind}" if dialog.respond_to?(:source=)
     if registry.foreground?(target.id)
       # The shown job's own dialog: its worker is blocked on this very reply, so
       # deferring would deadlock the turn that asked - serve it on the main

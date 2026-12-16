@@ -690,6 +690,32 @@ RSpec.describe UI::Dialog do
     end
   end
 
+  # issue #633: when the drain loop serves a dialog for a job OTHER than the shown
+  # one (a sub-agent's dialog escalated to the user), it stamps #source, so the head
+  # names which job asked. Two dialogs on screen are then told apart at their heads,
+  # not only by the separate "needs your input" replay header.
+  describe 'the asking job in the dialog head (#633)' do
+    def head_for(source:, position: nil)
+      out = StringIO.new
+      dialog = described_class.new(title: 't', options: options, position:)
+      dialog.source = source if source
+      dialog.perform_direct(ui: UI::Console.new(stdout: out, stdin: StringIO.new("\n")))
+      out.string.lines.find { |l| l.include?('[dialog') }.chomp
+    end
+
+    it 'appends the asking-job tag to the head' do
+      expect(head_for(source: 'job 2 sub_agent')).to include('[dialog - job 2 sub_agent]')
+    end
+
+    it 'combines the asking-job tag with a group slot' do
+      expect(head_for(source: 'job 1 command', position: [2, 3])).to include('[dialog 2/3 - job 1 command]')
+    end
+
+    it 'a dialog with no source keeps the plain head' do
+      expect(head_for(source: nil)).to include('  [dialog] ⚠  t')
+    end
+  end
+
   # issue #476: a long note, option description or option title re-wraps to a
   # PERCENTAGE of the detected terminal width (the plan/say markdown basis,
   # not a fixed column count). A wide terminal fills its room; a narrow one
