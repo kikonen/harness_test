@@ -8,7 +8,7 @@ require "time"
 # read can be inspected without a debugger. Opt-in: HARNESS_FREEZE_WATCHDOG=1.
 class FreezeWatchdog
   TRIGGER_FILE = "dump.trigger"
-  LOG_FILE     = "reline_freeze.log"
+  LOG_FILE     = "tmp/reline_freeze.log"
 
   def self.start_if_enabled(stdin: $stdin)
     return nil unless ENV["HARNESS_FREEZE_WATCHDOG"] == "1"
