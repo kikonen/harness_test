@@ -1043,6 +1043,21 @@ RSpec.describe MainLoop do
 
       expect(background.take_value(0)).to eq('confirmed')
     end
+
+    # The dialog head names the asking job, so a sub-agent's ask is not confused
+    # with the shown job's own dialog when both are on screen (#633).
+    it 'names the asking job on the dialog head' do
+      loop_, background = dialog_loop
+      stamped = nil
+      d = Object.new
+      d.define_singleton_method(:grant?) { false }
+      d.define_singleton_method(:source=) { |v| stamped = v }
+      d.define_singleton_method(:perform_direct) { |_ui| 'confirmed' }
+      loop_.handle_request(
+        { type: :__request__, kind: :dialog, job: background.id, dialog: d }
+      )
+      expect(stamped).to eq("job #{background.id} #{background.kind}")
+    end
     # The steering-note case that silently lost a line: while the turn waits on
     # a dialog its worker is blocked in the reply pop and dispatches NOTHING, so
     # posting the note on that queue meant no drain ever ran to take it. The

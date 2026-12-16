@@ -81,6 +81,10 @@ module UI
 
     attr_reader :title, :options, :notes, :position
 
+    # The job tag the drain loop stamps when it serves this dialog for a job
+    # OTHER than the shown one, so the head names which job asked. nil otherwise.
+    attr_accessor :source
+
     # title:         what the dialog is about (required, non-empty).
     # options:       non-empty array of Option; Cancel is appended automatically
     #                (and, when free_text is on, the "Additional details" option first).
@@ -243,11 +247,13 @@ module UI
     # The bracket's label: "[dialog]" alone, or "[dialog i/N]" when this dialog is
     # one of several asked in a batch (#658). The position is only shown when it is
     # a real group (total >= 2), so a mislabelled single never reads as part of one.
+    # When the loop serves a dialog for a job other than the shown one it stamps
+    # #source, so two dialogs on screen are told apart at their heads, not only by
+    # the separate "needs your input" header line (issue #633).
     def head_label
       index, total = @position
-      return "dialog" unless index && total && total >= 2
-
-      "dialog #{index}/#{total}"
+      label = index && total && total >= 2 ? "dialog #{index}/#{total}" : "dialog"
+      @source ? "#{label} - #{@source}" : label
     end
 
     # A note wrapped to the content width; each continuation carries the note indent
