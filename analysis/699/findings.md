@@ -77,7 +77,7 @@ Windows Ruby). Investigation only - no fix attempted. Branch:
 
 - `lib/freeze_watchdog.rb` (opt-in: `HARNESS_FREEZE_WATCHDOG=1`): while the
   run is interactive, `touch dump.trigger` in the harness working dir and
-  `reline_freeze.log` gets every thread's backtrace plus gate/env/stdin
+  `tmp/reline_freeze.log` gets every thread's backtrace plus gate/env/stdin
   state. Reading the log:
   - main thread inside `getbyte` / `gets`: blocked read at the fd - points at
     mechanism 1 or 2;
@@ -96,4 +96,4 @@ Windows Ruby). Investigation only - no fix attempted. Branch:
 3. Does a freeze correlate with heavy external-command activity (shell tool
    calls, sub-agents, git)?
 4. With the watchdog on: does `dump.trigger` produce `reline_freeze.log`, and
-   what is the main-thread backtrace in it?
+   what is the main-thread backtrace in `tmp/reline_freeze.log`?

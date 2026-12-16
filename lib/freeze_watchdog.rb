@@ -1,5 +1,6 @@
 # frozen_string_literal: true
 
+require "fileutils"
 require "rbconfig"
 require "time"
 
@@ -49,13 +50,18 @@ class FreezeWatchdog
     File.join(@dir, TRIGGER_FILE)
   end
 
+  def log_path
+    File.join(@dir, LOG_FILE)
+  end
+
   # The dump never writes to the console: a frozen stdin read is exactly what
   # is under investigation, and the dump must not disturb the terminal it
   # observes. The trigger file goes first so a stuck dump cannot re-trigger it.
   def dump
     File.delete(trigger_path)
+    FileUtils.mkdir_p(File.dirname(log_path))
     File.write(
-      File.join(@dir, LOG_FILE),
+      log_path,
       ([environment_note] + thread_notes).join("\n\n"))
   rescue StandardError
     nil
