@@ -2,6 +2,7 @@
 
 require "io/console"
 require_relative "input_path"
+require_relative "freeze_watchdog"
 require_relative "worker"
 require_relative "queued_event"
 require_relative "ui/renderer"
@@ -117,6 +118,7 @@ class MainLoop
   def run(trap_int: true)
     old_trap  = trap_int ? trap("INT") { raise Interrupt } : nil
     raw_stdin = hold_raw_stdin
+    watchdog  = FreezeWatchdog.start_if_enabled
     error     = [] # the live turn's error slot (see #drain_tick)
 
     begin
@@ -143,6 +145,7 @@ class MainLoop
       raise
     ensure
       stop_all_workers
+      watchdog&.stop
       clear_spinner
       trap("INT", old_trap) if trap_int
       raw_stdin&.cooked!
