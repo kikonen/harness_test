@@ -153,7 +153,8 @@ module Tools
         free_text: true,
         free_text_prompt: args["free_text_prompt"],
         multi_select: args["multi_select"] == true,
-        position:
+        position:,
+        logger:
         # ui: nil - the worker routes the dialog to the MAIN THREAD, which serves
         # the I/O (issue #40).
       ).show(ui: nil)

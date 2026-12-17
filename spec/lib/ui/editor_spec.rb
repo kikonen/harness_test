@@ -5,38 +5,40 @@ require 'ui/editor'
 require 'stringio'
 
 RSpec.describe UI::Editor do
+
+  let(:logger) { Logger.new(File::NULL) }
   def result_text(r) = r.text
   def result_status(r) = r.status
 
   describe '#read on a non-tty stream (dumb path)' do
     it 'returns :submitted for a real line' do
-      ed = described_class.new(StringIO.new("steer left\n"))
+      ed = described_class.new(StringIO.new("steer left\n"), logger:)
       r = ed.read
       expect(result_status(r)).to eq(:submitted)
       expect(result_text(r)).to eq('steer left')
     end
 
     it 'returns :empty for a blank line (bare Enter = no action, T3 design)' do
-      ed = described_class.new(StringIO.new("\n"))
+      ed = described_class.new(StringIO.new("\n"), logger:)
       expect(result_status(ed.read)).to eq(:empty)
 
-      ed2 = described_class.new(StringIO.new("   \n"))
+      ed2 = described_class.new(StringIO.new("   \n"), logger:)
       expect(result_status(ed2.read)).to eq(:empty)
     end
 
     it 'returns :eof when the stream is exhausted' do
-      ed = described_class.new(StringIO.new)
+      ed = described_class.new(StringIO.new, logger:)
       expect(result_status(ed.read)).to eq(:eof)
     end
 
     it 'ignores the prefill on the dumb path (Reline-only feature)' do
-      ed = described_class.new(StringIO.new("real line\n"))
+      ed = described_class.new(StringIO.new("real line\n"), logger:)
       r = ed.read(prefill: 'old draft')
       expect(result_text(r)).to eq('real line')
     end
 
     it 'ignores a custom prompt on the dumb path (no prompt is printed)' do
-      ed = described_class.new(StringIO.new("ok\n"))
+      ed = described_class.new(StringIO.new("ok\n"), logger:)
       r = ed.read(prompt: '> ')
       expect(result_status(r)).to eq(:submitted)
       expect(result_text(r)).to eq('ok')
@@ -48,19 +50,19 @@ RSpec.describe UI::Editor do
   # content, blank line is :empty, exhausted stream is :eof.
   describe '#read_multiline on a non-tty stream' do
     it 'reads one line and keeps backslashes as content' do
-      ed = described_class.new(StringIO.new("line with \\\n"))
+      ed = described_class.new(StringIO.new("line with \\\n"), logger:)
       r = ed.read_multiline
       expect(result_status(r)).to eq(:submitted)
       expect(result_text(r)).to eq('line with \\')
     end
 
     it 'returns :empty for a blank line' do
-      expect(described_class.new(StringIO.new("\n"))
+      expect(described_class.new(StringIO.new("\n"), logger:)
                     .read_multiline.status).to eq(:empty)
     end
 
     it 'returns :eof when the stream is exhausted' do
-      expect(described_class.new(StringIO.new)
+      expect(described_class.new(StringIO.new, logger:)
                     .read_multiline.status).to eq(:eof)
     end
   end
@@ -69,7 +71,7 @@ RSpec.describe UI::Editor do
   # prompt glues a stray copy of 'note> ' to the right edge of the terminal.
   describe 'tty readmultiline (issue #481): no rprompt' do
     it 'calls Reline.readmultiline without a rprompt keyword' do
-      ed = described_class.new(StringIO.new)
+      ed = described_class.new(StringIO.new, logger:)
       seen = nil
       allow(described_class).to receive(:is_real_tty_stdin?).and_return(true)
       allow(Reline).to receive(:readmultiline) do |*_args, **kwargs|
@@ -89,7 +91,7 @@ RSpec.describe UI::Editor do
     it 'takes the dumb path (pipes have no tty? method behavior we rely on)' do
       reader, writer = IO.pipe
       begin
-        ed = described_class.new(reader)
+        ed = described_class.new(reader, logger:)
         expect(ed.send(:tty?)).to be(false)
 
         writer.puts 'note from a pipe'

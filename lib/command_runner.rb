@@ -194,7 +194,8 @@ class CommandRunner
       title: format(@title_fmt, command, shown, timeout),
       options:,
       note: notes,
-      multi_select: !prefixes.empty?
+      multi_select: !prefixes.empty?,
+      logger:
     )
     # In a worker thread, show(ui: nil) routes the dialog to the drain loop's main
     # thread; on the main thread (bang) serve it in place.

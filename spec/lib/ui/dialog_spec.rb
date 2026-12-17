@@ -16,11 +16,13 @@ require 'stringio'
 # block (blank line finishes, Ctrl-D cancels), riding along as
 # [FREE_TEXT, text]; out-of-range numbers re-prompt (issue #73).
 RSpec.describe UI::Dialog do
+
+  let(:logger) { Logger.new(File::NULL) }
   # An un-started Worker captures a task-thread request (#286: a worker always
   # runs on a registry + job). Build the smallest real registry.
   def emit_task
-    registry = JobRegistry.new(logger: Logger.new(File::NULL))
-    Worker.new(registry:, job: registry.add_job(kind: :main), logger: Logger.new(File::NULL))
+    registry = JobRegistry.new(logger:)
+    Worker.new(registry:, job: registry.add_job(kind: :main), logger:)
   end
 
   let(:options) do
@@ -58,7 +60,7 @@ RSpec.describe UI::Dialog do
   end
 
   describe 'stream contract (issue #40: no global stream access)' do
-    let(:dialog) { described_class.new(title: 't', options: options) }
+    let(:dialog) { described_class.new(logger:, title: 't', options: options) }
 
     it 'raises when no worker is active and the ui console is nil' do
       expect { dialog.show }.to raise_error(ArgumentError, /explicit ui: console/)
@@ -88,23 +90,23 @@ RSpec.describe UI::Dialog do
 
   describe 'construction' do
     it 'appends the standard Cancel option automatically' do
-      dialog = described_class.new(title: 't', options: options)
+      dialog = described_class.new(logger:, title: 't', options: options)
       expect(dialog.options.map(&:value)).to eq(%i[allow deny cancelled])
     end
 
     it 'inserts the "Additional details" option before cancel when free_text is on' do
-      dialog = described_class.new(title: 't', options: options, free_text: true)
+      dialog = described_class.new(logger:, title: 't', options: options, free_text: true)
       expect(dialog.options.map(&:value))
         .to eq([:allow, :deny, UI::Dialog::FREE_TEXT, UI::Dialog::CANCEL_VALUE])
     end
 
     it 'uses the default label for the "Additional details" option without a hint' do
-      dialog = described_class.new(title: 't', options: options, free_text: true)
+      dialog = described_class.new(logger:, title: 't', options: options, free_text: true)
       expect(dialog.options[2].title).to eq(UI::Dialog::FREE_TEXT_OPTION)
     end
 
     it 'uses the free_text_prompt as the label of the "Additional details" option' do
-      dialog = described_class.new(
+      dialog = described_class.new(logger:, 
         title: 't', options: options,
         free_text: true, free_text_prompt: 'or type a short note'
       )
@@ -112,17 +114,17 @@ RSpec.describe UI::Dialog do
     end
 
     it 'rejects an empty title' do
-      expect { described_class.new(title: '  ', options: options) }
+      expect { described_class.new(logger:, title: '  ', options: options) }
         .to raise_error(ArgumentError, /title/)
     end
 
     it 'rejects an empty options array' do
-      expect { described_class.new(title: 't', options: []) }
+      expect { described_class.new(logger:, title: 't', options: []) }
         .to raise_error(ArgumentError, /non-empty/)
     end
 
     it 'rejects non-Option entries' do
-      expect { described_class.new(title: 't', options: ['nope']) }
+      expect { described_class.new(logger:, title: 't', options: ['nope']) }
         .to raise_error(ArgumentError, /Dialog::Option/)
     end
   end
@@ -130,28 +132,28 @@ RSpec.describe UI::Dialog do
   describe '#show' do
     it 'returns the option value for a plain number' do
       stub_stdin("1\n")
-      expect(show(described_class.new(title: 't', options: options))).to eq(:allow)
+      expect(show(described_class.new(logger:, title: 't', options: options))).to eq(:allow)
     end
 
     it 'returns CANCEL_VALUE when the cancel option is picked' do
       stub_stdin("3\n")
-      result = show(described_class.new(title: 't', options: options))
+      result = show(described_class.new(logger:, title: 't', options: options))
       expect(result).to eq(UI::Dialog::CANCEL_VALUE)
     end
 
     it 'skips stale blank lines before a valid answer' do
       stub_stdin("\n", "\n", "1\n")
-      expect(show(described_class.new(title: 't', options: options))).to eq(:allow)
+      expect(show(described_class.new(logger:, title: 't', options: options))).to eq(:allow)
     end
 
     it 'cancels on EOF without an answer' do
       stub_stdin(nil)
-      expect(show(described_class.new(title: 't', options: options)))
+      expect(show(described_class.new(logger:, title: 't', options: options)))
         .to eq(UI::Dialog::CANCEL_VALUE)
     end
 
     describe 'choice line is option numbers only (issue #72)' do
-      let(:dialog) { described_class.new(title: 't', options: options) }
+      let(:dialog) { described_class.new(logger:, title: 't', options: options) }
 
       it 're-prompts on "<number> <text>" for a non-cancel choice (no inline notes)' do
         stub_stdin("1 seems fine\n", "1\n")
@@ -169,7 +171,7 @@ RSpec.describe UI::Dialog do
     describe 'with free text enabled (the "Additional details" option)' do
       # Options: Allow(1), Deny(2), Additional details(3), Cancel(4).
       let(:dialog) do
-        described_class.new(
+        described_class.new(logger:, 
           title: 't', options: options,
           free_text: true, free_text_prompt: 'or type a short note'
         )
@@ -183,7 +185,7 @@ RSpec.describe UI::Dialog do
       end
 
       it 'shows the generic label without a hint' do
-        plain = described_class.new(
+        plain = described_class.new(logger:, 
           title: 't', options: options, free_text: true
         )
         stub_stdin(nil)
@@ -248,7 +250,7 @@ RSpec.describe UI::Dialog do
     end
 
     describe 'out-of-range option numbers (issue #73)' do
-      let(:dialog) { described_class.new(title: 't', options: options) }
+      let(:dialog) { described_class.new(logger:, title: 't', options: options) }
 
       it 're-prompts with an invalid message, then accepts a valid choice' do
         stub_stdin("9\n", "1\n")
@@ -268,7 +270,7 @@ RSpec.describe UI::Dialog do
       end
 
       it 're-prompts even in free-text mode (no silent free text)' do
-        dialog = described_class.new(
+        dialog = described_class.new(logger:, 
           title: 't', options: options, free_text: true, free_text_prompt: 'or type a short note'
         )
         stub_stdin("9\n", "1\n")
@@ -277,7 +279,7 @@ RSpec.describe UI::Dialog do
       end
 
       it 'still reaches the details flow after an invalid number' do
-        dialog = described_class.new(
+        dialog = described_class.new(logger:, 
           title: 't', options: options, free_text: true, free_text_prompt: 'or type a short note'
         )
         stub_stdin("9\n", "3\n", "something else entirely\n", "")
@@ -286,7 +288,7 @@ RSpec.describe UI::Dialog do
     end
 
     describe 'stray non-numeric input (issue #155)' do
-      let(:dialog) { described_class.new(title: 't', options: options) }
+      let(:dialog) { described_class.new(logger:, title: 't', options: options) }
 
       it 're-prompts on random text instead of cancelling' do
         stub_stdin("s1\n", "1\n")
@@ -308,7 +310,7 @@ RSpec.describe UI::Dialog do
 
     describe 'with multi_select' do
       # Options: Allow(1), Deny(2), Cancel(3).
-      let(:dialog) { described_class.new(title: 't', options: options, multi_select: true) }
+      let(:dialog) { described_class.new(logger:, title: 't', options: options, multi_select: true) }
 
       it 'returns an array of values in the order typed for "n m"' do
         stub_stdin("1 2\n")
@@ -362,7 +364,7 @@ RSpec.describe UI::Dialog do
     describe 'multi_select + free text (issue #72)' do
       # Options: Allow(1), Deny(2), Additional details(3), Cancel(4).
       let(:dialog) do
-        described_class.new(
+        described_class.new(logger:, 
           title: 't', options: options,
           multi_select: true, free_text: true,
           free_text_prompt: 'or type a short note'
@@ -404,7 +406,7 @@ RSpec.describe UI::Dialog do
     end
 
     describe 'non-multi_select single-pick limit' do
-      let(:dialog) { described_class.new(title: 't', options: options) }
+      let(:dialog) { described_class.new(logger:, title: 't', options: options) }
 
       it 're-prompts when two regular options are picked at once' do
         stub_stdin("1 2\n", "1\n")
@@ -435,7 +437,7 @@ RSpec.describe UI::Dialog do
       let(:tty_console) { UI::Console.new(stdout: io_out, stdin: tty_stream) }
 
       def dialog_on_tty(results)
-        d = described_class.new(title: 't', options: options)
+        d = described_class.new(logger:, title: 't', options: options)
         allow(d).to receive(:tty_input?).and_return(true)
         stub_editor(results)
         [d, d.show(ui: tty_console)]
@@ -484,7 +486,7 @@ RSpec.describe UI::Dialog do
 
       it 'stays on the plain gets path when stdin is not a real tty' do
         stub_stdin("1\n")
-        expect(show(described_class.new(title: 't', options: options))).to eq(:allow)
+        expect(show(described_class.new(logger:, title: 't', options: options))).to eq(:allow)
         expect(capture).to include('> ')
       end
     end
@@ -502,7 +504,7 @@ RSpec.describe UI::Dialog do
       let(:tty_console) { UI::Console.new(stdout: io_out, stdin: tty_stream) }
 
       def free_text_dialog_on_tty(choice_results, details_results)
-        d = described_class.new(
+        d = described_class.new(logger:, 
           title: 't', options: options,
           free_text: true, free_text_prompt: 'or type a short note'
         )
@@ -584,7 +586,7 @@ RSpec.describe UI::Dialog do
       end
 
       def kinds_dialog(note)
-        described_class.new(title: 't', options: options, note: note)
+        described_class.new(logger:, title: 't', options: options, note: note)
       end
 
       it 'accepts a Note, a String and an Array of either' do
@@ -664,7 +666,7 @@ RSpec.describe UI::Dialog do
   describe 'multi-dialog group head (#658)' do
     def head_line(position:)
       out = StringIO.new
-      described_class.new(title: 't', options: options, position:)
+      described_class.new(logger:, title: 't', options: options, position:)
                    .perform_direct(ui: UI::Console.new(stdout: out, stdin: StringIO.new("\n")))
       out.string.lines.find { |l| l.include?('[dialog') }.chomp
     end
@@ -697,7 +699,7 @@ RSpec.describe UI::Dialog do
   describe 'the asking job in the dialog head (#633)' do
     def head_for(source:, position: nil)
       out = StringIO.new
-      dialog = described_class.new(title: 't', options: options, position:)
+      dialog = described_class.new(logger:, title: 't', options: options, position:)
       dialog.source = source if source
       dialog.perform_direct(ui: UI::Console.new(stdout: out, stdin: StringIO.new("\n")))
       out.string.lines.find { |l| l.include?('[dialog') }.chomp
@@ -727,7 +729,7 @@ RSpec.describe UI::Dialog do
       out = StringIO.new
       opts = [described_class::Option.new(title: 'Opt', value: :o, description: description)]
       allow(Tins::Terminal).to receive(:columns).and_return(columns)
-      described_class.new(title: title, options: opts, note: note)
+      described_class.new(logger:, title: title, options: opts, note: note)
                    .perform_direct(ui: UI::Console.new(stdout: out, stdin: StringIO.new("\n")))
       out.string.lines.map(&:chomp)
     end
@@ -762,7 +764,7 @@ RSpec.describe UI::Dialog do
       allow(Tins::Terminal).to receive(:columns).and_return(100)
       out = StringIO.new
       opts = [described_class::Option.new(title: long, value: :o)]
-      described_class.new(title: 't', options: opts)
+      described_class.new(logger:, title: 't', options: opts)
                    .perform_direct(ui: UI::Console.new(stdout: out, stdin: StringIO.new("\n")))
       title_lines = out.string.lines.map(&:chomp).select { |l| l.include?('alpha') }
 

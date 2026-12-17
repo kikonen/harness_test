@@ -101,7 +101,7 @@ module UI
     #   knows a later dialog may change their mind about an earlier one. nil for a
     #   standalone dialog, whose head stays the plain "[dialog]".
     def initialize(title:, options:, note: nil, free_text: false, free_text_prompt: nil,
-                   multi_select: false, grant: false, position: nil)
+                   multi_select: false, grant: false, position: nil, logger:)
       raise ArgumentError, "dialog title must be a non-empty string" if title.to_s.strip.empty?
       unless options.is_a?(Array) && !options.empty?
         raise ArgumentError, "dialog requires a non-empty array of Dialog::Option"
@@ -128,6 +128,7 @@ module UI
       @options = options
       @multi_select = multi_select ? true : false
       @position = position
+      @logger = logger
     end
 
     # True when this dialog asks for a consent GRANT (never deniable for a job).
@@ -346,7 +347,7 @@ module UI
         end
       end unless tty_input?(ui)
 
-      UI::Editor.new(stdin).read(prompt: UI::Editor::DIALOG_PROMPT, prefill: draft)
+      UI::Editor.new(stdin, logger: @logger).read(prompt: UI::Editor::DIALOG_PROMPT, prefill: draft)
         .then { |r| { text: r.text, status: r.status } }
     end
 
@@ -453,7 +454,7 @@ module UI
         ui.puts "             #{hint} (submit key to finish, Esc keeps it, Ctrl-D cancels):"
         draft = nil
         loop do
-          res = UI::Editor.new(ui.stdin).read_multiline(prefill: draft)
+          res = UI::Editor.new(ui.stdin, logger: @logger).read_multiline(prefill: draft)
           return CANCEL_VALUE if res.status == :eof
           # Esc and Ctrl+G both keep what the editor wrote as the draft - neither is an answer.
           if res.status == :edited

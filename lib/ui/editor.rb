@@ -1,7 +1,6 @@
 # frozen_string_literal: true
 
 require "rbconfig"
-require "logger"
 require "reline"
 require_relative "external_editor"
 require_relative "reline_patch/esc_state"
@@ -85,7 +84,7 @@ module UI
       RelinePatch::EnterPolicy.enabled?
     end
 
-    def initialize(stdin, logger: Logger.new(File::NULL))
+    def initialize(stdin, logger:)
       @stdin  = stdin
       @logger = logger
     end
