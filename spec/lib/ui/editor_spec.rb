@@ -179,7 +179,9 @@ RSpec.describe UI::Editor do
   # A read must NOT kill the process: retry once after re-attaching $stdin,
   # else answer :eof (the loop's own save-and-quit gesture).
   describe 'stdin-loss recovery (reline EBADF family)' do
-    let(:editor) { described_class.new($stdin) }
+    let(:log)    { StringIO.new }
+    let(:logger) { Logger.new(log) }
+    let(:editor) { described_class.new($stdin, logger:) }
 
     it 'answers :eof with a note when stdin cannot be re-attached' do
       allow(editor).to receive(:restore_stdin).and_return(false)
@@ -187,6 +189,7 @@ RSpec.describe UI::Editor do
 
       expect(result.status).to eq(:eof)
       expect(result.note).to include('EBADF')
+      expect(log.string).to include('cannot re-attach')
     end
 
     it 'retries the read once after a successful re-attach' do
@@ -201,6 +204,7 @@ RSpec.describe UI::Editor do
 
       expect(calls).to eq(2)
       expect(result.status).to eq(:submitted)
+      expect(log.string).to include('re-attached CON')
     end
 
     it 'answers :eof when the retried read is still broken' do
@@ -208,6 +212,7 @@ RSpec.describe UI::Editor do
       result = editor.send(:with_stdin_recovery) { raise Errno::EBADF }
 
       expect(result.status).to eq(:eof)
+      expect(log.string).to include('still broken after re-attach')
     end
 
     it 'never re-attaches on a non-Windows host' do

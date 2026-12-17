@@ -182,7 +182,7 @@ class CLI
     startup_banner.print
 
     begin
-      input_path = InputPath.new(ui: @ui, prompt: MainLoop::IDLE_PROMPT)
+      input_path = InputPath.new(ui: @ui, prompt: MainLoop::IDLE_PROMPT, logger:)
       input_path.target   = -> { @registry.foreground_job }
       input_path.registry = -> { @registry }
 

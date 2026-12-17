@@ -1,5 +1,6 @@
 # frozen_string_literal: true
 
+require "logger"
 require_relative "ui/editor"
 
 # The ONE input path: prompt and mid-turn note are the same read, and the edit
@@ -22,7 +23,8 @@ class InputPath
     registry: nil,
     target: nil,
     editor: nil,
-    prompt: nil
+    prompt: nil,
+    logger: Logger.new(File::NULL)
   )
     @ui         = ui
     @registry   = registry
@@ -30,6 +32,7 @@ class InputPath
     @editor     = editor
     @prompt     = prompt
     @edit_state = false
+    @logger     = logger
   end
 
   # The peek: the loop falls into the edit state when a keypress is seen. A
@@ -88,7 +91,7 @@ class InputPath
   end
 
   def editor
-    @editor ||= UI::Editor.new(stdin)
+    @editor ||= UI::Editor.new(stdin, logger: @logger)
   end
 
   def job_id
