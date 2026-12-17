@@ -1,6 +1,7 @@
 # frozen_string_literal: true
 
 require "rbconfig"
+require "logger"
 require "reline"
 require_relative "external_editor"
 require_relative "reline_patch/esc_state"
@@ -84,8 +85,9 @@ module UI
       RelinePatch::EnterPolicy.enabled?
     end
 
-    def initialize(stdin)
-      @stdin = stdin
+    def initialize(stdin, logger: Logger.new(File::NULL))
+      @stdin  = stdin
+      @logger = logger
     end
 
     attr_reader :stdin
@@ -172,12 +174,20 @@ module UI
     def with_stdin_recovery
       yield
     rescue SystemCallError => e
-      return stdin_lost(e) unless restore_stdin
+      unless restore_stdin
+        @logger.info "stdin handle lost (#{e.class}: #{e.message}) - " \
+          "cannot re-attach; the read ends as EOF"
+        return stdin_lost(e)
+      end
 
+      @logger.info "stdin handle lost (#{e.class}: #{e.message}) - " \
+        "re-attached CON, retrying the read once"
       RelinePatch::CtrlGHandoff.reset!
       begin
         yield
       rescue SystemCallError => e2
+        @logger.info "stdin still broken after re-attach (#{e2.class}) - " \
+          "the read ends as EOF"
         stdin_lost(e2)
       end
     end
