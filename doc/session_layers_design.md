@@ -215,8 +215,35 @@ single `session.json` cannot express.
                                #         dependencies, dir}]
     harness_history            # Reline input only (#119), escaped one-per-line
     jobs/<id>/                 # job.json   (kind, status, result, edges AS IDS)
-                               # session.json (that agent's chain; message 0 implicit
-                               #              exactly as Session#to_h does today)
+                               # session.json (that agent's METADATA: version,
+                               #              created_at, user_prompts, last_stats,
+                               #              active_profile_id, param_overrides)
+                               # messages.json (that agent's chain; message 0 implicit
+                               #              exactly as Session#to_h does today) (#650)
+### A job's chain is its own file: `jobs/<id>/messages.json` (issue #650)
+
+The chain is ~82% of a job session file's bytes (measured below), so it sat in the same
+file as the handful of keys a human actually goes looking for. A job save now writes two
+files: `SessionManager#write_own_job_session` puts the array in `messages.json` and the
+metadata in `session.json` (which no longer carries a `messages` key). The chain is
+written FIRST: an interrupted save then leaves the newer chain with metadata no older
+than it, which is recoverable, where the reverse would resume a stale chain.
+
+**Reading is non-destructive and stays that way.** `SessionLocator` owns the layout, so it
+owns the one fallback rule (`#chain_under`): `messages.json` when the dir has it, else the
+inline `messages` key of a session saved before the split. That covers every reader -
+`#job_restores` (through `#job_restore_hash`), `#job_chain_messages`, and `#job_texts` for
+`sessions.search` - and it means **`Session#restore` never learns the layout exists**: the
+hash it receives carries `messages` either way. Old sessions therefore resume and still
+match searches without a migration step rewriting anyone's saved state, which is why the
+split took the "read both" option rather than the `StateMigrator` one.
+
+The flat (pre-layered) `session.json` keeps its inline chain - it has no writer any more,
+so splitting it would only add a second form to read. Coherence with the compaction traces
+(`doc/compaction_traces_design.md`, #611/#646): those already park each dropped chain as
+its own JSON under the job dir, so `messages.json` is simply "the current one".
+
+
                                # replay.json
                                # + any future per-job artifact
 ```
@@ -799,6 +826,9 @@ breaks no reader.
 - The bulk of session volume is the conversation: in a measured 231,914 B `session.json`,
   `messages` is 190,214 B (82%) and `replay_tail` 39,492 B (17%, 30 entries); every other
   key is under 1.2 KB. Per-job storage relocates the bulk rather than shrinking it.
+  #650 moved that bulk out again, into the job's own `messages.json`, so the metadata file
+  a person opens is small; the total on disk is unchanged (relocated, not shrunk - which is
+  what the sentence above already says about the per-job split).
   Log *size* is a separate, larger problem: ~400 MB of growth comes from unbounded raw
   dumps (command output, fetched bodies).
 

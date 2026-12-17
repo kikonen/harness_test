@@ -222,9 +222,11 @@ RSpec.describe SystemSaver do
 
         SystemSaver.new(locator, registry, logger: Logger.new(File::NULL)).save_run
 
-        path = locator.job_session_file_path(sub.id)
-        expect(File.file?(path)).to be(true)
-        chain = JSON.parse(File.read(path), symbolize_names: true)[:messages]
+        # The chain of a run-level save lands in the job's own messages.json
+        # (#650); session.json keeps the metadata.
+        chain_path = locator.job_messages_file_path(sub.id)
+        expect(File.file?(chain_path)).to be(true)
+        chain = JSON.parse(File.read(chain_path), symbolize_names: true)
         expect(chain.map { |m| m[:content] }).to include('sub-agent chain')
       end
     end

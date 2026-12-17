@@ -5,6 +5,9 @@ require 'tmpdir'
 require 'fileutils'
 require 'json'
 require 'session_locator'
+require 'session'
+require 'session_file_cache'
+require 'file_list'
 
 # issue #276: SessionLocator is the single place that knows WHERE a session
 # lives and WHICH session this run is. It is pure path logic - constructing it
@@ -44,7 +47,10 @@ RSpec.describe SessionLocator do
   # <sessions>/<id>/system.json plus <sessions>/<id>/jobs/<job>/session.json.
   # statuses is what each job's own job.json records (the index names the job,
   # the record describes it).
-  def seed_system(id, jobs: [0, 1], statuses: {})
+  # split: true writes the #650 layout - the chain in jobs/<job>/messages.json and
+  # NO messages key in session.json. The default seeds the pre-#650 single-file
+  # form, which the readers must still resume and search.
+  def seed_system(id, jobs: [0, 1], statuses: {}, split: false)
     dir = File.join(workdir, '.harness', 'sessions', id)
     FileUtils.mkdir_p(dir)
     run_data = { session_id: id, workdir:, next_id: jobs.max + 1,
@@ -55,9 +61,16 @@ RSpec.describe SessionLocator do
     jobs.each do |j|
       jdir = File.join(dir, 'jobs', j.to_s)
       FileUtils.mkdir_p(jdir)
-      File.write(File.join(jdir, 'session.json'),
-                 JSON.generate({ messages: [{ role: 'user', content: "job#{j}" }],
-                                 active_profile_id: 'm', param_overrides: {} }))
+      if split
+        File.write(File.join(jdir, 'session.json'),
+                   JSON.generate({ active_profile_id: 'm', param_overrides: {} }))
+        File.write(File.join(jdir, 'messages.json'),
+                   JSON.generate([{ role: 'user', content: "job#{j}" }]))
+      else
+        File.write(File.join(jdir, 'session.json'),
+                   JSON.generate({ messages: [{ role: 'user', content: "job#{j}" }],
+                                   active_profile_id: 'm', param_overrides: {} }))
+      end
       status = statuses.fetch(j, 'pending')
       File.write(File.join(jdir, 'job.json'),
                  JSON.generate({ id: j, kind: 'main', status: status, result: nil,
@@ -366,6 +379,71 @@ RSpec.describe SessionLocator do
       seed_session(sid_a)
 
       expect(locator_for(sid_a).job_restores).to eq([])
+    end
+  end
+
+  # issue #650: the chain lives in its own file (jobs/<id>/messages.json) and
+  # session.json keeps the metadata. Reading is non-destructive - a session saved
+  # in the older single-file form resumes and searches with nothing rewritten, so
+  # both forms must read back the same chain.
+  describe 'the split chain file (issue #650)' do
+    it 'derives the messages path beside the session path' do
+      with_id = locator_for(sid_a)
+
+      expect(with_id.job_messages_file_path(3))
+        .to eq(File.join(with_id.job_dir(3), 'messages.json'))
+    end
+
+    it 'reads the chain of a split session' do
+      seed_system(sid_c, split: true)
+
+      expect(locator_for(sid_c).job_chain_messages(1)).to eq([{ role: 'user', content: 'job1' }])
+    end
+
+    it 'falls back to the inline chain of a single-file session' do
+      seed_system(sid_c) # the pre-#650 form: messages under session.json
+
+      expect(locator_for(sid_c).job_chain_messages(1)).to eq([{ role: 'user', content: 'job1' }])
+    end
+
+    # The point of the split staying inside the locator: Session#restore receives
+    # the same hash either way, so resume cannot tell the layouts apart.
+    it 'hands the resume hash the chain whatever the layout on disk' do
+      seed_system(sid_a, split: true)
+      seed_system(sid_c)
+
+      split = locator_for(sid_a).job_restores.find { |r| r[:id] == 1 }
+      inline = locator_for(sid_c).job_restores.find { |r| r[:id] == 1 }
+      expect(split[:session][:messages]).to eq([{ role: 'user', content: 'job1' }])
+      expect(inline[:session][:messages]).to eq([{ role: 'user', content: 'job1' }])
+    end
+
+    # The consumer decides whether the split is safe, so the seam is pinned here:
+    # the hash each layout produces goes through the real Session#restore, and
+    # both rebuild the same live chain. Message 0 is the rebuilt system message,
+    # so the saved entry is the second one.
+    it 'rebuilds the live chain of either layout through Session#restore' do
+      seed_system(sid_a, split: true)
+      seed_system(sid_c)
+
+      [sid_a, sid_c].each do |id|
+        hash = locator_for(id).job_restores.find { |r| r[:id] == 1 }[:session]
+        restored = Session.new('sys', file_cache: SessionFileCache.new)
+                         .restore(hash, FileList.new([], workdir:,
+                                                          logger: Logger.new(File::NULL)))
+        expect(restored.messages.length).to eq(2)
+        expect(restored.messages[1]).to include(role: 'user', content: 'job1')
+      end
+    end
+
+    it 'searches the chain of both layouts' do
+      seed_system(sid_a, split: true)
+      seed_system(sid_c)
+
+      # One search over a dir holding both layouts: the split one and the older
+      # single-file one each yield their hit.
+      expect(locator.search('job1').map { |h| h[:id] }.sort)
+        .to eq([sid_a, sid_c].sort)
     end
   end
 

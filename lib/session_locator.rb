@@ -21,6 +21,11 @@ class SessionLocator
   REPLAY_FILE = "replay.json"
   # A job's own record (kind, status, result and edges as ids), the detail system.json's jobs[] points at.
   JOB_FILE = "job.json"
+  # A job's message chain, in its own file since #650: session.json keeps the
+  # metadata only. A session saved before the split still holds the chain under
+  # session.json's :messages key, and #chain_under reads either form, so old
+  # sessions resume and search with nothing rewritten.
+  MESSAGES_FILE = "messages.json"
   # Each run logs to its own file, keyed by id but filed OUTSIDE sessions/ so a run
   # that never saves (no prompt, a crash) cannot leave a log-only dir that looks like
   # a session but is invisible to /sessions and --delete-session (issue #555). The id
@@ -88,6 +93,13 @@ class SessionLocator
   # UUID lives in the dir name and system.json only.
   def job_session_file_path(job_id)
     File.join(job_dir(job_id), SESSION_FILE)
+  end
+
+  # A job's chain file (jobs/<id>/messages.json): the array that used to sit under
+  # session.json's :messages key (#650). Absent in a session saved before the
+  # split, whose chain is still inline.
+  def job_messages_file_path(job_id)
+    File.join(job_dir(job_id), MESSAGES_FILE)
   end
 
   # A job's own record file (kind/status/result/edges), the detail system.json's jobs[] points at.
@@ -265,6 +277,33 @@ class SessionLocator
     JSON.parse(File.read(path), symbolize_names: true)
   end
 
+  # The chain a job's dir holds: messages.json when the save wrote one (#650),
+  # otherwise the :messages key of an older single-file session. One rule, so a
+  # reader never has to know which layout a session on disk uses.
+  def job_chain_messages(job_id)
+    chain_under(job_dir(job_id))
+  end
+
+  # The hash a job's resume is built from: session.json's metadata with its chain
+  # put back (#650). The chain comes from messages.json when present and from the
+  # inline key otherwise, so what Session#restore receives is exactly the shape it
+  # has always received - the split never reaches past the locator.
+  def job_restore_hash(job_id)
+    data   = parse_json(job_session_file_path(job_id)) || {}
+    split  = job_messages_file_path(job_id)
+    data[:messages] = Array(parse_json(split)) if File.file?(split)
+    data
+  end
+
+  # One job dir of ANY session dir (#job_texts walks other sessions' dirs): the
+  # split chain file wins, the inline key is the fallback.
+  def chain_under(dir)
+    split = File.join(dir, MESSAGES_FILE)
+    return Array(parse_json(split)) if File.file?(split)
+
+    Array(parse_json(File.join(dir, SESSION_FILE))&.dig(:messages))
+  end
+
   # A job's own record (jobs/<id>/job.json): kind, status, result and edges as ids. Read by the
   # per-job resume path. Raises when the job has no record.
   def read_job_record(job_id)
@@ -303,7 +342,7 @@ class SessionLocator
         status: record_data[:status] || entry[:status],
         launch: record_data[:launch]&.to_sym,
         requested_by: record_data[:requested_by],
-        session: parse_json(job_session_file_path(job_id)) || {},
+        session: job_restore_hash(job_id),
         replay_tail: Array(parse_json(job_replay_file_path(job_id)))
       }
     end
@@ -480,8 +519,9 @@ class SessionLocator
     return Array(data[:messages]).map { |m| m[:content] } unless data.key?(:jobs)
 
     Array(data[:jobs]).flat_map do |job|
-      path = File.join(session_dir, JOBS_DIR, job[:id].to_s, SESSION_FILE)
-      File.file?(path) ? Array(parse_json(path)[:messages]).map { |m| m[:content] } : []
+      # The chain is messages.json since #650; an older session keeps it inline,
+      # which #chain_under also handles.
+      chain_under(File.join(session_dir, JOBS_DIR, job[:id].to_s)).map { |m| m[:content] }
     end
   end
 
