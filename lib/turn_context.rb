@@ -30,11 +30,12 @@ class TurnContext
     :ports,
     :delivery,
     :max_tool_iterations,
+    :stream,
     :turn_stats,
     :request_log
 
   def initialize(session:, session_manager:, logger:, tool_calls:, ports:,
-                 delivery:, max_tool_iterations:, turn_stats:, request_log:)
+                 delivery:, max_tool_iterations:, stream: nil, turn_stats:, request_log:)
     @session             = session
     @session_manager     = session_manager
     @logger              = logger
@@ -42,6 +43,7 @@ class TurnContext
     @ports               = ports
     @delivery            = delivery
     @max_tool_iterations = max_tool_iterations
+    @stream              = stream
     @turn_stats          = turn_stats
     @request_log         = request_log
   end
@@ -76,6 +78,6 @@ class TurnContext
   end
 
   def request_chain(messages)
-    @request_log.chat(messages)
+    @request_log.chat(messages, stream: @stream)
   end
 end

@@ -9,6 +9,7 @@ require 'file_list'
 require 'session_locator'
 require 'system_settings'
 require 'sub_agent'
+require 'stringio'
 require 'agent_stats'
 
 # SubAgent (issue #286 Phase 1): the read-only explore round a sub_agent job
@@ -122,7 +123,7 @@ RSpec.describe SubAgent do
       expect(findings).to eq('no write tool here')
       expect(File).not_to exist(File.join(workdir, 'x'))
       # The refused call still answers the chain, so the model learns WHY.
-      expect(chains[1].last[:content]).to include('no such tool')
+      expect(chains[1].last[:content]).to include('unknown tool')
     end
 
     it 'caps its own iterations rather than reusing the foreground limit' do
@@ -137,7 +138,7 @@ RSpec.describe SubAgent do
       round = SubAgent.new(job: child, instruction: 'loop forever', max_iterations: 3)
       findings = round.run
 
-      expect(findings).to include('exceeded its iteration limit (3)')
+      expect(findings).to include('exceeded max tool iterations (3)')
       expect(calls).to eq(3)
     end
 
@@ -157,7 +158,7 @@ RSpec.describe SubAgent do
 
       findings = SubAgent.new(job: child, instruction: 'loop forever').run
 
-      expect(findings).to include('exceeded its iteration limit (2)')
+      expect(findings).to include('exceeded max tool iterations (2)')
       expect(calls).to eq(2)
     end
 
@@ -175,7 +176,7 @@ RSpec.describe SubAgent do
 
       findings = SubAgent.new(job: child, instruction: 'loop').run
 
-      expect(findings).to include('exceeded its iteration limit (3)')
+      expect(findings).to include('exceeded max tool iterations (3)')
       expect(calls).to eq(3)
     end
 
@@ -191,7 +192,7 @@ RSpec.describe SubAgent do
 
       findings = SubAgent.new(job: child, instruction: 'loop', max_iterations: 1).run
 
-      expect(findings).to include('exceeded its iteration limit (1)')
+      expect(findings).to include('exceeded max tool iterations (1)')
     end
 
     it 'truncates findings head+tail at its own cap (#621)' do
@@ -295,24 +296,31 @@ RSpec.describe SubAgent do
       expect(findings).to include('partial findings from 3 tool result(s)')
     end
 
-    # The round's progress is an EVENT on the ONE queue, recorded into this
-    # job's own buffer: a background job's work is read through /jobs, never
-    # printed over the foreground turn.
-    it 'reports its iterations as events on the ONE queue, into its own buffer' do
-      main  = build_job(kind: :main)
-      child = build_job(requested_by: main)
+    # issue #633: a sub-agent now runs the SHARED turn engine, so its tool calls
+    # reach the log exactly like the foreground's - the bespoke loop it replaces
+    # logged none of them, which is how a sub-agent's ui.dialog vanished from the
+    # run log. Progress events land on this job's own queue through the same
+    # Worker.emit path as every other job (the shared runner's own specs cover
+    # that tagging, and it needs a live worker), so the log line is the contract
+    # pinned here for a peer driven directly.
+    it 'logs its tool calls like the foreground turn (issue #633)' do
+      logio = StringIO.new
+      fac = HarnessFactory.new(
+        registry:, locator: SessionLocator.new(workdir, session_id: SESSION_ID),
+        settings: SystemSettings.from_options(
+          system_file: Harness::DEFAULT_SYSTEM_PROMPT_FILE, num_ctx: 65_536),
+        file_list: FileList.new([], workdir: workdir, logger: Logger.new(File::NULL)),
+        logger: Logger.new(logio), system_saver: nil)
+      main  = fac.add_harness_job(kind: :main, base_file_list: granted_list)
+      child = fac.add_harness_job(kind: :sub_agent, requested_by: main,
+                                  base_file_list: granted_list)
       allow(child.harness.client).to receive(:chat)
         .and_return(tool_call_round('file.info', '{"path":"lib"}'), reply('done'))
 
       SubAgent.new(job: child, instruction: 'look').run
 
-      event = registry.poll(0)
-      expect(event[:job]).to eq(child.id)
-      expect(event[:content]).to eq('iteration 1: file.info')
-
-      registry.record(event)
-      expect(child.buffer.tail.map(&:content)).to include('iteration 1: file.info')
-      expect(main.buffer.tail.map(&:content)).to be_empty
+      expect(logio.string).to include('--- tool_calls')
+      expect(logio.string).to include('calling file.info(')
     end
 
     # issue #657: a peer reports its own context like every other job. Its loop

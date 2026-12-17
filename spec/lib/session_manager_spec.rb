@@ -110,7 +110,9 @@ RSpec.describe SessionManager do
       end
 
       # Delegates to the (stubbed) client so the spec can record call order.
-      def call_llm
+      # The kwargs mirror Harness#call_llm's per-turn overrides (a sub-agent's
+      # iteration bound and stream posture); these specs never set them.
+      def call_llm(**)
         data = @client.chat(@session.messages)
         { reasoning: nil, content: 'ok', stats: {} }
       end
@@ -1350,7 +1352,7 @@ RSpec.describe SessionManager, '#retry (issue #208)' do
         SystemSettings::DEFAULT_COMPACT_RESERVED_TOKENS
       end
 
-      def call_llm
+      def call_llm(**)
         @sent << @session.messages.dup
         { reasoning: nil, content: 'ok', stats: {} }
       end

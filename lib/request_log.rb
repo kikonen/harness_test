@@ -22,8 +22,11 @@ class RequestLog
 
   attr_reader :preview, :seconds
 
-  def chat(messages)
-    streaming = @settings.stream?
+  # stream: nil keeps the run-wide posture (@settings.stream?); a caller that
+  # must not stream (a background sub-agent, which has no spinner to feed)
+  # passes false and the request is buffered regardless of the posture.
+  def chat(messages, stream: nil)
+    streaming = stream.nil? ? @settings.stream? : stream
     # Session owns the ratio the spinner's rate and context indicator need.
     preview = streaming ? LLM::StreamPreview.new(
       chars_per_token: Session::EST_CHARS_PER_TOKEN) : nil
