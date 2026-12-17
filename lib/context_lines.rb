@@ -25,10 +25,13 @@ class ContextLines
   end
 
   def indicator
-    used = @session.context_used
+    # Issue #624: the display tracks the CURRENT chain (tool results appended
+    # after the last measured request included), matching what in-loop
+    # compaction will later report, not the last request's measured size.
+    used = @session.context_current
     return nil if used.nil?
 
-    pct = @session.context_pct(window)
+    pct = (used[:tokens].to_f / window * 100).round
     label = used[:estimated] ? "~" : ""
     "🧠 ctx #{label}#{used[:tokens]}/#{window} (#{pct}%)"
   end
@@ -40,7 +43,7 @@ class ContextLines
       tokens  = @session.anchored_estimate(messages)
       label   = "~"
     else
-      used = @session.context_used
+      used = @session.context_current
       return nil if used.nil?
 
       tokens  = used[:tokens]
@@ -54,10 +57,10 @@ class ContextLines
   # Arithmetic stays here, the row shape is UI::Renderer's; nil with nothing to
   # measure.
   def usage(trigger)
-    used = @session.context_used
+    used = @session.context_current
     return nil if used.nil?
 
-    pct      = @session.context_pct(window)
+    pct      = (used[:tokens].to_f / window * 100).round
     headroom = [window - used[:tokens], 0].max
 
     {
