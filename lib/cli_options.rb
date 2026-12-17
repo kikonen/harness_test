@@ -295,6 +295,11 @@ class CLIOptions
     # this project works, and SubAgent resolves it by the job's launch. nil entry
     # (a kind or key absent) -> SubAgent's built-in default for that value.
     opts[:sub_agent_limits] = config.sub_agent_limits
+    # issue #714: per-type LLM parameter overrides (config 'sub_agents.params',
+    # explore:/spawn:/default -> { num_ctx: 32768, ... } keyed by the /param
+    # names). Config-only; HarnessFactory applies them to the sub-agent's own
+    # session overrides, on top of whatever profile that type resolved to.
+    opts[:sub_agent_params] = config.sub_agent_params
     # issue #622: the master switch (config 'sub_agents.enabled', default true).
     # Config-only like the rest of the sub_agents block; when false the factory
     # denies may_spawn to every job, hiding the whole agent.* family.

@@ -254,6 +254,21 @@ RSpec.describe SystemSettings do
     end
   end
 
+  # issue #714: the per-type sub-agent PARAMETER map travels the same static-config
+  # route as 'sub_agent_models' (it is the lighter alternative to naming a second
+  # profile); it defaults to an empty hash so HarnessFactory can read it
+  # unconditionally. Already normalized by HarnessConfig: symbol types, /param keys.
+  describe '#sub_agent_params (issue #714)' do
+    it 'is empty when the key is absent' do
+      expect(build.sub_agent_params).to eq({})
+    end
+
+    it 'passes the configured map through' do
+      params = { explore: { num_ctx: 32_768 }, default: { reasoning_effort: 'low' } }
+      expect(build(sub_agent_params: params).sub_agent_params).to eq(params)
+    end
+  end
+
   # issue #622: the master switch travels the same static-config route; a
   # hand-built options hash without the key keeps sub-agents on (the default
   # the config applies too), and only an explicit false turns them off.

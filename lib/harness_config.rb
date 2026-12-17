@@ -7,6 +7,7 @@ require_relative "harness_error"
 require_relative "image_store"
 require_relative "model_profile"
 require_relative "config_scalar"
+require_relative "param_overrides"
 
 # Central configuration loaded from a YAML file. Precedence for every setting is
 # CLI flag > config file > built-in default. Sampling/generation values are owned
@@ -104,6 +105,10 @@ class HarnessConfig
     # what it hands back. A kind with no entry falls to SubAgent's built-in
     # default; bounds a fixating peer that repeats one search forever.
     @sub_agent_limits = normalize_sub_agent_limits(sub_agents[:limits])
+    # Per-type LLM parameter overrides (issue #714), keyed on the SAME type
+    # axis as 'models': the lightweight alternative to duplicating a whole
+    # profile just to move e.g. num_ctx for sub-agents.
+    @sub_agent_params = normalize_sub_agent_params(sub_agents[:params])
     # Master switch (issue #622): false turns the whole sub-agent subsystem off -
     # no job is offered the agent.* launcher tools and no peer can be started,
     # regardless of depth. Default on; only an explicit false disables it, and
@@ -339,6 +344,15 @@ class HarnessConfig
   # SubAgent reads it; an unnamed kind/key falls to the built-in default there.
   def sub_agent_limits
     @sub_agent_limits
+  end
+
+  # The per-type sub-agent parameter overrides (issue #714): a symbol-keyed
+  # hash { explore:, spawn:, default: } each a { num_ctx: 32768, ... } mapping
+  # keyed by the /param names (ParamOverrides::PARAM_KEYS), empty when nothing
+  # is configured. Applied where the sub-agent is built (HarnessFactory), on
+  # top of the profile that type resolved to - 'params' wins over 'models'.
+  def sub_agent_params
+    @sub_agent_params
   end
 
   # Master switch for the whole sub-agent subsystem (issue #622): true (default)
@@ -639,6 +653,48 @@ class HarnessConfig
       limits[type] = budget unless budget.empty?
     end
     limits
+  end
+
+  # The 'sub_agents.params' map (issue #714): per-type LLM parameter overrides
+  # on the SAME type axis as 'models' (explore / spawn / default). Each value
+  # is a small parameter mapping keyed by the /param names; an unknown TYPE key
+  # or an unknown PARAMETER key raises (either typo would silently change
+  # nothing). Values stay as written (scalars); ParamOverrides parses and
+  # validates them where the sub-agent is built.
+  def normalize_sub_agent_params(val)
+    return {} if val.nil?
+    raise HarnessError,
+      "'sub_agents.params' must be a mapping of sub-agent type to its parameter overrides" unless
+      val.is_a?(Hash)
+
+    params = {}
+    val.each do |key, entry|
+      type = key.to_sym
+      unless SUB_AGENT_MODEL_TYPES.include?(type)
+        raise HarnessError,
+          "unknown sub-agent type '#{key}' in 'sub_agents.params' " \
+            "(known: #{SUB_AGENT_MODEL_TYPES.join(', ')})"
+      end
+      raise HarnessError, "'sub_agents.params.#{key}' must be a mapping" unless entry.is_a?(Hash)
+
+      overrides = {}
+      entry.each do |param, value|
+        name = param.to_sym
+        unless ParamOverrides::PARAM_KEYS.key?(name)
+          raise HarnessError,
+            "unknown parameter '#{param}' in 'sub_agents.params.#{key}' " \
+              "(adjustable: #{ParamOverrides::PARAM_KEYS.keys.join(', ')})"
+        end
+        next if value.nil?
+        unless value.is_a?(String) || value.is_a?(Numeric)
+          raise HarnessError,
+            "'sub_agents.params.#{key}.#{name}' must be a scalar value"
+        end
+        overrides[name] = value
+      end
+      params[type] = overrides unless overrides.empty?
+    end
+    params
   end
 
   # command_safety_auto_approve accepts the enum or a legacy boolean. An unrecognised value is

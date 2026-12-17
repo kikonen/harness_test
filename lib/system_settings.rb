@@ -174,6 +174,14 @@ class SystemSettings
     @options[:sub_agent_limits] || {}
   end
 
+  # The per-type sub-agent parameter overrides (issue #714): a symbol-keyed
+  # hash { explore:, spawn:, default: } each a parameter mapping keyed by the
+  # /param names. Empty when nothing is configured. Resolved by the job's
+  # LAUNCH, the same axis sub_agent_models is keyed on; applied by HarnessFactory.
+  def sub_agent_params
+    @options[:sub_agent_params] || {}
+  end
+
   # The master switch for sub-agent usage (config 'sub_agents.enabled',
   # default ON): when OFF, HarnessFactory forces may_spawn false for every
   # job, so no agent.* tool is offered and no peer can start. An explicit

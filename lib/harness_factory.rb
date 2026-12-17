@@ -151,15 +151,33 @@ class HarnessFactory
 
     models = @settings.sub_agent_models
     profile_id = models[job.launch] || models[:default]
-    return if profile_id.nil?
-
-    profile = @settings.find_profile(profile_id)
-    if profile.nil?
-      @logger.warn "no model profile '#{profile_id}' for sub-agent " \
-        "#{job.launch || :default} - using the run's default profile"
-      return
+    if profile_id
+      profile = @settings.find_profile(profile_id)
+      if profile
+        harness.session_manager.apply_profile(profile)
+      else
+        @logger.warn "no model profile '#{profile_id}' for sub-agent " \
+          "#{job.launch || :default} - using the run's default profile"
+      end
     end
-    harness.session_manager.apply_profile(profile)
+    apply_sub_agent_params(harness, job)
+  end
+
+  # The per-type parameter overrides of 'sub_agents.params' (issue #714): the
+  # lightweight alternative to naming a whole second profile in 'models' - the
+  # resolved profile stays and only the named parameters move. They land as the
+  # job's OWN session-level ParamOverrides (the #219 machinery), so they
+  # persist with the sub-agent's session, survive a profile switch, and never
+  # touch the foreground's parameters.
+  def apply_sub_agent_params(harness, job)
+    params = @settings.sub_agent_params
+    entry  = params[job.launch] || params[:default]
+    return if entry.nil? || entry.empty?
+
+    overrides = harness.session_manager.param_overrides
+    entry.each { |key, value| overrides.set(key, value) }
+    @logger.info "sub-agent ##{job.id} params from config: " \
+      "#{entry.map { |key, value| "#{key}=#{value}" }.join(', ')}"
   end
 
   def job_file_list(base_file_list = nil)

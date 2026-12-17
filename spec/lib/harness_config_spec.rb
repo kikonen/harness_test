@@ -315,6 +315,67 @@ RSpec.describe HarnessConfig do
     end
   end
 
+  # issue #714: per-type LLM parameter overrides on the SAME type axis as
+  # 'models' - the lightweight alternative to declaring a second profile just to
+  # move one value (typically num_ctx for a researcher). Both key levels are
+  # validated at load, since a typo in a TYPE or a PARAMETER name would silently
+  # change nothing; values stay as written and ParamOverrides parses them where
+  # the sub-agent is built.
+  describe '#sub_agent_params (issue #714)' do
+    it 'is empty when nothing is configured' do
+      expect(described_class.new({}).sub_agent_params).to eq({})
+      expect(described_class.new(sub_agents: {}).sub_agent_params).to eq({})
+    end
+
+    it 'reads the per-type parameter map' do
+      cfg = described_class.new(
+        sub_agents: { params: { explore: { num_ctx: 32_768 }, spawn: { temperature: 0.2 } } })
+      expect(cfg.sub_agent_params).to eq(explore: { num_ctx: 32_768 }, spawn: { temperature: 0.2 })
+    end
+
+    it 'keeps values as written (parsed later, by ParamOverrides)' do
+      cfg = described_class.new(
+        sub_agents: { params: { default: { reasoning_effort: 'low', num_ctx: '8192' } } })
+      expect(cfg.sub_agent_params).to eq(default: { reasoning_effort: 'low', num_ctx: '8192' })
+    end
+
+    it 'drops a type whose entry is empty or all-nil' do
+      cfg = described_class.new(
+        sub_agents: { params: { explore: { num_ctx: 4096 }, spawn: {}, default: { temperature: nil } } })
+      expect(cfg.sub_agent_params).to eq(explore: { num_ctx: 4096 })
+    end
+
+    it 'rejects an unknown sub-agent type rather than overriding nothing silently' do
+      expect { described_class.new(sub_agents: { params: { research: { num_ctx: 1 } } }) }
+        .to raise_error(HarnessError, /unknown sub-agent type 'research'/)
+    end
+
+    it 'rejects an unknown parameter name rather than ignoring the typo' do
+      expect { described_class.new(sub_agents: { params: { explore: { num_context: 8192 } } }) }
+        .to raise_error(HarnessError, /unknown parameter 'num_context'/)
+    end
+
+    it 'rejects a params value that is not a mapping' do
+      expect { described_class.new(sub_agents: { params: 'big' }) }
+        .to raise_error(HarnessError, /must be a mapping/)
+    end
+
+    it 'rejects a per-type entry that is not a mapping' do
+      expect { described_class.new(sub_agents: { params: { explore: 32_768 } }) }
+        .to raise_error(HarnessError, /'sub_agents\.params\.explore' must be a mapping/)
+    end
+
+    it 'rejects a parameter value that is not a scalar' do
+      expect { described_class.new(sub_agents: { params: { explore: { num_ctx: [1, 2] } } }) }
+        .to raise_error(HarnessError, /'sub_agents\.params\.explore\.num_ctx' must be a scalar value/)
+    end
+
+    it 'mentions the params block in the default template' do
+      expect(template).to include('params:')
+      expect(template).to include('num_ctx: 32768')
+    end
+  end
+
   # issue #622: the master switch for sub-agent usage. Default ON: a config that
   # predates the key keeps the behaviour it had before it existed, and only an
   # explicit false turns the whole subsystem off.
