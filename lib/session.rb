@@ -180,6 +180,21 @@ class Session
     { tokens: anchored_estimate(@messages), estimated: true }
   end
 
+  # The CURRENT chain's size, not just the last request's: a tool loop keeps
+  # appending tool results AFTER the call that measured them, so context_used
+  # lags the size the NEXT request will carry - which is what in-loop
+  # compaction then reports (issue #624). Display consumers read this; the
+  # compaction TRIGGER logic still reads the server-measured numbers.
+  def context_current
+    measured = context_used
+    return measured if @token_anchor.nil?
+
+    tokens = anchored_estimate(@messages)
+    return measured if tokens.nil? || tokens <= measured[:tokens].to_i
+
+    { tokens:, estimated: true }
+  end
+
   # Images are counted as their base64 length: an uncounted 1.6 MB data URI
   # is four times a 65536-token window and would never trigger compaction.
   def estimate_tokens(messages)

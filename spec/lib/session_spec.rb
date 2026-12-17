@@ -135,6 +135,45 @@ RSpec.describe Session do
     end
   end
 
+  # issue #624: the DISPLAYED context must track the CURRENT chain in a long
+  # tool loop - context_used reports the last MEASURED request and lags the
+  # tool results appended after it, which is what in-loop compaction reports
+  # when it fires.
+  describe '#context_current (issue #624)' do
+    it 'is the measured size while nothing has been appended since the call' do
+      session.add_user('hello')
+      session.add_assistant('hi')
+      session.record_stats(prompt_tokens: 12_000)
+      session.record_prompt_tokens(12_000, session.messages.size)
+
+      expect(session.context_current).to eq(tokens: 12_000, estimated: false)
+    end
+
+    it 'grows past the last measured request when tool output was appended' do
+      session.add_user('hello')
+      session.add_assistant('hi')
+      session.record_stats(prompt_tokens: 12_000)
+      session.record_prompt_tokens(12_000, session.messages.size)
+      session.messages << { role: 'tool', tool_call_id: 't1', content: 'x' * 800 }
+
+      current = session.context_current
+      expect(current[:tokens]).to eq(12_200)
+      expect(current[:estimated]).to be(true)
+    end
+
+    it 'falls back to context_used when no anchor was recorded' do
+      session.add_user('hello')
+      session.add_assistant('hi')
+      session.record_stats(prompt_tokens: 12_000)
+
+      expect(session.context_current).to eq(tokens: 12_000, estimated: false)
+    end
+
+    it 'is nil with no conversation' do
+      expect(session.context_current).to be_nil
+    end
+  end
+
   describe '#reset_stats (issue #108)' do
     it 'clears the last stats and reasoning' do
       session.add_user('hello')
