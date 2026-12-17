@@ -120,6 +120,23 @@ RSpec.describe ToolCallRunner do
       expect(lines).to include('file.read, run.command')
     end
 
+    # issue #591: the CAPPED turn iteration rides the step data beside the
+    # uncapped job-wide number; without the keywords nothing rides (old shape).
+    it 'carries the turn iteration and its cap when given' do
+      runner.emit_step(message, ports, iteration: 7, max_iteration: 200)
+      step = drain_outbox(task).find { |m| m[:type] == :step_label }[:content]
+
+      expect(step[:number]).to eq(1)
+      expect(step[:iteration]).to eq(n: 7, max: 200)
+    end
+
+    it 'carries no iteration key when the loop does not report one' do
+      runner.emit_step(message, ports)
+      step = drain_outbox(task).find { |m| m[:type] == :step_label }[:content]
+
+      expect(step[:iteration]).to be_nil
+    end
+
     # issue #577: the step number is a job-wide monotonic counter, not the
     # per-call_llm loop counter - repeated emit_step calls never repeat a number
     # and never go backwards, so a turn that restarts cannot re-issue a step.

@@ -461,6 +461,9 @@ module UI
           if (ctx = data[:context])
             label = "#{label} #{ctx[:pct]}%"
           end
+          if (it = data[:iteration])
+            label = "#{label} iter #{it[:n]}/#{it[:max]}"
+          end
           label
         else
           self.class.boundary_label(type)
