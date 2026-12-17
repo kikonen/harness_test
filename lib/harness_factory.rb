@@ -75,6 +75,11 @@ class HarnessFactory
     # The job's own harness reads its own job id, so a mid-loop save writes
     # THIS job's session file and not the foreground's.
     harness.session_manager.job_id = job.id
+    # And it knows whether its job is the run's shown job, which is what decides
+    # the stream posture (Harness#stream?): the stream feeds the spinner, and only
+    # the shown job has one. A job the user switches to (/jobs) streams from its
+    # next turn; a background job never does, whatever --stream says.
+    harness.foreground = -> { @registry.foreground?(job.id) }
     # A job that may start peers (may_spawn above) also gets the run's JobRegistry,
     # so its offered agent.* tools can actually reach it; a job at the cap gets
     # neither the tools nor the registry. (#631, #520)

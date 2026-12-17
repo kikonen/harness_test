@@ -380,6 +380,35 @@ RSpec.describe SubAgent do
         .to raise_error(HarnessError, /has no agent/)
     end
   end
+
+  # The buffered request a sub-agent gets is NOT a sub-agent switch: streaming
+  # belongs to the run's FOREGROUND job (Harness#stream? -> JobRegistry#foreground),
+  # because the stream's only consumer is that job's spinner tail. A peer is
+  # buffered while it is a background job and streams once the user switches to it
+  # (/jobs) - same job, same run posture.
+  describe 'the stream posture follows the job, not the caller' do
+    it 'buffers a background peer and streams it once it is the foreground job' do
+      fac   = factory_with(stream: true)
+      main  = build_launched(fac, kind: :main)
+      child = build_launched(fac, kind: :sub_agent, requested_by: main)
+      flags = []
+      allow(child.harness.client).to receive(:chat) do |*_args, **kwargs|
+        flags << kwargs[:stream]
+        reply('done')
+      end
+
+      SubAgent.new(job: child, instruction: 'look').run
+      # The run switches to the peer: its NEXT request carries the stream.
+      registry.foreground = child.id
+      child.harness.call_llm
+
+      expect(flags).to eq([false, true])
+      # The posture moved with the shown job, it did not follow the caller.
+      expect(main.harness.stream?).to be false
+      expect(child.harness.stream?).to be true
+    end
+  end
+
   # issue #677: the chain must say it belongs to a sub-agent (so it stops acting
   # as the primary agent), and a follow-up round must run over the SAME chain so
   # the peer does not forget its own first answer.

@@ -30,12 +30,13 @@ class TurnContext
     :ports,
     :delivery,
     :max_tool_iterations,
-    :stream,
+    :stream_source,
     :turn_stats,
     :request_log
 
   def initialize(session:, session_manager:, logger:, tool_calls:, ports:,
-                 delivery:, max_tool_iterations:, stream: nil, turn_stats:, request_log:)
+                 delivery:, max_tool_iterations:, stream_source:,
+                 turn_stats:, request_log:)
     @session             = session
     @session_manager     = session_manager
     @logger              = logger
@@ -43,7 +44,7 @@ class TurnContext
     @ports               = ports
     @delivery            = delivery
     @max_tool_iterations = max_tool_iterations
-    @stream              = stream
+    @stream_source       = stream_source
     @turn_stats          = turn_stats
     @request_log         = request_log
   end
@@ -78,6 +79,9 @@ class TurnContext
   end
 
   def request_chain(messages)
-    @request_log.chat(messages, stream: @stream)
+    # A SOURCE, not a value: the posture is read once per REQUEST, so a /stream
+    # toggle or a /jobs switch mid-turn reaches the next request of the same turn
+    # (doc/streaming_design.md, "The posture is read PER REQUEST").
+    @request_log.chat(messages, stream: @stream_source.call)
   end
 end

@@ -84,6 +84,14 @@ class Harness
   # reference of its own (doc/harness_job_design.md).
   attr_accessor :registry
 
+  # Whether THIS job is the run's foreground (shown) job, as a predicate the job
+  # builder injects (HarnessFactory) beside the job id:
+  # `-> { registry.foreground?(job.id) }`. It is what decides the stream posture
+  # (#stream?): the spinner tail is the stream's only consumer and only the shown
+  # job has a spinner. nil means "the only job there is" (a bare Harness), which
+  # keeps the run-wide posture.
+  attr_accessor :foreground
+
   # The console line naming WHY a steering submit was not applied: the turn that
   # received it ended before any request could take it.
   NOTE_DISCARD_MESSAGE = "was left over from your previous turn and never reached " \
@@ -218,7 +226,6 @@ class Harness
     @request_log = RequestLog.new(
       client_source: -> { @client },
       tools_source: -> { tools_payload },
-      settings: @settings,
       context_lines: @context_lines)
 
     apply_resume_state(resume_data) if resume_data
@@ -367,16 +374,24 @@ class Harness
   # The loop state lives in TurnRunner and everything it may touch is in the
   # TurnContext (issue #582), so the loop never names Harness.
   # notes: optional caller-owned list; the turn's injected notes land in it.
-  # A sub-agent turn overrides the iteration cap (its own bound, not the
-  # foreground's) and the stream posture (a background job has no spinner).
-  # nil for either keeps the run-wide default.
-  def call_llm(notes: [], max_tool_iterations: nil, stream: nil)
-    TurnRunner.new(build_turn_context(max_tool_iterations:, stream:)).run(notes)
+  # A sub-agent turn overrides the iteration cap: its own bound, not the
+  # foreground's. nil keeps the run-wide default.
+  def call_llm(notes: [], max_tool_iterations: nil)
+    TurnRunner.new(build_turn_context(max_tool_iterations:)).run(notes)
+  end
+
+  # The stream posture belongs to the JOB, never to the caller of a turn: the
+  # stream's only consumer is the spinner tail, and only the run's shown job
+  # (MainLoop#shown_job -> JobRegistry#foreground) has a spinner. So a background
+  # job - a sub-agent, a command, a timed job - is buffered whatever the run-wide
+  # posture says, and a job that becomes foreground streams from its next turn.
+  def stream?
+    @settings.stream? && (@foreground.nil? || @foreground.call)
   end
 
   # The one place that reads Harness ivars for a turn (issue #582): the turn is
   # handed the collaborator objects, not this object.
-  def build_turn_context(max_tool_iterations: nil, stream: nil)
+  def build_turn_context(max_tool_iterations: nil)
     TurnContext.new(
       session: @session,
       session_manager: @session_manager,
@@ -385,7 +400,9 @@ class Harness
       ports: @tool_call_ports,
       delivery: image_delivery,
       max_tool_iterations: max_tool_iterations || @settings.max_tool_iterations,
-      stream:,
+      # A source, like the client and the tools payload: the posture is re-read
+      # per request, so a mid-turn /stream or /jobs change reaches the next one.
+      stream_source: -> { stream? },
       turn_stats: @turn_stats,
       request_log: @request_log
     )

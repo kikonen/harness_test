@@ -11,10 +11,9 @@ require_relative "session"
 class RequestLog
   # Cleared in the ensure, not after the call: a request that died mid-stream
   # must not leave its partial tail for the next request. doc/streaming_design.md.
-  def initialize(client_source:, tools_source:, settings:, context_lines:)
+  def initialize(client_source:, tools_source:, context_lines:)
     @client_source  = client_source
     @tools_source   = tools_source
-    @settings       = settings
     @context_lines  = context_lines
     @preview        = nil
     @seconds        = 0.0
@@ -22,13 +21,13 @@ class RequestLog
 
   attr_reader :preview, :seconds
 
-  # stream: nil keeps the run-wide posture (@settings.stream?); a caller that
-  # must not stream (a background sub-agent, which has no spinner to feed)
-  # passes false and the request is buffered regardless of the posture.
-  def chat(messages, stream: nil)
-    streaming = stream.nil? ? @settings.stream? : stream
+  # The turn states the posture; this object never decides it. Harness#stream?
+  # derives it from the run-wide setting AND whether this job is the run's shown
+  # job - the only spinner that reads the preview - so exactly one place turns
+  # streaming on.
+  def chat(messages, stream:)
     # Session owns the ratio the spinner's rate and context indicator need.
-    preview = streaming ? LLM::StreamPreview.new(
+    preview = stream ? LLM::StreamPreview.new(
       chars_per_token: Session::EST_CHARS_PER_TOKEN) : nil
     @preview = preview
     # The callback holds THIS request's object, not the ivar the ensure clears:
@@ -41,7 +40,7 @@ class RequestLog
       @client_source.call.chat(
         messages,
         tools: @tools_source.call,
-        stream: streaming,
+        stream:,
         on_delta:)
     ensure
       @seconds = Process.clock_gettime(Process::CLOCK_MONOTONIC) - started
