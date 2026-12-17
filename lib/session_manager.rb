@@ -119,9 +119,9 @@ class SessionManager
   # here is the leftover of a turn that died before any request boundary could
   # inject it. It is reported, never smuggled into this prompt as a phantom
   # mid-turn note. /retry continues the same turn and never reaches this.
-  # max_tool_iterations / stream are per-turn overrides a sub-agent supplies
-  # (its own bound, and a buffered request); nil keeps the run-wide defaults.
-  def run_prompt(instruction, max_tool_iterations: nil, stream: nil)
+  # max_tool_iterations is a per-turn override a sub-agent supplies (its own
+  # bound, not the foreground's); nil keeps the run-wide default.
+  def run_prompt(instruction, max_tool_iterations: nil)
     take_held_notes.each do |text, kind|
       kind == :peer ? @harness.report_unread_peer_message(text) : @harness.report_discarded_note(text)
     end
@@ -154,7 +154,7 @@ class SessionManager
 
     # Persist BEFORE sending so an in-flight prompt survives a mid-turn death.
     maybe_auto_save("pre-send")
-    send_session(max_tool_iterations:, stream:)
+    send_session(max_tool_iterations:)
   end
 
   # Resumes from the pending point the session ends on (unanswered prompt, or
@@ -396,10 +396,10 @@ class SessionManager
       })
   end
 
-  def send_session(max_tool_iterations: nil, stream: nil)
+  def send_session(max_tool_iterations: nil)
     response = nil
     begin
-      response = @harness.call_llm(max_tool_iterations:, stream:)
+      response = @harness.call_llm(max_tool_iterations:)
     rescue LLMError => e
       # A context-exceeded rejection: compact and re-send once (the pending
       # prompt and any mid-loop tool trail survive). Anything else re-raises.
@@ -425,7 +425,7 @@ class SessionManager
           content: { label: "context", message: "#{result[:context_before]} -> #{result[:context_line]}" })
       end
 
-      response = @harness.call_llm(max_tool_iterations:, stream:)
+      response = @harness.call_llm(max_tool_iterations:)
     end
 
     # harness.log is the authoritative record, so this is never gated on --verbose.

@@ -40,6 +40,18 @@ Three layers, one owner each:
   persists it and `Harness#apply_resume_state` restores it, exactly like the
   YOLO posture. It is a harness posture, not conversation state, so
   `Session#restore` never sees it.
+
+  `Harness#stream?` is that posture AND a job fact: the run's shown job
+  (`MainLoop#shown_job` -> `JobRegistry#foreground`) is the only job with a
+  spinner, and the spinner's tail is the stream's ONLY consumer, so the harness
+  streams only for that job. `HarnessFactory` injects the predicate beside the job
+  id (`harness.foreground = -> { registry.foreground?(job.id) }`), and a job the
+  user switches to (`/jobs`) streams from its NEXT request. This is why a
+  sub-agent's request is buffered - it is a background job, NOT because it is a
+  sub-agent - and why nothing may pass a `stream:` flag from the caller side: a
+  turn does not choose the posture, the job's place in the run does. A bare
+  `Harness` with no predicate (specs, a single-job run) keeps the run-wide posture.
+
 - `BaseBackend#chat(..., stream:, on_delta:)` - the per-request decision. A
   backend holds NO posture of its own: the caller passes the flag per request.
   That is what keeps the advisory calls buffered - `SafetyCheck.run` and the

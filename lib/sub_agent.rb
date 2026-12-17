@@ -9,9 +9,8 @@ require_relative "output_budget"
 # shared turn engine the foreground runs (Harness#call_llm -> TurnRunner), so a
 # sub-agent logs its tool calls the same way and reaches a dialog through the
 # same request protocol as every other job. SubAgent itself is only the thin
-# orchestrator: inject the instruction, bound the round (its own iteration cap +
-# a buffered request), clamp the findings, and turn a mid-loop failure into a
-# partial value.
+# orchestrator: inject the instruction, bound the round (its own iteration cap),
+# clamp the findings, and turn a mid-loop failure into a partial value.
 #
 # It runs ON THE JOB'S OWN WORKER THREAD (the job arrives with a worker, and the
 # work is posted as a turn), so the asking turn keeps running while this reads.
@@ -64,13 +63,13 @@ class SubAgent
         # run_prompt runs the full shared turn (add the instruction, the tool
         # loop, compaction, logging) and commits the whole answer to the chain,
         # so a follow-up round continues from it (issue #677). The two overrides
-        # are the only sub-agent-specific parts of the turn: its own iteration
-        # bound, and a buffered request (a background job has no spinner to
-        # feed, so it never streams).
+        # it passes are the only sub-agent-specific parts of the turn: its own
+        # iteration bound. The stream posture is NOT its call - a turn streams
+        # only for the run's foreground job (Harness#stream?), which this is not.
         @messages = harness.session.messages
         clamp(
           harness.session_manager.run_prompt(
-            @instruction, max_tool_iterations: @max_iterations, stream: false))
+            @instruction, max_tool_iterations: @max_iterations))
       rescue StandardError => e
         # A request that died mid-loop still answers the ask: what was already
         # read is reported as partial rather than lost.

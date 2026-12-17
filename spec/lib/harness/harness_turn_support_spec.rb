@@ -38,6 +38,21 @@ RSpec.describe Harness, 'turn support: waits, stores, web.fetch, MCP wiring' do
       expect(client.on_deltas.first).to respond_to(:call)
     end
 
+    # The posture belongs to the JOB: the stream feeds the run's shown job's
+    # spinner, so a background job (a peer, a command, a timed job) is buffered
+    # even with --stream on. It is not a caller's switch and not a job-kind switch:
+    # the same job streams as soon as the run shows it.
+    it 'buffers a job that is not the run foreground, whatever the posture' do
+      client = fake_scripted_client([{ content: 'final' }])
+      h = scripted(build_harness(stream: true), client)
+      h.foreground = -> { false }
+
+      h.call_llm
+
+      expect(client.stream_flags).to eq([false])
+      expect(client.on_deltas).to eq([nil])
+    end
+
     # A mid-turn /stream toggle must apply to the NEXT request, not the one
     # already in flight: the posture is read inside the loop, once per
     # request. The client flips it after its FIRST call, so the second
