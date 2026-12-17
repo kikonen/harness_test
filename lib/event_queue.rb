@@ -64,13 +64,31 @@ class EventQueue
   end
 
   # The next staged event that is processable in the window of kinds the worker
-  # currently accepts (control kinds are always processable). nil when nothing
-  # staged qualifies - the rest stays staged, in arrival order.
-  def peek_processable(accepted_kinds: [])
+  # currently accepts. nil when nothing staged qualifies - the rest stays
+  # staged, in arrival order.
+  #
+  # +control+ is the CLAIMER's policy on a shape-:none kind, not a rule of the
+  # window: the worker loop must always see a :stop/:shutdown (a control signal
+  # can never be held), while a claim point that has no way to RUN one - a live
+  # round's safe point - passes false so the signal stays staged for #dispatch,
+  # which owns the discard rule it carries. A control event carries no block
+  # (QueuedEvent.build), so a claimer that assumes one ends up calling nil.call.
+  def peek_processable(accepted_kinds: [], control: true)
     claim_worker_step
     @staged.find do |event|
-      control_kind?(event) || accepted_kinds.include?(kind_of(event))
+      accepted_kinds.include?(kind_of(event)) ||
+        (control && control_kind?(event))
     end
+  end
+
+  # The first staged control signal (shape :none: :save/:stop/:shutdown), or nil
+  # when none is staged. A signal is the ONE staged event that outranks arrival
+  # order: it is never held for a claim point, because #discard_up_to(:stop)
+  # makes the work staged BEFORE it dead. So a worker claims a signal first and
+  # whatever the window holds behind it second.
+  def peek_staged_signal
+    claim_worker_step
+    @staged.find { |event| control_kind?(event) }
   end
 
   # Remove one staged event from the array (the dispatch step takes it out of
@@ -82,6 +100,8 @@ class EventQueue
 
   # Discard staged work up to and INCLUDING the first event of +kind+ (the
   # :stop rule: work queued before a stop is dead, events after it survive).
+  # The signal itself goes with them, which is why a worker that found a :stop
+  # mid-window (a peek, not a take) applies the whole rule in this one call.
   # Returns the discarded events.
   def discard_up_to(kind)
     claim_worker_step

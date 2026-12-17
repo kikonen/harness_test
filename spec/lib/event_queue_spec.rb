@@ -104,6 +104,58 @@ RSpec.describe EventQueue do
       expect(queue.peek_processable(accepted_kinds: []))
         .to have_attributes(kind: :stop)
     end
+
+    # The +control+ flag is the CLAIMER's policy, not a rule of the window: a
+    # claim point that cannot RUN a signal (a live round's safe point has no
+    # block to call on a shape-:none event) passes control: false so the signal
+    # stays staged for the claim point that owns its discard rule.
+    it 'control: false claims by kind only and leaves the signal staged' do
+      queue = described_class.new
+      queue.post(submit('run'))
+      queue.post(stop)
+      queue.post(compact)
+      queue.admit_arrived
+
+      expect(queue.peek_processable(accepted_kinds: [:compact], control: false))
+        .to have_attributes(kind: :compact)
+      expect(queue.peek_processable(accepted_kinds: [:compact]))
+        .to have_attributes(kind: :stop)
+      expect(queue.pending_kinds).to eq(%i[submit stop compact])
+    end
+
+    describe 'peek_staged_signal' do
+      it 'names the signal whatever the window holds before it' do
+        queue = described_class.new
+        queue.post(submit('doomed'))
+        queue.post(stop)
+        queue.admit_arrived
+
+        # A signal outranks arrival order because the work staged BEFORE it is
+        # dead; the peek leaves it in the window for #discard_up_to(:stop).
+        expect(queue.peek_staged_signal).to have_attributes(kind: :stop)
+        expect(queue.staged_size).to eq(2)
+      end
+
+      it 'is nil when the window holds no signal' do
+        queue = described_class.new
+        queue.post(submit)
+        queue.post(deliver('x'))
+        queue.admit_arrived
+
+        expect(queue.peek_staged_signal).to be_nil
+      end
+
+      # The idle claim reaches a staged :save the same way: like a stop it
+      # carries nothing, so the shape table puts it in the signal class.
+      it 'names a save ask too (shape :none carries neither payload nor block)' do
+        queue = described_class.new
+        queue.post(submit('run'))
+        queue.post(QueuedEvent.build(kind: :save, job_id: 0))
+        queue.admit_arrived
+
+        expect(queue.peek_staged_signal).to have_attributes(kind: :save)
+      end
+    end
   end
 
   describe 'discard_up_to (the :stop rule)' do
