@@ -400,6 +400,7 @@ class FileList
       title: "Access requested (#{verb}): #{shown}",
       options:,
       note: notes,
+      logger:,
     ).show(ui: nil)
 
     # A user may attach a one-line reason to the CANCEL choice ("<cancel number> <reason>"),

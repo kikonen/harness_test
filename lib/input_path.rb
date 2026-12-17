@@ -1,6 +1,5 @@
 # frozen_string_literal: true
 
-require "logger"
 require_relative "ui/editor"
 
 # The ONE input path: prompt and mid-turn note are the same read, and the edit
@@ -24,7 +23,7 @@ class InputPath
     target: nil,
     editor: nil,
     prompt: nil,
-    logger: Logger.new(File::NULL)
+    logger:
   )
     @ui         = ui
     @registry   = registry

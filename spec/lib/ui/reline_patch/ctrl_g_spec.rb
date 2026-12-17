@@ -6,6 +6,8 @@ require 'stringio'
 require 'ui/editor'
 
 RSpec.describe UI::RelinePatch::CtrlGHandoff do
+
+  let(:logger) { Logger.new(File::NULL) }
   after { UI::Editor.external_editor = nil }
 
   it 'is installed on Reline::LineEditor by install_reline_patches!' do
@@ -82,7 +84,7 @@ RSpec.describe UI::RelinePatch::CtrlGHandoff do
       Dir.mktmpdir do |dir|
         script = fake_editor_script(dir)
         UI::Editor.external_editor = "ruby #{script}"
-        ed = UI::Editor.new(StringIO.new)
+        ed = UI::Editor.new(StringIO.new, logger:)
         r  = ed.send(:ctrl_g_result, "draft text")
 
         expect(r.status).to eq(:edited)
@@ -94,7 +96,7 @@ RSpec.describe UI::RelinePatch::CtrlGHandoff do
 
     it 'on a failed editor returns :edited with the buffer intact + an error note' do
       UI::Editor.external_editor = 'definitely-not-a-program-xyz'
-      ed = UI::Editor.new(StringIO.new)
+      ed = UI::Editor.new(StringIO.new, logger:)
       r  = ed.send(:ctrl_g_result, 'my draft')
 
       expect(r.status).to eq(:edited)

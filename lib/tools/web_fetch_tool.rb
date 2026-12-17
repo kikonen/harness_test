@@ -153,7 +153,10 @@ module Tools
           value: { always_allow: host })
       end
 
-      dialog = UI::Dialog.new(title: format(TITLE, uri.to_s, host), options:)
+      dialog = UI::Dialog.new(
+        title: format(TITLE, uri.to_s, host),
+        options:,
+        logger: @logger)
       # Single-thread I/O rule (issue #40): inside a worker the dialog is served on
       # the MAIN thread; there is no main-thread (bang-style) fetch path.
       dialog.show(ui: nil)

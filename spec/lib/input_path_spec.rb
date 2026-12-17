@@ -9,13 +9,15 @@ require 'job_registry'
 # same read, so the edit state is a state of the single poll loop. A submitted
 # block is ONE input event routed to the target job's inbox.
 RSpec.describe InputPath do
-  let(:registry) { JobRegistry.new(logger: Logger.new(File::NULL)) }
+
+  let(:logger) { Logger.new(File::NULL) }
+  let(:registry) { JobRegistry.new(logger:) }
   let(:stdin_io) { StringIO.new }
   let(:ui) { instance_double(UI::Console) }
   let(:editor) { instance_double(UI::Editor) }
 
   def build(**kwargs)
-    described_class.new(ui:, editor:, **kwargs)
+    described_class.new(ui:, editor:, logger:, **kwargs)
   end
 
   def result(text, status)
