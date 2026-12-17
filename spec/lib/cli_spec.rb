@@ -415,6 +415,7 @@ end
       locator = SessionLocator.new(workdir, session_id: id)
       expect(File.file?(locator.system_file_path)).to be true
       expect(File.file?(locator.job_session_file_path(0))).to be true
+      expect(File.file?(locator.job_messages_file_path(0))).to be true
       expect(File.file?(locator.job_replay_file_path(0))).to be true
       expect(File.file?(locator.job_file_path(0))).to be true
       # The conversation is NOT in system.json - it moved to the job's own file.
@@ -424,8 +425,12 @@ end
       # The system records each job's conversation size so /sessions can report a
       # per-job breakdown from metadata alone (SystemRecord#jobs_for_save).
       expect(system_data['jobs'].map { |j| j['messages'] }).to eq([2])
+      # #650: within the job dir the chain is its own file too - session.json is
+      # the metadata (profile, overrides, stats) and carries no messages key.
+      chain = JSON.parse(File.read(locator.job_messages_file_path(0)))
+      expect(chain.map { |m| m['content'] }).to include('earlier prompt')
       job_data = JSON.parse(File.read(locator.job_session_file_path(0)))
-      expect(job_data['messages'].map { |m| m['content'] }).to include('earlier prompt')
+      expect(job_data).not_to have_key('messages')
       # Each job also gets its own record next to its conversation: the job's
       # facts and edges as ids, with no run UUID and no conversation.
       job_record = JSON.parse(File.read(locator.job_file_path(0)))

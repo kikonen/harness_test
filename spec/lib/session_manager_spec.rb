@@ -703,8 +703,15 @@ RSpec.describe SessionManager do
         job1 = File.join(Dir.pwd, '.harness', 'sessions', SESSION_ID,
                          'jobs', '1', 'session.json')
         expect(File.file?(job1)).to be(true)
-        data = JSON.parse(File.read(job1), symbolize_names: true)
-        expect(data[:messages].map { |m| m[:content] }).to include('sub-agent work')
+        # #650: the chain is its own file beside the metadata; session.json holds
+        # none of it.
+        chain = File.join(Dir.pwd, '.harness', 'sessions', SESSION_ID,
+                          'jobs', '1', 'messages.json')
+        expect(File.file?(chain)).to be(true)
+        expect(JSON.parse(File.read(chain), symbolize_names: true)
+          .map { |m| m[:content] }).to include('sub-agent work')
+        meta = JSON.parse(File.read(job1), symbolize_names: true)
+        expect(meta).not_to have_key(:messages)
       end
     end
 

@@ -686,8 +686,13 @@ class SessionManager
     File.write(path, JSON.generate(data))
   end
 
+  # Two files, one save (#650): the chain in messages.json, the metadata in
+  # session.json. The chain is written FIRST - a save interrupted between the two
+  # leaves the newer chain on disk with metadata no older than it, which is the
+  # recoverable direction; the reverse would resume a stale chain.
   def write_own_job_session(session_h)
     FileUtils.mkdir_p(@locator.job_dir(job_id))
+    write_json(@locator.job_messages_file_path(job_id), Array(session_h[:messages]))
     write_json(@locator.job_session_file_path(job_id), job_session_json(session_h))
   end
 
@@ -695,11 +700,13 @@ class SessionManager
   # system.json records (doc/session_layers_design.md), so the run UUID is never
   # duplicated in a job file. version/created_at are read unconditionally by
   # Session#restore, so a job restored from its own file must supply them.
+  # The message chain is NOT here since #650: it lives in the job's own
+  # messages.json, written beside this file, because it is ~82% of the bytes and
+  # buries the metadata a human goes looking for.
   def job_session_json(session_h)
     {
       version: session_h[:version],
       created_at: session_h[:created_at],
-      messages: session_h[:messages],
       user_prompts: session_h[:user_prompts],
       last_stats: session_h[:last_stats],
       active_profile_id: @harness.model_config.active_profile_id,
