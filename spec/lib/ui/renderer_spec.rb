@@ -171,6 +171,29 @@ RSpec.describe UI::Renderer do
 
       expect(widths).to all(eq(described_class::RULE_WIDTH))
     end
+
+    # issue #591: the step number is the job-wide counter that never stops;
+    # the CAPPED turn iteration belongs on the rule too, so a long run can be
+    # read against the loop limit.
+    it 'fuses the capped iteration from an {iteration:} payload' do
+      data = {
+        number: 1421, calls: 1,
+        context: { tokens: 20_000, window: 65_536, pct: 31 },
+        iteration: { n: 7, max: 200 }
+      }
+      expect(renderer.line(type: :step_label, content: data)).to eq(
+        "#{'-' * 25} step 1421 [1] 31% iter 7/200 #{'-' * 25}"
+      )
+    end
+
+    it 'is exactly RULE_WIDTH wide with an iteration fused in' do
+      widths = [{ number: 1, iteration: { n: 1, max: 200 } },
+                { number: 9999, calls: 9, iteration: { n: 200, max: 200 } }].map do |payload|
+        renderer.line(type: :step_label, content: payload).length
+      end
+
+      expect(widths).to all(eq(described_class::RULE_WIDTH))
+    end
   end
 
   # The final answer gets the SAME boundary shape as an iteration start, which

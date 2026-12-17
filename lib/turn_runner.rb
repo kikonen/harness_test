@@ -114,7 +114,7 @@ class TurnRunner
         end
       end
 
-      tool_calls.emit_step(message, ports) if message[:tool_calls]
+      tool_calls.emit_step(message, ports, iteration:, max_iteration: max_iters) if message[:tool_calls]
 
       # AFTER the step line, so the warn lands inside the block it describes.
       truncated = tool_calls.truncated_by_finish_reason?(data, iteration, ports)

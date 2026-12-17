@@ -129,7 +129,7 @@ class ToolCallRunner
     messages.each { |m| m.delete(:images) }
   end
 
-  def emit_step(message, ports)
+  def emit_step(message, ports, iteration: nil, max_iteration: nil)
     return if step_display_disabled?(ports)
 
     context = step_context(ports)
@@ -151,11 +151,17 @@ class ToolCallRunner
     @step_number += 1
     # The log gets the same percentage the console shows, so "when was context
     # burned" is answerable from the session log after the run (issue #586).
-    logger.info "step #{@step_number} ctx #{context ? "#{context[:pct]}%" : "n/a"}"
+    iter = iteration && max_iteration ? " iter #{iteration}/#{max_iteration}" : ""
+    logger.info "step #{@step_number} ctx #{context ? "#{context[:pct]}%" : "n/a"}#{iter}"
     Worker.emit(
       :step_label,
       origin: :harness,
-      content: { number: @step_number, calls: tools.size, context: })
+      content: {
+        number: @step_number,
+        calls: tools.size,
+        context:,
+        iteration: iteration && { n: iteration, max: max_iteration }
+      })
     Worker.emit(:plan, origin: :harness, content: reason) if reason
     Worker.emit(:interstitial, origin: :harness, content:) if content
     Worker.emit(:tool_plan, origin: :harness, content: tools.join(", "))
