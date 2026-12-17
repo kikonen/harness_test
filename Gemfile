@@ -6,7 +6,7 @@ source "https://rubygems.org"
 # starting from Ruby 3.5.0. Declaring them here silences the
 # "will no longer be part of the default gems" warnings.
 gem "logger"
-gem "fiddle", "1.1.8"
+gem "fiddle", "1.1.9"
 
 gem "racc"
 
