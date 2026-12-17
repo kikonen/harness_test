@@ -173,4 +173,47 @@ RSpec.describe UI::Editor do
       expect(described_class.control_key?(97, UI::Editor::CTRL_G_BYTE)).to be(false)
     end
   end
+
+  # Input-handle corruption (the Open3/dup2 family: rubyinstaller2#288,
+  # reline#827/#875) surfaces as Errno::EBADF from the terminal layer mid-run.
+  # A read must NOT kill the process: retry once after re-attaching $stdin,
+  # else answer :eof (the loop's own save-and-quit gesture).
+  describe 'stdin-loss recovery (reline EBADF family)' do
+    let(:editor) { described_class.new($stdin) }
+
+    it 'answers :eof with a note when stdin cannot be re-attached' do
+      allow(editor).to receive(:restore_stdin).and_return(false)
+      result = editor.send(:with_stdin_recovery) { raise Errno::EBADF }
+
+      expect(result.status).to eq(:eof)
+      expect(result.note).to include('EBADF')
+    end
+
+    it 'retries the read once after a successful re-attach' do
+      allow(editor).to receive(:restore_stdin).and_return(true)
+      calls = 0
+      result = editor.send(:with_stdin_recovery) do
+        calls += 1
+        raise Errno::EBADF if calls == 1
+
+        described_class::EDITOR_RESULT.new('x', :submitted)
+      end
+
+      expect(calls).to eq(2)
+      expect(result.status).to eq(:submitted)
+    end
+
+    it 'answers :eof when the retried read is still broken' do
+      allow(editor).to receive(:restore_stdin).and_return(true)
+      result = editor.send(:with_stdin_recovery) { raise Errno::EBADF }
+
+      expect(result.status).to eq(:eof)
+    end
+
+    it 'never re-attaches on a non-Windows host' do
+      allow(described_class).to receive(:win_console_host?).and_return(false)
+
+      expect(editor.send(:restore_stdin)).to be false
+    end
+  end
 end

@@ -1,5 +1,6 @@
 # frozen_string_literal: true
 
+require "rbconfig"
 require "reline"
 require_relative "external_editor"
 require_relative "reline_patch/esc_state"
@@ -139,19 +140,7 @@ module UI
     def reline_read(prompt, prefill)
       self.class.install_reline_patches!
       install_prefill(prefill)
-      text = Reline.readline(prompt, false) # add_history: false - editor lines are not commands
-      return EDITOR_RESULT.new(nil, :eof) if text.nil?
-
-      cancelled = Reline.line_editor.cancelled?
-      status =
-        if cancelled
-          :cancelled
-        elsif text.strip.empty?
-          :empty
-        else
-          :submitted
-        end
-      EDITOR_RESULT.new(text, status)
+      with_stdin_recovery { reline_read_once(prompt) }
     ensure
       Reline.pre_input_hook = nil
     end
@@ -166,6 +155,69 @@ module UI
     def reline_read_multiline(prompt, prefill)
       self.class.install_reline_patches!
       install_prefill(prefill)
+      with_stdin_recovery { reline_multiline_once(prompt) }
+    ensure
+      # Clearing CtrlGHandoff here too means a read that raised after fire! cannot
+      # leak the flag into the next.
+      RelinePatch::CtrlGHandoff.reset!
+      Reline.pre_input_hook = nil
+    end
+
+    # Input-handle corruption (the Open3/dup2 family upstream: rubyinstaller2#288,
+    # reline#827/#875) surfaces as Errno::EBADF when the terminal layer's handle
+    # behind fd 0 dies mid-run. Re-attach $stdin to the console once and retry
+    # the read; if that is not possible, answer :eof - the loop's own quit
+    # gesture, which saves the session - instead of letting the exception kill
+    # the run. On a live turn :eof only aborts the TURN (MainLoop).
+    def with_stdin_recovery
+      yield
+    rescue SystemCallError => e
+      return stdin_lost(e) unless restore_stdin
+
+      RelinePatch::CtrlGHandoff.reset!
+      begin
+        yield
+      rescue SystemCallError => e2
+        stdin_lost(e2)
+      end
+    end
+
+    def stdin_lost(err)
+      EDITOR_RESULT.new(nil, :eof, "input stream lost (#{err.class}: #{err.message})")
+    end
+
+    # Windows only: CON names this process's console input buffer, so reopening
+    # it re-points fd 0 (the object Reline's IOGate holds) at a live handle.
+    def restore_stdin
+      return false unless self.class.win_console_host?
+
+      $stdin.reopen("CON")
+      true
+    rescue StandardError
+      false
+    end
+
+    def self.win_console_host?
+      RbConfig::CONFIG.fetch("host_os", "").match?(/mswin|mingw|msys/)
+    end
+
+    def reline_read_once(prompt)
+      text = Reline.readline(prompt, false) # add_history: false - editor lines are not commands
+      return EDITOR_RESULT.new(nil, :eof) if text.nil?
+
+      cancelled = Reline.line_editor.cancelled?
+      status =
+        if cancelled
+          :cancelled
+        elsif text.strip.empty?
+          :empty
+        else
+          :submitted
+        end
+      EDITOR_RESULT.new(text, status)
+    end
+
+    def reline_multiline_once(prompt)
       text = Reline.readmultiline(prompt, false) do |_buf|
         false # Enter always inserts a newline; submit is the key
       end
