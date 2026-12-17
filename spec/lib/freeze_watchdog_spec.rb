@@ -19,6 +19,23 @@ RSpec.describe FreezeWatchdog do
     expect(described_class.start_if_enabled).to be_nil
   end
 
+  # The log path appears BEFORE the dump's bytes land (FreezeWatchdog writes with
+  # File.write, which creates the file first), so waiting for File.exist? lets a
+  # loaded runner read an empty file - the intermittent CI red this example had.
+  # Poll until two reads agree and are non-empty: that is the write landing.
+  def settled_dump_log
+    previous = nil
+    Timeout.timeout(15) do
+      loop do
+        sleep 0.1
+        path    = FreezeWatchdog::LOG_FILE
+        current = File.exist?(path) ? File.read(path) : ''
+        return current if current == previous && !current.empty?
+        previous = current
+      end
+    end
+  end
+
   it 'dumps every thread with the main thread marked when triggered' do
     Dir.mktmpdir do |dir|
       Dir.chdir(dir) do
@@ -27,10 +44,7 @@ RSpec.describe FreezeWatchdog do
         expect(watchdog).to be_a(described_class)
         begin
           File.write(FreezeWatchdog::TRIGGER_FILE, '')
-          Timeout.timeout(10) do
-            sleep 0.1 until File.exist?(FreezeWatchdog::LOG_FILE)
-          end
-          log = File.read(FreezeWatchdog::LOG_FILE)
+          log = settled_dump_log
           expect(log).to include(' main')
           expect(log).to include('host_os=')
           expect(log).to include('reline_io_gate=')
