@@ -23,7 +23,10 @@ class Worker
   DEFAULT_STOP_JOIN_TIMEOUT = 0.5
 
   # The kinds `service_block_events` takes out of the staged window while a round
-  # is live: the sender-owned Proc rounds, plus the job's own :save ask.
+  # is live: the sender-owned Proc rounds, plus the job's own :save ask. A
+  # :stop/:shutdown is NOT one of them: the sweep has nothing to call on a control
+  # signal and only #dispatch may consume one (it carries the :stop discard rule).
+  # The :save ask is a shape-:none kind that this list claims by name.
   SERVICE_KINDS = (
     QueuedEvent::SHAPES.select { |_kind, shape| shape == :block }.keys + [:save]
   ).freeze
@@ -140,6 +143,14 @@ class Worker
         # A nil pop is not "nothing to do": what is already staged is still
         # this worker's work, and #dispatch runs a staged submit as a turn.
         event = event_queue.admit_next(timeout: DEFAULT_POLL_TIMEOUT)
+        # A staged window is claimed SIGNAL FIRST, and by a PEEK: the signal must
+        # stay in the window for #dispatch to discard the work staged before it.
+        # A control signal is exactly what a live round's safe point leaves staged
+        # here (the sweep cannot run one), and the pop only ever sees the inbox,
+        # so a claim of the window is the only way to reach it.
+        event ||= event_queue.peek_staged_signal
+        # Then the work of the window itself, in arrival order: a submit the user
+        # typed while this worker idled is a turn of its own.
         event ||= event_queue.take_next_staged(:submit)
         # A peer's held answer is NOT a round, so the pop above can never run
         # it: without this claim a delivery that arrives while the job idles
@@ -153,6 +164,13 @@ class Worker
         # repairs the stale claim: an idle job must not look busy to the loop
         # (the stuck-running shape, e63caae8).
         repair_stale_status if event.nil?
+      rescue StopSignal
+        # A StopSignal that lands OUTSIDE a round is the abort's raise arriving
+        # after its own round had ended - answering what a turn owes ends a turn
+        # blocked in a request, so the raise is often a step behind the exit.
+        # Absorb it: the :stop it posted is this loop's work, and the thread ends
+        # on :shutdown alone (a dead worker leaves the job's queue with no reader).
+        next
       end
       @thread = nil
     rescue StopSignal, Interrupt
@@ -204,17 +222,18 @@ class Worker
       while event
         event_queue.dispatch(event)
         run_round(:submit) { harness.session_manager.run_prompt(event.payload) }
-        event = event_queue.take_next_staged(:submit)
+        event = next_staged_submit
       end
       :park
     when :shutdown
       event_queue.dispatch(event)
       :shutdown
     when :stop
-      event_queue.dispatch(event)
       # An abort's :stop reaches a worker that is not in a live round: nothing
       # to unwind, and the work staged before it is dead (the :stop rule). The
-      # loop keeps running.
+      # discard takes the signal itself out of the window too, so a signal found
+      # mid-window by the loop's peek still carries the whole rule. The loop
+      # keeps running.
       event_queue.discard_up_to(:stop)
       :park
     when :compact, :retry
@@ -263,6 +282,17 @@ class Worker
       block: -> { harness.session_manager.run_peer_messages })
   end
 
+  # The next staged submit this worker runs, or nil when the round must go back
+  # to the loop. A staged control signal OUTRANKS arrival order here: a :stop
+  # staged behind a queued submit makes that submit dead work, so the signal goes
+  # to the loop's #dispatch (which applies that rule by discarding up to itself)
+  # rather than being stepped over.
+  def next_staged_submit
+    return nil if event_queue.peek_staged_signal
+
+    event_queue.take_next_staged(:submit)
+  end
+
   # Admit what arrived and take the work this worker owes while a round is live:
   # the sender-owned block events (:compact/:retry) and any :save ask, each
   # picked from WHEREVER it sits in the staged window (a save is wanted sooner
@@ -278,7 +308,11 @@ class Worker
     # sweep's block events, so a :compact served beside them is captured.
     save = false
     loop do
-      event = event_queue.peek_processable(accepted_kinds: SERVICE_KINDS)
+      # control: false - the sweep runs what it claims, and a control signal has
+      # no block to run: it stays staged for #dispatch, whose :stop rule also
+      # discards the work queued before it. The signal does not stop the sweep:
+      # events staged AFTER it survive that rule, so they are still served.
+      event = event_queue.peek_processable(accepted_kinds: SERVICE_KINDS, control: false)
       break if event.nil?
 
       event_queue.dispatch(event)

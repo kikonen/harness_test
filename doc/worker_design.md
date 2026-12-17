@@ -248,6 +248,16 @@ pop, discards the work staged before it, and keeps polling. `Worker#stop` (the r
 shutdown) posts `:shutdown` - the only event that ends the loop - and kills a thread
 that outlived the grace.
 
+A `:stop` that reaches a round ALREADY blocked in `#request` (a pending dialog)
+lands at that round's next safe point, where the sweep cannot run it: a control
+signal carries no block. It stays staged and the loop's next claim applies its
+discard rule (issue #716, `doc/unified_loop_design.md`). The same rule keeps the
+THREAD alive: the abort's `Thread#raise` frequently arrives after the round it
+targeted had ended - answering what a turn owes is what ENDS a turn blocked in a
+request - and a `StopSignal` that missed its round is absorbed by the loop,
+because the thread ends on `:shutdown` alone and a job whose worker died has no
+reader for its queue.
+
 `Worker#stop` answers what the turn OWES before stopping it. STOP is not an answer,
 so a blocked requester that got STOP instead of a value raises "the turn was stopped
 while waiting for response". An interrupted turn therefore delivers

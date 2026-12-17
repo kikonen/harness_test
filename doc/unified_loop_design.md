@@ -481,6 +481,26 @@ waiting behind the events queued before it. The mid-loop cadence
 `force: true` at points where a write is never redundant (a compaction that
 just replaced the chain); the 0.5s de-dup interval used to skip those.
 
+A safe point claims ONLY the kinds it can run. A shape-`:none` event carries no
+block, so the sweep of a live round (`Worker#service_block_events`) peeks with
+`control: false`: a `:stop` or `:shutdown` stays staged for `Worker#dispatch`,
+which is the one place that applies the rule a signal carries. Consuming a
+signal at a claim point that cannot run it was the defect (issue #716): the
+sweep called `event.block.call` on the signal (crash), and the claim had already
+removed it from the window, so `EventQueue#discard_up_to(:stop)` never ran and
+the work the user had cancelled ran as a turn anyway.
+
+That is also why the idle loop's claim of its staged window is a PEEK
+(`EventQueue#peek_staged_signal`) taken BEFORE the queued submits: the signal
+must still be in the window for the discard to see the work before it, and a
+signal outranks arrival order for exactly that reason. The pop only ever sees
+the inbox, so a signal the sweep left in the window is otherwise unreachable -
+and a `Thread#raise` that lands between rounds (the abort's own raise often
+arrives after the round it targeted had ended, because answering what a turn
+owes ENDS a turn blocked in a request) must be absorbed by the loop: the thread
+ends on `:shutdown` alone, and a job whose worker died has no reader for its
+queue.
+
 ## Remaining work (issue #286)
 
 - Mid-turn `/retry` conversion; `/jobs add` last (it builds an agent).

@@ -18,6 +18,19 @@ RSpec.describe Worker do
     events
   end
 
+  # A worker thread runs on its own cadence (a 0.1s poll), so a spec that reads
+  # what the thread did to its queue has to wait it out - bounded, so a shape
+  # that never happens fails the spec instead of hanging it.
+  def wait_for(timeout = 2.0)
+    deadline = Time.now + timeout
+    loop do
+      return true if yield
+      return false if Time.now > deadline
+
+      sleep 0.02
+    end
+  end
+
   # A worker always runs on a registry + job (#286): the run's registry is its
   # executor and the home of the run record. These stand-ins build the smallest
   # real one (a single main job) so every Worker here is a genuine registry task.
@@ -602,16 +615,36 @@ RSpec.describe Worker do
     end
 
     def drain_types(task)
-      types = []
+      drain_all(task).map { |e| e[:type] }
+    end
+
+    # The events themselves, for the rare spec that reads an event content (the
+    # label of an :error_ctrl is the point of a #716 spec).
+    def drain_all(task)
+      events = []
       100.times do
         m = task.poll(0.1)
         if m
-          types << m[:type]
-        elsif !types.empty?
+          events << m
+        elsif !events.empty?
           break
         end
       end
-      types
+      events
+    end
+
+    # A turn that opens a dialog and waits for its answer, the way a tool call
+    # or a ui.dialog does: the block is inside the round, on the worker thread.
+    def dialog_harness
+      manager = Class.new do
+        def run_prompt(*)
+          Worker.current.request(:confirm, question: 'Proceed?')
+          :ok
+        end
+      end.new
+      harness = Object.new
+      harness.define_singleton_method(:session_manager) { manager }
+      harness
     end
 
     it 'posts :stop, not :shutdown, on its own queue' do
@@ -685,6 +718,56 @@ RSpec.describe Worker do
       task.abort(0.1)
 
       expect(background.take_value(0)).to eq(Job::INTERRUPTED_ANSWER)
+    end
+
+    # The reported shape (#716): Ctrl+C while the turn waits on a dialog. The
+    # :stop reaches the round's NEXT safe point (inside #request, where the
+    # sweep cannot run a signal) and the submit typed before the abort is staged
+    # beside it. The turn aborts, and the loop's own claim applies the :stop rule
+    # - the cancelled work never becomes a turn of its own.
+    it 'a :stop staged at the request safe point is applied by the loop' do
+      registry = JobRegistry.new(logger: Logger.new(File::NULL))
+      main     = registry.add_job(kind: :main)
+      task     = Worker.new(registry:, job: main, logger: Logger.new(File::NULL))
+                           .prepare(harness: dialog_harness)
+      task.submit_prompt('a turn that opens a dialog')
+      task.start
+      wait_for { main.awaiting? }
+      task.submit_prompt('work typed before Ctrl+C')
+      task.abort(2)
+
+      # ONE request: the sweep no longer crashes on the signal, and the
+      # cancelled submit never opened a dialog of its own.
+      events = drain_all(task)
+      expect(events.map { |e| e[:type] })
+        .to eq(%i[spinner_detail __request__ error_ctrl done])
+      stopped = events.find { |e| e[:type] == :error_ctrl }
+      expect(stopped[:content]).to match(/the turn was stopped/)
+      expect(wait_for { main.event_queue.staged_empty? }).to be true
+      expect(task.alive?).to be true
+    ensure
+      task&.stop(0.5)
+    end
+
+    # The abort's Thread#raise can land AFTER its own round had ended: answering
+    # what a turn owes is what ENDS a turn blocked in a request, so the raise is
+    # a step behind the exit. A signal that missed the round must not end the
+    # thread - a job whose worker died has no reader for its queue (#716).
+    it 'keeps polling when a StopSignal lands between rounds' do
+      task = round(new_task) { nil }
+      task.start
+      drain_types(task) # the round's :done: the thread is back in its own loop
+      task.signal_thread(described_class::StopSignal)
+
+      # The loop wakes on its 0.1s cadence, so by now the raise has landed and
+      # the ONLY thing that can have ended the thread is the signal itself.
+      sleep 0.3
+      expect(task.alive?).to be true
+
+      round(task) { :second }
+      expect(drain_types(task)).to eq(%i[spinner_detail done])
+    ensure
+      task&.stop(0.5)
     end
   end
 
@@ -958,6 +1041,101 @@ RSpec.describe Worker do
         task.service_block_events
 
         expect(order).to eq([:compact, :save])
+      end
+    end
+
+    # A control signal carries no block, so the round's safe point must leave it
+    # in the window: only #dispatch may consume one, because it applies the
+    # discard rule the signal carries (issue #716).
+    describe 'a control signal at the safe point (issue #716)' do
+      def signal_job(registry)
+        job = registry.add_job(kind: :main)
+        job.attach_harness(Object.new)
+        job
+      end
+
+      def quiet_harness(order = [])
+        manager = Object.new
+        manager.define_singleton_method(:save_job_session) { order << :save }
+        harness = Object.new
+        harness.define_singleton_method(:session_manager) { manager }
+        harness
+      end
+
+      def sweep_task(registry, job, harness)
+        Worker.new(registry:, job:, logger: Logger.new(File::NULL)).prepare(harness:)
+      end
+
+      %i[stop shutdown].each do |kind|
+        it "the sweep never calls a staged :#{kind}" do
+          registry = JobRegistry.new(logger: Logger.new(File::NULL))
+          job      = signal_job(registry)
+          job.event_queue.post(QueuedEvent.build(kind: kind, job_id: job.id))
+          task     = sweep_task(registry, job, quiet_harness)
+
+          task.service_block_events
+
+          # The old shape called nil.call: the crash surfaced as an error_ctrl,
+          # and the signal was consumed by a claim that could not apply its rule.
+          expect(drain_outbox(task).map { |e| e[:type] }).to eq([])
+          expect(job.event_queue.pending_kinds).to eq([kind])
+        end
+      end
+
+      it 'the signal does not stop the sweep from serving what was queued after it' do
+        # Events staged AFTER a :stop survive the discard rule, so this round
+        # still gets its compact and its one write.
+        registry = JobRegistry.new(logger: Logger.new(File::NULL))
+        job      = signal_job(registry)
+        order    = []
+        job.event_queue.post(QueuedEvent.build(kind: :stop, job_id: job.id))
+        job.event_queue.post(QueuedEvent.build(kind: :compact, job_id: job.id,
+                                               block: -> { order << :compact }))
+        job.request_save
+        task = sweep_task(registry, job, quiet_harness(order))
+
+        task.service_block_events
+
+        expect(order).to eq(%i[compact save])
+        expect(job.event_queue.pending_kinds).to eq([:stop])
+      end
+
+      it 'dispatching a signal found mid-window discards the work staged before it' do
+        registry = JobRegistry.new(logger: Logger.new(File::NULL))
+        job      = signal_job(registry)
+        job.event_queue.post(
+          QueuedEvent.build(kind: :submit, job_id: job.id, payload: 'doomed'))
+        job.event_queue.post(QueuedEvent.build(kind: :stop, job_id: job.id))
+        job.event_queue.admit_arrived
+        task = Worker.new(registry:, job:, logger: Logger.new(File::NULL))
+
+        expect(task.dispatch(job.event_queue.peek_staged_signal)).to eq(:park)
+        expect(job.event_queue.staged_size).to eq(0)
+      end
+
+      # The claim of the staged window is the only way to reach a signal the
+      # sweep left there: the pop only ever sees the inbox.
+      it 'the idle loop claims a signal the sweep left staged behind a submit' do
+        registry = JobRegistry.new(logger: Logger.new(File::NULL))
+        job      = signal_job(registry)
+        task = Worker.new(registry:, job:, logger: Logger.new(File::NULL))
+                     .prepare(harness: quiet_harness)
+        # A round that queues a submit and then a :stop: the round's own sweep
+        # admits both into the window and leaves the signal there.
+        task.submit_block(kind: :compact, block: lambda {
+          job.event_queue.post(
+            QueuedEvent.build(kind: :submit, job_id: job.id, payload: 'doomed'))
+          job.event_queue.post(QueuedEvent.build(kind: :stop, job_id: job.id))
+        })
+        task.start
+
+        # The window is cleared only once the loop has dispatched the signal.
+        settled = -> { job.event_queue.staged_empty? && job.event_queue.inbox_empty? }
+        expect(wait_for(&settled)).to be true
+        # The submit died with the stop: only the compact round announced.
+        expect(drain_outbox(task).map { |e| e[:type] }).to eq(%i[spinner_detail done])
+      ensure
+        task&.stop(0.5)
       end
     end
 
