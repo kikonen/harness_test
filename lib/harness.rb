@@ -367,13 +367,16 @@ class Harness
   # The loop state lives in TurnRunner and everything it may touch is in the
   # TurnContext (issue #582), so the loop never names Harness.
   # notes: optional caller-owned list; the turn's injected notes land in it.
-  def call_llm(notes: [])
-    TurnRunner.new(build_turn_context).run(notes)
+  # A sub-agent turn overrides the iteration cap (its own bound, not the
+  # foreground's) and the stream posture (a background job has no spinner).
+  # nil for either keeps the run-wide default.
+  def call_llm(notes: [], max_tool_iterations: nil, stream: nil)
+    TurnRunner.new(build_turn_context(max_tool_iterations:, stream:)).run(notes)
   end
 
   # The one place that reads Harness ivars for a turn (issue #582): the turn is
   # handed the collaborator objects, not this object.
-  def build_turn_context
+  def build_turn_context(max_tool_iterations: nil, stream: nil)
     TurnContext.new(
       session: @session,
       session_manager: @session_manager,
@@ -381,7 +384,8 @@ class Harness
       tool_calls: @tool_call_runner,
       ports: @tool_call_ports,
       delivery: image_delivery,
-      max_tool_iterations: @settings.max_tool_iterations,
+      max_tool_iterations: max_tool_iterations || @settings.max_tool_iterations,
+      stream:,
       turn_stats: @turn_stats,
       request_log: @request_log
     )

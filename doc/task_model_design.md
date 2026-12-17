@@ -149,7 +149,11 @@ Step A built the substrate: `agent.explore` (`lib/tools/agent_explore_tool.rb`) 
 read-only `sub_agent` job through `JobRegistry#spawn_job` and returns its handle at once;
 the child's work runs as a `:task` round on the child's own worker, its findings come back
 as the job's `:done` result, and `Job#finish` delivers that result into the requester's
-inbox. The sub-agent loop itself is `lib/sub_agent.rb`.
+inbox. The TOOL LOOP IS NOT the sub-agent's own: `lib/sub_agent.rb` is a thin orchestrator
+that hands the instruction to the SHARED turn engine (`SessionManager#run_prompt` ->
+`Harness#call_llm` -> `TurnRunner`) with two per-turn overrides - its own iteration bound
+and a buffered request - then clamps the findings. So a sub-agent logs tool calls, compacts,
+saves and reaches a dialog exactly like a foreground turn, on its own chain.
 
 **Correlation id - settled (Step A code).** `Event` carries `from:` and `correlation:`,
 `QueuedEvent.build` passes them through, and `Job#deliver(value, from:, correlation:)`

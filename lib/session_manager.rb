@@ -119,7 +119,9 @@ class SessionManager
   # here is the leftover of a turn that died before any request boundary could
   # inject it. It is reported, never smuggled into this prompt as a phantom
   # mid-turn note. /retry continues the same turn and never reaches this.
-  def run_prompt(instruction)
+  # max_tool_iterations / stream are per-turn overrides a sub-agent supplies
+  # (its own bound, and a buffered request); nil keeps the run-wide defaults.
+  def run_prompt(instruction, max_tool_iterations: nil, stream: nil)
     take_held_notes.each do |text, kind|
       kind == :peer ? @harness.report_unread_peer_message(text) : @harness.report_discarded_note(text)
     end
@@ -152,7 +154,7 @@ class SessionManager
 
     # Persist BEFORE sending so an in-flight prompt survives a mid-turn death.
     maybe_auto_save("pre-send")
-    send_session
+    send_session(max_tool_iterations:, stream:)
   end
 
   # Resumes from the pending point the session ends on (unanswered prompt, or
@@ -394,10 +396,10 @@ class SessionManager
       })
   end
 
-  def send_session
+  def send_session(max_tool_iterations: nil, stream: nil)
     response = nil
     begin
-      response = @harness.call_llm
+      response = @harness.call_llm(max_tool_iterations:, stream:)
     rescue LLMError => e
       # A context-exceeded rejection: compact and re-send once (the pending
       # prompt and any mid-loop tool trail survive). Anything else re-raises.
@@ -423,7 +425,7 @@ class SessionManager
           content: { label: "context", message: "#{result[:context_before]} -> #{result[:context_line]}" })
       end
 
-      response = @harness.call_llm
+      response = @harness.call_llm(max_tool_iterations:, stream:)
     end
 
     # harness.log is the authoritative record, so this is never gated on --verbose.
