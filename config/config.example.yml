@@ -150,6 +150,16 @@ compact:
 #     a longer answer is kept head+tail). A type with no entry, or a key left out,
 #     falls to the built-in default (12 iterations, 2000 findings). This is the
 #     only way to size a sub-agent round: the launcher tools pass no limit.
+#   params: the LLM parameters EACH sub-agent type starts with, keyed on the SAME
+#     type axis as 'models' (issue #714). Each entry is a small map named by the
+#     /param keys (reasoning_effort, num_ctx, max_tokens, num_predict,
+#     temperature, top_p, top_k, min_p, presence_penalty, repeat_penalty). It is
+#     the lightweight alternative to declaring a SECOND profile just to move one
+#     value: the profile 'models' resolved stays, only the named parameters move.
+#     They land as the sub-agent's own session overrides - exactly what /param
+#     does - so they are saved with its session, keep winning over a later
+#     /model switch, and never touch the foreground's parameters. An unknown type
+#     or parameter name is a config error, so a typo cannot silently do nothing.
 # sub_agents:
 #   enabled: true
 #   max_depth: 3
@@ -161,6 +171,8 @@ compact:
 #     explore: { max_iterations: 12, max_findings: 2000 }
 #     spawn:   { max_iterations: 20, max_findings: 4000 }
 #     default: { max_iterations: 12, max_findings: 2000 }
+#   params:
+#     explore: { num_ctx: 32768 }   # a roomier window for researchers, no second profile
 
 # Auto-save the session at every prompt boundary (crash-proof, issue #107).
 auto_save: true

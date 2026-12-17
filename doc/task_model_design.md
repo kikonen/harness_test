@@ -245,6 +245,16 @@ could later read a cheaper profile via the same map. A bad profile id warns and 
 to the run profile rather than crashing the spawn, and a resumed sub-agent keeps the
 profile its own session saved.
 
+**Parameter overrides ride the same axis too (issue #714).** Naming a whole second
+profile just to move one value (typically `num_ctx` for a researcher) is heavy - a
+full copy of id/model/url/sampling that must be kept in sync. Config
+`sub_agents.params` instead maps the same types (`explore` / `spawn` / `default`) to a
+small parameter mapping keyed by the `/param` names, and `HarnessFactory` applies it
+through the job's own `SessionManager#param_overrides` (the exact `/param` path, issue
+#219) AFTER the profile step - so `params` win over whatever profile `models` resolved
+(or the inherited run profile when `models` names none). Being session overrides, they
+persist with the sub-agent's session and survive its own `/model` switches.
+
 **The foreground job is exempt from its one-off close (issue #633 follow-up).** A
 foreground job (the run's main job, or one switched/added to the foreground) has a nil
 launch, so `closes_on_done?` is true - but its round's `:done` ends its TURN, not the JOB:

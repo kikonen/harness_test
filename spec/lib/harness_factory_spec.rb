@@ -277,37 +277,41 @@ RSpec.describe HarnessFactory do
     end
   end
 
+  # The two routing axes of config 'sub_agents' are keyed on the SAME type axis and
+  # are built over one catalogue: 'models' names a whole profile per type (#630),
+  # 'params' moves single parameters on top of whatever that resolved (#714).
+  def profile_factory(registry:, sub_agent_models: {}, sub_agent_params: {})
+    described_class.new(
+      registry:,
+      locator: SessionLocator.new(workdir, session_id: SESSION_ID),
+      settings: SystemSettings.from_options(
+        system_file: Harness::DEFAULT_SYSTEM_PROMPT_FILE,
+        default_profile_id: 'main',
+        model_profiles: [
+          { id: 'main', model: 'main-m', url: 'http://h/v1' },
+          { id: 'cheap', model: 'cheap-m', url: 'http://h/v1', reasoning_effort: 'low', num_ctx: 8192 },
+          { id: 'strong', model: 'strong-m', url: 'http://h/v1' }
+        ],
+        sub_agent_models:,
+        sub_agent_params:),
+      file_list: FileList.new([], workdir: workdir, logger: Logger.new(File::NULL)),
+      logger: Logger.new(File::NULL),
+      system_saver: nil)
+  end
+
+  def routed_job(sub_agent_models: {}, sub_agent_params: {}, launch:)
+    registry = JobRegistry.new(logger: Logger.new(File::NULL))
+    build    = profile_factory(registry:, sub_agent_models:, sub_agent_params:)
+    main     = build.add_harness_job(kind: :main)
+    [main, build.add_harness_job(kind: :sub_agent, requested_by: main, launch:)]
+  end
+
   # issue #630: a sub-agent can START on a different profile than the run, keyed by
   # its launch kind (config 'sub_agents.models'). The main job is never routed; a
   # /jobs add sub_agent (no launch) reads 'default'; an unknown id warns and keeps the
   # run profile. Routing goes through the job's own SessionManager#apply_profile, so
   # the chosen profile's params (context window, reasoning) ride along.
   describe 'the per-type model a sub-agent starts on (issue #630)' do
-    def profile_factory(registry:, sub_agent_models:)
-      described_class.new(
-        registry:,
-        locator: SessionLocator.new(workdir, session_id: SESSION_ID),
-        settings: SystemSettings.from_options(
-          system_file: Harness::DEFAULT_SYSTEM_PROMPT_FILE,
-          default_profile_id: 'main',
-          model_profiles: [
-            { id: 'main', model: 'main-m', url: 'http://h/v1' },
-            { id: 'cheap', model: 'cheap-m', url: 'http://h/v1', reasoning_effort: 'low', num_ctx: 8192 },
-            { id: 'strong', model: 'strong-m', url: 'http://h/v1' }
-          ],
-          sub_agent_models:),
-        file_list: FileList.new([], workdir: workdir, logger: Logger.new(File::NULL)),
-        logger: Logger.new(File::NULL),
-        system_saver: nil)
-    end
-
-    def routed_job(sub_agent_models:, launch:)
-      registry = JobRegistry.new(logger: Logger.new(File::NULL))
-      build    = profile_factory(registry:, sub_agent_models:)
-      main     = build.add_harness_job(kind: :main)
-      [main, build.add_harness_job(kind: :sub_agent, requested_by: main, launch:)]
-    end
-
     it 'routes an agent.explore sub-agent to its explore profile' do
       _main, child = routed_job(sub_agent_models: { explore: 'cheap' }, launch: :explore)
       expect(child.harness.model_config.active_profile_id).to eq('cheap')
@@ -338,6 +342,63 @@ RSpec.describe HarnessFactory do
     it 'keeps the run profile when nothing is configured' do
       _main, child = routed_job(sub_agent_models: {}, launch: :explore)
       expect(child.harness.model_config.active_profile_id).to eq('main')
+    end
+  end
+
+  # issue #714: the lightweight alternative to 'models' - name the PARAMETERS a
+  # type starts with instead of a whole second profile. They are applied after the
+  # profile step through the job's own ParamOverrides (the exact /param path), so a
+  # params entry wins over whatever profile 'models' resolved, the inherited run
+  # profile stays when 'models' names none, and no other job's parameters move.
+  describe 'the per-type parameters a sub-agent starts with (issue #714)' do
+    it 'moves num_ctx with no models entry at all (the run profile stays)' do
+      _main, child = routed_job(launch: :explore,
+                                sub_agent_params: { explore: { num_ctx: 32_768 } })
+
+      expect(child.harness.model_config.active_profile_id).to eq('main')
+      expect(child.harness.model_config.model).to eq('main-m')
+      expect(child.harness.model_config.num_ctx).to eq(32_768)
+    end
+
+    it 'beats the value the resolved profile set (params win over models)' do
+      _main, child = routed_job(launch: :explore,
+                                sub_agent_models: { explore: 'cheap' },
+                                sub_agent_params: { explore: { num_ctx: 32_768 } })
+
+      expect(child.harness.model_config.active_profile_id).to eq('cheap')
+      expect(child.harness.model_config.model).to eq('cheap-m')
+      expect(child.harness.model_config.num_ctx).to eq(32_768)
+    end
+
+    it 'applies the default entry to an unlaunched sub-agent (/jobs add)' do
+      _main, child = routed_job(launch: nil,
+                                sub_agent_params: { default: { reasoning_effort: 'low' } })
+
+      expect(child.harness.model_config.reasoning_effort).to eq('low')
+    end
+
+    it 'lands as the job\'s own session overrides, so they save with its session' do
+      _main, child = routed_job(launch: :spawn,
+                                sub_agent_params: { spawn: { temperature: 0.2 } })
+
+      overrides = child.harness.session_manager.param_overrides
+      expect(overrides.overridden?(:temperature)).to be(true)
+      expect(overrides.effective(:temperature)).to eq(0.2)
+      # The record the job's own session file carries, so a resume keeps it.
+      expect(overrides.to_h[:temperature][:value]).to eq(0.2)
+    end
+
+    it 'leaves the main job and the other types on their own parameters' do
+      build    = profile_factory(registry: JobRegistry.new(logger: Logger.new(File::NULL)),
+                                 sub_agent_params: { explore: { num_ctx: 32_768 } })
+      main     = build.add_harness_job(kind: :main)
+      explore  = build.add_harness_job(kind: :sub_agent, requested_by: main, launch: :explore)
+      peer     = build.add_harness_job(kind: :sub_agent, requested_by: main, launch: :spawn)
+
+      expect(explore.harness.model_config.num_ctx).to eq(32_768)
+      expect(main.harness.model_config.num_ctx).to be_nil
+      expect(peer.harness.model_config.num_ctx).to be_nil
+      expect(main.harness.session_manager.param_overrides.to_h).to eq({})
     end
   end
 
