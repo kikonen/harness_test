@@ -167,6 +167,36 @@ RSpec.describe SystemRecord do
     end
   end
 
+  # The run's save heartbeat calls this every beat (issue #725). With dedupe: true
+  # a beat whose system.json would come out byte-identical to the one this record
+  # last wrote skips the WHOLE write, so a quiet minute costs no disk. The flag is
+  # opt-in: the exit save and /save always write.
+  it 'skips the whole write with dedupe on when the record has not changed' do
+    Dir.mktmpdir do |dir|
+      id      = 'f7f7f7f7-0000-0000-0000-000000000000'
+      locator = SessionLocator.new(dir, session_id: id)
+      registry = JobRegistry.new(logger: Logger.new(File::NULL))
+      main   = registry.add_job(kind: :main)
+      record = described_class.new(registry)
+
+      expect(record.write_system_files(locator, session_h(id, dir), dedupe: true)).not_to be_nil
+      # Nothing changed and the file was replaced by hand: a skipped write leaves
+      # the replacement in place, which is the proof no write happened.
+      File.write(locator.system_file_path, 'hand-written')
+      expect(record.write_system_files(locator, session_h(id, dir), dedupe: true)).to be_nil
+      expect(File.read(locator.system_file_path)).to eq('hand-written')
+
+      # A job added since that beat changes the index, so the beat writes.
+      registry.add_job(kind: :command, requested_by: main)
+      expect(record.write_system_files(locator, session_h(id, dir), dedupe: true)).not_to be_nil
+      expect(File.read(locator.system_file_path)).not_to eq('hand-written')
+
+      # Without the flag the very same record is written again (exit save, /save).
+      expect(record.write_system_files(locator, session_h(id, dir))).not_to be_nil
+      expect(File.read(locator.system_file_path)).not_to eq('hand-written')
+    end
+  end
+
   def session_h(id, workdir)
     {
       version: 1,

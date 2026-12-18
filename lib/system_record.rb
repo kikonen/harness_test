@@ -21,6 +21,9 @@ require_relative "session"
 class SystemRecord
   def initialize(registry)
     @registry = registry
+    # What this record last wrote into system.json, so a periodic caller can
+    # skip a beat that would change nothing (see #write_system_files).
+    @last_system_payload = nil
   end
 
   # The job that was foreground at save (issue #286); a resumed system restores
@@ -70,12 +73,18 @@ class SystemRecord
   # for the system's owner to write.
   # session_h carries identity/access that Session#to_h produced; the postures
   # and MCP summary come from what this record was built with.
-  def write_system_files(locator, session_h)
+  # With `dedupe: true` (the run's save heartbeat, issue #725) the WHOLE write is
+  # skipped when system.json would come out byte-identical to what this record
+  # last wrote: nothing this record owns changed, so a quiet beat costs no disk.
+  # Answers the payload it wrote, nil when a deduped beat wrote nothing.
+  def write_system_files(locator, session_h, dedupe: false)
+    payload = JSON.generate(system_json(locator.session_id, locator.tag, session_h))
+    return nil if dedupe && payload == @last_system_payload
+
+    @last_system_payload = payload
     system_path = locator.system_file_path
     FileUtils.mkdir_p(File.dirname(system_path))
-    File.write(
-      system_path,
-      JSON.generate(system_json(locator.session_id, locator.tag, session_h)))
+    File.write(system_path, payload)
 
     # Every retained job gets its own job.json (what it was, how it ended, its
     # edges as ids) and its own replay.json (its own main-owned buffer), so a
@@ -90,6 +99,7 @@ class SystemRecord
       File.write(job_path, JSON.generate(job_record(job, job_id)))
       File.write(replay_path, JSON.generate(replay_tail_for_job(job_id)))
     end
+    payload
   end
 
   private

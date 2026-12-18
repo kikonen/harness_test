@@ -288,13 +288,17 @@ class Session
 
   # The system prompt is NOT saved: it is derived harness state, rebuilt each
   # run from base file + harness.md.
-  def to_h(file_list)
-    {
+  # `chain: false` leaves the message array out. A caller that writes only the
+  # RECORD half (system.json, job.json) then neither serialises the part of the
+  # save that is the chain nor reads a chain a live worker is appending to -
+  # the threading rule of doc/session_layers_design.md, and what lets the run's
+  # save heartbeat write the system half mid-turn (issue #725).
+  def to_h(file_list, chain: true)
+    record = {
       version:       1,
       created_at:    created_at.iso8601,
       user_prompts:  @user_prompts,
       last_stats:    @last_stats,
-      messages:      @messages[1..],
       FILE_CACHE_KEY => @file_cache.to_h,
       workdir:       file_list.workdir,
       # Sections are disjoint so restore re-adds each grant exactly once.
@@ -305,6 +309,8 @@ class Session
         delete: file_list.accessible_paths[:delete]
       }
     }
+    record[:messages] = @messages[1..] if chain
+    record
   end
 
   # The chain is rebuilt from the system message THIS session was constructed

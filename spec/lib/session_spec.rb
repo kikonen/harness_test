@@ -406,6 +406,27 @@ RSpec.describe Session do
       expect(saved[:messages].map { |m| m[:role] }).not_to include('system')
     end
 
+    # The RECORD half on its own (issue #725): a writer of system.json needs the
+    # identity, the digest cache and the access list, and must neither serialise
+    # the part of the save the chain is (#650) nor read a chain a live worker is
+    # appending to.
+    it 'chain: false leaves the message array out and keeps the record keys' do
+      session.add_user('hi')
+      session.add_assistant('yo')
+      file_list = FileList.new([], workdir: '.', logger: Logger.new(File::NULL))
+
+      record = session.to_h(file_list, chain: false)
+
+      expect(record).not_to have_key(:messages)
+      expect(record[:version]).to eq(1)
+      expect(record[:created_at]).to eq(session.created_at.iso8601)
+      expect(record[:workdir]).to eq(file_list.workdir)
+      expect(record[Session::FILE_CACHE_KEY]).to eq({})
+      expect(record[:access].keys).to eq(%i[both read write delete])
+      # The full form still carries the chain - the job's own writer needs it.
+      expect(session.to_h(file_list)[:messages].map { |m| m[:role] }).to eq(%w[user assistant])
+    end
+
     it 'a resumed chain starts with the rebuilt prompt, not the saved one' do
       session.add_user('hi')
       session.add_assistant('yo')

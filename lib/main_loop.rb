@@ -3,6 +3,7 @@
 require "io/console"
 require_relative "input_path"
 require_relative "freeze_watchdog"
+require_relative "error_text"
 require_relative "worker"
 require_relative "queued_event"
 require_relative "ui/renderer"
@@ -28,6 +29,9 @@ class MainLoop
   # every LIVE job's queue, so a job whose own safe points are rare (a job
   # parked between turns, a sub-agent waiting) still persists at a steady
   # cadence. A finished job is not asked - its chain is static until it reopens.
+  # The beat also refreshes the SYSTEM half (system.json, each job.json,
+  # replay.json): main's alone to write, and no job can persist it for itself
+  # (issue #725).
   SAVE_HEARTBEAT_INTERVAL = 60.0
 
   # How many of a sub-agent's recent buffer entries to replay when its dialog is
@@ -40,6 +44,7 @@ class MainLoop
     registry:, ui:,
     commands:,
     input_path:,
+    system_saver:,
     settings: nil,
     renderer: nil,
     logger:
@@ -52,6 +57,7 @@ class MainLoop
     @ui          = ui
     @commands    = commands
     @input_path  = input_path
+    @system_saver = system_saver
     @logger = logger
 
     # The loop wires the shared input path's routing to the LIVE registry and
@@ -232,6 +238,25 @@ class MainLoop
       job.request_save
       logger.info("job #{job.id} save requested (heartbeat)")
     end
+    write_system_half
+  end
+
+  # The beat's other half (issue #725): the system record - the jobs index, each
+  # job's own record and its replay tail. A job's writer can only persist that
+  # job's chain, so before this the system half existed only in the exit save (or
+  # an explicit /save): a fatal crash lost every job started since the last one,
+  # and the next run's prune then deleted those chain dirs. It is main's write and
+  # it reads no chain, so it is safe beside live workers.
+  def write_system_half
+    # --no-auto-save (or 'auto_save: false') means no periodic writing, this
+    # included; /save and the exit save stay the explicit ones.
+    return if @settings && !@settings.auto_save_enabled?
+
+    logger.info("system half saved (heartbeat)") if @system_saver.save_system_half
+  rescue StandardError => e
+    # A failed beat is not fatal to the run: the chain halves went out on their
+    # own asks, and the next beat retries.
+    logger.error ErrorText.detailed(e, "heartbeat system save failed")
   end
 
   # The drain saw the shown job's round end, but the job still claims
