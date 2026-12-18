@@ -43,6 +43,32 @@ RSpec.describe SystemSaver do
     SystemSaver.new(SessionLocator.new(dir, session_id: id), registry, logger:)
   end
 
+  # A job agent bare enough to save: the real Session + SessionManager pair, which
+  # is all a run-level save reads off a job harness.
+  def job_harness(dir, session, manager)
+    Object.new.tap do |h|
+      h.define_singleton_method(:session) { session }
+      h.define_singleton_method(:locator) { SessionLocator.new(dir, session_id: JOB_RUN_ID) }
+      h.define_singleton_method(:file_list) { FileList.new([], workdir: dir, logger: Logger.new(File::NULL)) }
+      h.define_singleton_method(:session_manager) { manager }
+      h.define_singleton_method(:model_config) { ModelConfig.new({}) }
+      h.define_singleton_method(:settings) { SystemSettings.from_options({}) }
+      h.define_singleton_method(:mcp_connected_summary) { [] }
+      h.define_singleton_method(:output_palette) { UI::Palette.fetch(nil) }
+      h.define_singleton_method(:yolo?) { false }
+      h.define_singleton_method(:stream?) { false }
+      h.define_singleton_method(:markdown?) { false }
+    end
+  end
+
+  def job_agent(dir, content)
+    session = Session.new('sys', file_cache: SessionFileCache.new)
+    session.add_user(content)
+    file_list = FileList.new([], workdir: dir, logger: Logger.new(File::NULL))
+    manager   = SessionManager.new(job_harness(dir, session, nil), file_list, logger: Logger.new(File::NULL))
+    job_harness(dir, session, manager)
+  end
+
   describe 'the registry seam' do
     it 'holds the registry it was built from (the CLI reads it back)' do
       registry = JobRegistry.new(logger: Logger.new(File::NULL))
@@ -185,32 +211,6 @@ RSpec.describe SystemSaver do
   # ran a turn and was never :done is still :pending), and a resume then had no
   # chain to rebuild - only the foreground job came back.
   describe 'save_run writes every job chain (issue #548)' do
-    # A job agent bare enough to save: the real Session + SessionManager pair,
-    # which is all save_run reads off a job harness.
-    def job_harness(dir, session, manager)
-      Object.new.tap do |h|
-        h.define_singleton_method(:session) { session }
-        h.define_singleton_method(:locator) { SessionLocator.new(dir, session_id: JOB_RUN_ID) }
-        h.define_singleton_method(:file_list) { FileList.new([], workdir: dir, logger: Logger.new(File::NULL)) }
-        h.define_singleton_method(:session_manager) { manager }
-        h.define_singleton_method(:model_config) { ModelConfig.new({}) }
-        h.define_singleton_method(:settings) { SystemSettings.from_options({}) }
-        h.define_singleton_method(:mcp_connected_summary) { [] }
-        h.define_singleton_method(:output_palette) { UI::Palette.fetch(nil) }
-        h.define_singleton_method(:yolo?) { false }
-        h.define_singleton_method(:stream?) { false }
-        h.define_singleton_method(:markdown?) { false }
-      end
-    end
-
-    def job_agent(dir, content)
-      session = Session.new('sys', file_cache: SessionFileCache.new)
-      session.add_user(content)
-      file_list = FileList.new([], workdir: dir, logger: Logger.new(File::NULL))
-      manager   = SessionManager.new(job_harness(dir, session, nil), file_list, logger: Logger.new(File::NULL))
-      job_harness(dir, session, manager)
-    end
-
     it 'writes a pending background job chain (not only the foreground one)' do
       Dir.mktmpdir do |dir|
         locator  = SessionLocator.new(dir, session_id: JOB_RUN_ID)
@@ -325,6 +325,75 @@ RSpec.describe SystemSaver do
         FileUtils.mkdir_p(File.dirname(locator.session_file_path))
         File.write(locator.session_file_path, JSON.generate({ session_id: id, messages: [] }))
         expect { SystemSaver.new(locator, JobRegistry.new(logger: Logger.new(File::NULL)), logger: Logger.new(File::NULL)).prune_stale_job_dirs }.not_to raise_error
+      end
+    end
+  end
+
+  # The crash hole (#725). Every mid-run save path writes only a job's CHAIN half,
+  # so the system half - the index, each job.json, each replay.json - existed only
+  # in the exit save or an explicit /save. A fatal crash therefore hid every job
+  # started since then: a resume enumerates the stale index, and the next run's
+  # prune_stale_job_dirs then DELETES the chain dirs it never named. The run's save
+  # heartbeat now refreshes this half; #save_system_half is that write.
+  describe 'the system half alone, mid-run (issue #725)' do
+    # Only the chain files of these jobs, as bytes - the record files the beat
+    # rewrites live in the same dirs, so they are not part of this snapshot.
+    def chain_bytes(locator, job_ids)
+      job_ids.flat_map do |id|
+        [locator.job_session_file_path(id), locator.job_messages_file_path(id)]
+      end.filter_map { |f| [f, File.binread(f)] if File.file?(f) }.to_h
+    end
+
+    it 'names a job only its chain writer has reached, leaving every chain byte alone' do
+      Dir.mktmpdir do |dir|
+        locator  = SessionLocator.new(dir, session_id: JOB_RUN_ID)
+        registry = JobRegistry.new(logger: Logger.new(File::NULL))
+        main     = registry.add_job(kind: :main)
+        main.attach_harness(job_agent(dir, 'main chain'))
+        saver = SystemSaver.new(locator, registry, logger: Logger.new(File::NULL))
+        saver.save_run
+
+        # The run starts a job; only its own auto-save has reached it, so its chain
+        # half is on disk and nothing in the index names it.
+        child = registry.add_job(kind: :command, requested_by: main)
+        FileUtils.mkdir_p(locator.job_dir(child.id))
+        File.write(locator.job_messages_file_path(child.id),
+                   JSON.generate([{ role: 'user', content: 'child chain' }]))
+        File.write(locator.job_session_file_path(child.id), JSON.generate({ version: 1 }))
+
+        # A resume of a run killed here would not see the job at all: the index it
+        # reads is the one that last full save wrote.
+        reader = SystemSaver.new(locator, JobRegistry.new(logger: Logger.new(File::NULL)),
+                                 logger: Logger.new(File::NULL))
+        expect(reader.job_restores.map { |r| r[:id] }).to eq([0])
+
+        before = chain_bytes(locator, [0, child.id])
+        expect(saver.save_system_half).to eq(JOB_RUN_ID)
+
+        # The job is in the index, so a resume rebuilds it from the chain its own
+        # writer put on disk.
+        expect(locator.read_system[:jobs].map { |e| e[:id] }).to eq([0, child.id])
+        restored = SystemSaver.new(locator, JobRegistry.new(logger: Logger.new(File::NULL)),
+                                   logger: Logger.new(File::NULL)).job_restores
+        expect(restored.map { |r| r[:id] }).to eq([0, child.id])
+        expect(restored.last[:session][:messages].first[:content]).to eq('child chain')
+        # And the beat wrote no chain: it asked the record half without the chain.
+        expect(chain_bytes(locator, [0, child.id])).to eq(before)
+      end
+    end
+
+    it 'a beat whose system record is unchanged writes nothing at all' do
+      Dir.mktmpdir do |dir|
+        locator  = SessionLocator.new(dir, session_id: JOB_RUN_ID)
+        registry = JobRegistry.new(logger: Logger.new(File::NULL))
+        main     = registry.add_job(kind: :main)
+        main.attach_harness(job_agent(dir, 'main chain'))
+        saver = SystemSaver.new(locator, registry, logger: Logger.new(File::NULL))
+        expect(saver.save_system_half).to eq(JOB_RUN_ID)
+
+        File.write(locator.system_file_path, 'hand-written')
+        expect(saver.save_system_half).to be_nil
+        expect(File.read(locator.system_file_path)).to eq('hand-written')
       end
     end
   end

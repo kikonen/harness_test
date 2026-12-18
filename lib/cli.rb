@@ -189,6 +189,7 @@ class CLI
       @commands.main_loop = MainLoop.new(
         registry: @registry, ui: @ui, commands: @commands,
         input_path:,
+        system_saver: @system_saver,
         settings: @settings,
         logger:)
 

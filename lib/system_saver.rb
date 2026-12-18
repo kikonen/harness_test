@@ -29,8 +29,8 @@ class SystemSaver
     @record.foreground_job
   end
 
-  def write_system_files(session_h)
-    @record.write_system_files(@locator, session_h)
+  def write_system_files(session_h, dedupe: false)
+    @record.write_system_files(@locator, session_h, dedupe:)
   end
 
   # Every job with a saved conversation dir: its own chain half, kind, status and
@@ -115,7 +115,9 @@ class SystemSaver
     harness = @registry.foreground_job&.harness
     return @locator.session_id if harness.nil?
 
-    write_system_files(harness.session.to_h(harness.file_list))
+    # chain: false - system.json carries no conversation, and reading the chain of
+    # a job whose worker is live is what the threading rule forbids (issue #725).
+    write_system_files(harness.session.to_h(harness.file_list, chain: false))
     saved_file = File.basename(@locator.system_file_path)
 
     logger.info "system saved: #{@registry.jobs.size} job(s) (#{saved_file})"
@@ -123,6 +125,26 @@ class SystemSaver
     # Must run after the index is written: it is the enumeration of what survives.
     prune_stale_job_dirs
     @locator.session_id
+  end
+
+  # The system half ALONE, for the run's save heartbeat (issue #725): system.json
+  # plus every retained job's job.json and replay.json, refreshed while the run is
+  # alive. Until now this half was written only at exit (or by /save), so a fatal
+  # crash lost it: a job started after the last save was on disk as a chain dir
+  # the stale index never named, invisible to a resume and deleted by the next
+  # run's prune_stale_job_dirs.
+  # No chain is read: the chain halves belong to their jobs' own writers, so this
+  # stays main-safe beside live workers. It never prunes - a live job is always in
+  # the index it just wrote, and pruning mid-run could only remove what a
+  # retention rule has already dropped. A beat whose system record is byte-identical
+  # to the last one writes nothing. Answers the session id when it wrote, nil when
+  # there is no foreground harness or nothing changed.
+  def save_system_half
+    harness = @registry.foreground_job&.harness
+    return nil if harness.nil?
+
+    session_h = harness.session.to_h(harness.file_list, chain: false)
+    write_system_files(session_h, dedupe: true) ? @locator.session_id : nil
   end
 
   # Prune saved job dirs the freshly-written index no longer names (#557).

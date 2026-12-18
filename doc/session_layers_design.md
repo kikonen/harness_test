@@ -602,6 +602,8 @@ The model (DECIDED):
   of a mid-run `/save`, which is why `/save` uses the ask path above.
 - **Periodic:** a running job keeps saving itself through its own auto-save points, so a
   crash/interrupt already loses at most one safe-point interval.
+  The SYSTEM half cannot be saved that way - no job owns the index, the postures or another
+  job's record - so the run's save heartbeat writes it from the main thread (next section).
 - **On-demand:** a save request lets `/save` and exit ask a running job to persist **now**.
   The main thread posts a save request to the job; the job's own loop consumes it at its
   next safe point and calls `save_job_session` on its own thread. The request travels as
@@ -620,6 +622,42 @@ This also fixed a latent write bug: the job record was previously *derived from 
 index entry* (`entry.reject(...)`), so making the index metadata-only would have
 silently dropped the per-job detail from `job.json`. The record is now built from the
 live job, independent of the index.
+
+### The system half is refreshed mid-run (issue #725)
+
+Every mid-run save path (`SessionManager#maybe_auto_save`, `#maybe_save_during_loop`,
+`Worker#perform_save`, `Job#save_finished_chain`) writes only ONE job's CHAIN half, and a
+per-job writer must not touch `system.json`: it carries the SYSTEM's access list and digest
+cache. So the system half - the `jobs[]` index, `next_id`, `foreground_job`, the postures,
+every `job.json`, every `replay.json` - existed only as of the last `SystemSaver#save_run`,
+and that runs at exit, on `/save`, and after a `/jobs` delete. A run that never typed
+`/save` wrote it once: when it ended normally. A fatal crash (kill -9, power loss, a raise
+that skips the exit path) therefore lost the SESSION, not just the last minute of it:
+
+- a job started after the last save is a chain dir the stale index never names, so
+  `SessionLocator#job_restores` - which enumerates that index - cannot rebuild it, and the
+  next run's `prune_stale_job_dirs` then DELETES that dir;
+- `next_id` reverts, so the resumed run renumbers and can take a crashed job's id;
+- the postures, palette, tag, `mcp_connected`, the `access` grants and the digest cache
+  revert to whatever the last save recorded;
+- `job.json` and `replay.json` lag, so a job that finished mid-run reads back as pending
+  and the resumed redraw shows an old tail.
+
+`MainLoop#post_save_beat` (the 60 s save heartbeat) now does two things: it posts the
+`:save` asks for the chain halves AND calls `SystemSaver#save_system_half`, which writes
+`system.json` plus every `job.json`/`replay.json` off the live registry. It is main's write
+and it reads no chain - `Session#to_h(file_list, chain: false)` answers only the record keys
+- so a live worker's chain is never serialised or touched by main. `save_run` passes the
+same flag, which also removes the chain read a mid-turn `/jobs` delete used to make on a
+foreground job whose worker was live. A beat whose `system.json` would be byte-identical to
+the one `SystemRecord` last wrote writes nothing (`write_system_files(dedupe: true)`), so an
+idle minute costs no disk. The beat never prunes: every live job is in the index it just
+wrote. `--no-auto-save` / `auto_save: false` switches this write off too - `/save` and the
+exit save stay the explicit ones.
+
+What this does NOT fix: the beat still reads the system-wide `access` list and digest cache
+off a `FileList` a worker may be mutating - the shared-state issue (#300, #626), not a
+#725 one.
 
 ### Adding an agent to a run: `/jobs add` (issue #548 G)
 
