@@ -64,7 +64,7 @@ module Tools
       requester.note_asked(peer.id, instruction)
 
       status(:info, "job ##{peer.id} exploring: #{instruction[0, 60]}")
-      "job ##{peer.id} started (read-only sub-agent, its own tool loop). " \
+      "job ##{peer.id} started (read-only sub-agent, its own job). " \
         "Its findings arrive as a message from job ##{peer.id} - " \
         "do not wait for them here."
     end
