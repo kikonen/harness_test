@@ -82,8 +82,9 @@ value when it reaches the HTTP request).
   own namespace, and its OpenAI `parameters` are the MCP `inputSchema` (already a
   JSON-Schema object, so it maps directly; the JSON-Schema bookkeeping such as
   `$schema`/`type` is dropped).
-- `Harness#build_tool_registry` asks `Mcp::Manager#load` to require the gem
-  lazily, connect each declared server, and register each tool. A tool whose
+- The tool registry build (`ToolRegistryBuilder`) asks the run's
+  `Mcp::Manager#load` to require the gem lazily, connect each declared server
+  (or register a stored tool set - see below), and register each tool. A tool whose
   name collides with a built-in is skipped (the built-in wins) and reported. A
   server that fails to start degrades to a status note rather than crashing the
   run.
@@ -91,15 +92,17 @@ value when it reaches the HTTP request).
   server's tool count, a failed start, a name collision). The CLI prints each in
   the startup banner, so a run never silently pretends its MCP tools are
   available.
-- `Harness#close_mcp` closes every connection this run opened. The CLI calls it
-  on shutdown and on a mid-run `/resume` rebuild (the run being replaced owns its
-  own servers).
+- `HarnessFactory#close_mcp` closes every connection the run opened, through
+  the run's one shared manager; the CLI calls it on shutdown. A `Harness`
+  keeps a thin `close_mcp` delegator to the same manager.
 
 ### MCP and multi-job runs (issue #548, DECIDED)
 
 When a run gains a second job Harness, the MCP machinery does **not** multiply: a
-run owns exactly one `Mcp::Manager` and one `ToolRegistry`, shared into every job
-Harness (sub-agents inherit the same `tools_payload`). Building them per Harness
+run owns exactly one `Mcp::Manager`, shared into every job
+Harness, which loads from it into its own per-kind `ToolRegistry` (a sub-agent's
+restricted manifest may admit fewer tools than the main job's). Building a manager
+per Harness
 would re-spawn every declared server per job and leak the non-foreground ones
 (only the run owner closes them). **Concurrent `tools/call` on one live connection is
 guarded by a per-server connection pool** (size 1 now, expandable): a tool call
@@ -108,20 +111,21 @@ busy server waits and a call to a different server does not. This is needed beca
 the gem's stdio transport matches responses by reading a single shared pipe (not
 multiplexed); its HTTP transport issues an independent request per call, so a
 size-1 pool on it just serializes calls harmlessly. Decision and full rationale:
-`doc/session_layers_design.md` ("MCP when a run has several jobs"). Today the run
-has one Harness so this is latent. **First version implemented:** every connected
-server already has a size-1 `Mcp::ConnectionPool` in `Mcp::Manager` (`@pools`),
-`ToolAdapter#execute` borrows through it, and `Manager#close` closes the pools. The
-deferral is the sharing half: build the `Mcp::Manager` + `ToolRegistry` once in the
-run owner and hand them to `Harness.new` (instead of per-Harness), which lands with
-the increment that gives a job its own Harness - the point where a pool is actually
-shared across concurrent jobs.
+`doc/session_layers_design.md` ("MCP when a run has several jobs").
+**Implemented:** every connected
+server has a size-1 `Mcp::ConnectionPool` in `Mcp::Manager` (`@pools`),
+`ToolAdapter#execute` borrows through it, and `Manager#close` closes the pools.
+**Sharing (issue #687):** the run owner - `HarnessFactory` - builds
+ONE `Mcp::Manager` and hands the same object to every job `Harness`, which loads
+from it into its own per-kind `ToolRegistry`. `Manager#load` is idempotent per
+server: a server an earlier job already reached registers into the new registry
+from the stored `tools/list` answer and the same pool instead of being connected
+again, and a server that failed to connect stays failed - no retry per job. The
+connect cost is paid once per run however many jobs the run holds.
 
 ### Which job kinds get MCP, and connecting cost (issue #652)
 
-Until a run shares one Manager across jobs (above), each job's `Harness` builds its
-own, so the connect cost (a subprocess spawn + handshake per server, `READ_TIMEOUT`
-30 s on stdio) is paid once per job. The manifest decides per kind which servers are
+The manifest decides per kind which servers are
 worth connecting at all: `ToolRegistryBuilder` connects only the servers whose
 namespace the kind's `config/tool_manifests.yml` patterns admit. A server's tools are
 `"<server>.<tool>"`, so a kind that admits no MCP namespace - the read-only
@@ -130,6 +134,10 @@ manifest anyway, and connecting it would be pure waste. `ToolManifest.admits_nam
 answers that question from the manifest, and the builder filters `mcp_servers:`
 through it before `load`. The effect on resume is the point: a saved run with N
 read-only sub-agents goes from N+1 server spawns to 1 (the full-manifest main job).
+With the shared manager (#687) the gate is cheaper still: a server connects on
+the FIRST registry that admits it, so its connect cost (a subprocess spawn +
+handshake per server, `READ_TIMEOUT` 30 s on stdio) is paid at most once per run
+however many job registries follow.
 
 This is why availability lives in the manifest, not in code: there is no special
 "is this kind allowed MCP" predicate. A tool (MCP or built-in) is available to a kind
@@ -166,10 +174,12 @@ outcome of a run is queryable after startup rather than only being printed once.
   run's servers stay entirely config-driven. A server that never connected is
   not stored (it contributed no tools, so it says nothing about what the
   conversation had).
-- **Resume comparison.** `Harness#apply_resume_state` ends with
-  `Mcp::Manager#report_saved_session(data[:mcp_connected])`. It runs AFTER
-  `build_tool_registry`, so this run's own server states exist to compare
-  against. Three states are stated out loud, in the startup banner next to the
+- **Resume comparison.** The run owner (`CLI#setup`) calls
+  `Mcp::Manager#report_saved_session(resume_data[:mcp_connected])` ONCE, after
+  every saved job's Harness is rebuilt - so this run's own server states exist
+  to compare against, and one run reports one comparison (#687 moved the call
+  out of `Harness#apply_resume_state`, where every job reported its own copy).
+  Three states are stated out loud, in the startup banner next to the
   run's own MCP lines: a saved server this run's config does not declare; one it
   declares but could not reach; and, for a connected server, the saved tool names
   it no longer lists. A session saved before #405 has no key at all, which reads
