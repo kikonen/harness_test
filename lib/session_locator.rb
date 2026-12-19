@@ -462,14 +462,17 @@ class SessionLocator
     JSON.parse(File.read(path), symbolize_names: true)
   end
 
-  # [{id:, messages:}] for one session: the per-job conversation sizes a save records in system.json's
-  # job entries (no job-file reads). A flat session is the degenerate one-job case, read from its own messages.
+  # [{id:, messages:, status:}] for one session: the per-job conversation sizes AND
+  # status a save records in system.json's job entries (no job-file reads). The
+  # status is what lets the listing tell work the run left unfinished from the
+  # finished history (#726). A flat session is the degenerate one-job case, read
+  # from its own messages, and it carries NO status: it has no jobs index.
   def job_breakdown(data)
     return Array(data[:jobs]).map do |job|
-      { id: job[:id], messages: job[:messages].to_i }
+      { id: job[:id], messages: job[:messages].to_i, status: job[:status]&.to_sym }
     end if data.key?(:jobs)
 
-    [{ id: 0, messages: (data[:messages] || []).size }]
+    [{ id: 0, messages: (data[:messages] || []).size, status: nil }]
   end
 
   # A modern save keeps grants under the per-mode access hash; a legacy file used the flat

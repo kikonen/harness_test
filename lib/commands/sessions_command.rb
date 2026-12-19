@@ -11,6 +11,12 @@ module Commands
   # with harness: nil, before any Harness exists. This class is the single
   # renderer of the session list (both entry points show the same columns).
   class SessionsCommand < Command
+    # A job the run never got to end: a turn that never reached :done, or a round
+    # whose worker died mid-turn (:interrupted, #548). Anything else - finished, or
+    # a status a legacy save never wrote - is history, and history is not what the
+    # jobs column is for.
+    UNFINISHED_STATUSES = %i[pending running interrupted].freeze
+
     HELP = CommandHelp.new(
       usage: "sessions",
       summary: "List saved sessions in this working directory (id, saved-at, " \
@@ -47,11 +53,17 @@ module Commands
       }
     end
 
-    # The jobs column is a per-job breakdown, not a count: messages only ever
-    # belong to a job, so a bare number would ask "messages of what?". One row
-    # per job (the renderer stacks a multi-line cell into table rows).
+    # The jobs column is a SUMMARY, not a per-job breakdown (#726): this listing
+    # is about SESSIONS, so the jobs are secondary - a count is enough, plus how
+    # many the run left unfinished. Finished peers are the boring part of a run's
+    # history, and listing one row each grew a session with a few closed
+    # sub-agents into a tall column that pushed the session's own row apart.
     def jobs_cell(breakdown)
-      Array(breakdown).map { |j| "job #{j[:id]}: #{j[:messages]}" }.join("\n\n")
+      jobs       = Array(breakdown)
+      unfinished = jobs.count { |job| UNFINISHED_STATUSES.include?(job[:status]) }
+      return jobs.size.to_s if unfinished.zero?
+
+      "#{jobs.size} (#{unfinished} unfinished)"
     end
   end
 end
