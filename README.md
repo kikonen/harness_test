@@ -179,11 +179,12 @@ printed untouched.
 
 `bin/rspec` runs the harness's own test suite (rspec), from any directory, in
 one script with two modes (issue #396): bare `bin/rspec` runs the whole suite
-across processes (the fast path), while `bin/rspec <file> <opts>` is plain
-serial rspec exactly as typed - the debugging path, because the gem groups BY
-FILE (one file is faster in one process) and cannot pass `-e` /
-`--only-failures` through. `PARALLEL=false bin/rspec` runs the whole suite
-serially. Numbers and why the two paths differ by machine: `doc/dev_environment.md`.
+across processes - half the cores, so a run leaves the box room (#738) - while
+`bin/rspec <file> <opts>` is plain serial rspec exactly as typed, the debugging
+path, because the gem groups BY FILE (one file is faster in one process) and
+cannot pass `-e` / `--only-failures` through. `PARALLEL=false bin/rspec` runs
+the whole suite serially. Numbers and why the two paths differ by machine:
+`doc/dev_environment.md`.
 
 Type a plain message to send it to the model. Lines starting with `/` are
 commands. `/help` lists every command and topic; `/help <command>` shows one

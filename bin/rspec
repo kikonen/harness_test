@@ -53,10 +53,20 @@ if [ "${PARALLEL:-parallel}" = "false" ]; then
     exec bundle exec rspec ${DEFAULTS[@]+"${DEFAULTS[@]}"} "$@"
 fi
 
+# The gem's own default is EVERY core (Parallel.processor_count), which on a box
+# that also runs the harness, an editor and other sessions' test runs leaves
+# nothing left to schedule. Take half, unless the knob says otherwise.
+JOBS="${PARALLEL_TEST_PROCESSORS:-}"
+if [ -z "$JOBS" ]; then
+    CORES="$(nproc 2>/dev/null || sysctl -n hw.ncpu 2>/dev/null || echo 1)"
+    JOBS=$(( CORES / 2 ))
+    [ "$JOBS" -gt 0 ] || JOBS=1
+fi
+
 # parallel_tests assumes a bin/rspec binstub is RUBY and runs `ruby --
 # bin/rspec`; ours is bash, so its PARALLEL_TESTS_EXECUTABLE hook must name
 # the worker or every worker dies in a LoadError. Its own options come
 # before rspec's, so rspec's go between the two `--`.
-echo "mode=PARALLEL"
+echo "mode=PARALLEL jobs=$JOBS"
 export PARALLEL_TESTS_EXECUTABLE="bundle exec rspec"
-exec bundle exec parallel_rspec -- ${DEFAULTS[@]+"${DEFAULTS[@]}"} "$@" -- spec
+exec bundle exec parallel_rspec -n "$JOBS" -- ${DEFAULTS[@]+"${DEFAULTS[@]}"} "$@" -- spec

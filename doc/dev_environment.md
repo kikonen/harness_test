@@ -67,10 +67,17 @@ no global config touched).
 
 | command | what runs |
 |---|---|
-| `bin/rspec` | whole suite, one process per core (`parallel_tests`) |
+| `bin/rspec` | whole suite, in HALF the cores (`parallel_tests`, capped) |
 | `bin/rspec spec/lib/worker_spec.rb -e "name"` | plain `bundle exec rspec`, exactly as typed |
 | `PARALLEL=false bin/rspec` | whole suite, serially |
 | `PARALLEL_TEST_PROCESSORS=4 bin/rspec` | whole suite, in 4 processes |
+
+The cap is the default's whole point (#738): the gem would otherwise take EVERY
+core, and on a box that also runs the harness, an editor and other sessions' test
+runs there is nothing left to schedule - measured on 8 cores, 21 `ruby.exe`
+processes up during one run and a bare `ruby -e 'puts 1'` going from 0.67s to
+2.14s while it ran. `mode=PARALLEL jobs=N` says what a run chose; the knob above
+overrides the cap.
 
 Anything with arguments stays serial on purpose: the gem groups BY FILE, so one
 file is FASTER in a single process (measured: `spec/lib/ui/dialog_spec.rb` 2.4s
