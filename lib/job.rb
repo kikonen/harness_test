@@ -64,13 +64,8 @@ class Job
   # lifecycle capabilities are derived from LAUNCH_CAPS, not stored here.
   attr_reader :launch
 
-  # The TYPE seam (doc/task_model_design.md fact 3): a variant WITHIN its kind, and it
-  # names an entry of config/tool_manifests.yml - nil means the kind's own entry.
-  # :sub_agent_writer is the peer that owns a piece of divided work end to end
-  # (issue #731). It changes WHICH tools and WHICH grants a job is built with, never
-  # when it closes, so it stays orthogonal to #kind and #launch: a writer peer may be
-  # one-off (:explore) or conversable (:spawn). Nothing here reads the name - the
-  # builder resolves it against the table.
+  # A variant WITHIN its kind, naming an entry of config/tool_manifests.yml (nil = the
+  # kind's own). The builder resolves it; nothing here reads the name.
   attr_reader :type
 
   attr_accessor :worker

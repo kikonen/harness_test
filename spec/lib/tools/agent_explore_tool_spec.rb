@@ -178,11 +178,8 @@ RSpec.describe Tools::AgentExploreTool do
     end
   end
 
-  # issue #731: a divided piece of work needs a peer that can FINISH it, so the ask can
-  # carry write: true. The ask is a boolean; what it MEANS is a TYPE on the job
-  # (Job#type), and the type names a row of config/tool_manifests.yml - the writing
-  # peer's tool set and the grants it inherits. A reading ask names no type, so no peer
-  # gains the tree by accident.
+  # The ask is a boolean; what it means is a TYPE on the job, and the type names a row
+  # of config/tool_manifests.yml. A reading ask names no type.
   describe 'the write flag' do
     def spawn_with(args)
       seen = :unset

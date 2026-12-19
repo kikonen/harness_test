@@ -109,9 +109,7 @@ class HarnessFactory
 
   private
 
-  # The manifest that narrows a job: the entry its TYPE names, or - with no type -
-  # its kind's. config/tool_manifests.yml is the ONE table (issue #731), so a peer
-  # that may write gets that from its entry and nothing here hardcodes a tool name.
+  # The manifest that narrows a job: the entry its type names, else its kind's.
   def job_manifest(job)
     manifest_for(job.type || job.kind)
   end
@@ -123,9 +121,7 @@ class HarnessFactory
     kind_or_type
   end
 
-  # What a job's manifest admits. The two facts that are not the tool list itself -
-  # which grants the job is built with, and what its identity block says about its
-  # reach - are READ from the table instead of tracked as a flag beside it.
+  # What the job's manifest admits: the grants and the reach wording both read this.
   def job_admits?(job, name)
     ToolManifest.admits_tool?(job_manifest(job), name)
   end
@@ -153,10 +149,8 @@ class HarnessFactory
           "launcher tools are not offered to you."
       end
 
-    # Identity first, then the ONE line that differs between the variants: what this
-    # peer may reach in the tree (issue #731). Both are stated because an honest
-    # identity block is the whole point of this block - and the reach is READ from the
-    # job's manifest, so the sentence can never disagree with the tools it has.
+    # Identity, then the one line that differs between the variants - read from the
+    # manifest, so it cannot disagree with the tools the peer has.
     identity =
       "You are a background sub-agent (job ##{job.id}) started by #{asked_by} to work " \
         "the instruction below. You are not the primary agent, and the user is not " \
@@ -237,14 +231,9 @@ class HarnessFactory
       "#{entry.map { |key, value| "#{key}=#{value}" }.join(', ')}"
   end
 
-  # The grants a job is built with: the list the caller hands in (the run's own, for
-  # the main job), the INHERITED list of a job that may write, or a fresh empty one.
-  # Which is which is read from the manifest, never from a flag (issue #731): a peer's
-  # own list is empty, so a job whose manifest admits file.write would block its first
-  # write on a grant dialog that can never be denied for a background job (#609) - it
-  # inherits the FileList of the job that asked for it, so its reach is the reach of
-  # the agent that divided the work. A requester unreachable at build time (a resume
-  # links edges only after every job exists) falls back to the run's own list.
+  # The grants a job is built with: the caller's list, the asker's for a job whose
+  # manifest admits writes (its own empty list would block on a grant dialog no
+  # background job can deny), or a fresh empty one.
   def job_file_list(base_file_list, job)
     return base_file_list if base_file_list
     return inherited_grants(job) if job_admits?(job, "file.write")

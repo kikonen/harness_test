@@ -448,11 +448,8 @@ RSpec.describe HarnessFactory do
     end
   end
 
-  # issue #731: divided work needs a peer that can FINISH its piece, so a launch can
-  # ask for one. It is the TYPE seam of doc/task_model_design.md: the type names a row
-  # of config/tool_manifests.yml, and two things the builder owns follow from that row -
-  # which manifest narrows the job, and whose grants it is built with. Nothing here
-  # hardcodes a tool list and no flag sits beside the table.
+  # The type seam (#731): the type names a row of config/tool_manifests.yml, and both
+  # the manifest a job is narrowed with and whose grants it gets follow from that row.
   describe 'the writing sub-agent type (issue #731)' do
     def writer_pair(type: :sub_agent_writer)
       registry = JobRegistry.new(logger: Logger.new(File::NULL))

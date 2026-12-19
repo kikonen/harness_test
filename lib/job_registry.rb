@@ -108,9 +108,8 @@ class JobRegistry
   # job with it, and Job#finish delivers it into the requester's inbox. +launch+
   # names how the job was started (:explore one-off, :spawn conversable peer) so
   # its lifecycle capabilities are fixed at launch.
-  # +type+ is not a lifecycle row either (Job#type): it decides which manifest and
-  # which grants the peer is BUILT with, so it rides along to the job builder and
-  # changes nothing here. (issue #731)
+  # +type+ is not a lifecycle row either: it picks the tools and grants the peer is
+  # BUILT with, so it rides along to the builder and changes nothing here.
   def spawn_job(kind:, requester:, launch: nil, type: nil, &task)
     return nil if @job_factory.nil?
 

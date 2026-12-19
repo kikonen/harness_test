@@ -46,8 +46,7 @@ module Tools
     def execute(args)
       instruction = args["instruction"].to_s.strip
       writer = args["write"] == true
-      # The ask is a boolean; what it MEANS is a row of the tool manifest table
-      # (config/tool_manifests.yml), named here and nowhere else.
+      # The ask is a boolean; the row it means is in config/tool_manifests.yml.
       type = writer ? :sub_agent_writer : nil
 
       return "error: agent.explore needs an instruction" if instruction.empty?

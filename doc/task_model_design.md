@@ -212,9 +212,8 @@ future sub-agent TYPE or nesting an addition rather than a rewrite of the lifecy
 2. **launch** (`Job::LAUNCH_CAPS` keys: explore/spawn, or nil) - HOW the job was
    started, which fixes its lifecycle CAPABILITIES. It answers *how long the job lives*.
 3. **type** (`Job#type`, nil = the kind's own entry) - a variant WITHIN a kind, naming an
-   entry of `config/tool_manifests.yml`. It answers *what this job may do* one notch
-   below kind, and is consulted in that ONE table - never scattered through the
-   lifecycle. `:sub_agent_writer` is the row that lets a peer write (issue #731).
+   entry of `config/tool_manifests.yml`. It answers *what this job may do* below kind,
+   in that one table. `:sub_agent_writer` is the row that lets a peer write (#731).
 
 "A sub agent" and "a conversable job" are therefore NOT two kinds of thing - they are two
 of these three properties of the same job. `agent.explore` makes a `sub_agent` (role) that
@@ -223,24 +222,18 @@ different lifetime. The extension the owner wants - "different TYPES of sub agen
 come later" - is a new row in `LAUNCH_CAPS` (and, for type, a new row in the type->manifest
 table), never an edit to `JobRegistry#record`/`retain` or to the kind axis.
 
-**The TYPE seam is filled in for divided work (issue #731), and the writer lives there.**
+**The TYPE seam is filled in for divided work (#731): the writer is a ROW, not a flag.**
 `agent.explore` / `agent.spawn` take `write: true`; the launcher names the manifest row
-that means it (`:sub_agent_writer`) and nothing else, and `HarnessFactory` narrows the
-job with `job.type || job.kind` - one lookup, no branch, no tool list in code. A writer
-is its own ROW rather than a widening of `sub_agent`, so a reading ask stays read-only
-and "what may this peer do" has exactly one source. The type rides the job's own record,
-so a resume rebuilds a writer as a writer instead of silently downgrading it.
+that means it (`:sub_agent_writer`), and `HarnessFactory` narrows the job with
+`job.type || job.kind` - one lookup, no tool list in code. Its own row rather than a
+widening of `sub_agent`, so a reading ask stays read-only and "what may this peer do"
+has one source. The type rides the job's record, so a resume rebuilds it.
 
-The two facts that are not the tool list itself are READ from that same table through
-`ToolManifest#admits_tool?`, never stored as a flag beside it: a job whose manifest
-admits `file.write` is built on the FileList of the job that asked for it (its reach is
-the reach of the agent that divided the work), and its identity block says it may create
-and change files. The grant half is what makes this a feature rather than a hang - a
-peer's own FileList is empty, so a write would take the consent path, and a grant dialog
-can never be denied for a background job, so the peer would block on the user mid-run
-(#609). Inheriting the asker's list is what lets a writer actually write; the
-sensitive-name block and protected dirs still apply, so inheriting does not mean
-escaping them.
+Two facts are not the tool list itself and are READ from the same table through
+`ToolManifest#admits_tool?`: a job whose manifest admits `file.write` is built on the
+FileList of the job that asked for it - its own list is empty, and a grant dialog can
+never be denied for a background job (#609) - and its identity block says so. Protected
+dirs and the sensitive-name block still apply to what it inherits.
 
 **capabilities are read as PREDICATES, never as a raw flag or the kind.** Today the only
 capability the lifecycle branches on is `closes_on_done?`:
