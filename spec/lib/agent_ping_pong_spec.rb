@@ -70,8 +70,8 @@ RSpec.describe 'the agent ping-pong round trip (issue #286 Step B)' do
   # (first = the spawn task's answer, second = the follow-up relay answer).
   def spawn_open_peer(main)
     peer = nil
-    allow(registry).to receive(:spawn_job) do |kind:, requester:, launch:, &task|
-      peer = factory.add_harness_job(kind:, requested_by: requester, launch:)
+    allow(registry).to receive(:spawn_job) do |kind:, requester:, launch:, writer:, &task|
+      peer = factory.add_harness_job(kind:, requested_by: requester, launch:, writer:)
       allow(peer.harness.client).to receive(:chat).and_return(
         { choices: [{ message: { content: 'round one', reasoning: nil, tool_calls: nil } }] },
         { choices: [{ message: { content: 'round two', reasoning: nil, tool_calls: nil } }] }

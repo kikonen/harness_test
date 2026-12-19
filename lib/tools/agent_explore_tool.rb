@@ -15,9 +15,10 @@ module Tools
       @harness = harness
       super(
         name: "agent.explore",
-        description: "Starts one read-only sub-agent as a job of its own and returns " \
+        description: "Starts one sub-agent as a job of its own and returns " \
           "its handle at once - it does not wait. The sub-agent has its own message " \
-          "chain and a read-only tool set (no write, no delete, no shell): it reads " \
+          "chain and, by default, a read-only tool set (no write, no delete, no " \
+          "shell): it reads " \
           "code, summarises modules and checks how something is used, and returns " \
           "SHORT FINDINGS rather than file contents. Use it for reading you would " \
           "otherwise pull into your own context. Its findings arrive as a message " \
@@ -28,6 +29,13 @@ module Tools
             instruction: {
               type: "string",
               description: "What the sub-agent should find out (one focused task)"
+            },
+            write: {
+              type: "boolean",
+              description: "Give this peer the FULL tool set and YOUR file grants, " \
+                "so it can change the tree instead of only reading it (issue #731). " \
+                "Use it when you divide work and this peer owns a piece end to end. " \
+                "Off by default: a reading ask stays read-only."
             }
           },
           required: ["instruction"],
@@ -37,6 +45,8 @@ module Tools
 
     def execute(args)
       instruction = args["instruction"].to_s.strip
+      writer = args["write"] == true
+
       return "error: agent.explore needs an instruction" if instruction.empty?
 
       registry = @harness.registry
@@ -50,7 +60,8 @@ module Tools
       # posting the round, so it is set by the time the peer's thread calls.
       peer = nil
       begin
-        peer = registry.spawn_job(kind: :sub_agent, requester:, launch: :explore) do
+        peer = registry.spawn_job(
+          kind: :sub_agent, requester:, launch: :explore, writer:) do
           SubAgent.new(job: peer, instruction:).run
         end
       rescue JobRegistry::NestingLimitError => e
@@ -63,8 +74,10 @@ module Tools
       # bare findings line and a small model answers it lazily (issue #612).
       requester.note_asked(peer.id, instruction)
 
+      role = writer ? "writer sub-agent (full tool set, your file grants)" \
+                    : "read-only sub-agent"
       status(:info, "job ##{peer.id} exploring: #{instruction[0, 60]}")
-      "job ##{peer.id} started (read-only sub-agent, its own job). " \
+      "job ##{peer.id} started (#{role}, its own job). " \
         "Its findings arrive as a message from job ##{peer.id} - " \
         "do not wait for them here."
     end

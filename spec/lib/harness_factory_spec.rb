@@ -448,6 +448,78 @@ RSpec.describe HarnessFactory do
     end
   end
 
+  # issue #731: divided work needs a peer that can FINISH its piece, so a launch can
+  # ask for a writer. It is a capability on the JOB (Job#writer), never a new kind:
+  # the lifecycle stays the launch's (one-off or conversable) and only two things the
+  # builder owns move - which manifest narrows the job, and whose grants it is built
+  # with. A peer that did not ask keeps the read-only manifest and its own list.
+  describe 'the writer peer (issue #731)' do
+    def writer_pair(writer:)
+      registry = JobRegistry.new(logger: Logger.new(File::NULL))
+      build    = factory(registry:)
+      main     = build.add_harness_job(kind: :main)
+      child    = build.add_harness_job(kind: :sub_agent, requested_by: main,
+                                       launch: :spawn, writer:)
+      [build, main, child]
+    end
+
+    it 'gives a writer the run tool set instead of the read-only list' do
+      _build, _main, child = writer_pair(writer: true)
+
+      expect(child.harness.tool_registry.names).to include('file.write', 'run.command')
+      expect(child.harness.tool_registry.names)
+        .to eq(ToolManifest.names_for(ToolManifest::FULL, child.harness.tool_registry))
+    end
+
+    it 'leaves a peer that did not ask for it on the read-only list' do
+      _build, _main, child = writer_pair(writer: false)
+
+      expect(child.harness.tool_registry.names).not_to include('file.write', 'run.command')
+    end
+
+    it 'inherits the grants of the job that asked for it' do
+      _build, main, child = writer_pair(writer: true)
+      main.harness.file_list.add_file('lib/hand.rb', :w)
+
+      expect(child.harness.file_list).to be(main.harness.file_list)
+      expect(child.harness.file_list.writable?('lib/hand.rb')).to be true
+    end
+
+    it 'keeps a read-only peer on its own list, with none of the asker grants' do
+      _build, main, child = writer_pair(writer: false)
+      main.harness.file_list.add_file('lib/hand.rb', :w)
+
+      expect(child.harness.file_list).not_to be(main.harness.file_list)
+      expect(child.harness.file_list.writable?('lib/hand.rb')).to be false
+    end
+
+    it 'falls back to the run list for a writer with no requester to inherit from' do
+      build    = factory(registry: JobRegistry.new(logger: Logger.new(File::NULL)))
+      writer   = build.add_harness_job(kind: :sub_agent, writer: true)
+
+      # A resume rebuilds jobs before its edges are linked, so this is that shape.
+      expect(writer.harness.file_list).to be(build.file_list)
+    end
+
+    it 'states the writer may change files and drops the read-only claim' do
+      _build, _main, child = writer_pair(writer: true)
+      prompt = child.harness.session.system_prompt
+
+      expect(prompt).to include('you may create and change files')
+      expect(prompt).not_to include('read-only tool set')
+      expect(prompt).to include('ui.notify IS available')
+    end
+
+    it 'keeps the read-only wording for a peer that did not ask' do
+      _build, _main, child = writer_pair(writer: false)
+      prompt = child.harness.session.system_prompt
+
+      expect(prompt).to include('read-only tool set')
+      expect(prompt).to include('You do not have the ui.notify tool')
+      expect(prompt).not_to include('You may create and change files')
+    end
+  end
+
   # The one writer every job delegates its system half to. Built over the run's
   # registry so a job harness cannot write a one-job system.json: with no
   # registry the record falls back to a degenerate single job, and a resume of a
