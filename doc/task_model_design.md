@@ -222,6 +222,21 @@ different lifetime. The extension the owner wants - "different TYPES of sub agen
 come later" - is a new row in `LAUNCH_CAPS` (and, for type, a new row in the type->manifest
 table), never an edit to `JobRegistry#record`/`retain` or to the kind axis.
 
+**A FOURTH fact, added for divided work (issue #731): a WRITER is a capability on the
+job, not a kind and not a launch.** `Job#writer` says this peer may FINISH its piece, so
+`HarnessFactory` narrows it with the run's whole tool set instead of its kind's manifest,
+and builds it on the FileList of the job that asked for it - the peer's reach is the reach
+of the agent that divided the work. It stays orthogonal to the three above: a writer can be
+one-off (`agent.explore` with `write: true`) or conversable (`agent.spawn`), and the
+`sub_agent` manifest is untouched for a peer that did not ask. The flag rides the job's own
+record, so a resume rebuilds a writer as a writer instead of silently downgrading it.
+
+The GRANT half is what makes this a feature rather than a hang. A peer's own FileList is
+empty, so a write would take the consent path - and a grant dialog can never be denied for
+a background job, so the peer would block on the user mid-run (#609). Inheriting the
+asker's list is what lets a writer actually write; the sensitive-name block and protected
+dirs still apply, so inheriting does not mean escaping them.
+
 **capabilities are read as PREDICATES, never as a raw flag or the kind.** Today the only
 capability the lifecycle branches on is `closes_on_done?`:
 

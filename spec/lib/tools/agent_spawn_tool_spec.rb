@@ -121,8 +121,8 @@ RSpec.describe Tools::AgentSpawnTool do
       main.mark_running
       allow(main.harness.client).to receive(:chat)
       peer = nil
-      allow(registry).to receive(:spawn_job) do |kind:, requester:, launch:, &task|
-        peer = factory.add_harness_job(kind:, requested_by: requester, launch:)
+      allow(registry).to receive(:spawn_job) do |kind:, requester:, launch:, writer:, &task|
+        peer = factory.add_harness_job(kind:, requested_by: requester, launch:, writer:)
         peer.worker.submit_block(kind: :task, block: task)
         peer
       end
@@ -158,6 +158,39 @@ RSpec.describe Tools::AgentSpawnTool do
       main, peer = spawn_with_peer
       wait_until_delivered(main)
       expect(peer.worker.alive?).to be true
+    end
+  end
+
+  # issue #731: the conversable peer can own a piece of the work end to end, so the
+  # ask can carry write: true - the run's whole tool set and the asking job's grants.
+  # Without it the peer stays read-only, whatever it was asked to do.
+  describe 'the write flag' do
+    def spawn_with(args)
+      seen = nil
+      allow(registry).to receive(:spawn_job) do |kind:, requester:, launch:, writer:, &_task|
+        seen = writer
+        factory.add_harness_job(kind:, requested_by: requester, launch:, writer:)
+      end
+      answer = run_tool(args)
+      [seen, answer]
+    end
+
+    it 'builds the peer with the run tool set and names it a writer when write is true' do
+      seen, answer = spawn_with('instruction' => 'own the parser', 'write' => true)
+      peer = registry.job(1)
+
+      expect(seen).to be(true)
+      expect(peer.writer).to be(true)
+      expect(peer.harness.tool_registry.get('file.write')).not_to be_nil
+      expect(answer).to include('writer peer')
+    end
+
+    it 'leaves the ask read-only when the flag is absent' do
+      seen, answer = spawn_with('instruction' => 'read the parser')
+
+      expect(seen).to be(false)
+      expect(registry.job(1).writer).to be(false)
+      expect(answer).to include('read-only sub-agent')
     end
   end
 end

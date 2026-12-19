@@ -18,7 +18,7 @@ module Tools
       @harness = harness
       super(
         name: "agent.spawn",
-        description: "Starts one read-only sub-agent as a CONVERSABLE job of its " \
+        description: "Starts one sub-agent as a CONVERSABLE job of its " \
           "own and returns its handle at once - it does not wait. Unlike " \
           "agent.explore, this peer stays open after answering: it is a job you " \
           "can message again, not a one-off. Its first findings arrive as a " \
@@ -30,6 +30,13 @@ module Tools
             instruction: {
               type: "string",
               description: "What the sub-agent should find out (one focused task)"
+            },
+            write: {
+              type: "boolean",
+              description: "Give this peer the FULL tool set and YOUR file grants, " \
+                "so it can change the tree instead of only reading it (issue #731). " \
+                "Use it when you divide work and this peer owns a piece end to end. " \
+                "Off by default: a reading ask stays read-only."
             }
           },
           required: ["instruction"],
@@ -39,6 +46,7 @@ module Tools
 
     def execute(args)
       instruction = args["instruction"].to_s.strip
+      writer = args["write"] == true
       return "error: agent.spawn needs an instruction" if instruction.empty?
 
       registry = @harness.registry
@@ -52,7 +60,8 @@ module Tools
       # posting the round, so it is set by the time the peer's thread calls.
       peer = nil
       begin
-        peer = registry.spawn_job(kind: :sub_agent, requester:, launch: :spawn) do
+        peer = registry.spawn_job(
+          kind: :sub_agent, requester:, launch: :spawn, writer:) do
           SubAgent.new(job: peer, instruction:).run
         end
       rescue JobRegistry::NestingLimitError => e
@@ -64,8 +73,10 @@ module Tools
       # question it answers (a follow-up round reuses this peer's own ask).
       requester.note_asked(peer.id, instruction)
 
+      role = writer ? "writer peer (full tool set, your file grants)" \
+                    : "read-only sub-agent"
       status(:info, "job ##{peer.id} spawned (conversable): #{instruction[0, 60]}")
-      "job ##{peer.id} started (read-only sub-agent, stays open for follow-up). " \
+      "job ##{peer.id} started (#{role}, stays open for follow-up). " \
         "Its findings arrive as a message from job ##{peer.id} - " \
         "do not wait for them here."
     end

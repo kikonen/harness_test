@@ -341,6 +341,7 @@ class SessionLocator
         kind: record_data[:kind] || entry[:kind],
         status: record_data[:status] || entry[:status],
         launch: record_data[:launch]&.to_sym,
+        writer: record_data[:writer] == true,
         requested_by: record_data[:requested_by],
         session: job_restore_hash(job_id),
         replay_tail: Array(parse_json(job_replay_file_path(job_id)))

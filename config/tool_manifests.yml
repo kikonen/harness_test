@@ -24,6 +24,11 @@
 #     - file.*
 #     - blender.*        # connects the 'blender' MCP server and keeps its tools
 #
+# A peer launched with write access (Job#writer, issue #731) is NOT selected here: the
+# job builder gives it the run's whole tool set whatever its kind's entry says, and it
+# inherits the file grants of the job that asked for it. This file stays the source of
+# truth for what a kind is offered by DEFAULT - a reading ask stays read-only.
+#
 # The agent.* launchers ARE declared here as a pattern: 'agent.*' below gives the
 # sub_agent kind its launchers. This file is the source of truth for WHICH KIND is
 # offered them. Whether a SPECIFIC job keeps them is its nesting depth, not its
