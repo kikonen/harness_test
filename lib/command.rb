@@ -20,6 +20,10 @@ class Command
   include Reporting
 
   attr_reader :settings, :file_list, :ui, :help_renderer
+  # The run's MainLoop itself - for the commands that act on the loop's own
+  # state (a dialog mode's redraw). Most commands reach the loop
+  # through #submit_turn and never read this.
+  attr_reader :main_loop
 
   # Every command class declares its own HELP (a CommandHelp). /help renders it
   # from the dispatch registry, so a command that has no help entry fails loudly

@@ -44,16 +44,36 @@ possible return shapes are: the bare value, an array of values, `[FREE_TEXT,
 text]`, `[value, [FREE_TEXT, text]]`, `[:cancelled, 'reason']`, or
 `[:cancelled, [FREE_TEXT, 'reason']]`.
 
-## Choice-line editing (shared editor)
+## The dialog is a mode of the main loop (#740)
 
-On a TTY the single-line choice read and the multi-line free-text block both go
-through `UI::Editor` (the same Reline editor the steering note uses), so every
-in-turn stdin read shares ONE code path: Enter submits, a bare Enter re-prompts,
-Esc keeps what was typed as a draft prefilled on the next re-prompt (it never
-cancels), Ctrl-D on an empty line cancels like EOF. Non-TTY streams take a plain
-`gets()` path with the same blank-line / EOF semantics as before. `tty_input?`
-gates this on the stdin being the process's real terminal stdin, so a fake
-`tty?` stream in tests stays on the dumb `gets()` path.
+A dialog the LOOP serves (a worker's `:dialog` request - a grant prompt or a
+`ui.dialog`) is a third mode of the tick, beside the turn and the idle line:
+the header prints once (`start_dialog`), the status line becomes the dialog's
+own frame (a fixed glyph, the ask's title, the asking job's tag, a count of
+the dialogs held behind it), and every tick peeks for a keypress before
+entering the editor - the SAME input path the idle prompt and the steering
+note use (`InputPath#read`, the shared multi-line editor). The mode's state is
+loop state (`@active_dialog`), so output scrolling the header away never loses
+the ask: `/dialog` re-prints it and lists what waits behind it.
+
+While the mode is open, one submitted block is routed like every other line:
+
+- a bare line is the ANSWER - `Dialog#resolve_choice` parses it (option
+  numbers, `<cancel n> <reason>`), exactly as before;
+- a `/command` or `!cmd` line goes to the run's ONE dispatcher
+  (`CommandHandler#dispatch`) and the dialog STAYS open - a bang or a posture
+  toggle no longer costs the answer;
+- an editor round-trip (Esc, Ctrl+G) keeps the text as the draft, prefilled at
+  the next read;
+- Ctrl+D / EOF dismisses the dialog as `CANCEL_VALUE` - the asking job learns
+  the user declined and the RUN keeps looping; a dialog never ends the run.
+
+The "Additional details" block is still `collect_details`' own nested read -
+routing it through the same editor session is a follow-up. The direct
+`perform_direct` body (no worker: tests, CLI use) keeps its own choice read on
+the `gets()` / single-line editor path (`tty_input?` gates it on the stdin
+being the process's real terminal stdin, so a fake `tty?` stream in tests
+stays on the dumb `gets()` path).
 
 ## Single-thread I/O rule
 

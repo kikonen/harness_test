@@ -61,6 +61,41 @@ RSpec.describe MainLoop do
                          input_path: input_path || InputPath.new(ui:, logger:), logger:), worker]
   end
 
+  # The dialog specs: a loop over a main job plus one BACKGROUND job, the shown
+  # job idle with no worker, so a background request is NOT over a live turn
+  # and escalates at once. The commands stand-in answers dispatch like the real
+  # dispatcher does for a bare line: the loop routes a "/command" or "!cmd"
+  # typed in the dialog mode through it.
+  def dialog_loop
+    registry = JobRegistry.new(logger:)
+    main = registry.add_job(kind: :main)
+    background = registry.add_job(kind: :command, requested_by: main)
+    ui = UI::Console.new(stdout: StringIO.new, stdin: StringIO.new)
+    commands = Object.new
+    def commands.dispatch(_text, **) = :text
+    loop_ = MainLoop.new(system_saver: LoopBeatSaver.new, registry:, ui:, commands:,
+                                input_path: InputPath.new(ui:, logger:), logger:)
+    [loop_, background]
+  end
+
+  # A dialog whose console I/O is canned, so the spec never reads a real stdin.
+  def dialog_double(answer)
+    d = Object.new
+    d.define_singleton_method(:grant?) { false }
+    d.define_singleton_method(:title) { 'Pick one' }
+    d.define_singleton_method(:perform_direct) { |_ui| answer }
+    d.define_singleton_method(:render_header) { |_ui| nil }
+    d.define_singleton_method(:resolve_choice) { |_res, _ui| [true, answer] }
+    d
+  end
+
+  # The dialog mode reads through the run's ONE input path: the stub answers
+  # the given results in order (default: one submitted choice line).
+  def stub_dialog_input(loop_, *results)
+    results = [UI::Editor::EDITOR_RESULT.new('1', :submitted)] if results.empty?
+    allow(loop_.input_path).to receive(:read) { results.shift }
+  end
+
   describe 'spinner head memory (issue #286)' do
     # The order is the point (issue #286): the data lands in the HEAD first,
     # and the spinner content is built FROM the head cell - not from the raw
@@ -1000,32 +1035,10 @@ RSpec.describe MainLoop do
   # with a short replay of the sub-agent's context - never cancelled in silence,
   # and never over a live foreground turn (held and flagged instead).
   describe 'MainLoop#handle_request and a background dialog (issue #633)' do
-    def dialog_loop
-      registry = JobRegistry.new(logger:)
-      main = registry.add_job(kind: :main)
-      background = registry.add_job(kind: :command, requested_by: main)
-      ui = UI::Console.new(stdout: StringIO.new, stdin: StringIO.new)
-      # The shown job is the MAIN job (foreground), idle with no worker, so a
-      # background request is NOT over a live turn and escalates at once.
-      loop_ = MainLoop.new(system_saver: LoopBeatSaver.new, registry:, ui:, commands: Object.new,
-                                  input_path: InputPath.new(ui:, logger:), logger:)
-      [loop_, background]
-    end
-
-    # A dialog whose console I/O is canned, so the spec never reads a real stdin.
-    def dialog_double(answer)
-      d = Object.new
-      d.define_singleton_method(:grant?) { false }
-      d.define_singleton_method(:perform_direct) { |_ui| answer }
-      d.define_singleton_method(:render_header) { |_ui| nil }
-      d.define_singleton_method(:perform_choice_read) { |_ui, _draft| { text: '1', status: :submitted } }
-      d.define_singleton_method(:resolve_choice) { |_res, _ui| [true, answer] }
-      d
-    end
-
     it 'escalates a background dialog to the user instead of cancelling it' do
       loop_, background = dialog_loop
       dialog = dialog_double('confirmed')
+      stub_dialog_input(loop_)
 
       loop_.handle_request(
         { type: :__request__, kind: :dialog, job: background.id, dialog: }
@@ -1056,6 +1069,7 @@ RSpec.describe MainLoop do
       loop_, background = dialog_loop
       allow(loop_).to receive(:turn_busy?).and_return(true)
       dialog = dialog_double('confirmed')
+      stub_dialog_input(loop_)
       loop_.handle_request(
         { type: :__request__, kind: :dialog, job: background.id, dialog: }
       )
@@ -1083,6 +1097,7 @@ RSpec.describe MainLoop do
     it 'drains other jobs while a dialog is active (issue #639)' do
       loop_, background = dialog_loop
       dialog = dialog_double('confirmed')
+      stub_dialog_input(loop_)
 
       loop_.handle_request(
         { type: :__request__, kind: :dialog, job: background.id, dialog: }
@@ -1112,6 +1127,9 @@ RSpec.describe MainLoop do
       loop_, background = dialog_loop
       d1 = dialog_double('first')
       d2 = dialog_double('second')
+      stub_dialog_input(loop_,
+                        UI::Editor::EDITOR_RESULT.new('1', :submitted),
+                        UI::Editor::EDITOR_RESULT.new('2', :submitted))
 
       loop_.handle_request(
         { type: :__request__, kind: :dialog, job: background.id, dialog: d1 }
@@ -1158,6 +1176,135 @@ RSpec.describe MainLoop do
       worker.stop
     end
 
+  end
+
+  # The dialog is a MODE of the main loop (#740): a third status-line frame, an
+  # answer read through the ONE input path, and "/command" / "!cmd" lines that
+  # run while the dialog stays open.
+  describe 'the dialog mode of the loop (#740)' do
+    it 'runs a /command typed during a dialog and keeps the dialog open' do
+      loop_, background = dialog_loop
+      dialog = dialog_double('confirmed')
+      seen = []
+      loop_.commands.define_singleton_method(:dispatch) do |text, **|
+        stripped = text.to_s.strip
+        if stripped.start_with?('/')
+          seen << stripped
+          nil # consumed: a command, not the answer
+        else
+          :text # a bare line is the dialog's answer
+        end
+      end
+      stub_dialog_input(loop_,
+                        UI::Editor::EDITOR_RESULT.new('/stream', :submitted),
+                        UI::Editor::EDITOR_RESULT.new('1', :submitted))
+
+      loop_.handle_request(
+        { type: :__request__, kind: :dialog, job: background.id, dialog: }
+      )
+      loop_.send(:service_active_dialog) # the command runs; no answer yet
+
+      expect(seen).to eq(['/stream'])
+      expect(background.take_value(0)).to be_nil
+      expect(loop_.instance_variable_get(:@active_dialog)).not_to be_nil
+
+      loop_.send(:service_active_dialog) # the bare line is the answer
+      expect(background.take_value(0)).to eq('confirmed')
+    end
+
+    it 'cancels the dialog on EOF without ending the run' do
+      loop_, background = dialog_loop
+      dialog = dialog_double('confirmed')
+      stub_dialog_input(loop_, UI::Editor::EDITOR_RESULT.new(nil, :eof))
+
+      loop_.handle_request(
+        { type: :__request__, kind: :dialog, job: background.id, dialog: }
+      )
+      loop_.send(:service_active_dialog)
+
+      # The asking job learns the user declined; the run keeps looping.
+      expect(background.take_value(0)).to eq(UI::Dialog::CANCEL_VALUE)
+      expect(loop_.instance_variable_get(:@active_dialog)).to be_nil
+    end
+
+    it 'keeps an editor round-trip as the draft and prefills the next read' do
+      loop_, background = dialog_loop
+      dialog = dialog_double('confirmed')
+      reads = []
+      allow(loop_.input_path).to receive(:read) do |prefill: nil, prompt: nil|
+        reads << [prefill, prompt]
+        reads.size == 1 ?
+          UI::Editor::EDITOR_RESULT.new('draft from vim', :edited, 'edited with vim') :
+          UI::Editor::EDITOR_RESULT.new('1', :submitted)
+      end
+
+      loop_.handle_request(
+        { type: :__request__, kind: :dialog, job: background.id, dialog: }
+      )
+      loop_.send(:service_active_dialog) # round-trip: kept, not answered
+
+      expect(background.take_value(0)).to be_nil
+      expect(loop_.instance_variable_get(:@active_dialog)[:draft]).to eq('draft from vim')
+
+      loop_.send(:service_active_dialog) # the next read carries the draft
+      expect(reads.last).to eq(['draft from vim', UI::Editor::DIALOG_PROMPT])
+      expect(background.take_value(0)).to eq('confirmed')
+    end
+
+    it 'draws the dialog frame over the turn and idle lines' do
+      loop_, background = dialog_loop
+      dialog = dialog_double('confirmed')
+      loop_.handle_request(
+        { type: :__request__, kind: :dialog, job: background.id, dialog: }
+      )
+
+      loop_.render_status_line(false) # would be the idle line
+      frame = loop_.visible_spinner.frame_line
+      expect(frame).to start_with(MainLoop::DIALOG_SPINNER_GLYPH)
+      expect(frame).to include('dialog: Pick one')
+      expect(frame).to include('[job 1 command]') # the asking job
+
+      loop_.render_status_line(true) # a live turn: the dialog still wins
+      expect(loop_.visible_spinner.frame_line)
+        .to start_with(MainLoop::DIALOG_SPINNER_GLYPH)
+    end
+
+    it 'the dialog frame counts the dialogs held behind it' do
+      loop_, background = dialog_loop
+      loop_.handle_request({ type: :__request__, kind: :dialog, job: background.id,
+                             dialog: dialog_double('first') })
+      loop_.handle_request({ type: :__request__, kind: :dialog, job: background.id,
+                             dialog: dialog_double('second') })
+
+      loop_.render_status_line(false)
+
+      expect(loop_.visible_spinner.frame_line).to include('[1 dialog(s) waiting]')
+    end
+
+    it '/dialog re-prints the open header and lists what waits behind it' do
+      loop_, background = dialog_loop
+      headers = 0
+      dialog = dialog_double('confirmed')
+      dialog.define_singleton_method(:render_header) do |_ui|
+        headers += 1
+      end
+      loop_.handle_request({ type: :__request__, kind: :dialog, job: background.id,
+                             dialog: })
+      loop_.handle_request({ type: :__request__, kind: :dialog, job: background.id,
+                             dialog: dialog_double('held') })
+
+      expect(loop_.dialog_waiting?).to be true
+      loop_.redraw_dialog
+      # start_dialog printed the header once; /dialog prints it again.
+      expect(headers).to eq(2)
+      expect(loop_.ui.stdout.string).to include('[job 1 command]') # the held one
+    end
+
+    it 'the loop is not waiting on a dialog when none is open or held' do
+      loop_, = dialog_loop
+
+      expect(loop_.dialog_waiting?).to be false
+    end
   end
 
   # The drain is a STATE of the run loop, not a modal turn mode (issue #286
@@ -1498,19 +1645,20 @@ RSpec.describe MainLoop do
     def loop_dialog
       Class.new do
         def grant? = true
+        def title = 'Allow?'
         def perform_direct(_ui) = 'allow'
         def render_header(_ui) = nil
-        def perform_choice_read(_ui, _draft) = { text: '1', status: :submitted }
         def resolve_choice(_res, _ui) = [true, 'allow']
       end.new
     end
 
-    def dialog_loop
+    def live_dialog_loop
       registry = JobRegistry.new(logger:)
       registry.add_job(kind: :main)
       ui = UI::Console.new(stdout: StringIO.new, stdin: StringIO.new)
       commands = Object.new
       def commands.exiting? = false
+      def commands.dispatch(_text, **) = :text
       commands.define_singleton_method(:report_turn_error) { |_job, _error| nil }
       input_path = InputPath.new(ui:, logger:)
       loop_ = MainLoop.new(system_saver: LoopBeatSaver.new, registry:, ui:, commands:, input_path:, logger:)
@@ -1519,7 +1667,7 @@ RSpec.describe MainLoop do
     end
 
     it "answers a live round's request on the worker and the turn resumes" do
-      loop_, registry, input_path = dialog_loop
+      loop_, registry, input_path = live_dialog_loop
       dialog = loop_dialog
       answer = :unset
       commands = loop_.commands
@@ -1536,8 +1684,13 @@ RSpec.describe MainLoop do
       reads = 0
       allow(input_path).to receive(:read) do
         reads += 1
-        reads == 1 ? UI::Editor::EDITOR_RESULT.new('go', :submitted) :
-                     UI::Editor::EDITOR_RESULT.new(nil, :eof)
+        # Read 1 is the prompt; read 2 is the dialog's answer - the mode reads
+        # through the ONE input path; read 3 ends the run.
+        case reads
+        when 1 then UI::Editor::EDITOR_RESULT.new('go', :submitted)
+        when 2 then UI::Editor::EDITOR_RESULT.new('1', :submitted)
+        else UI::Editor::EDITOR_RESULT.new(nil, :eof)
+        end
       end
       allow(input_path).to receive(:pending?) { reads.zero? }
 

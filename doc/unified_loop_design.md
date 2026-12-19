@@ -501,6 +501,18 @@ owes ENDS a turn blocked in a request) must be absorbed by the loop: the thread
 ends on `:shutdown` alone, and a job whose worker died has no reader for its
 queue.
 
+## SHIPPED: the dialog is the third mode (#740)
+
+A dialog the loop serves is a MODE of the tick like the turn and the idle
+line: `@active_dialog` is loop state, the status line is the dialog's own
+frame (fixed glyph, the ask's title, the asking job, a count of the dialogs
+held behind it), and each tick peeks for a keypress and then reads through the
+ONE input path (`InputPath#read`). A `/command` or `!cmd` line typed in the
+mode runs through `CommandHandler#dispatch` and the dialog stays open; bare
+text is the answer; Ctrl+D cancels the dialog (never the run); `/dialog`
+re-prints the header. The request/reply axis 4d left alone is untouched - the
+worker still blocks in its reply queue, only the main thread's serving changed.
+
 ## Remaining work (issue #286)
 
 - Mid-turn `/retry` conversion; `/jobs add` last (it builds an agent).

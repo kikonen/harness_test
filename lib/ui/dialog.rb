@@ -181,12 +181,6 @@ module UI
       print_choice_prompt(ui)
     end
 
-    # Read one choice line from the console (blocking on this call).
-    # Public for the main loop's peek-gated dialog path.
-    def perform_choice_read(ui, draft)
-      read_choice_line(ui, draft)
-    end
-
     # Process one choice-line read result for the non-blocking dialog path.
     # Returns [true, value] when the dialog is resolved,
     # [false, nil] when re-prompting (prompt already printed),
