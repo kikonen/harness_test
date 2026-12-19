@@ -47,6 +47,7 @@ class CLI
 
     @resume         = options[:resume]
     @continue       = options[:continue]
+    @relaunch_handoff = options[:relaunch_file]
     @list_sessions  = options[:list_sessions]
     @delete_session = options[:delete_session]
 
@@ -168,15 +169,15 @@ class CLI
     status = process_args
     return status if status
 
-    # The relaunch handshake (issue #695): capture the launcher's three
-    # handoff envs NOW and delete them from OUR environment. Everything this
-    # run later spawns - MCP servers, every run.command child, a nested
-    # harness started through bin/harness (this very repo does that) -
-    # inherits ENV; a nested run must never write into the outer launcher's
-    # handoff file nor read this run's restart note.
-    @relaunch_handoff = ENV.delete("HARNESS_RELAUNCH_FILE")
-    @relaunch_reason  = ENV.delete("HARNESS_RESTARTED")
-    @relaunch_note    = ENV.delete("HARNESS_RESTART_NOTE")
+    # The relaunch handshake (issue #695): the launcher hands this run the path
+    # of its per-invocation handoff file ON ARGV (#727), never the environment.
+    # Everything this run later spawns - MCP servers, every run.command child, a
+    # nested harness started through bin/harness (this very repo does that) -
+    # inherits ENV, and a nested run must never write into the outer launcher's
+    # handoff file nor read this run's restart note. An env handoff could not
+    # keep that promise: a spawn wrapped in Bundler.with_unbundled_env restores
+    # the boot ENV for the child, so the deletion was undone at the boundary.
+    read_relaunch_handoff
 
     setup
 
@@ -236,10 +237,34 @@ class CLI
     0
   end
 
+  # What the launcher's PREVIOUS run left in the handoff file: line 1 the
+  # session id (a log fact; the re-entry gets it through --resume anyway),
+  # line 2 the reason, line 3+ the model's note, which may be multi-line. An
+  # empty or missing file is the FIRST run of the invocation: no reason and no
+  # restart prompt.
+  def read_relaunch_handoff
+    @relaunch_reason = nil
+    @relaunch_note   = nil
+    path = @relaunch_handoff.to_s
+    return if path.empty?
+
+    content = File.read(path)
+    return if content.strip.empty?
+
+    lines = content.split("\n", -1)
+    @relaunch_reason = lines[1].to_s.strip
+    @relaunch_note   = Array(lines[2..]).join("\n").strip
+  rescue SystemCallError => e
+    logger.warn "relaunch handoff read failed: #{e.message}"
+  end
+
   # The relaunch handoff (issue #695): --continue could resume ANOTHER
   # instance's newest save - several harnesses on one repo make 'latest' a
-  # race, not a fact. The launcher exports a per-invocation file path; the
-  # id written here pins the re-entry to exactly this session.
+  # race, not a fact. The launcher passes a per-invocation file path; the id
+  # written here pins the re-entry to exactly this session. Same file the run
+  # READ at startup, and the reason/note go back to the restarted run the same
+  # way: three lines, no rejection of empties, so the reader's lines are the
+  # writer's lines whatever the note is.
   def handoff_relaunch_id(id)
     path = @relaunch_handoff
     return if path.nil? || path.empty?
@@ -253,17 +278,16 @@ class CLI
     note   = @settings.relaunch_note.to_s
     begin
       # Line 1: the session id the launcher resumes; line 2: why the run
-      # ended; line 3+: the model's note for the restarted run (may be
-      # multi-line, which is why it goes last).
-      File.write(path, [id, reason, note].reject(&:empty?).join("\n"))
+      # ended; line 3+: the model's note for the restarted run.
+      File.write(path, [id, reason, note].join("\n"))
     rescue SystemCallError => e
       logger.warn "relaunch handoff write failed: #{e.message}"
     end
   end
 
   # The restart prompt (issue #695): the launcher re-entered this session
-  # after a relaunch and names the reason through the per-invocation
-  # HARNESS_RESTARTED env. A resumed run cannot otherwise tell a relaunch
+  # after a relaunch and names the reason through the handoff file's second
+  # line. A resumed run cannot otherwise tell a relaunch
   # from a plain resume - the model would keep assuming the pre-restart code
   # is under it, which is the whole thing the restart was for. Posted like an
   # idle submit (record + submit_turn), so the run loop drains it as its

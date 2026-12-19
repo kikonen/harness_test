@@ -1179,6 +1179,11 @@ end
   # like /exit does (through CommandHandler#exiting?), so by the time #run
   # decides the status the normal save path has run; EXIT_RELAUNCH is what
   # the bin/harness launcher loops on - and ONLY what it loops on.
+  #
+  # issue #727: the handoff is a FILE PATH on argv (--relaunch-file), never the
+  # environment. The env form leaked to every child the run spawns: a spawn
+  # wrapped in Bundler.with_unbundled_env restores the boot ENV, so the CLI's
+  # ENV.delete was undone exactly where the child is spawned.
   describe 'relaunch exit status (issue #695)' do
     it 'exits EXIT_RELAUNCH when the tool set the request' do
       cli = build_cli
@@ -1193,23 +1198,14 @@ end
 
     it 'hands the launcher the id, the reason and the model note (per-invocation file)' do
       handoff = File.join(workdir, "relaunch-handoff")
-      cli = build_cli
+      cli = described_class.new(options.merge(relaunch_file: handoff), ui)
       cli.setup
       cli.foreground_harness.session.add_user('a real prompt')
       cli.settings.request_relaunch!('harness.restart', 'continue the rebase of #42')
       allow(ui).to receive(:puts)
       stub_prompt_reader
 
-      begin
-        ENV['HARNESS_RELAUNCH_FILE'] = handoff
-        expect(cli.run).to eq(CLI::EXIT_RELAUNCH)
-      ensure
-        ENV.delete('HARNESS_RELAUNCH_FILE')
-      end
-
-      # #run takes the handoff env out of OUR environment at once: nothing the
-      # run spawns (shell children, a nested harness) may inherit the path.
-      expect(ENV['HARNESS_RELAUNCH_FILE']).to be_nil
+      expect(cli.run).to eq(CLI::EXIT_RELAUNCH)
 
       lines = File.read(handoff).split("\n", 3)
       expect(lines[0]).to eq(cli.locator.session_id)
@@ -1219,7 +1215,7 @@ end
 
     it 'writes no handoff when nothing saved (the launcher must NOT --continue a stranger)' do
       handoff = File.join(workdir, "relaunch-handoff")
-      cli = build_cli
+      cli = described_class.new(options.merge(relaunch_file: handoff), ui)
       # A pending history entry would make the run a settings-only change and
       # save an id (issue #188) - the no-save state needs a clean history.
       Reline::HISTORY.clear
@@ -1227,18 +1223,18 @@ end
       allow(ui).to receive(:puts)
       stub_prompt_reader
 
-      begin
-        ENV['HARNESS_RELAUNCH_FILE'] = handoff
-        expect(cli.run).to eq(CLI::EXIT_RELAUNCH)
-      ensure
-        ENV.delete('HARNESS_RELAUNCH_FILE')
-      end
+      expect(cli.run).to eq(CLI::EXIT_RELAUNCH)
 
       expect(File.file?(handoff)).to be false
     end
 
+    # The relaunched run reads the handoff its predecessor wrote: line 2 is the
+    # reason, line 3+ the model's note (multi-line, which is why the note goes
+    # last and rides a file rather than argv).
     it 'a relaunched re-entry posts the restart prompt (generic + the model note)' do
-      cli = build_cli
+      handoff = File.join(workdir, "relaunch-handoff")
+      File.write(handoff, "previous-session\nharness.restart\nmid-rebase; re-run bin/rspec first")
+      cli = described_class.new(options.merge(relaunch_file: handoff), ui)
       allow(ui).to receive(:puts)
       # #run builds the CommandHandler inside setup, so the stub must catch
       # whichever instance it creates.
@@ -1249,19 +1245,36 @@ end
       stub_prompt_reader
       stub_prompt_reader
 
+      cli.run
+
+      expect(posted.size).to eq(1)
+      expect(posted.first).to match(/RESTART NOTE[\s\S]*harness\.restart[\s\S]*mid-rebase; re-run bin\/rspec first/)
+    end
+
+    # The leak #727 is about: the handoff used to ride ENV, and a spec worker
+    # started from a restarted session inherited it, so a CLI-building spec saw
+    # a RESTART NOTE it never asked for. Nothing reads those names any more.
+    it 'reads no handoff from the environment, whatever a parent left there' do
+      cli = build_cli
+      allow(ui).to receive(:puts)
+      posted = []
+      allow_any_instance_of(CommandHandler).to receive(:handle) do |_handler, input|
+        posted << input
+      end
+      stub_prompt_reader
+
       begin
-        ENV['HARNESS_RESTARTED']      = 'harness.restart'
-        ENV['HARNESS_RESTART_NOTE']  = "mid-rebase; re-run bin/rspec first"
+        ENV['HARNESS_RESTARTED']     = 'harness.restart'
+        ENV['HARNESS_RESTART_NOTE'] = 'a note from the parent process'
+        ENV['HARNESS_RELAUNCH_FILE'] = File.join(workdir, 'stale-handoff')
         cli.run
       ensure
         ENV.delete('HARNESS_RESTARTED')
         ENV.delete('HARNESS_RESTART_NOTE')
+        ENV.delete('HARNESS_RELAUNCH_FILE')
       end
 
-      expect(ENV['HARNESS_RESTARTED']).to be_nil
-      expect(ENV['HARNESS_RESTART_NOTE']).to be_nil
-      expect(posted.size).to eq(1)
-      expect(posted.first).to match(/RESTART NOTE[\s\S]*harness\.restart[\s\S]*mid-rebase; re-run bin\/rspec first/)
+      expect(posted).to be_empty
     end
 
     it 'EXIT_RELAUNCH is the launcher\'s loop code and the pins match (bin/harness)' do
@@ -1274,11 +1287,14 @@ end
       # launcher invocation, not just restarts.
       expect(launcher).to include('run_args=(--verbose "$@")')
       # The launcher consumes exactly what #run writes: pinned resume by the
-      # handed-over id, and the reason/note envs that drive the restart prompt.
+      # handed-over id, and the handoff file's path on argv - which is where the
+      # relaunched run reads the reason and the model's note from.
       expect(launcher).to include('--resume "$session_id"')
-      expect(launcher).to include('HARNESS_RESTARTED')
-      expect(launcher).to include('HARNESS_RESTART_NOTE')
-      expect(launcher).to include('HARNESS_RELAUNCH_FILE')
+      expect(launcher).to include('--relaunch-file "$relaunch_file"')
+      # And nothing rides the environment any more (issue #727).
+      expect(launcher).not_to include('HARNESS_RESTARTED')
+      expect(launcher).not_to include('HARNESS_RESTART_NOTE')
+      expect(launcher).not_to include('HARNESS_RELAUNCH_FILE')
     end
   end
 end
