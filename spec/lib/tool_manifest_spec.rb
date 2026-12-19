@@ -90,11 +90,11 @@ RSpec.describe ToolManifest do
     end
 
     it 'is the YAML list for a kind the file lists' do
-      reg = registry_with(described_class.manifests[:sub_agent])
+      patterns = described_class.manifests[:sub_agent] - [described_class::MCP_TOKEN]
+      reg = registry_with(patterns)
 
       # The admitted set, in the registry's canonical (sorted) order.
-      expect(described_class.names_for(:sub_agent, reg))
-        .to eq(described_class.manifests[:sub_agent].sort)
+      expect(described_class.names_for(:sub_agent, reg)).to eq(patterns.sort)
     end
 
     it 'raises on a kind the file does not name' do
@@ -185,9 +185,9 @@ RSpec.describe ToolManifest do
       end
     end
 
-    it 'denies a namespace the restricted sub_agent list never names' do
-      expect(described_class.admits_namespace?(:sub_agent, 'fs')).to be(false)
-      expect(described_class.admits_namespace?(:sub_agent, 'blender')).to be(false)
+    it 'admits every namespace for the sub_agent list, which holds mcp:*' do
+      expect(described_class.admits_namespace?(:sub_agent, 'fs')).to be(true)
+      expect(described_class.admits_namespace?(:sub_agent, 'blender')).to be(true)
     end
 
     it 'admits a namespace named as a wildcard, a catch-all, or an exact tool' do
@@ -204,6 +204,40 @@ RSpec.describe ToolManifest do
       expect(described_class.admits_namespace?(:exact, 'blender')).to be(true)
       # A negation that drops the whole namespace removes it.
       expect(described_class.admits_namespace?(:denied, 'blender')).to be(false)
+    end
+  end
+
+  # #687: the reserved "mcp:*" token admits the tools of every MCP server the run
+  # connects. Server names come from the config, so no pattern list can name them
+  # one by one; names_for resolves the token against +mcp_names+ (and without
+  # them the token admits nothing), admits_namespace? reads it as "any server".
+  describe 'the "mcp:*" token' do
+    it 'admits the MCP tool names handed in as mcp_names, and nothing without them' do
+      with_manifest_file(temp_manifest('mcpos'))
+      File.write(@path, "kind:\n  - \"mcp:*\"\n  - file.read\n")
+      reg = registry_with('file.read', 'fs.read_file')
+
+      expect(described_class.names_for(:kind, reg)).to eq(%w[file.read])
+      expect(described_class.names_for(:kind, reg, mcp_names: ['fs.read_file']))
+        .to eq(%w[file.read fs.read_file])
+    end
+
+    it 'exempts the token from the missing-positive check' do
+      with_manifest_file(temp_manifest('mcpmiss'))
+      File.write(@path, "kind:\n  - \"mcp:*\"\n  - file.read\n")
+      reg = registry_with('file.read')
+
+      expect { described_class.names_for(:kind, reg) }.not_to raise_error
+    end
+
+    it 'drops the MCP tools when the token is negated' do
+      with_manifest_file(temp_manifest('mcpneg'))
+      File.write(@path, "kind:\n  - \"*\"\n  - \"!mcp:*\"\n")
+      reg = registry_with('file.read', 'fs.read_file')
+
+      expect(described_class.names_for(:kind, reg, mcp_names: ['fs.read_file']))
+        .to eq(%w[file.read])
+      expect(described_class.admits_namespace?(:kind, 'fs')).to be(false)
     end
   end
 

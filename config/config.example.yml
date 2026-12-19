@@ -164,7 +164,7 @@ compact:
 #   enabled: true
 #   max_depth: 3
 #   models:
-#     explore: local-cheap     # one-off read-only researchers (often a small model)
+#     explore: local-cheap     # one-off researchers (often a small model)
 #     spawn:   local           # conversable peers
 #     default: local           # any sub-agent kind not listed
 #   limits:

@@ -105,7 +105,7 @@ module HarnessSpecSupport
     # Harness#apply_resume_state (SystemSettings#restore_persisted), so the saved
     # choice wins over the config (#221); the config-only flags stay as resolved.
     # A spec may pin a non-default job manifest (e.g. :sub_agent) to exercise what
-    # that kind is given - notably that a restricted manifest does not connect MCP.
+    # that kind is given - and which MCP servers its patterns admit (#652).
     manifest = opts.delete(:manifest)
     # The run's ONE Mcp::Manager (#687), over the run's own logger so its notes
     # land in the same harness.log the Harness writes. A spec may pin its own.

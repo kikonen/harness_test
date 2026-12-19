@@ -12,6 +12,9 @@ require_relative "harness_error"
 #   file.*      every tool in the `file` namespace (a trailing-".*" wildcard)
 #   "*"         every tool (the catch-all; quote it so YAML reads a string, not an
 #               alias - FULL is the usual way to say "everything")
+#   mcp:*       the reserved token: every tool of EVERY MCP server this run
+#               connects (server names come from the config, so no pattern list
+#               can name them one by one; #687)
 #   !file.write a NEGATION: drop this name/namespace/catch-all from the admitted set
 # A tool is given iff it matches at least one positive pattern and no negation.
 # Because an MCP server's tools are "<server>.<tool>", a kind gets a server's tools
@@ -29,6 +32,12 @@ module ToolManifest
   NEGATION_PREFIX = "!"
   # A bare catch-all pattern (matches every tool).
   CATCH_ALL = "*"
+  # The reserved pattern that admits the tools of EVERY MCP server the run
+  # connects (issue #687): a server's name comes from the config, so no pattern
+  # list can name them one by one. names_for resolves it against the MCP tool
+  # names the caller hands in (+mcp_names+); admits_namespace? reads it as
+  # "any server", which is what the builder's connect filter asks.
+  MCP_TOKEN = "mcp:*"
 
   class << self
     attr_accessor :file
@@ -39,7 +48,10 @@ module ToolManifest
     # patterns admit. An exact positive name the run does not have is a config
     # error (a typo would silently shrink the agent); a wildcard or negation that
     # matches nothing is allowed (a kind may name a namespace it only sometimes has).
-    def names_for(kind, registry)
+    # +mcp_names+ are the tool names this run's MCP servers contributed (the
+    # builder passes the manager's registered names): the "mcp:*" token resolves
+    # against them, and without them the token admits nothing.
+    def names_for(kind, registry, mcp_names: [])
       return registry.names if kind.nil? || kind == FULL
 
       entry = entry_for(kind)
@@ -49,13 +61,14 @@ module ToolManifest
 
       positives, = split_patterns(entry)
       missing = positives.reject do |pattern|
-        catch_all?(pattern) || wildcard?(pattern) || registry.get(pattern)
+        catch_all?(pattern) || wildcard?(pattern) || mcp_token?(pattern) ||
+          registry.get(pattern)
       end
       raise HarnessError,
         "tool manifest #{kind} names tools the run does not have: " \
           "#{missing.join(', ')}" if missing.any?
 
-      registry.names.select { |name| admits?(entry, name) }
+      registry.names.select { |name| admits?(entry, name, mcp_names) }
     end
 
     # Whether an agent whose manifest is +manifest+ (a job kind, or FULL/nil) would
@@ -64,18 +77,22 @@ module ToolManifest
     # server's tools are "<server>.<tool>", so a server whose namespace no pattern
     # admits would have every tool filtered out anyway, and connecting it (a
     # subprocess spawn + handshake) is pure waste. A kind that lists only built-in
-    # namespaces (the read-only sub_agent) therefore connects no MCP server, while a
-    # FULL kind - or one that names "<server>.*" or "*" - does.
+    # namespaces therefore connects no MCP server, while a FULL kind - or one that
+    # names "<server>.*", the "mcp:*" token, or "*" - does. Every +namespace+ asked
+    # of this method is an MCP server name, so the token reads as plain "yes" here.
     def admits_namespace?(manifest, namespace)
       entry = entry_for(manifest)
       return true if entry == FULL || entry.nil?
 
       positives, negatives = split_patterns(entry)
       prefix = "#{namespace}."
-      return false if negatives.any? { |p| catch_all?(p) || wildcard_prefix?(p, prefix) }
+      return false if negatives.any? do |p|
+        catch_all?(p) || wildcard_prefix?(p, prefix) || mcp_token?(p)
+      end
 
       positives.any? do |p|
-        catch_all?(p) || wildcard_prefix?(p, prefix) || pattern_namespace(p) == namespace
+        catch_all?(p) || wildcard_prefix?(p, prefix) || mcp_token?(p) ||
+          pattern_namespace(p) == namespace
       end
     end
 
@@ -98,13 +115,14 @@ module ToolManifest
     end
 
     # Whether +entry+ (FULL or a pattern list) admits the tool name +name+.
-    def admits?(entry, name)
+    # +mcp_names+ lets the "mcp:*" token match the run's MCP-registered names.
+    def admits?(entry, name, mcp_names)
       return true if entry == FULL
 
       positives, negatives = split_patterns(entry)
-      return false if negatives.any? { |p| pattern_match?(p, name) }
+      return false if negatives.any? { |p| pattern_match?(p, name, mcp_names) }
 
-      positives.any? { |p| pattern_match?(p, name) }
+      positives.any? { |p| pattern_match?(p, name, mcp_names) }
     end
 
     # Partition a pattern list into positive and negative patterns (negations are
@@ -122,8 +140,9 @@ module ToolManifest
       [positives, negatives]
     end
 
-    def pattern_match?(pattern, name)
+    def pattern_match?(pattern, name, mcp_names)
       return true if catch_all?(pattern)
+      return mcp_names.include?(name) if mcp_token?(pattern)
       return name.start_with?(pattern[0...-1]) if wildcard?(pattern)
 
       pattern == name
@@ -135,6 +154,10 @@ module ToolManifest
 
     def wildcard?(pattern)
       pattern.end_with?(WILDCARD_SUFFIX)
+    end
+
+    def mcp_token?(pattern)
+      pattern == MCP_TOKEN
     end
 
     # A wildcard pattern whose namespace prefix equals +prefix+ ("fs.*" matches a
