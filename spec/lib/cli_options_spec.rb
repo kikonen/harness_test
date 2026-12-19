@@ -342,4 +342,22 @@ RSpec.describe CLIOptions do
       expect(opts[:active_profile_id]).to be_nil
     end
   end
+
+  # The launcher hands the relaunch handoff file over on argv (issue #695, #727):
+  # the previous run's reason and note are read from that file by the run the
+  # launcher re-enters. Nothing about a restart rides the environment any more -
+  # a run's children inherit ENV, and a nested harness must never read this
+  # run's note nor write into the outer launcher's file.
+  describe '--relaunch-file (issue #727)' do
+    it 'reaches the CLI as opts[:relaunch_file]' do
+      handoff = File.join(workdir, 'relaunch-handoff')
+      config  = write_config('models.yml',
+        "models:\n  - name: a\n    url: http://host.test/v1\n    model: a-model\n")
+
+      opts = resolve(['-m', 'a', '-d', workdir, '-c', config,
+                      '--relaunch-file', handoff])
+
+      expect(opts[:relaunch_file]).to eq(handoff)
+    end
+  end
 end
