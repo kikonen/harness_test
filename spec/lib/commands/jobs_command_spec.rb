@@ -154,6 +154,32 @@ RSpec.describe Commands::JobsCommand do
 
       expect(run('switch', registry)).to include('jobs switch <id>')
     end
+
+    # issue #742: an idle job whose chain ends unanswered is the one /retry
+    # heals, and a bare "pending" reads the same as a healthy idle job - the
+    # status cell says so, so the roster names the retryable jobs.
+    it 'marks an idle job with an unanswered chain as retryable' do
+      registry = JobRegistry.new(logger: Logger.new(File::NULL))
+      harness = double('harness', session: double('session', pending?: true))
+      registry.add_job(kind: :main, harness:)
+
+      rows = data_rows(run('', registry)).map { |l| split_row(l)[0, 5] }
+
+      expect(rows).to eq([['*', '#0', 'main', '-', 'pending (retry)']])
+    end
+
+    # A mid-round job is not retryable even while its chain ends unanswered:
+    # its in-flight request commits or fails the chain, and /retry skips it.
+    it 'leaves a mid-round job reading running with an unanswered chain' do
+      registry = JobRegistry.new(logger: Logger.new(File::NULL))
+      harness = double('harness', session: double('session', pending?: true))
+      job = registry.add_job(kind: :main, harness:)
+      job.mark_running
+
+      rows = data_rows(run('', registry)).map { |l| split_row(l)[0, 5] }
+
+      expect(rows).to eq([['*', '#0', 'main', '-', 'running']])
+    end
   end
 
   # The per-job stats: model profile, reasoning effort and context use, read
