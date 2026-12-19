@@ -36,8 +36,10 @@ relaunch_file=$(mktemp "${TMPDIR:-/tmp}/harness-relaunch.XXXXXX") || {
 trap 'rm -f "$relaunch_file"' EXIT
 : > "$relaunch_file" # empty: the first run of an invocation is not a relaunch
 run_args=(--verbose "$@")
-status=0
 while true; do
+  # Reset EVERY iteration: `|| status=$?` never assigns on success, so a status
+  # left over from a relaunch would keep this loop re-entering the session.
+  status=0
   bundle exec ruby "$ROOT_DIR/harness.rb" "${run_args[@]}" \
     --relaunch-file "$relaunch_file" || status=$?
   # tr -d '\r': MSYS read tools return CRLF even for an LF-written file.

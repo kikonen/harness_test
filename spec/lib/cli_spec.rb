@@ -1161,6 +1161,25 @@ end
       expect(posted.first).to match(/RESTART NOTE[\s\S]*harness\.restart[\s\S]*mid-rebase; re-run bin\/rspec first/)
     end
 
+    # The read CONSUMES the file. It is per-invocation, so a re-entry that
+    # exits 75 without saving would leave the previous run's id in it: the
+    # launcher's no-id abort - the only break in its loop - could then never
+    # fire and the session would be relaunched into forever.
+    it 'consumes the handoff it read, so an unsaved relaunch cannot re-enter a stale id' do
+      handoff = File.join(workdir, "relaunch-handoff")
+      File.write(handoff, "previous-session\nharness.restart\nan older note")
+      cli = described_class.new(options.merge(relaunch_file: handoff), ui)
+      Reline::HISTORY.clear
+      cli.settings.request_relaunch!
+      allow(ui).to receive(:puts)
+      allow_any_instance_of(CommandHandler).to receive(:handle)
+      stub_prompt_reader
+
+      expect(cli.run).to eq(CLI::EXIT_RELAUNCH)
+
+      expect(File.read(handoff)).to be_empty
+    end
+
     # The leak #727 is about: the handoff used to ride ENV, and a spec worker
     # started from a restarted session inherited it, so a CLI-building spec saw
     # a RESTART NOTE it never asked for. Nothing reads those names any more.
@@ -1205,6 +1224,17 @@ end
       expect(launcher).not_to include('HARNESS_RESTARTED')
       expect(launcher).not_to include('HARNESS_RESTART_NOTE')
       expect(launcher).not_to include('HARNESS_RELAUNCH_FILE')
+    end
+
+    # The status reset must sit INSIDE the loop, ahead of the run: `|| status=$?`
+    # never assigns on success, so a status left over from a relaunch kept the
+    # loop re-entering - "the harness thinks forever that it is restarting".
+    it 'resets the exit status inside the relaunch loop, ahead of the run (bin/harness)' do
+      launcher = File.read(File.expand_path('../../bin/harness', __dir__))
+      ahead_of_the_run = launcher.split('while true; do').last.to_s
+                                  .split('bundle exec ruby').first.to_s
+
+      expect(ahead_of_the_run).to include('status=0')
     end
   end
 end

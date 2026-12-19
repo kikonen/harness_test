@@ -243,6 +243,11 @@ class CLI
     return if path.empty?
 
     content = File.read(path)
+    # Consume on read: a run that exits 75 WITHOUT saving would otherwise leave
+    # the previous run's id in the file, and the launcher - whose no-id abort is
+    # the only break in the loop - would keep relaunching into that id forever.
+    File.truncate(path, 0)
+
     return if content.strip.empty?
 
     lines = content.split("\n", -1)
