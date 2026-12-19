@@ -262,6 +262,7 @@ racc -o lib/shell_parser.rb lib/shell_parser.y
 | `/compact` | Summarize the conversation to free context |
 | `/save` | Save the session (conversation + access list) now |
 | `/sessions` | List saved sessions |
+| `/dialog` | Re-print the open dialog's header while it waits for your answer (the dialog stays open) |
 | `/tag [label\|default]` | Show, set or clear this session's short unique label (usable with `--resume <tag>`) |
 | `/tools` | List available tools |
 | `/mcp` | List the MCP servers this run declared: whether each connected, the tools each contributed, and any startup problem |

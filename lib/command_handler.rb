@@ -12,6 +12,7 @@ require_relative "input_kind"
 # Individual command classes.
 require_relative "commands/grant_command"
 require_relative "commands/clear_command"
+require_relative "commands/dialog_command"
 require_relative "commands/retry_command"
 require_relative "commands/session_command"
 require_relative "commands/session_clear_command"
@@ -58,6 +59,7 @@ class CommandHandler
     "about"         => Commands::AboutCommand,
     "grant"         => Commands::GrantCommand,
     "clear"         => Commands::ClearCommand,
+    "dialog"        => Commands::DialogCommand,
     "retry"         => Commands::RetryCommand,
     "session"       => Commands::SessionCommand,
     "session-clear" => Commands::SessionClearCommand,

@@ -214,9 +214,9 @@ module HelpTopics
           "it with your next prompt if you still mean it. A note typed while " \
           "the turn waits for an answer (a dialog) is applied at that answer.",
         "Text typed mid-turn is ALWAYS a note - a / or ! prefix has no " \
-          "special meaning then. While a dialog (grant prompt or ui.dialog) is " \
-          "open the keyboard belongs to the dialog: answer it normally, and its " \
-          "answer is never mistaken for a note."
+          "special meaning then. A dialog is a mode of its own: " \
+          "while one is open a / or ! line runs as that command (the dialog " \
+          "stays open) and a bare line is the dialog's answer - never a note."
       ],
       see_also: %w[keys input]),
     "keys" => Topic.new(

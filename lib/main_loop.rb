@@ -7,6 +7,7 @@ require_relative "error_text"
 require_relative "worker"
 require_relative "queued_event"
 require_relative "ui/renderer"
+require_relative "ui/dialog"
 require_relative "ui/spinner"
 
 # MainLoop: the run's ONE main loop on the MAIN thread (issue #286 increment 3).
@@ -25,6 +26,9 @@ class MainLoop
   # fixed (no animation) and there is no turn clock, because both describe a
   # round that is not running. The suffix is the run's own modeline.
   IDLE_SPINNER_GLYPH = "\u2022"
+  # The dialog mode's glyph: the run waits on a HUMAN answer, so the line is a
+  # fixed glyph like the idle frame's, not the working animation's.
+  DIALOG_SPINNER_GLYPH = "\u25c9"
   # The run's save heartbeat: every interval the tick posts a :save ask onto
   # every LIVE job's queue, so a job whose own safe points are rare (a job
   # parked between turns, a sub-agent waiting) still persists at a steady
@@ -542,6 +546,32 @@ class MainLoop
     parts.join(", ")
   end
 
+  # The dialog frame: the ask's title, the asking job's tag and a count of the
+  # dialogs held behind it. The dialog is a MODE of the loop like the turn and
+  # idle frames: redrawn every tick while it is being served.
+  def ensure_dialog_spinner_running
+    ensure_spinner_running
+    return unless visible_spinner
+
+    visible_spinner.glyph = DIALOG_SPINNER_GLYPH
+    visible_spinner.bare  = true
+    visible_spinner.elapsed = nil
+    visible_spinner.badge = dialog_spinner_badge
+    visible_spinner.update_detail(
+      message: dialog_spinner_message,
+      suffix: self.class.job_tag(registry.job(@active_dialog[:job_id])))
+  end
+
+  def dialog_spinner_message
+    title = @active_dialog[:dialog].title.to_s.split("\n").first.to_s.strip
+    title.empty? ? "dialog" : "dialog: #{title}"
+  end
+
+  def dialog_spinner_badge
+    count = @deferred_dialogs.size
+    count.zero? ? nil : "[#{count} dialog(s) waiting]"
+  end
+
   # How many OTHER live agents the run has (issue #680): every registry job
   # that is not the shown one and not finished - working peers, idle open
   # conversable peers, live /jobs additions. The badge shows this as +N next
@@ -651,11 +681,21 @@ class MainLoop
   end
 
   # The run is ALWAYS in spinner mode (owner rule, issue #286): every tick draws
-  # one status line, an idle foreground included. While the shown job is in a
-  # round the line is that turn's own spinner (message and elapsed clock,
-  # re-pointed by :spinner_detail); while it idles the line names the run's state
-  # and how many jobs work in the background.
+  # one status line, an idle foreground included. While a dialog is being served
+  # the line is the dialog's own frame; while the shown job is in a round it is
+  # that turn's own spinner (message and elapsed clock, re-pointed by
+  # :spinner_detail); while it idles the line names the run's state and how
+  # many jobs work in the background.
   def render_status_line(live)
+    # The dialog frame WINS over both other frames: while a dialog is being
+    # served the run waits on a human answer, whatever the shown job's
+    # state. The mode's status line is redrawn every tick like the others.
+    if @active_dialog
+      ensure_dialog_spinner_running
+      visible_spinner&.render!
+      return
+    end
+
     if live
       # An idle frame is not a turn's spinner: erase the line it drew and build
       # the turn's own. The erase belongs HERE, at the idle-to-turn transition,
@@ -781,29 +821,45 @@ class MainLoop
   end
 
   # Service the active dialog: when input is available (peek-gated like the
-  # idle read), read one choice line and resolve it. When the dialog completes,
-  # answer the requesting job and drain any deferred dialogs behind it.
+  # idle read), read ONE block through the run's ONE input path and route it
+  # the way the mode routes every line: a "/command" or "!cmd" goes to the
+  # dispatcher and the dialog STAYS open, a bare line is the answer, an editor
+  # round-trip keeps its text as the draft, and EOF cancels the dialog - never
+  # the run. When the dialog completes, answer the requesting job and drain
+  # any deferred dialogs behind it.
   def service_active_dialog
     return unless dialog_input_ready?
 
-    # The worker is alive but no longer awaiting: the request was answered from
-    # elsewhere (abort/stop sent INTERRUPTED_ANSWER). The active dialog is stale.
     state = @active_dialog
     job = registry.job(state[:job_id])
+    # The worker is alive but no longer awaiting: the request was answered from
+    # elsewhere (abort/stop sent INTERRUPTED_ANSWER). The active dialog is stale.
     if job.nil? || (job.worker&.alive? && !job.awaiting?)
       @active_dialog = nil
       drain_deferred_dialogs
       return
     end
 
-    state = @active_dialog
-    res = state[:dialog].perform_choice_read(ui, state[:draft])
-    done, value = state[:dialog].resolve_choice(res, ui)
+    clear_spinner
+    result = input_path.read(prefill: state[:draft], prompt: UI::Editor::DIALOG_PROMPT)
+    case result.status
+    when :eof
+      # Ctrl+D dismisses the dialog as a cancel (the note-read rule): the
+      # asking job learns the user declined, and the run keeps looping.
+      finish_dialog(state[:job_id], UI::Dialog::CANCEL_VALUE)
+    when *InputPath::ROUND_TRIP
+      state[:draft] = result.text
+    when :submitted
+      # The dispatcher owns "/command" and "!cmd" lines here too: they run and
+      # the dialog stays open. Only a bare line is the answer.
+      return if commands.dispatch(result.text.to_s, live: turn_busy?) != :text
 
-    if done
-      finish_dialog(state[:job_id], value)
-    else
-      state[:draft] = value
+      done, value = state[:dialog].resolve_choice(result, ui)
+      if done
+        finish_dialog(state[:job_id], value)
+      else
+        state[:draft] = value
+      end
     end
   end
 
@@ -821,6 +877,30 @@ class MainLoop
     target = registry.job(job_id)
     answer_request(target, value) if target
     drain_deferred_dialogs
+  end
+
+  # True while the loop is serving a dialog or holding one for later - the
+  # states the dialog mode is in, and what /dialog can report.
+  def dialog_waiting?
+    !@active_dialog.nil? || !@deferred_dialogs.empty?
+  end
+
+  # /dialog: re-print the open dialog's header - the dialog's state is LOOP
+  # state, so output scrolling the header away never loses the ask - and list
+  # the dialogs held behind it. Answers nothing: the answer is still typed
+  # into the one input path.
+  def redraw_dialog
+    state = @active_dialog
+    return if state.nil? && @deferred_dialogs.empty?
+
+    clear_spinner
+    state[:dialog].render_header(ui) if state
+    @deferred_dialogs.each do |pending|
+      job = registry.job(pending[:job])
+      next if job.nil?
+
+      ui.puts("             (waiting: #{self.class.job_tag(job)})")
+    end
   end
 
   # Serve a background job's dialog (blocking path for callers that need it):
