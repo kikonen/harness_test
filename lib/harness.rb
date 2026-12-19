@@ -134,8 +134,7 @@ class Harness
   def initialize(
     file_list,
     settings:,
-    # The run's ONE Mcp::Manager (#687), handed in by the run's job builder:
-    # every job's registry loads from it instead of opening its own servers.
+    # The run's ONE Mcp::Manager (#687), shared by every job's registry.
     mcp:,
     locator:,
     logger:,

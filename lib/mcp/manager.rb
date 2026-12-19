@@ -6,11 +6,11 @@ require_relative "tool_adapter"
 require_relative "../error_text"
 
 module Mcp
-  # Owns everything MCP-side for one harness run (issue #48): the declared
-  # servers, their live connections (spawned subprocess or remote endpoint),
-  # the tools they contribute to the registry, and the startup notes the banner
-  # reports. Harness holds ONE of these and delegates to it, so the MCP
-  # machinery does not live in Harness.
+  # Owns everything MCP-side for one run (issue #48): the declared servers,
+  # their live connections (spawned subprocess or remote endpoint), the tools
+  # they contribute to the registry, and the startup notes the banner reports.
+  # The run owner (HarnessFactory) builds ONE and shares it with every job
+  # Harness (#687), so the MCP machinery does not live in any one Harness.
   #
   # Opt-in: #load returns before the `mcp` gem is required when no servers are
   # configured, so a run without MCP servers never loads it.
@@ -37,14 +37,6 @@ module Mcp
 
     attr_reader :logger
 
-    #
-    # ONE MANAGER PER RUN (issue #687): the run's owner builds it and hands the
-    # same object to every job Harness, which builds its own per-KIND tool
-    # registry from it. #load is therefore idempotent per server - a server an
-    # earlier job already reached registers into the new registry from the stored
-    # tools/list answer instead of being connected again. What costs is the
-    # connection (a subprocess spawn + handshake), not the registration, and that
-    # is paid once per run however many jobs the run holds.
     def initialize(logger:)
       @logger       = logger
       @status_notes = []
@@ -52,9 +44,8 @@ module Mcp
       # One ConnectionPool per connected server, keyed by name. The pool owns the
       # connection(s), so close walks the pools rather than a flat connection list.
       @pools        = {}
-      # The tools/list answer each connected server gave, keyed by name: a second
-      # job registry of THIS run registers those tools instead of reconnecting
-      # (#687). Keyed by name because the pool and the state are too.
+      # The tools/list answer each connected server gave: a second registry of
+      # this run registers those tools instead of reconnecting (#687).
       @tool_sets    = {}
     end
 
@@ -132,11 +123,9 @@ module Mcp
 
     private
 
-    # One server for ONE registry. A server this run already reached (an earlier
-    # job of the same run, sharing this manager - #687) is not connected twice:
-    # the stored tools/list answer registers into the new registry from the same
-    # pool. A server that never connected stays not-connected - retrying it for
-    # every job of the run would repeat the same failure once per job.
+    # One server for ONE registry: a server this run already reached (#687)
+    # registers from its stored tools/list answer instead of connecting twice;
+    # a server that never connected stays failed, not retried per job.
     def load_server(registry, server)
       state = state_for(server[:name])
       return connect_server(registry, server) if state.nil?
@@ -207,8 +196,6 @@ module Mcp
       # to one server (a size > 1 pool) is the later capacity knob; today it is 1.
       pool = ConnectionPool.new([connection])
       @pools[server[:name]] = pool
-      # Kept so a SECOND registry of this run registers the same tools instead of
-      # connecting again (#687).
       @tool_sets[server[:name]] = mcp_tools
 
       registered_names = register_tools(
@@ -223,10 +210,9 @@ module Mcp
         :info)
     end
 
-    # Register one server's tools into ONE registry and answer the names that
-    # actually landed. `announcing` is true only for the build that CONNECTED the
-    # server: a later registry of the same run must not repeat a collision note
-    # the banner already carries (#687).
+    # Register one server's tools into ONE registry, answering the names that
+    # landed. `announcing` is true only for the build that CONNECTED: a later
+    # registry must not repeat a collision note (#687).
     def register_tools(registry, name, pool, mcp_tools, announcing:)
       registered = []
       mcp_tools.each do |mcp_tool|

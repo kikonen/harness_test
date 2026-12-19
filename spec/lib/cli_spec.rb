@@ -775,11 +775,9 @@ end
     end
   end
 
-  # issue #405 + #687: a saved session names the MCP tools its conversation had;
-  # the resumed run compares them against what IT loaded - ONCE, from the run's
-  # one shared manager (the run owner reports; every job Harness used to report
-  # its own copy of the same comparison). The real gem/subprocess is never
-  # touched: ServerConnection is stubbed, as in the other MCP specs.
+  # issue #405 + #687: a resumed run compares the saved session's MCP tools
+  # against what IT loaded, ONCE from the run's one shared manager.
+  # ServerConnection is stubbed, as in the other MCP specs.
   describe 'resumed MCP saved-servers comparison (issues #405, #687)' do
     def fake_connection(tool_names)
       conn = instance_double('Mcp::ServerConnection')

@@ -468,10 +468,8 @@ RSpec.describe HarnessFactory do
     end
   end
 
-  # issue #687: the factory owns ONE Mcp::Manager for the whole run and hands
-  # the same object to every job Harness, so a declared server connects once
-  # however many jobs the run holds - the per-job cost was a subprocess spawn +
-  # handshake per registry, and resume rebuilds a Harness per saved job.
+  # issue #687: the factory owns ONE Mcp::Manager for the run, so a declared
+  # server connects once however many jobs the run holds.
   describe 'the shared MCP manager (issue #687)' do
     def mcp_factory(registry)
       described_class.new(

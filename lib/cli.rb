@@ -121,10 +121,8 @@ class CLI
       @harness_factory.add_harness_job(kind: :main, base_file_list: @file_list)
     end
 
-    # Compare the saved session's MCP tools with what THIS run loaded (#687):
-    # the run owner reports once, from the one shared manager - every job used
-    # to report its own copy from its resume state. A session with no key reads
-    # as nothing to compare.
+    # Report the saved session's MCP tools against this run's own, once, from
+    # the run's one shared manager (#687). No key: nothing to compare.
     if resume_data
       @harness_factory.mcp_manager.report_saved_session(resume_data[:mcp_connected])
     end
@@ -214,8 +212,7 @@ class CLI
     end
 
     # An MCP server is a subprocess this run spawned; closing the run's ONE
-    # manager (#687) stops a server outliving the CLI - and closes it once,
-    # not once per job that held the same object.
+    # manager (#687) stops it outliving the CLI.
     @harness_factory.close_mcp
 
     settings_only_change = @history.has_pending_entries?
