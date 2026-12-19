@@ -546,9 +546,10 @@ class MainLoop
     parts.join(", ")
   end
 
-  # The dialog frame: the ask's title, the asking job's tag and a count of the
-  # dialogs held behind it. The dialog is a MODE of the loop like the turn and
-  # idle frames: redrawn every tick while it is being served.
+  # The dialog frame: the ask's title, the SHOWN job's tag (the status line's
+  # job tag names the shown job in EVERY frame - the asking job is named on the
+  # dialog head and by /dialog) and a count of the dialogs held behind it. The
+  # dialog is a MODE of the loop like the turn and idle frames.
   def ensure_dialog_spinner_running
     ensure_spinner_running
     return unless visible_spinner
@@ -559,7 +560,7 @@ class MainLoop
     visible_spinner.badge = dialog_spinner_badge
     visible_spinner.update_detail(
       message: dialog_spinner_message,
-      suffix: self.class.job_tag(registry.job(@active_dialog[:job_id])))
+      suffix: self.class.job_tag(shown_job, peers: active_agent_count))
   end
 
   def dialog_spinner_message

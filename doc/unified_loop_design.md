@@ -505,7 +505,7 @@ queue.
 
 A dialog the loop serves is a MODE of the tick like the turn and the idle
 line: `@active_dialog` is loop state, the status line is the dialog's own
-frame (fixed glyph, the ask's title, the asking job, a count of the dialogs
+frame (fixed glyph, the ask's title, the SHOWN job's tag, a count of the dialogs
 held behind it), and each tick peeks for a keypress and then reads through the
 ONE input path (`InputPath#read`). A `/command` or `!cmd` line typed in the
 mode runs through `CommandHandler#dispatch` and the dialog stays open; bare
