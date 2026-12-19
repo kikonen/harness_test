@@ -368,8 +368,8 @@ RSpec.describe JobRegistry do
         main = r.add_job(kind: :main)
         child = r.add_job(kind: :sub_agent, requested_by: main)
         factory = Object.new
-        allow(factory).to receive(:add_harness_job) do |kind:, requested_by:, launch:|
-          r.add_job(kind:, requested_by:, launch:)
+        allow(factory).to receive(:add_harness_job) do |kind:, requested_by:, launch:, writer:|
+          r.add_job(kind:, requested_by:, launch:, writer:)
         end
         r.job_factory = factory
 
