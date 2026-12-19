@@ -494,6 +494,16 @@ RSpec.describe SessionLocator do
       expect(locator.list.find { |s| s[:id] == sid_a }[:files]).to eq(1)
     end
 
+    # The listing summarizes its jobs (#726), and it needs the saved status to say
+    # how many the run left unfinished. A flat session has no jobs index, so its
+    # degenerate job carries no status at all.
+    it 'reports a flat session as one job with no status' do
+      seed_session(sid_a, messages: 2)
+
+      expect(locator.list.find { |s| s[:id] == sid_a }[:job_breakdown])
+        .to eq([{ id: 0, messages: 2, status: nil }])
+    end
+
     it 'skips an unreadable session file instead of failing the listing' do
       seed_session(sid_a)
       path = seed_session(sid_b)
@@ -519,6 +529,22 @@ RSpec.describe SessionLocator do
       seed_system(sid_c, jobs: [0, 1]) # job 1's content is "job1"
 
       expect(locator.search('job1').map { |m| m[:id] }).to eq([sid_c])
+    end
+
+    it 'carries each recorded job status through the breakdown' do
+      dir  = File.join(workdir, '.harness', 'sessions', sid_c)
+      path = File.join(dir, 'system.json')
+      FileUtils.mkdir_p(dir)
+      File.write(path, JSON.generate({
+                                      session_id: sid_c, workdir:,
+                                      jobs: [{ id: 0, dir: 'jobs/0', messages: 2, status: 'finished' },
+                                             { id: 1, dir: 'jobs/1', messages: 1, status: 'interrupted' }]
+                                    }))
+
+      expect(locator.list.find { |s| s[:id] == sid_c }[:job_breakdown]).to eq(
+        [{ id: 0, messages: 2, status: :finished },
+         { id: 1, messages: 1, status: :interrupted }]
+      )
     end
   end
 

@@ -60,9 +60,10 @@ RSpec.describe Commands::SessionsCommand do
     expect(split_table_row(header)).to eq(%w[id tag saved messages files jobs workdir])
     expect(lines).to include(a_string_matching(/\A\| [-| ]+\|\z/)) # the markdown rule row
     row = lines.find { |l| l.include?(sid) }
-    # The jobs column is a per-job breakdown; a #207 flat session is the
-    # degenerate one-job case (job 0), rendered as its own row.
-    expect(split_table_row(row)).to eq([sid, '', '2026-01-01 10:00:00', '1', '1', 'job 0: 1', workdir])
+    # The jobs column is a summary count (#726); a #207 flat session is the
+    # degenerate one-job case (job 0), and a flat session carries no status, so
+    # the cell is a bare count and the row stays ONE row.
+    expect(split_table_row(row)).to eq([sid, '', '2026-01-01 10:00:00', '1', '1', '1', workdir])
     # The footer names the launcher the user actually types and no model: a
     # resumed run restores its own model profile.
     expect(lines.last).to include('`bin/harness --resume <id>`')
@@ -108,27 +109,55 @@ RSpec.describe Commands::SessionsCommand do
   end
 
   # issue #548: a layered system's conversations are per-job, so the jobs column
-  # is one row per job (the renderer stacks a multi-line cell), each with its own
-  # recorded message count. A single fused "messages" number would be meaningless.
-  def seed_layered_system(id, jobs: [0, 1])
+  # is a SUMMARY of those jobs (#726): this listing is about sessions, so a count
+  # plus how many the run left unfinished is all it shows.
+  def seed_layered_system(id, statuses: %i[finished finished])
     dir = File.join(workdir, '.harness', 'sessions', id)
     FileUtils.mkdir_p(dir)
     run_data = {
-      session_id: id, workdir:, foreground_job: 0, next_id: jobs.max + 1,
-      jobs: jobs.each_with_index.map do |j, i|
-        { id: j, dir: "jobs/#{j}", messages: i + 1 }
+      session_id: id, workdir:, foreground_job: 0, next_id: statuses.size,
+      jobs: statuses.each_with_index.map do |status, i|
+        { id: i, kind: :main, status:, dir: "jobs/#{i}", messages: i + 1 }
       end
     }
     File.write(File.join(dir, 'system.json'), JSON.generate(run_data))
   end
 
-  it 'renders one jobs-row per job for a layered system' do
+  it 'summarizes the jobs of a layered system, not one row per job' do
     seed_layered_system(sid)
 
-    rows = run_command.lines.map(&:chomp).select { |l| l.include?('job ') }
-    expect(rows.map { |l| split_table_row(l)[5] }).to eq(['job 0: 1', 'job 1: 2'])
-    # The session id and workdir appear only on the first stacked row.
-    first = rows.first
-    expect(split_table_row(first)[0]).to eq(sid)
+    rows = run_command.lines.map(&:chomp).select { |l| l.include?(sid) }
+
+    expect(rows.size).to eq(1)
+    row = split_table_row(rows.first)
+    expect(row[0]).to eq(sid)
+    # Every peer finished: the cell is the bare count, no status noise.
+    expect(row[5]).to eq('2')
+    # The messages column is still the sum over all of them, finished ones included.
+    expect(row[3]).to eq('3')
+  end
+
+  it 'names how many jobs the run left unfinished' do
+    seed_layered_system(sid, statuses: %i[finished pending interrupted])
+
+    rows = run_command.lines.map(&:chomp).select { |l| l.include?(sid) }
+
+    expect(split_table_row(rows.first)[5]).to eq('3 (2 unfinished)')
+  end
+
+  # A save from before the index carried a status leaves one unknown: it is not
+  # evidence of work left unfinished, so it counts as history.
+  it 'counts a legacy job entry with no status as finished' do
+    dir = File.join(workdir, '.harness', 'sessions', sid)
+    FileUtils.mkdir_p(dir)
+    File.write(
+      File.join(dir, 'system.json'),
+      JSON.generate({ session_id: sid, workdir:,
+                      jobs: [{ id: 0, dir: 'jobs/0', messages: 4 }] })
+    )
+
+    rows = run_command.lines.map(&:chomp).select { |l| l.include?(sid) }
+
+    expect(split_table_row(rows.first)[5]).to eq('1')
   end
 end
