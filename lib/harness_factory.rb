@@ -32,11 +32,12 @@ class HarnessFactory
     dependencies: [],
     requested_by: nil,
     launch: nil,
+    writer: false,
     resume_data: nil,
     base_file_list: nil,
     id: nil
   )
-    job = @registry.add_job(kind:, dependencies:, requested_by:, launch:, id:)
+    job = @registry.add_job(kind:, dependencies:, requested_by:, launch:, writer:, id:)
     build_for(job, resume_data:, base_file_list:) && job
   end
 
@@ -52,12 +53,12 @@ class HarnessFactory
     may_spawn = @settings.sub_agents_enabled? && @registry.may_spawn?(job)
 
     harness = Harness.new(
-      job_file_list(base_file_list),
+      job_file_list(base_file_list, job),
       settings: @settings,
       locator: @locator,
       resume_data:,
       logger: @logger,
-      manifest: manifest_for(job.kind),
+      manifest: manifest_for_job(job),
       may_spawn:,
       role_note: sub_agent_role_note(job, may_spawn))
 
@@ -92,6 +93,16 @@ class HarnessFactory
 
   private
 
+  # Which manifest narrows a job: the kind's declared list (config/tool_manifests.yml),
+  # or - for a WRITER peer (issue #731) - everything the run built. FULL is the
+  # same value a main job carries, so a writer's MCP servers are admitted by the
+  # existing rule (ToolManifest#admits_namespace?) and nothing here hardcodes names.
+  def manifest_for_job(job)
+    return ToolManifest::FULL if job.writer
+
+    manifest_for(job.kind)
+  end
+
   def manifest_for(kind)
     raise HarnessError, "no tool manifest for job kind #{kind}" \
       unless ToolManifest.manifests.key?(kind.to_sym)
@@ -122,18 +133,39 @@ class HarnessFactory
           "launcher tools are not offered to you."
       end
 
+    # A writer peer (issue #731) has the run's whole tool set and the asker's
+    # grants, so the two lines that describe a read-only peer's reach have to
+    # say the opposite: an honest identity block is the point of this block.
+    reach =
+      if job.writer
+        "You have the same tool set as the primary agent and the same file grants " \
+          "as #{asked_by}, so you may create and change files: finish the part of " \
+          "the work you were given in the tree, not as a proposal. You are not the " \
+          "primary agent, and the user is not reading this conversation directly."
+      else
+        "You are a background research sub-agent (job ##{job.id}) started by " \
+          "#{asked_by} to work the instruction below with your own restricted, " \
+          "read-only tool set. You are not the primary agent, and the user is not " \
+          "reading this conversation directly."
+      end
+    notify =
+      if job.writer
+        "ui.notify IS available to you and prints straight to the user's console - " \
+          "reserve it for something they need to see now, not for round-by-round " \
+          "progress."
+      else
+        "You do not have the ui.notify tool: where the instructions above say to use " \
+          "it for progress, that does not apply to you. Put progress and findings in " \
+          "your final answer instead."
+      end
+
     [
       "## You Are a Sub-Agent",
-      "You are a background research sub-agent (job ##{job.id}) started by " \
-        "#{asked_by} to work the instruction below with your own restricted, " \
-        "read-only tool set. You are not the primary agent, and the user is not " \
-        "reading this conversation directly.",
+      reach,
       "Your final answer is handed back to #{asked_by} as a message - that text is " \
         "the only thing it receives. Write it as a self-contained report for that " \
         "agent, not as a reply to a user.",
-      "You do not have the ui.notify tool: where the instructions above say to use " \
-        "it for progress, that does not apply to you. Put progress and findings in " \
-        "your final answer instead.",
+      notify,
       "ui.dialog is available, but you run in the background and a dialog would " \
         "interrupt the user mid-run. Prefer stating a reasonable assumption in your " \
         "answer; only ask when you truly cannot proceed without an answer.",
@@ -185,9 +217,22 @@ class HarnessFactory
       "#{entry.map { |key, value| "#{key}=#{value}" }.join(', ')}"
   end
 
-  def job_file_list(base_file_list = nil)
+  # The grants a job is built with: the list the caller hands in (the run's own,
+  # for the main job), a writer peer's INHERITED list, or a fresh empty one. A
+  # writer (issue #731) is the one sub-agent that is not read-only, and grants are
+  # what its writes actually reach: it inherits the FileList of the job that asked
+  # for it, so the peer's reach is the reach of the agent that divided the work.
+  # A writer whose requester is unreachable - a resume links edges only after every
+  # job exists - falls back to the run's own list, which is what a main-job
+  # requester's is.
+  def job_file_list(base_file_list, job)
     return base_file_list if base_file_list
+    return job.requested_by&.harness&.file_list || @file_list if job.writer
 
+    fresh_file_list
+  end
+
+  def fresh_file_list
     FileList.new(
       [],
       workdir: @locator.workdir,

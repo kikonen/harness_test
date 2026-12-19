@@ -64,6 +64,14 @@ class Job
   # lifecycle capabilities are derived from LAUNCH_CAPS, not stored here.
   attr_reader :launch
 
+  # Whether this peer was launched as a WRITER (issue #731): the run's whole tool
+  # set and the grants of the job that asked for it, so a divided piece of work
+  # can be finished by the peer that owns it. Orthogonal to #launch and #kind -
+  # a writer may be one-off (:explore) or conversable (:spawn) - and it is a
+  # capability, not a lifecycle row: it changes WHICH tools and WHICH grants a
+  # job is built with, never when it closes.
+  attr_reader :writer
+
   attr_accessor :worker
 
   # The half-typed mid-turn note the editor hands back for the NEXT read. It is
@@ -81,6 +89,7 @@ class Job
     requested_by: nil,
     harness: nil,
     launch: nil,
+    writer: false,
     worker: nil
   )
     raise ArgumentError, "unknown job kind: #{kind}" unless Job::KINDS.include?(kind)
@@ -94,6 +103,7 @@ class Job
     @requested_by = requested_by
     @harness      = harness
     @launch       = launch
+    @writer       = writer
     @requester_id = requested_by&.id
     @worker       = worker
     @status       = :pending
