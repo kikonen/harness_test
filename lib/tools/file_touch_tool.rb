@@ -9,10 +9,9 @@ require_relative "../file_list"
 # cache (issue #170; lifecycle: doc/session_file_cache_design.md).
 module Tools
   class FileTouchTool < Tool
-    def initialize(file_list, file_cache = nil, logger)
+    def initialize(file_list, file_cache, logger)
       @file_list  = file_list
-      # Optional digest cache: the entry this tool re-baselines. nil only for
-      # specs that never had a prior read in-session (nothing to reconcile).
+      # The digest cache: the entry this tool re-baselines.
       @file_cache = file_cache
       super(
         name: "file.touch",
@@ -41,11 +40,6 @@ module Tools
       if @file_list.sensitive?(path)
         status(:fail, "#{shown} (blocked: sensitive file)")
         return "error: file '#{shown}' is blocked and can never be touched"
-      end
-
-      unless @file_cache
-        status(:fail, "#{shown} (no file cache)")
-        return "error: no file cache is active - there is nothing to re-baseline"
       end
 
       # Reconciling a file you read: a read grant (a write grant implies it). It

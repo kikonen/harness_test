@@ -5,8 +5,13 @@ require 'stringio'
 require 'tmpdir'
 require 'tools/file_write_tool'
 require 'session'
+require 'session_file_cache'
 
 RSpec.describe Tools::FileWriteTool do
+  # The digest cache is a required collaborator (#682): a fresh, empty one per
+  # example, exactly as the registry builder hands it.
+  let(:file_cache) { SessionFileCache.new }
+
   # Drive the grant dialog without any real I/O (the tool calls it with ui: nil
   # because tools run on the worker thread).
   def drive_dialog(*lines)
@@ -17,7 +22,7 @@ RSpec.describe Tools::FileWriteTool do
     end
   end
 
-  def tool_for(dir, name, file_cache: nil)
+  def tool_for(dir, name, file_cache: SessionFileCache.new)
     list = FileList.new(workdir: dir, logger: Logger.new(File::NULL))
     list.add_file(name, :rw)
     described_class.new(list, file_cache, logger: Logger.new(File::NULL))
@@ -70,7 +75,7 @@ RSpec.describe Tools::FileWriteTool do
     it 'returns a plain denial when write access is denied' do
       Dir.mktmpdir do |dir|
         list = FileList.new(workdir: dir, logger: Logger.new(File::NULL))
-        tool = described_class.new(list, logger: Logger.new(File::NULL))
+        tool = described_class.new(list, file_cache, logger: Logger.new(File::NULL))
         drive_dialog("4\n")
 
         out = tool.execute('path' => 'denied.txt', 'content' => "x\n")

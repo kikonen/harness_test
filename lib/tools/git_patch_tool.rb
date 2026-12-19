@@ -18,7 +18,7 @@ require_relative "../git_runner"
 # file.write / file.patch (#170).
 module Tools
   class GitPatchTool < GitRunner
-    def initialize(file_list, file_cache = nil, logger)
+    def initialize(file_list, file_cache, logger)
       @file_list = file_list
       @file_cache = file_cache
       super(
@@ -184,7 +184,7 @@ module Tools
     # match the on-disk bytes, otherwise someone changed it outside us.
     # Returns an error string for the first offending file, else nil.
     def external_change_guard(files)
-      return nil unless @file_cache && files.any?
+      return nil unless files.any?
 
       files.each do |rel|
         path = resolve_path(rel)
@@ -206,8 +206,6 @@ module Tools
     # issue #170: our own patch refreshes the cache for every touched
     # file (new files get an entry; missing ones are left alone).
     def record_cache(files)
-      return unless @file_cache
-
       files.each do |rel|
         path = resolve_path(rel)
         next unless File.file?(path)

@@ -10,12 +10,10 @@ require "fileutils"
 module Tools
 
   class FileWriteTool < Tool
-    def initialize(file_list, file_cache = nil, logger)
+    def initialize(file_list, file_cache, logger)
       @file_list = file_list
-      # issue #170: optional digest cache - when given, writes are checked
-      # against it (external-change detection) and record the new digest on
-      # success. nil only for specs that never had a prior read in-session
-      # (nothing to detect).
+      # issue #170: the digest cache - writes are checked against it
+      # (external-change detection) and record the new digest on success.
       @file_cache = file_cache
       super(
         name: "file.write",
@@ -53,7 +51,7 @@ module Tools
       # cached - otherwise someone (or something) changed it OUTSIDE us.
       # This is deliberately NOT a concurrency lock: only changes the
       # harness did not make itself are flagged.
-      if @file_cache && File.file?(path)
+      if File.file?(path)
         current = FileList.sha256(path)
         cached  = @file_cache.digest(path, workdir: @file_list.workdir)
         if cached && current != cached
@@ -81,10 +79,8 @@ module Tools
 
       # issue #170: our own write refreshes the cache (the file is now in
       # the exact state we wrote it).
-      if @file_cache
-        sha = FileList.sha256(path)
-        @file_cache.record(path, sha, workdir: @file_list.workdir) if sha
-      end
+      sha = FileList.sha256(path)
+      @file_cache.record(path, sha, workdir: @file_list.workdir) if sha
 
       status(:ok, "#{shown} (#{content.length} chars)")
       "ok: wrote #{content.length} chars to #{shown}#{note}"
