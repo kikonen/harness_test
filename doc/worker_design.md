@@ -68,7 +68,10 @@ ONE queue per job, ONE reader: `Job#event_queue` is shared by the job and its
 worker, and the worker thread is its only reader - it admits, peeks, dispatches
 and discards, and the queue ENFORCES that (the staged window records the thread
 that first admitted, and a staged step from another thread raises). The main
-thread may only `post`, plus the emptiness/kind probes. `Job#deliver` posts a
+thread may only `post`, plus the emptiness/kind probes. A force-stop is the one
+hand-over: `Worker#stop` releases the claim once the worker's thread is gone, so a
+reader that outlives it (`Job#take_value`, a rebuilt worker) claims the window
+instead of raising at a thread that can never stage again. `Job#deliver` posts a
 value as a QUEUED VALUE (`QueuedEvent::VALUE_KINDS`: `:note` for a submit the
 user typed, `:deliver` for an answer or a finished dependency's result) and both
 are HELD until a claim point takes them (see the save-requests section). The KIND is
@@ -245,8 +248,12 @@ gesture: it re-raises for the CLI's cleanup path, like Ctrl-D.
 `abort` posts `:stop` on the worker's OWN EventQueue and raises `StopSignal` into
 the thread ONLY when a round is live: an idle worker takes the `:stop` from its own
 pop, discards the work staged before it, and keeps polling. `Worker#stop` (the run's
-shutdown) posts `:shutdown` - the only event that ends the loop - and kills a thread
-that outlived the grace.
+shutdown) posts `:shutdown` - the only event that ends the loop - and gives the LOOP
+the rest of ONE grace to read it, killing the thread only if it did not. The raise
+goes in only when a round is live to unwind (`abort`'s rule): a raise that lands as
+an idle loop is leaving ends the thread on the SIGNAL and leaves the event unread.
+The kill stays the fallback for a thread that ignored the event, and the staged
+window is handed back with it.
 
 A `:stop` that reaches a round ALREADY blocked in `#request` (a pending dialog)
 lands at that round's next safe point, where the sweep cannot run it: a control
@@ -276,6 +283,9 @@ while waiting for response". An interrupted turn therefore delivers
 The join grace is short (`DEFAULT_STOP_JOIN_TIMEOUT`, 0.5s): a worker thread blocked
 in a long call (the LLM read) never reads the STOP, so the old 5s join was why
 Ctrl+C stalled ~5s before killing it.
+ONE budget covers both of `stop`'s waits - the round's unwind and the loop's read of
+the `:shutdown`: `wait_for_turn_end` takes an absolute deadline, so the join that
+follows gets only what the unwind left.
 
 ## Request replies - a dedicated channel (issue #424)
 
