@@ -7,19 +7,23 @@
 #   file.*        every tool in the `file` namespace (trailing-".*" wildcard)
 #   "*"           every tool - the catch-all (quote it: bare * is a YAML alias);
 #                 `full` is the idiomatic way to say "everything"
+#   "mcp:*"       the reserved token - every tool of every MCP server this run
+#                 connects (see the MCP note below)
 #   "!file.delete" a NEGATION - drop this name / namespace / catch-all from the
 #                 admitted set ('!' is a YAML tag char, so quote the entry)
-#
+
 # MCP tools are named "<server>.<tool>", so a kind gets an MCP server's tools
-# exactly when its patterns admit that server's namespace. This is also what
-# decides whether a server is connected at all: a server whose namespace no
-# pattern admits has every tool filtered out anyway, so HarnessFactory does not
-# spawn it - the read-only sub_agent below grants no MCP namespace and therefore
-# connects no MCP server, while the `full` kinds get every configured one. MCP
-# availability is declared here, never decided in code (issue #652).
+# exactly when its patterns admit that server's namespace - or it names the
+# reserved "mcp:*" token, which admits the tools of EVERY server the run's
+# config declares (server names are config's, so a pattern list cannot name
+# them one by one). This is also what decides whether a server is connected at
+# all: a server whose namespace no pattern admits has every tool filtered out
+# anyway, so HarnessFactory does not spawn it. MCP availability is declared
+# here, never decided in code (issue #652, token #687).
 #
-# To give a restricted kind a specific MCP server, name its namespace, e.g. a kind
-# that wants the Blender MCP server plus read-only files:
+# To give a restricted kind ONE specific MCP server instead of all of them,
+# name its namespace, e.g. a kind that wants the Blender server plus
+# read-only files:
 #   researcher:
 #     - file.*
 #     - blender.*        # connects the 'blender' MCP server and keeps its tools
@@ -36,9 +40,13 @@ main: full
 command: full
 timed: full
 
-# Read-only research sub-agent: the read-only built-in tools it may use, plus the
-# agent.* launchers it gets only while it can still nest (depth). It names no MCP
-# namespace, so it connects no MCP server (see the note above).
+# Research sub-agent: the read-only BUILT-IN tools it may use, plus the agent.*
+# launchers it gets only while it can still nest (depth), plus the run's MCP
+# server tools via the "mcp:*" token - a sub-agent inherits the run's MCP tool
+# set (doc/session_layers_design.md, issue #687), and the run's one shared
+# manager connects each server once however many jobs load it. The built-in
+# half stays read-only; an MCP server's own tools are whatever the server the
+# owner declared exposes.
 #
 # ui.notify is deliberately NOT granted: a sub-agent's final text is delivered to
 # its requester as a message, never printed for the user, so it has no console to
@@ -71,3 +79,4 @@ sub_agent:
   - sessions.search
   - ui.dialog
   - agent.*
+  - "mcp:*"

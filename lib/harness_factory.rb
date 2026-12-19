@@ -133,7 +133,7 @@ class HarnessFactory
       job.requester_id ? "job ##{job.requester_id}" : "the agent that started you"
     nesting  =
       if may_spawn
-        "You may start your own read-only peers with agent.explore / agent.spawn, " \
+        "You may start your own sub-agent peers with agent.explore / agent.spawn, " \
           "up to the run's nesting limit."
       else
         "You sit at the nesting limit, so you cannot start sub-agents: the agent " \
@@ -144,7 +144,7 @@ class HarnessFactory
       "## You Are a Sub-Agent",
       "You are a background research sub-agent (job ##{job.id}) started by " \
         "#{asked_by} to work the instruction below with your own restricted, " \
-        "read-only tool set. You are not the primary agent, and the user is not " \
+        "tool set. You are not the primary agent, and the user is not " \
         "reading this conversation directly.",
       "Your final answer is handed back to #{asked_by} as a message - that text is " \
         "the only thing it receives. Write it as a self-contained report for that " \

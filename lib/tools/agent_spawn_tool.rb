@@ -18,7 +18,7 @@ module Tools
       @harness = harness
       super(
         name: "agent.spawn",
-        description: "Starts one read-only sub-agent as a CONVERSABLE job of its " \
+        description: "Starts one restricted sub-agent as a CONVERSABLE job of its " \
           "own and returns its handle at once - it does not wait. Unlike " \
           "agent.explore, this peer stays open after answering: it is a job you " \
           "can message again, not a one-off. Its first findings arrive as a " \
@@ -65,7 +65,7 @@ module Tools
       requester.note_asked(peer.id, instruction)
 
       status(:info, "job ##{peer.id} spawned (conversable): #{instruction[0, 60]}")
-      "job ##{peer.id} started (read-only sub-agent, stays open for follow-up). " \
+      "job ##{peer.id} started (restricted sub-agent, stays open for follow-up). " \
         "Its findings arrive as a message from job ##{peer.id} - " \
         "do not wait for them here."
     end

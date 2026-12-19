@@ -10,7 +10,7 @@ require 'session_locator'
 require 'system_settings'
 require 'tools/agent_explore_tool'
 
-# agent.explore (issue #286 Phase 1): the tool starts a read-only sub-agent job
+# agent.explore (issue #286 Phase 1): the tool starts a restricted sub-agent job
 # and returns its HANDLE. It never waits - a tool that blocked here would freeze
 # the asking worker, which is the one shape the message-return design rules out.
 # The findings arrive later as a delivery in the requester's own inbox and are

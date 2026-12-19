@@ -123,34 +123,46 @@ from the stored `tools/list` answer and the same pool instead of being connected
 again, and a server that failed to connect stays failed - no retry per job. The
 connect cost is paid once per run however many jobs the run holds.
 
-### Which job kinds get MCP, and connecting cost (issue #652)
+### Which job kinds get MCP, and connecting cost (issues #652, #687)
 
 The manifest decides per kind which servers are
 worth connecting at all: `ToolRegistryBuilder` connects only the servers whose
 namespace the kind's `config/tool_manifests.yml` patterns admit. A server's tools are
-`"<server>.<tool>"`, so a kind that admits no MCP namespace - the read-only
-`sub_agent`, whose list names only built-ins - has every MCP tool filtered out by the
-manifest anyway, and connecting it would be pure waste. `ToolManifest.admits_namespace?`
-answers that question from the manifest, and the builder filters `mcp_servers:`
-through it before `load`. The effect on resume is the point: a saved run with N
-read-only sub-agents goes from N+1 server spawns to 1 (the full-manifest main job).
-With the shared manager (#687) the gate is cheaper still: a server connects on
-the FIRST registry that admits it, so its connect cost (a subprocess spawn +
-handshake per server, `READ_TIMEOUT` 30 s on stdio) is paid at most once per run
-however many job registries follow.
+`"<server>.<tool>"`, so a kind whose patterns admit no MCP namespace would have
+every MCP tool filtered out by the manifest anyway, and connecting it would be
+pure waste. `ToolManifest.admits_namespace?` answers that question from the
+manifest, and the builder filters `mcp_servers:` through it before `load`.
+
+Since #687 sub-agents INHERIT the run's MCP tool set: the shipped `sub_agent`
+manifest carries the reserved `"mcp:*"` token (`ToolManifest::MCP_TOKEN`),
+which admits every tool of every connected server - server names come from the
+config, so no pattern list can name them one by one. `names_for` resolves the
+token against the MCP tool names the builder hands in (the manager's per-server
+`tool_names`), and `admits_namespace?` reads it as "any server", so a sub-agent
+loads every declared server through the shared manager exactly like the main
+job - from the stored `tools/list` answer, not a new connection, whenever an
+earlier registry already connected it. A kind that should get ONE specific
+server instead names its namespace (`- blender.*`); `!mcp:*` negates the token.
+
+The connecting-cost half of #652 still holds, reshaped by the shared manager
+(#687): a server connects on the FIRST registry that admits it (a subprocess
+spawn + handshake per server, `READ_TIMEOUT` 30 s on stdio), and every later
+registry that admits it registers from the stored answer - so a run with N
+sub-agents pays at most one spawn per server, however many registries follow.
 
 This is why availability lives in the manifest, not in code: there is no special
 "is this kind allowed MCP" predicate. A tool (MCP or built-in) is available to a kind
 under one uniform rule - the kind's pattern list admits it - and the pattern list also
-now supports wildcards (`file.*`, a `"*"` catch-all) and `!negation`, so a kind can say
+now supports wildcards (`file.*`, a `"*"` catch-all), `!negation`, and the
+`mcp:*` token, so a kind can say
 `- blender.*` to grant one server, or `full` with `- "!run.command"` to grant
 everything-but. Granting a server by namespace also means the manager records/notes
 only the servers actually connected for that kind.
 
 Note the report/persistence half is unaffected: `mcp_connected` is saved system-wide
 from the FOREGROUND harness (a full kind, so it connects every configured server),
-and a sub-agent's own session never carried that key, so gating a sub-agent's connect
-produces no spurious resume-comparison warnings.
+and a sub-agent's own session never carried that key, so sub-agents loading the
+run's MCP tools produces no spurious resume-comparison warnings.
 
 ## Reporting and session persistence (issue #405)
 

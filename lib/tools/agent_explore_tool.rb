@@ -4,7 +4,7 @@ require_relative "../tool"
 require_relative "../sub_agent"
 
 module Tools
-  # agent.explore - start a read-only sub-agent job and hand back its handle
+  # agent.explore - start a restricted sub-agent job and hand back its handle
   # (issue #286, Phase 1). The tool NEVER waits: the parent's turn keeps
   # running, and the findings arrive later as a delivery in the parent's own
   # inbox, injected at the parent's next request boundary as a message labelled
@@ -15,10 +15,11 @@ module Tools
       @harness = harness
       super(
         name: "agent.explore",
-        description: "Starts one read-only sub-agent as a job of its own and returns " \
+        description: "Starts one restricted sub-agent as a job of its own and returns " \
           "its handle at once - it does not wait. The sub-agent has its own message " \
-          "chain and a read-only tool set (no write, no delete, no shell): it reads " \
-          "code, summarises modules and checks how something is used, and returns " \
+          "chain and a restricted tool set (read-only built-ins, no shell, plus the " \
+          "run's MCP server tools): it reads code, summarises modules and checks how " \
+          "something is used, and returns " \
           "SHORT FINDINGS rather than file contents. Use it for reading you would " \
           "otherwise pull into your own context. Its findings arrive as a message " \
           "naming the job that sent them - answer them in the turn that receives them.",
@@ -64,7 +65,7 @@ module Tools
       requester.note_asked(peer.id, instruction)
 
       status(:info, "job ##{peer.id} exploring: #{instruction[0, 60]}")
-      "job ##{peer.id} started (read-only sub-agent, its own job). " \
+      "job ##{peer.id} started (restricted sub-agent, its own job). " \
         "Its findings arrive as a message from job ##{peer.id} - " \
         "do not wait for them here."
     end
