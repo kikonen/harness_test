@@ -599,6 +599,49 @@ RSpec.describe Worker do
       expect(main.event_queue.inbox_empty?).to be true
       expect(main.take_value(0)).to be_nil
     end
+
+    # The shape the run's exit takes when a dialog is pending: the round
+    # is blocked in #request, the stop answers it, and the loop still owes one
+    # step - admit, claim, dispatch - before the :shutdown ends the thread. A
+    # kill in that gap left the event unread 8/8 measured; the grace now covers
+    # the loop's read and not only the round's end.
+    it 'lets the loop read the :shutdown of a round blocked in a request' do
+      task = new_task
+      round(task) { |w| w.request(:dialog) }
+      task.start
+      wait_for { task.job.awaiting? }
+      task.stop(2)
+
+      expect(task.alive?).to be(false)
+      expect(task.event_queue.pending_kinds).to eq([])
+      expect(task.event_queue.inbox_empty?).to be(true)
+    end
+
+    it 'still kills a thread the grace ran out on' do
+      task = new_task
+      round(task) { |w| w.request(:dialog) }
+      task.start
+      wait_for { task.job.awaiting? }
+      task.stop(0)
+
+      expect(task.alive?).to be(false)
+      expect(task.thread).to be_nil
+    end
+
+    # The window goes with the thread that owned it: a force-stopped worker can
+    # never stage again, so the job's OWN reader - the main-thread poll over a
+    # finished peer's answer (Job#take_value) - claims it instead of raising at
+    # a thread that is gone.
+    it 'hands the staged window back to the job reader that outlives it' do
+      task = new_task
+      round(task) { |w| w.request(:dialog) }
+      task.start
+      wait_for { task.job.awaiting? }
+      task.stop(2)
+
+      task.job.deliver('a late answer', from: 7)
+      expect(task.job.take_value(0.5)).to eq('a late answer')
+    end
   end
 
   # issue #286 step 4: a mid-run Ctrl+C aborts the TURN, not the worker. The

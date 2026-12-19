@@ -22,6 +22,8 @@ require_relative "queued_event"
 # belongs to the worker thread, and the queue enforces it: the staged window
 # records its thread and a staged step from a foreign thread raises. The main
 # thread reads only post, the emptiness probes and the snapshot accessors.
+# A force-stop is the one way a foreign thread takes the window over: the claim
+# goes with the worker's thread once that thread is gone (#release_worker_claim).
 class EventQueue
   def initialize
     @inbox  = Thread::Queue.new
@@ -34,6 +36,14 @@ class EventQueue
   def post(event)
     @inbox << event
     event
+  end
+
+  # Hand the window back. The rule catches TWO LIVE threads staging into one
+  # window, and a gone thread can never stage again: a force-stop releases its
+  # claim (Worker#stop) and the next thread to admit names the window - so
+  # Job#take_value can read a finished peer's answer, and a rebuilt worker starts.
+  def release_worker_claim
+    @admitter = nil
   end
 
   # Block until one event arrives (or the timeout passes) and move it into the

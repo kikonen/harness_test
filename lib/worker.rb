@@ -446,20 +446,31 @@ class Worker
     return unless unwinding
 
     signal_thread(StopSignal)
-    wait_for_turn_end(timeout)
+    wait_for_turn_end(Time.now + timeout)
   end
 
   # Force-stop for the run's shutdown: end the worker loop (post :shutdown),
-  # unwind a live round (StopSignal) and wait with a short grace, killing the
-  # thread if it is still alive. MainLoop#stop_all_workers calls this for every
-  # job; a mid-run Ctrl+C aborts the TURN with #abort (:stop), not this.
+  # unwind a live round (StopSignal), then give the LOOP the rest of ONE grace
+  # to read the event - the thread is killed only if it did not, and the staged
+  # window goes with it. MainLoop#stop_all_workers calls this for every job; a
+  # mid-run Ctrl+C aborts the TURN with #abort (:stop), not this.
   def stop(timeout = DEFAULT_STOP_JOIN_TIMEOUT)
     signal_worker(:shutdown) { answer_owed_requests }
     thread = @thread
     if thread&.alive?
-      signal_thread(StopSignal)
-      wait_for_turn_end(timeout)
+      # ONE budget for both waits - the round's unwind and the loop's read of the
+      # :shutdown; killing in the gap left the event unread. The raise goes in
+      # only for a live round (#abort's rule): one that lands as an idle loop is
+      # leaving ends the thread on the SIGNAL, and the join re-raises it here.
+      unwinding = @turn_live
+      deadline = Time.now + timeout
+      signal_thread(StopSignal) if unwinding
+      wait_for_turn_end(deadline)
+      thread.join(grace_left(deadline)) if thread.alive?
       thread.kill if thread.alive?
+      # The claim goes with the thread: a gone worker can never stage again, so
+      # the window is handed back (EventQueue#release_worker_claim).
+      event_queue.release_worker_claim unless thread.alive?
     end
     @thread = nil
   end
@@ -508,9 +519,9 @@ class Worker
 
   # The grace window for an unwound round: wait for the turn to END (its
   # @turn_done), not for the thread to die - a worker that survives an abort
-  # keeps running. Thread#raise lands asynchronously, so a short settle first.
-  def wait_for_turn_end(timeout)
-    deadline = Time.now + timeout
+  # keeps running. +deadline+ is absolute because #stop spends ONE grace on this
+  # wait and on the join that follows it.
+  def wait_for_turn_end(deadline)
     while @turn_live && Time.now < deadline
       sleep(0.01)
     end
@@ -519,6 +530,11 @@ class Worker
     # claim. A signal still pending on a thread that is already dead is a
     # signal nobody can absorb - clear it rather than let a later join re-raise.
     @pending_signal = nil
+  end
+
+  # What is left of a grace that started earlier, never negative.
+  def grace_left(deadline)
+    [deadline - Time.now, 0.0].max
   end
 
   # -- Worker-thread side (called from inside the block) -----------------------

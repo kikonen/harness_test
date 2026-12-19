@@ -399,6 +399,9 @@ worker thread is the queue's only reader: admit, peek, dispatch, discard and the
 staged window belong to it, and `EventQueue` ENFORCES it - the first admit names
 the owning thread and a staged step from any other thread raises. The main thread
 may only `post`, plus the probes (`inbox_empty?`, `staged_size`, `pending_kinds`).
+A force-stop is the one hand-over: `Worker#stop` releases the claim once the
+worker's thread is gone, so a reader that outlives it (`Job#take_value`, a rebuilt
+worker) claims the window instead of raising at a thread that can never stage.
 
 The queue has no note rule and ONE taxonomy. `QueuedEvent::SHAPES` is the kind
 table (each kind and the shape it must carry); the worker's action comes from

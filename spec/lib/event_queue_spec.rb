@@ -310,6 +310,21 @@ RSpec.describe EventQueue do
         .to raise_error(RuntimeError, /staged window belongs to/)
     end
 
+    # A thread that is gone can never stage again, so a force-stop hands the
+    # window back (Worker#stop releases the claim once the thread is dead): the
+    # rule is about TWO LIVE threads, and the next thread to admit names the
+    # window. That is the read a finished peer's answer needs (Job#take_value),
+    # and what a worker rebuilt on the same job starts from.
+    it 'a released window is open to the next thread that claims it' do
+      queue = described_class.new
+      admit_from_worker(queue)
+
+      queue.release_worker_claim
+
+      expect(queue.take_staged(:submit).map(&:kind)).to eq([:submit])
+      expect(queue.staged_empty?).to be(true)
+    end
+
     it 'the owner thread keeps its claim for every staged step' do
       queue = described_class.new
       result = nil
