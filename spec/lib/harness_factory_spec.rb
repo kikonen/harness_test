@@ -437,7 +437,7 @@ RSpec.describe HarnessFactory do
     it 'says a peer under the cap may start its own peers' do
       _main, child = nested_pair(max_depth: 3)
       expect(child.harness.session.system_prompt)
-        .to include('may start your own read-only peers')
+        .to include('may start your own sub-agent peers')
     end
 
     it 'says a peer at the cap cannot start sub-agents' do

@@ -635,20 +635,39 @@ RSpec.describe Harness, 'turn support: waits, stores, web.fetch, MCP wiring' do
       expect(Mcp::ServerConnection).not_to have_received(:new)
     end
 
-    # issue #652: a restricted manifest (sub_agent) names only built-ins, so its
-    # MCP tools would be filtered out anyway - and resume rebuilds a Harness per
-    # saved sub-agent, so connecting the servers for each is a wasted subprocess
-    # spawn + handshake per job. The builder must not connect them for a kind that
-    # cannot keep an MCP tool.
-    it 'does NOT connect MCP for a manifest that cannot keep an MCP tool' do
+    # The gate is the manifest (#652/#687): a kind connects a server only when
+    # its patterns admit that server's namespace. The shipped sub_agent holds the
+    # "mcp:*" token, so it DOES connect and keeps the tools; the negative case is
+    # a manifest WITHOUT the token (a custom file - the shipped one carries it).
+    it 'connects MCP for the sub_agent manifest through the mcp:* token' do
       tools = [FakeMcpTool.new('read_file', 'Read a file', {})]
       allow(Mcp::ServerConnection).to receive(:new).and_return(fake_connection(tools))
       h = build_harness(mcp_servers: [server_entry], manifest: :sub_agent)
 
-      # The server is never spawned, and the sub-agent's tool set has no MCP tool.
-      expect(Mcp::ServerConnection).not_to have_received(:new)
-      expect(h.mcp_status_notes).to eq([])
-      expect(h.tool_registry.names).not_to include('fs.read_file')
+      expect(Mcp::ServerConnection).to have_received(:new)
+      expect(h.tool_registry.get('fs.read_file')).to be_a(Mcp::ToolAdapter)
+    end
+
+    it 'does NOT connect MCP for a manifest that drops the mcp:* token' do
+      path = File.join(Dir.tmpdir, "harness-turn-manifest-#{Process.pid}.yml")
+      File.write(path, "sub_agent:\n  - file.*\n")
+      ToolManifest.file = path
+      ToolManifest.instance_variable_set(:@manifests, nil)
+      tools = [FakeMcpTool.new('read_file', 'Read a file', {})]
+      allow(Mcp::ServerConnection).to receive(:new).and_return(fake_connection(tools))
+
+      begin
+        h = build_harness(mcp_servers: [server_entry], manifest: :sub_agent)
+
+        # The server is never spawned, and the tool set has no MCP tool.
+        expect(Mcp::ServerConnection).not_to have_received(:new)
+        expect(h.mcp_status_notes).to eq([])
+        expect(h.tool_registry.names).not_to include('fs.read_file')
+      ensure
+        ToolManifest.file = nil
+        ToolManifest.instance_variable_set(:@manifests, nil)
+        FileUtils.rm_rf(path)
+      end
     end
 
     # The other half of the gate: a 'full' manifest (main / a fresh run) DOES get
