@@ -49,12 +49,14 @@ text]`, `[value, [FREE_TEXT, text]]`, `[:cancelled, 'reason']`, or
 A dialog the LOOP serves (a worker's `:dialog` request - a grant prompt or a
 `ui.dialog`) is a third mode of the tick, beside the turn and the idle line:
 the header prints once (`start_dialog`), the status line becomes the dialog's
-own frame (a fixed glyph, the ask's title, the asking job's tag, a count of
-the dialogs held behind it), and every tick peeks for a keypress before
-entering the editor - the SAME input path the idle prompt and the steering
-note use (`InputPath#read`, the shared multi-line editor). The mode's state is
-loop state (`@active_dialog`), so output scrolling the header away never loses
-the ask: `/dialog` re-prints it and lists what waits behind it.
+own frame - a fixed glyph, the ask's title, a count of the dialogs held behind
+it - and every tick peeks for a keypress before entering the editor - the SAME
+input path the idle prompt and the steering note use (`InputPath#read`, the
+shared multi-line editor). The frame's job tag is the SHOWN job's, like every
+frame's: the status line's tag names the shown job, and the asking job is
+named on the dialog head and by `/dialog`. The mode's state is loop state
+(`@active_dialog`), so output scrolling the header away never loses the ask:
+`/dialog` re-prints it and lists what waits behind it.
 
 While the mode is open, one submitted block is routed like every other line:
 

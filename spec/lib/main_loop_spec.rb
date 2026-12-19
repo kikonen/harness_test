@@ -1262,7 +1262,10 @@ RSpec.describe MainLoop do
       frame = loop_.visible_spinner.frame_line
       expect(frame).to start_with(MainLoop::DIALOG_SPINNER_GLYPH)
       expect(frame).to include('dialog: Pick one')
-      expect(frame).to include('[job 1 command]') # the asking job
+      # The frame's job tag is the SHOWN job's - the status line's tag names the
+      # shown job in every frame; the asking job is named on the dialog head.
+      expect(frame).to include('[job 0 main +1]')
+      expect(frame).not_to include('[job 1 command]')
 
       loop_.render_status_line(true) # a live turn: the dialog still wins
       expect(loop_.visible_spinner.frame_line)
