@@ -361,7 +361,7 @@ class CLI
         kind: restore[:kind].to_sym,
         resume_data: resume,
         launch: restore[:launch],
-        writer: restore[:writer],
+        type: restore[:type],
         base_file_list: main_turn ? @file_list : nil,
         id: restore[:id])
       job.restore_status(restore[:status])

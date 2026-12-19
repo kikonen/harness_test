@@ -305,7 +305,7 @@ RSpec.describe SystemRecord do
       job1 = locator.read_job_record(1)
       # The round trip is JSON: a Symbol value reads back as a String.
       expect(job0).to eq(id: 0, kind: 'main', status: 'pending', result: nil,
-                         requested_by: nil, launch: nil, writer: false,
+                         requested_by: nil, launch: nil, type: nil,
                          dependencies: [])
       expect(job1[:kind]).to eq('sub_agent')
       expect(job1[:status]).to eq('finished')

@@ -47,12 +47,12 @@ class HarnessFactory
     dependencies: [],
     requested_by: nil,
     launch: nil,
-    writer: false,
+    type: nil,
     resume_data: nil,
     base_file_list: nil,
     id: nil
   )
-    job = @registry.add_job(kind:, dependencies:, requested_by:, launch:, writer:, id:)
+    job = @registry.add_job(kind:, dependencies:, requested_by:, launch:, type:, id:)
     build_for(job, resume_data:, base_file_list:) && job
   end
 
@@ -74,7 +74,7 @@ class HarnessFactory
       locator: @locator,
       resume_data:,
       logger: @logger,
-      manifest: manifest_for_job(job),
+      manifest: job_manifest(job),
       may_spawn:,
       role_note: sub_agent_role_note(job, may_spawn))
 
@@ -109,21 +109,25 @@ class HarnessFactory
 
   private
 
-  # Which manifest narrows a job: the kind's declared list (config/tool_manifests.yml),
-  # or - for a WRITER peer (issue #731) - everything the run built. FULL is the
-  # same value a main job carries, so a writer's MCP servers are admitted by the
-  # existing rule (ToolManifest#admits_namespace?) and nothing here hardcodes names.
-  def manifest_for_job(job)
-    return ToolManifest::FULL if job.writer
-
-    manifest_for(job.kind)
+  # The manifest that narrows a job: the entry its TYPE names, or - with no type -
+  # its kind's. config/tool_manifests.yml is the ONE table (issue #731), so a peer
+  # that may write gets that from its entry and nothing here hardcodes a tool name.
+  def job_manifest(job)
+    manifest_for(job.type || job.kind)
   end
 
-  def manifest_for(kind)
-    raise HarnessError, "no tool manifest for job kind #{kind}" \
-      unless ToolManifest.manifests.key?(kind.to_sym)
+  def manifest_for(kind_or_type)
+    raise HarnessError, "no tool manifest for job kind or type #{kind_or_type}" \
+      unless ToolManifest.manifests.key?(kind_or_type.to_sym)
 
-    kind
+    kind_or_type
+  end
+
+  # What a job's manifest admits. The two facts that are not the tool list itself -
+  # which grants the job is built with, and what its identity block says about its
+  # reach - are READ from the table instead of tracked as a flag beside it.
+  def job_admits?(job, name)
+    ToolManifest.admits_tool?(job_manifest(job), name)
   end
 
   # The identity block a sub-agent carries in its system message (issue #677). A
@@ -149,23 +153,22 @@ class HarnessFactory
           "launcher tools are not offered to you."
       end
 
-    # A writer peer (issue #731) has the run's whole tool set and the asker's
-    # grants, so the two lines that describe a read-only peer's reach have to
-    # say the opposite: an honest identity block is the point of this block.
+    # Identity first, then the ONE line that differs between the variants: what this
+    # peer may reach in the tree (issue #731). Both are stated because an honest
+    # identity block is the whole point of this block - and the reach is READ from the
+    # job's manifest, so the sentence can never disagree with the tools it has.
+    identity =
+      "You are a background sub-agent (job ##{job.id}) started by #{asked_by} to work " \
+        "the instruction below. You are not the primary agent, and the user is not " \
+        "reading this conversation directly."
     reach =
-      if job.writer
-        "You have the same tool set as the primary agent and the same file grants " \
-          "as #{asked_by}, so you may create and change files: finish the part of " \
-          "the work you were given in the tree, not as a proposal. You are not the " \
-          "primary agent, and the user is not reading this conversation directly."
+      if job_admits?(job, "file.write")
+        "You may create and change files."
       else
-        "You are a background research sub-agent (job ##{job.id}) started by " \
-          "#{asked_by} to work the instruction below with your own restricted, " \
-          "read-only tool set. You are not the primary agent, and the user is not " \
-          "reading this conversation directly."
+        "You have a read-only tool set: you may not create, change or delete files."
       end
     notify =
-      if job.writer
+      if job_admits?(job, "ui.notify")
         "ui.notify IS available to you and prints straight to the user's console - " \
           "reserve it for something they need to see now, not for round-by-round " \
           "progress."
@@ -177,6 +180,7 @@ class HarnessFactory
 
     [
       "## You Are a Sub-Agent",
+      identity,
       reach,
       "Your final answer is handed back to #{asked_by} as a message - that text is " \
         "the only thing it receives. Write it as a self-contained report for that " \
@@ -233,19 +237,24 @@ class HarnessFactory
       "#{entry.map { |key, value| "#{key}=#{value}" }.join(', ')}"
   end
 
-  # The grants a job is built with: the list the caller hands in (the run's own,
-  # for the main job), a writer peer's INHERITED list, or a fresh empty one. A
-  # writer (issue #731) is the one sub-agent that is not read-only, and grants are
-  # what its writes actually reach: it inherits the FileList of the job that asked
-  # for it, so the peer's reach is the reach of the agent that divided the work.
-  # A writer whose requester is unreachable - a resume links edges only after every
-  # job exists - falls back to the run's own list, which is what a main-job
-  # requester's is.
+  # The grants a job is built with: the list the caller hands in (the run's own, for
+  # the main job), the INHERITED list of a job that may write, or a fresh empty one.
+  # Which is which is read from the manifest, never from a flag (issue #731): a peer's
+  # own list is empty, so a job whose manifest admits file.write would block its first
+  # write on a grant dialog that can never be denied for a background job (#609) - it
+  # inherits the FileList of the job that asked for it, so its reach is the reach of
+  # the agent that divided the work. A requester unreachable at build time (a resume
+  # links edges only after every job exists) falls back to the run's own list.
   def job_file_list(base_file_list, job)
     return base_file_list if base_file_list
-    return job.requested_by&.harness&.file_list || @file_list if job.writer
+    return inherited_grants(job) if job_admits?(job, "file.write")
 
     fresh_file_list
+  end
+
+  # A writing peer works inside the reach of the agent that divided the work.
+  def inherited_grants(job)
+    job.requested_by&.harness&.file_list || @file_list
   end
 
   def fresh_file_list

@@ -124,8 +124,8 @@ RSpec.describe Tools::AgentExploreTool do
       allow(main.harness.client).to receive(:chat)
       allow(main.harness.client).to receive(:tools_payload).and_return(nil)
       peer = nil
-      allow(registry).to receive(:spawn_job) do |kind:, requester:, launch:, writer:, &task|
-        peer = factory.add_harness_job(kind:, requested_by: requester, launch:, writer:)
+      allow(registry).to receive(:spawn_job) do |kind:, requester:, launch:, type:, &task|
+        peer = factory.add_harness_job(kind:, requested_by: requester, launch:, type:)
         peer.worker.submit_block(kind: :task, block: task)
         peer
       end
@@ -155,8 +155,8 @@ RSpec.describe Tools::AgentExploreTool do
       # thread wins is a 0.1s pop timeout. End it before the peer can answer.
       main.stop_worker
       peer = nil
-      allow(registry).to receive(:spawn_job) do |kind:, requester:, launch:, writer:, &task|
-        peer = factory.add_harness_job(kind:, requested_by: requester, launch:, writer:)
+      allow(registry).to receive(:spawn_job) do |kind:, requester:, launch:, type:, &task|
+        peer = factory.add_harness_job(kind:, requested_by: requester, launch:, type:)
         peer.worker.submit_block(kind: :task, block: task)
         peer
       end
@@ -178,38 +178,39 @@ RSpec.describe Tools::AgentExploreTool do
     end
   end
 
-  # issue #731: a divided piece of work needs a peer that can FINISH it, so the ask
-  # can carry write: true. The flag becomes a capability on the JOB (Job#writer) the
-  # builder reads - the run's whole tool set, the asking job's grants - and a reading
-  # ask stays read-only, so no peer gains the tree by accident.
+  # issue #731: a divided piece of work needs a peer that can FINISH it, so the ask can
+  # carry write: true. The ask is a boolean; what it MEANS is a TYPE on the job
+  # (Job#type), and the type names a row of config/tool_manifests.yml - the writing
+  # peer's tool set and the grants it inherits. A reading ask names no type, so no peer
+  # gains the tree by accident.
   describe 'the write flag' do
     def spawn_with(args)
-      seen = nil
-      allow(registry).to receive(:spawn_job) do |kind:, requester:, launch:, writer:, &_task|
-        seen = writer
+      seen = :unset
+      allow(registry).to receive(:spawn_job) do |kind:, requester:, launch:, type:, &_task|
+        seen = type
         # No round is posted: these examples are about what the peer is BUILT as.
-        factory.add_harness_job(kind:, requested_by: requester, launch:, writer:)
+        factory.add_harness_job(kind:, requested_by: requester, launch:, type:)
       end
       answer = run_tool(args)
       [seen, answer]
     end
 
-    it 'builds the peer with the run tool set and names it a writer when write is true' do
+    it 'names the writing type and builds the peer from it when write is true' do
       seen, answer = spawn_with('instruction' => 'own the parser', 'write' => true)
       peer = registry.job(1)
 
-      expect(seen).to be(true)
-      expect(peer.writer).to be(true)
+      expect(seen).to eq(:sub_agent_writer)
+      expect(peer.type).to eq(:sub_agent_writer)
       expect(peer.harness.tool_registry.get('file.write')).not_to be_nil
       expect(answer).to include('writer sub-agent')
     end
 
-    it 'leaves the ask read-only when the flag is absent' do
+    it 'names no type and leaves the ask read-only when the flag is absent' do
       seen, answer = spawn_with('instruction' => 'read the parser')
       peer = registry.job(1)
 
-      expect(seen).to be(false)
-      expect(peer.writer).to be(false)
+      expect(seen).to be_nil
+      expect(peer.type).to be_nil
       expect(peer.harness.tool_registry.get('file.write')).to be_nil
       expect(answer).to include('read-only sub-agent')
     end

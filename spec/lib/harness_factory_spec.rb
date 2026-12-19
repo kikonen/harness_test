@@ -449,36 +449,43 @@ RSpec.describe HarnessFactory do
   end
 
   # issue #731: divided work needs a peer that can FINISH its piece, so a launch can
-  # ask for a writer. It is a capability on the JOB (Job#writer), never a new kind:
-  # the lifecycle stays the launch's (one-off or conversable) and only two things the
-  # builder owns move - which manifest narrows the job, and whose grants it is built
-  # with. A peer that did not ask keeps the read-only manifest and its own list.
-  describe 'the writer peer (issue #731)' do
-    def writer_pair(writer:)
+  # ask for one. It is the TYPE seam of doc/task_model_design.md: the type names a row
+  # of config/tool_manifests.yml, and two things the builder owns follow from that row -
+  # which manifest narrows the job, and whose grants it is built with. Nothing here
+  # hardcodes a tool list and no flag sits beside the table.
+  describe 'the writing sub-agent type (issue #731)' do
+    def writer_pair(type: :sub_agent_writer)
       registry = JobRegistry.new(logger: Logger.new(File::NULL))
       build    = factory(registry:)
       main     = build.add_harness_job(kind: :main)
       child    = build.add_harness_job(kind: :sub_agent, requested_by: main,
-                                       launch: :spawn, writer:)
+                                       launch: :spawn, type:)
       [build, main, child]
     end
 
-    it 'gives a writer the run tool set instead of the read-only list' do
-      _build, _main, child = writer_pair(writer: true)
+    it 'narrows the peer by the table entry its type names' do
+      _build, _main, child = writer_pair
 
       expect(child.harness.tool_registry.names).to include('file.write', 'run.command')
       expect(child.harness.tool_registry.names)
         .to eq(ToolManifest.names_for(ToolManifest::FULL, child.harness.tool_registry))
     end
 
-    it 'leaves a peer that did not ask for it on the read-only list' do
-      _build, _main, child = writer_pair(writer: false)
+    it 'leaves a peer with no type on its kind read-only list' do
+      _build, _main, child = writer_pair(type: nil)
 
       expect(child.harness.tool_registry.names).not_to include('file.write', 'run.command')
     end
 
+    it 'raises for a type the table does not name' do
+      build = factory(registry: JobRegistry.new(logger: Logger.new(File::NULL)))
+
+      expect { build.add_harness_job(kind: :sub_agent, type: :sub_agent_nope) }
+        .to raise_error(HarnessError, /no tool manifest for job kind or type/)
+    end
+
     it 'inherits the grants of the job that asked for it' do
-      _build, main, child = writer_pair(writer: true)
+      _build, main, child = writer_pair
       main.harness.file_list.add_file('lib/hand.rb', :w)
 
       expect(child.harness.file_list).to be(main.harness.file_list)
@@ -486,7 +493,7 @@ RSpec.describe HarnessFactory do
     end
 
     it 'keeps a read-only peer on its own list, with none of the asker grants' do
-      _build, main, child = writer_pair(writer: false)
+      _build, main, child = writer_pair(type: nil)
       main.harness.file_list.add_file('lib/hand.rb', :w)
 
       expect(child.harness.file_list).not_to be(main.harness.file_list)
@@ -494,29 +501,41 @@ RSpec.describe HarnessFactory do
     end
 
     it 'falls back to the run list for a writer with no requester to inherit from' do
-      build    = factory(registry: JobRegistry.new(logger: Logger.new(File::NULL)))
-      writer   = build.add_harness_job(kind: :sub_agent, writer: true)
+      build  = factory(registry: JobRegistry.new(logger: Logger.new(File::NULL)))
+      writer = build.add_harness_job(kind: :sub_agent, type: :sub_agent_writer)
 
       # A resume rebuilds jobs before its edges are linked, so this is that shape.
       expect(writer.harness.file_list).to be(build.file_list)
     end
 
     it 'states the writer may change files and drops the read-only claim' do
-      _build, _main, child = writer_pair(writer: true)
+      _build, _main, child = writer_pair
       prompt = child.harness.session.system_prompt
 
-      expect(prompt).to include('you may create and change files')
+      expect(prompt).to include('You may create and change files')
       expect(prompt).not_to include('read-only tool set')
       expect(prompt).to include('ui.notify IS available')
     end
 
-    it 'keeps the read-only wording for a peer that did not ask' do
-      _build, _main, child = writer_pair(writer: false)
+    it 'keeps the read-only wording for a peer with no type' do
+      _build, _main, child = writer_pair(type: nil)
       prompt = child.harness.session.system_prompt
 
       expect(prompt).to include('read-only tool set')
       expect(prompt).to include('You do not have the ui.notify tool')
       expect(prompt).not_to include('You may create and change files')
+    end
+
+    it 'keeps ONE identity sentence for both variants' do
+      build   = factory(registry: JobRegistry.new(logger: Logger.new(File::NULL)))
+      main    = build.add_harness_job(kind: :main)
+      plain   = build.add_harness_job(kind: :sub_agent, requested_by: main)
+      typed   = build.add_harness_job(kind: :sub_agent, requested_by: main,
+                                      type: :sub_agent_writer)
+      prompts = [plain, typed].map { |job| job.harness.session.system_prompt }
+
+      expect(prompts).to all(include('You are a background sub-agent'))
+      expect(prompts).to all(include('You are not the primary agent'))
     end
   end
 

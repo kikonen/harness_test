@@ -78,6 +78,13 @@ RSpec.describe ToolManifest do
     it 'names no web.fetch for a sub-agent (its consent axis is unsettled there)' do
       expect(described_class.manifests[:sub_agent]).not_to include('web.fetch')
     end
+
+    # issue #731: a peer that may write is its own TYPE row, not a widening of the
+    # read-only one, so "what may this peer do" stays in this one table.
+    it 'names a writing sub-agent type with the full set' do
+      expect(described_class.manifests[:sub_agent_writer]).to eq(described_class::FULL)
+      expect(described_class.admits_tool?(:sub_agent_writer, 'file.write')).to be(true)
+    end
   end
 
   describe '.names_for' do
@@ -204,6 +211,36 @@ RSpec.describe ToolManifest do
       expect(described_class.admits_namespace?(:exact, 'blender')).to be(true)
       # A negation that drops the whole namespace removes it.
       expect(described_class.admits_namespace?(:denied, 'blender')).to be(false)
+    end
+  end
+
+  # issue #731: two facts the builder needs are NOT the tool list - which grants a job
+  # is built with, and what its identity block says about its reach. Both are READ
+  # through this, so they follow the table instead of tracking a flag beside it.
+  describe '.admits_tool?' do
+    it 'reads the entry a type or kind names' do
+      expect(described_class.admits_tool?(nil, 'file.write')).to be(true)
+      expect(described_class.admits_tool?(described_class::FULL, 'run.command')).to be(true)
+      expect(described_class.admits_tool?(:sub_agent, 'file.read')).to be(true)
+      expect(described_class.admits_tool?(:sub_agent, 'file.write')).to be(false)
+      expect(described_class.admits_tool?(:sub_agent, 'ui.notify')).to be(false)
+      expect(described_class.admits_tool?(:sub_agent_writer, 'file.write')).to be(true)
+    end
+
+    it 'follows a negation, exactly as names_for does' do
+      with_manifest_file(temp_manifest('admits'))
+      File.write(@path, <<~YAML)
+        kind:
+          - "*"
+          - "!file.write"
+      YAML
+
+      expect(described_class.admits_tool?(:kind, 'file.read')).to be(true)
+      expect(described_class.admits_tool?(:kind, 'file.write')).to be(false)
+    end
+
+    it 'is false for a name the file does not carry' do
+      expect(described_class.admits_tool?(:nope, 'file.read')).to be(false)
     end
   end
 
