@@ -142,7 +142,7 @@ class HarnessFactory
       job.requester_id ? "job ##{job.requester_id}" : "the agent that started you"
     nesting  =
       if may_spawn
-        "You may start your own read-only peers with agent.explore / agent.spawn, " \
+        "You may start your own sub-agent peers with agent.explore / agent.spawn, " \
           "up to the run's nesting limit."
       else
         "You sit at the nesting limit, so you cannot start sub-agents: the agent " \

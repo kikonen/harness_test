@@ -214,17 +214,22 @@ class ToolRegistryBuilder
     # (the built-in wins) and the servers connect after the run's own tools exist.
     # And only the servers whose namespace this kind's manifest actually admits
     # (#652): a server's tools are "<server>.<tool>", so a kind that grants no MCP
-    # namespace (e.g. the read-only sub_agent) would have every one filtered out by
-    # #only below - connecting it would be a wasted subprocess spawn + handshake per
-    # job, and resume builds a Harness per saved job. Availability is declared in
-    # config/tool_manifests.yml, not decided here.
+    # namespace (patterns naming neither a server nor the "mcp:*" token) would have
+    # every one filtered out by #only below - connecting it would be a wasted
+    # subprocess spawn + handshake per job, and resume builds a Harness per saved
+    # job. Availability is declared in config/tool_manifests.yml, not decided here.
     @mcp.load(registry, admitted_mcp_servers)
 
     # The per-kind manifest is the whole allowlist (config/tool_manifests.yml).
     # It names 'agent.*' for the kinds that may nest; the launchers were registered
     # above only for a may_spawn job, so for a job at the cap the 'agent.*'
     # wildcard matches nothing and admits nothing. (#520, #631)
-    allow = ToolManifest.names_for(@manifest, registry)
+    # The "mcp:*" token (#687) resolves against the names the run's servers
+    # contributed, which the manager records at connect/load time.
+    allow = ToolManifest.names_for(
+      @manifest,
+      registry,
+      mcp_names: @mcp.servers.flat_map(&:tool_names))
     registry.only(allow)
   end
 

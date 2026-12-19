@@ -18,8 +18,8 @@ module Tools
         description: "Starts one sub-agent as a job of its own and returns " \
           "its handle at once - it does not wait. The sub-agent has its own message " \
           "chain and, unless write is set, a read-only tool set (no write, no " \
-          "delete, no shell): it reads code, summarises modules and checks how " \
-          "something is used, and returns " \
+          "delete, no shell) plus the run's MCP server tools: it reads code, " \
+          "summarises modules and checks how something is used, and returns " \
           "SHORT FINDINGS rather than file contents. Use it for reading you would " \
           "otherwise pull into your own context. Its findings arrive as a message " \
           "naming the job that sent them - answer them in the turn that receives them.",
