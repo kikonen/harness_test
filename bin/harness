@@ -46,41 +46,37 @@ fi
 # are NOT replayed on a RELAUNCH: a resumed run restores its own profile and
 # file list, and re-naming -m could only contradict it (same reasoning as
 # #502's resume hint), so a relaunch re-enters with --resume <id> only.
-# The handoff file is "<session id>\n<reason>\n<note for the restarted run>";
-# reason and note ride back to the new process through the environment, which
-# makes it post a restart prompt to the model - without that the model cannot
-# tell a relaunch from a plain resume and the restart achieves nothing.
+# The handoff file is "<session id>\n<reason>\n<note for the restarted run>" and
+# its PATH goes over on argv (--relaunch-file), never the environment (issue
+# #727): a run's children inherit ENV, so an env handoff reached every
+# run.command child and every nested harness - and the deletion the CLI does is
+# undone by Bundler.with_unbundled_env at the spawn. The relaunched run reads
+# the file itself, which is what makes it post a restart prompt to the model:
+# without that the model cannot tell a relaunch from a plain resume and the
+# restart achieves nothing.
+# ONE file per invocation - read by the run that starts, written by the one that
+# exits - so no second handoff has to be kept in sync.
+relaunch_file=$(mktemp "${TMPDIR:-/tmp}/harness-relaunch.XXXXXX") || {
+  echo "harness: could not create the relaunch handoff file" >&2
+  exit 1
+}
+trap 'rm -f "$relaunch_file"' EXIT
+: > "$relaunch_file" # empty: the first run of an invocation is not a relaunch
 run_args=(--verbose "$@")
-restart_reason=""
-restart_note=""
+status=0
 while true; do
-  relaunch_file=$(mktemp "${TMPDIR:-/tmp}/harness-relaunch.XXXXXX") || {
-    echo "harness: could not create the relaunch handoff file" >&2
-    exit 1
-  }
-  status=0
-  if [ -n "$restart_reason" ]; then
-    HARNESS_RELAUNCH_FILE="$relaunch_file" HARNESS_RESTARTED="$restart_reason" \
-      HARNESS_RESTART_NOTE="$restart_note" \
-      bundle exec ruby "$ROOT_DIR/harness.rb" "${run_args[@]}" || status=$?
-  else
-    HARNESS_RELAUNCH_FILE="$relaunch_file" \
-      bundle exec ruby "$ROOT_DIR/harness.rb" "${run_args[@]}" || status=$?
-  fi
+  bundle exec ruby "$ROOT_DIR/harness.rb" "${run_args[@]}" \
+    --relaunch-file "$relaunch_file" || status=$?
   # tr -d CR: under an MSYS/Git-Bash coreutils the read tools can return CRLF
   # even for an LF-written file, and a trailing \r in the id would break
   # --resume.
   session_id=$(head -n 1 "$relaunch_file" 2>/dev/null | tr -d '\r')
-  restart_reason=$(sed -n 2p "$relaunch_file" 2>/dev/null | tr -d '\r')
-  restart_note=$(tail -n +3 "$relaunch_file" 2>/dev/null | tr -d '\r')
-  rm -f "$relaunch_file"
   if [ "$status" -ne 75 ]; then
     exit "$status"
   fi
   if [ -n "$session_id" ]; then
     echo "(relaunching into updated code; resuming session $session_id)"
     run_args=(--verbose --resume "$session_id")
-    restart_reason="${restart_reason:-harness.restart}"
   else
     # Asked to relaunch but handed over no id: --continue could resume a
     # DIFFERENT instance's session and post the restart note into a
