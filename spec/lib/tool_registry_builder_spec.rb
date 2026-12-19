@@ -14,11 +14,13 @@ require 'system_settings'
 RSpec.describe ToolRegistryBuilder do
   def registry_for(restart_tool)
     Dir.mktmpdir do |dir|
+      logger = Logger.new(File::NULL)
       yield ToolRegistryBuilder.new(
-        file_list: FileList.new([], workdir: dir, logger: Logger.new(File::NULL)),
+        file_list: FileList.new([], workdir: dir, logger:),
         file_cache: SessionFileCache.new,
         settings: SystemSettings.from_options({ restart_tool: }),
-        logger: Logger.new(File::NULL),
+        mcp: Mcp::Manager.new(logger:),
+        logger:,
         locator: SessionLocator.new(dir)
       ).build
     end

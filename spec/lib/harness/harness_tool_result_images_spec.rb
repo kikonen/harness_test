@@ -18,6 +18,7 @@ RSpec.describe ToolCallRunner, 'tool-result images (issue #449)' do
     run_locator = SessionLocator.new(workdir, session_id:)
     logger      = SessionLogger.build(run_locator.session_log_path)
     Harness.new(file_list, settings: SystemSettings.from_options(opts),
+                mcp: Mcp::Manager.new(logger:),
                 locator: run_locator, logger:, resume_data:)
   end
 

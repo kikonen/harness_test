@@ -775,6 +775,98 @@ end
     end
   end
 
+  # issue #405 + #687: a saved session names the MCP tools its conversation had;
+  # the resumed run compares them against what IT loaded - ONCE, from the run's
+  # one shared manager (the run owner reports; every job Harness used to report
+  # its own copy of the same comparison). The real gem/subprocess is never
+  # touched: ServerConnection is stubbed, as in the other MCP specs.
+  describe 'resumed MCP saved-servers comparison (issues #405, #687)' do
+    def fake_connection(tool_names)
+      conn = instance_double('Mcp::ServerConnection')
+      allow(conn).to receive(:connect).and_return(
+        tool_names.map { |n|
+          Struct.new(:name, :description, :input_schema).new(n, 'fake tool', {})
+        }
+      )
+      allow(conn).to receive(:close)
+      conn
+    end
+
+    def seed_saved_session_with_mcp(id, saved)
+      dir = File.join(workdir, '.harness', 'sessions', id)
+      FileUtils.mkdir_p(dir)
+      File.write(File.join(dir, 'session.json'), JSON.generate({
+        session_id: id, created_at: Time.now.iso8601,
+        system_prompt: 'saved prompt',
+        messages: [{ role: 'system', content: 'saved prompt' }],
+        workdir:,
+        mcp_connected: saved
+      }))
+    end
+
+    def resumed_cli(saved, declared_tools)
+      id = 'f7931611-30b4-4b4b-aec6-f7083ef2942a'
+      seed_saved_session_with_mcp(id, saved)
+      allow(Mcp::ServerConnection).to receive(:new)
+        .and_return(fake_connection(declared_tools))
+
+      cli = described_class.new(
+        options.merge(resume: id,
+                      mcp_servers: [{ name: 'fs', command: 'ruby', args: [], env: {} }]),
+        ui)
+      cli.setup
+      [cli, id]
+    end
+
+    it 'says nothing extra when this run provides the saved tools' do
+      cli, _id = resumed_cli(
+        [{ 'name' => 'fs', 'transport' => 'stdio', 'tools' => ['fs.ping'] }],
+        ['ping'])
+
+      expect(cli.harness_factory.mcp_manager.status_notes).to eq(
+        ["MCP server 'fs' connected: 1 tool(s)"]
+      )
+    end
+
+    it 'states it when the saved server is not declared in this run' do
+      cli, _id = resumed_cli(
+        [{ 'name' => 'old', 'transport' => 'stdio', 'tools' => ['old.read'] }],
+        ['ping'])
+
+      expect(cli.harness_factory.mcp_manager.status_notes)
+        .to include(a_string_including(
+          "old (1 tool(s) in the saved session) is not declared in this run's config"
+        ))
+    end
+
+    it 'names the saved tools a connected server no longer provides' do
+      cli, _id = resumed_cli(
+        [{ 'name' => 'fs', 'transport' => 'stdio',
+           'tools' => %w[fs.ping fs.gone] }],
+        ['ping'])
+
+      expect(cli.harness_factory.mcp_manager.status_notes)
+        .to include(a_string_matching(/saved session are missing: fs\.gone/))
+    end
+
+    it 'reports only this run\'s own lines for a session with no saved servers' do
+      id = 'f7931611-30b4-4b4b-aec6-f7083ef2942a'
+      seed_saved_session_with_mcp(id, nil)
+      allow(Mcp::ServerConnection).to receive(:new)
+        .and_return(fake_connection(['ping']))
+
+      cli = described_class.new(
+        options.merge(resume: id,
+                      mcp_servers: [{ name: 'fs', command: 'ruby', args: [], env: {} }]),
+        ui)
+      cli.setup
+
+      expect(cli.harness_factory.mcp_manager.status_notes).to eq(
+        ["MCP server 'fs' connected: 1 tool(s)"]
+      )
+    end
+  end
+
   # issue #449: MCP servers are the only source of tool-result images, so the
   # banner names the image posture ONLY when servers are declared - and it says
   # which of the two behaviours this run has (pixels to the model vs. a path to

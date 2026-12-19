@@ -134,6 +134,9 @@ class Harness
   def initialize(
     file_list,
     settings:,
+    # The run's ONE Mcp::Manager (#687), handed in by the run's job builder:
+    # every job's registry loads from it instead of opening its own servers.
+    mcp:,
     locator:,
     logger:,
     resume_data: nil,
@@ -178,6 +181,7 @@ class Harness
       file_list: @file_list,
       file_cache: @file_cache,
       settings: @settings,
+      mcp:,
       logger:,
       locator: @locator,
       # A spill belongs to the job running NOW, so the reader resolves it live.
@@ -581,13 +585,7 @@ class Harness
     # client-timed one would need seconds it does not have.
     rate = @turn_stats.restore_rate(data.dig(:last_stats, :performance))
     logger.info "recent generation rate restored: #{last_rate_segment}" if rate
-
     logger.info "output palette restored: #{@settings.output_palette.name}"
-
-    # Compare the saved session's tools with what this run connected, so a server
-    # this run cannot reach is stated out loud, not a tool set the model quietly
-    # lost. A session with no key reads as nothing to compare.
-    @mcp.report_saved_session(data[:mcp_connected])
   end
 
   # The profile id a saved session recorded. 'active_model' is the key sessions

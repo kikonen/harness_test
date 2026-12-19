@@ -270,6 +270,80 @@ RSpec.describe Mcp::Manager do
     end
   end
 
+  # issue #687: ONE manager per run. A second registry of the same run
+  # registers the server's tools from the stored tools/list answer instead of
+  # connecting it again - the connection is paid once per run, not once per job.
+  describe '#load with a second registry of the same run (issue #687)' do
+    it 'connects the server once and registers its tools into both registries' do
+      tools = [fake_tool('ping')]
+      conn  = fake_connection(tools)
+      allow(Mcp::ServerConnection).to receive(:new).and_return(conn)
+      manager = build_manager
+      first   = ToolRegistry.new
+      second  = ToolRegistry.new
+
+      manager.load(first, [server_entry])
+      manager.load(second, [server_entry])
+
+      expect(Mcp::ServerConnection).to have_received(:new).once
+      expect(first.get('fs.ping')).to be_a(Mcp::ToolAdapter)
+      expect(second.get('fs.ping')).to be_a(Mcp::ToolAdapter)
+      # One state entry, one connect note - the banner does not repeat per job.
+      expect(manager.servers.size).to eq(1)
+      expect(manager.status_notes).to eq(["MCP server 'fs' connected: 1 tool(s)"])
+    end
+
+    it 'does not retry a server that failed to start for the first registry' do
+      conn = failing_connection(Errno::ENOENT)
+      allow(Mcp::ServerConnection).to receive(:new).and_return(conn)
+      manager = build_manager
+
+      manager.load(ToolRegistry.new, [server_entry(name: 'down')])
+      manager.load(ToolRegistry.new, [server_entry(name: 'down')])
+
+      expect(Mcp::ServerConnection).to have_received(:new).once
+      expect(manager.servers.size).to eq(1)
+    end
+
+    it 'registers a colliding tool into a later registry that has no built-in, without a repeated note' do
+      tools = [fake_tool('read', 'Would shadow fs.read')]
+      allow(Mcp::ServerConnection).to receive(:new).and_return(fake_connection(tools))
+      first        = ToolRegistry.new
+      first.register(
+        Tool.new(name: 'fs.read', description: 'built-in', parameters: {},
+                 logger: Logger.new(File::NULL)))
+      second       = ToolRegistry.new
+      manager      = build_manager
+
+      manager.load(first, [server_entry])
+      manager.load(second, [server_entry])
+
+      # The built-in won in the FIRST registry; the second has no built-in, so
+      # the tool registers there - and no collision note repeats for the run.
+      expect(second.get('fs.read')).to be_a(Mcp::ToolAdapter)
+      # The collision note and the connect note each appear ONCE for the run.
+      expect(manager.status_notes).to eq(
+        ["skipped MCP tool 'fs.read' (name collides with a built-in tool)",
+         "MCP server 'fs' connected: 0 tool(s)"]
+      )
+    end
+
+    it 'gives both registries\' tools the one pool of the one connection' do
+      conn  = fake_connection([fake_tool('ping')])
+      allow(Mcp::ServerConnection).to receive(:new).and_return(conn)
+      manager = build_manager
+      first   = ToolRegistry.new
+      second  = ToolRegistry.new
+      manager.load(first, [server_entry])
+      manager.load(second, [server_entry])
+
+      first_adapter  = first.get('fs.ping')
+      second_adapter = second.get('fs.ping')
+      expect(first_adapter.instance_variable_get(:@pool))
+        .to be(second_adapter.instance_variable_get(:@pool))
+    end
+  end
+
   describe '#close' do
     it 'closes every connection it opened' do
       tools = [fake_tool('ping')]

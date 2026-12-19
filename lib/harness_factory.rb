@@ -3,11 +3,12 @@
 require_relative "file_list"
 require_relative "harness_error"
 require_relative "harness"
+require_relative "mcp/manager"
 require_relative "tool_manifest"
 require_relative "session_locator"
 require_relative "system_saver"
 
-# Build harness
+# Build harness - and with it the run's ONE Mcp::Manager (#687).
 class HarnessFactory
   def initialize(
     registry:,
@@ -23,9 +24,25 @@ class HarnessFactory
     @file_list    = file_list
     @system_saver = system_saver
     @logger       = logger
+    # The one MCP manager for the whole run (#687): built here, handed to every
+    # job's Harness, so a server connects once and every registry loads from
+    # the same tool sets instead of spawning its own subprocesses per job.
+    @mcp_manager = Mcp::Manager.new(logger:)
   end
 
-  attr_reader :registry, :locator, :settings, :file_list, :system_saver, :logger
+  attr_reader :registry,
+    :locator,
+    :settings,
+    :file_list,
+    :system_saver,
+    :logger,
+    :mcp_manager
+
+  # The run's owner closes the shared manager once, at the end of the run
+  # (#687) - the per-job Harness#close_mcp delegators no longer close it.
+  def close_mcp
+    @mcp_manager.close
+  end
 
   def add_harness_job(
     kind:,
@@ -54,6 +71,7 @@ class HarnessFactory
     harness = Harness.new(
       job_file_list(base_file_list),
       settings: @settings,
+      mcp: @mcp_manager,
       locator: @locator,
       resume_data:,
       logger: @logger,

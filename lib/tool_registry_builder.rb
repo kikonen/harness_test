@@ -68,9 +68,11 @@ require_relative "tools/harness_restart_tool"
 # tool. Its spill_reader is the standalone SpillReader (issue #582), not the
 # harness: a spill read needs the job's own ResultSpill, not the turn engine.
 class ToolRegistryBuilder
-  # The Mcp::Manager this build connected, so its owner can close it, report
-  # its startup notes, save its connected_summary, and compare a resumed
-  # session's saved servers against it (#48, #405). Built here, not in Harness.
+  # The Mcp::Manager this build loaded from. The owner can close it, report its
+  # startup notes, save its connected_summary, and compare a resumed session's
+  # saved servers against it (#48, #405).
+  # The SHARED per-run manager handed in by the run owner (#687): every job's
+  # registry loads from the one manager, so one connection serves them all.
   attr_reader :mcp
 
   attr_reader :logger
@@ -81,6 +83,7 @@ class ToolRegistryBuilder
     settings:,
     logger:,
     locator:,
+    mcp:,
     result_spill: nil,
     harness: nil,
     # The job kind whose manifest (config/tool_manifests.yml) narrows this registry.
@@ -95,11 +98,11 @@ class ToolRegistryBuilder
     @settings  = settings
     @logger    = logger
     @locator   = locator
+    @mcp       = mcp
     @result_spill = result_spill
     @harness   = harness
     @manifest  = manifest
     @may_spawn = may_spawn
-    @mcp       = Mcp::Manager.new(logger:)
   end
 
   def build
