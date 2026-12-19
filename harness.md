@@ -44,16 +44,11 @@ Keep this in mind:
   && condb && condc` is unreadable - no cop checks it, review judgement.
 - Preserve existing formatting and style when editing - do not reformat
   untouched code.
-- write code, not comments. Add one only to explain a non-obvious "why", max one line.
-- Don't touch existing comments unless the code they describe changed.
-- A change that only edits comments is not progress. Fix the logic.
-- No issue/ticket numbers in comments.
-- Design documentation lives in `doc/<topic>.md`, not in a source-file header.
-  A long file-level header (prose explaining a subsystem's architecture,
-  protocol or ownership rules) moves to `doc/`; the source keeps at most a
-  3-line header naming the invariant and pointing at the doc. Docs hold the
-  rationale a reader needs BEFORE reading the code; One topic per file,
-  and a version-sensitive doc names the version it was verified against.
+- In comments you avoid longessays and prefer tight one liners.
+- You don not write issue numbers in comments.
+- You write only brief documentation in `doc/<topic>.md`, not in a source-files.
+- You prefer brief documentation.
+- You write one topic per documentation file.
 - Prefer small, focused methods; keep classes cohesive.
 - Lines should be at maximum 90 characters long.
 - Ruby and other text files must retain trailing newline in the end
