@@ -5,8 +5,13 @@ require 'stringio'
 require 'tmpdir'
 require 'json'
 require 'tools/file_read_tool'
+require 'session_file_cache'
 
 RSpec.describe Tools::FileReadTool do
+  # The digest cache is a required collaborator (#682): every tool build gets a
+  # fresh, empty one, exactly as the registry builder hands it.
+  let(:file_cache) { SessionFileCache.new }
+
   # Drive the grant dialog without any real I/O: intercept Dialog#show (the
   # tool calls it with ui: nil because tools run on the worker
   # thread) and perform the interaction directly on a StringIO.
@@ -21,7 +26,7 @@ RSpec.describe Tools::FileReadTool do
   it 'forwards the user\'s denial note to the model' do
     Dir.mktmpdir do |dir|
       list = FileList.new(workdir: dir, logger: Logger.new(File::NULL))
-      tool = described_class.new(list, logger: Logger.new(File::NULL))
+      tool = described_class.new(list, file_cache, logger: Logger.new(File::NULL))
       # issue #384 ladder for a file at the project root: 1=project, 2=this
       # file, 3=cancel. Cancel picked with a reason attached.
       drive_dialog("3 put tests under lib, not spec\n")
@@ -35,7 +40,7 @@ RSpec.describe Tools::FileReadTool do
   it 'returns a plain denial when the user cancels without a note' do
     Dir.mktmpdir do |dir|
       list = FileList.new(workdir: dir, logger: Logger.new(File::NULL))
-      tool = described_class.new(list, logger: Logger.new(File::NULL))
+      tool = described_class.new(list, file_cache, logger: Logger.new(File::NULL))
       drive_dialog("3\n") # cancel (issue #384 ladder)
 
       out = tool.execute('path' => 'secret.txt')
@@ -60,7 +65,8 @@ RSpec.describe Tools::FileReadTool do
 
         list = FileList.new([], workdir: dir, logger: Logger.new(File::NULL))
         list.add_dir(dir, :r)
-        out = described_class.new(list, logger: Logger.new(File::NULL)).execute('path' => 'sample.txt')
+        tool = described_class.new(list, file_cache, logger: Logger.new(File::NULL))
+        out  = tool.execute('path' => 'sample.txt')
 
         expect(out.valid_encoding?).to be true
         expect(out).to eq("line1 ok\nline2 ?\n")

@@ -12,10 +12,9 @@ module Tools
   class FilePatchTool < Tool
     SEARCH_WINDOW = 50 # lines to search above/below the declared position
 
-    def initialize(file_list, file_cache = nil, logger)
+    def initialize(file_list, file_cache, logger)
       @file_list = file_list
-      # Optional digest cache: used for external-change detection and refreshed after a successful
-      # patch. nil only for specs without a prior read (nothing to detect).
+      # The digest cache: external-change detection, refreshed after a successful patch.
       @file_cache = file_cache
       super(
         name: "file.patch",
@@ -56,15 +55,13 @@ module Tools
 
       # External-change detection (same rules as file.write): a read-in-session file whose on-disk
       # digest no longer matches the cache was changed outside us; re-read (or file.touch) first.
-      if @file_cache
-        current = FileList.sha256(path)
-        cached  = @file_cache.digest(path, workdir: @file_list.workdir)
-        if cached && current != cached
-          status(:fail, "#{shown} (externally changed since last read)")
-          return "error: '#{shown}' has changed externally since you last read it. " \
-                 "Re-read the file with file.read, or report the external change " \
-                 "with file.touch if you know what happened."
-        end
+      current = FileList.sha256(path)
+      cached  = @file_cache.digest(path, workdir: @file_list.workdir)
+      if cached && current != cached
+        status(:fail, "#{shown} (externally changed since last read)")
+        return "error: '#{shown}' has changed externally since you last read it. " \
+               "Re-read the file with file.read, or report the external change " \
+               "with file.touch if you know what happened."
       end
 
       hunks = parse_unified_diff(diff)
@@ -113,10 +110,8 @@ module Tools
       status(:note, "#{shown}#{repaired}") if FileText.dirty?(source)
 
       # Our own patch refreshes the cache (the file is now in the exact state we wrote it).
-      if @file_cache
-        sha = FileList.sha256(path)
-        @file_cache.record(path, sha, workdir: @file_list.workdir) if sha
-      end
+      sha = FileList.sha256(path)
+      @file_cache.record(path, sha, workdir: @file_list.workdir) if sha
 
       status(:ok, "#{shown} (#{applied} hunk(s) applied)")
       "ok: applied #{applied} hunk(s) to #{shown}#{repaired}"
