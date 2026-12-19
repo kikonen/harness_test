@@ -84,6 +84,14 @@ class CLIOptions
         opts[:delete_session] = v
       end
       o.on(
+        "--relaunch-file FILE",
+        "The bin/harness launcher's per-invocation relaunch handoff file " \
+          "(issue #695, #727). The previous run's session id, reason and note " \
+          "are read from it, and a run asked to relaunch overwrites it on its " \
+          "way out. Set by the launcher; nothing else needs to pass it.") { |v|
+        opts[:relaunch_file] = v
+      }
+      o.on(
         "--no-auto-save",
         "Disable periodic auto-save of the session at prompt boundaries " \
           "(issue #107). Overrides the config 'auto_save' key.") do
