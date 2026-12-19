@@ -58,6 +58,19 @@ module ToolManifest
       registry.names.select { |name| admits?(entry, name) }
     end
 
+    # Whether an agent whose manifest is +manifest+ (a job TYPE or kind, or FULL/nil)
+    # is given the tool +name+. The tool list is what a manifest is FOR, but two other
+    # facts are DERIVED from it rather than stored beside it (issue #731): which grants
+    # a job is built with, and what its identity block says about its reach. Both ask
+    # this, so they follow the table instead of tracking a flag that could disagree
+    # with it.
+    def admits_tool?(manifest, name)
+      entry = entry_for(manifest)
+      return false if entry.nil?
+
+      admits?(entry, name)
+    end
+
     # Whether an agent whose manifest is +manifest+ (a job kind, or FULL/nil) would
     # be given ANY tool in +namespace+ - i.e. the whole "<namespace>.<tool>" space.
     # HarnessFactory uses this to decide which MCP servers to connect (#652): a

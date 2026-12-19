@@ -108,10 +108,10 @@ class JobRegistry
   # job with it, and Job#finish delivers it into the requester's inbox. +launch+
   # names how the job was started (:explore one-off, :spawn conversable peer) so
   # its lifecycle capabilities are fixed at launch.
-  # +writer+ is a capability, not a lifecycle row (Job#writer): it decides which
-  # tools and which grants the peer is BUILT with, so it rides along to the job
-  # builder instead of changing anything here. (issue #731)
-  def spawn_job(kind:, requester:, launch: nil, writer: false, &task)
+  # +type+ is not a lifecycle row either (Job#type): it decides which manifest and
+  # which grants the peer is BUILT with, so it rides along to the job builder and
+  # changes nothing here. (issue #731)
+  def spawn_job(kind:, requester:, launch: nil, type: nil, &task)
     return nil if @job_factory.nil?
 
     # Nesting guard at the single spawn choke point: a job may not be created
@@ -124,7 +124,7 @@ class JobRegistry
       raise NestingLimitError, message
     end
 
-    job = @job_factory.add_harness_job(kind:, requested_by: requester, launch:, writer:)
+    job = @job_factory.add_harness_job(kind:, requested_by: requester, launch:, type:)
     job.worker&.submit_block(kind: :task, block: task)
     job
   end
@@ -161,7 +161,7 @@ class JobRegistry
     requested_by: nil,
     launch: nil,
     harness: nil,
-    writer: false,
+    type: nil,
     id: nil
   )
     job = nil
@@ -179,7 +179,7 @@ class JobRegistry
         dependencies:,
         requested_by:,
         launch:,
-        writer:,
+        type:,
         harness:)
       # Copy-on-write: a NEW array, so a reader mid-iteration on the old array is
       # never disturbed by this append.

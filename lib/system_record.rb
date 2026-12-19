@@ -196,7 +196,7 @@ class SystemRecord
     return degenerate_record if job.nil?
 
     {
-      writer: job.writer,
+      type: job.type,
       id: job_id,
       kind: job.kind,
       status: saved_status(job),

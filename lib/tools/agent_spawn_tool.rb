@@ -33,10 +33,10 @@ module Tools
             },
             write: {
               type: "boolean",
-              description: "Give this peer the FULL tool set and YOUR file grants, " \
-                "so it can change the tree instead of only reading it (issue #731). " \
-                "Use it when you divide work and this peer owns a piece end to end. " \
-                "Off by default: a reading ask stays read-only."
+              description: "Launch this peer as the WRITING sub-agent, so it may " \
+                "create and change files instead of only reading them. Use it when " \
+                "you divide work and this peer owns a piece end to end. Off by " \
+                "default: a reading ask stays read-only."
             }
           },
           required: ["instruction"],
@@ -47,6 +47,9 @@ module Tools
     def execute(args)
       instruction = args["instruction"].to_s.strip
       writer = args["write"] == true
+      # The ask is a boolean; what it MEANS is a row of the tool manifest table
+      # (config/tool_manifests.yml), named here and nowhere else.
+      type = writer ? :sub_agent_writer : nil
       return "error: agent.spawn needs an instruction" if instruction.empty?
 
       registry = @harness.registry
@@ -61,7 +64,7 @@ module Tools
       peer = nil
       begin
         peer = registry.spawn_job(
-          kind: :sub_agent, requester:, launch: :spawn, writer:) do
+          kind: :sub_agent, requester:, launch: :spawn, type:) do
           SubAgent.new(job: peer, instruction:).run
         end
       rescue JobRegistry::NestingLimitError => e
@@ -73,8 +76,7 @@ module Tools
       # question it answers (a follow-up round reuses this peer's own ask).
       requester.note_asked(peer.id, instruction)
 
-      role = writer ? "writer peer (full tool set, your file grants)" \
-                    : "read-only sub-agent"
+      role = writer ? "writer peer" : "read-only sub-agent"
       status(:info, "job ##{peer.id} spawned (conversable): #{instruction[0, 60]}")
       "job ##{peer.id} started (#{role}, stays open for follow-up). " \
         "Its findings arrive as a message from job ##{peer.id} - " \

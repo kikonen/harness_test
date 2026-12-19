@@ -24,10 +24,11 @@
 #     - file.*
 #     - blender.*        # connects the 'blender' MCP server and keeps its tools
 #
-# A peer launched with write access (Job#writer, issue #731) is NOT selected here: the
-# job builder gives it the run's whole tool set whatever its kind's entry says, and it
-# inherits the file grants of the job that asked for it. This file stays the source of
-# truth for what a kind is offered by DEFAULT - a reading ask stays read-only.
+# A peer launched to WRITE (issue #731) is a different TYPE, not a different kind: the
+# job carries Job#type and gets THAT entry - 'sub_agent_writer: full' below. What a
+# type may do is decided here, in this one table, and nothing in code narrows a job by
+# a flag. It is deliberately its own entry rather than a widening of 'sub_agent': a
+# reading ask stays read-only.
 #
 # The agent.* launchers ARE declared here as a pattern: 'agent.*' below gives the
 # sub_agent kind its launchers. This file is the source of truth for WHICH KIND is
@@ -76,3 +77,8 @@ sub_agent:
   - sessions.search
   - ui.dialog
   - agent.*
+
+# The writing counterpart of sub_agent (issue #731): a peer that owns a piece of
+# divided work end to end, so it can FINISH it instead of proposing it. FULL, and its
+# writes reach the tree through the grants inherited from the job that asked for it.
+sub_agent_writer: full

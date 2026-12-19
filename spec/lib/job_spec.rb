@@ -68,6 +68,15 @@ RSpec.describe Job do
       expect(add(:sub_agent).launch).to be_nil
       expect(add(:sub_agent, launch: :spawn).launch).to eq(:spawn)
     end
+
+    # The TYPE seam (issue #731): a variant WITHIN its kind, naming a row of
+    # config/tool_manifests.yml. It is not a lifecycle row - a job holds the type it
+    # was launched with and nothing here reads it.
+    it 'carries the type it was launched with, nil by default' do
+      expect(add(:sub_agent).type).to be_nil
+      expect(add(:sub_agent, type: :sub_agent_writer).type).to eq(:sub_agent_writer)
+      expect(add(:sub_agent, type: :sub_agent_writer).launch).to be_nil
+    end
   end
 
   describe 'the awaiting flag (issue #198 FIFO rule)' do

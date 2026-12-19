@@ -64,13 +64,14 @@ class Job
   # lifecycle capabilities are derived from LAUNCH_CAPS, not stored here.
   attr_reader :launch
 
-  # Whether this peer was launched as a WRITER (issue #731): the run's whole tool
-  # set and the grants of the job that asked for it, so a divided piece of work
-  # can be finished by the peer that owns it. Orthogonal to #launch and #kind -
-  # a writer may be one-off (:explore) or conversable (:spawn) - and it is a
-  # capability, not a lifecycle row: it changes WHICH tools and WHICH grants a
-  # job is built with, never when it closes.
-  attr_reader :writer
+  # The TYPE seam (doc/task_model_design.md fact 3): a variant WITHIN its kind, and it
+  # names an entry of config/tool_manifests.yml - nil means the kind's own entry.
+  # :sub_agent_writer is the peer that owns a piece of divided work end to end
+  # (issue #731). It changes WHICH tools and WHICH grants a job is built with, never
+  # when it closes, so it stays orthogonal to #kind and #launch: a writer peer may be
+  # one-off (:explore) or conversable (:spawn). Nothing here reads the name - the
+  # builder resolves it against the table.
+  attr_reader :type
 
   attr_accessor :worker
 
@@ -89,7 +90,7 @@ class Job
     requested_by: nil,
     harness: nil,
     launch: nil,
-    writer: false,
+    type: nil,
     worker: nil
   )
     raise ArgumentError, "unknown job kind: #{kind}" unless Job::KINDS.include?(kind)
@@ -103,7 +104,7 @@ class Job
     @requested_by = requested_by
     @harness      = harness
     @launch       = launch
-    @writer       = writer
+    @type         = type
     @requester_id = requested_by&.id
     @worker       = worker
     @status       = :pending

@@ -398,18 +398,18 @@ RSpec.describe SystemSaver do
     end
   end
 
-  # issue #731: a writer is a fact of the JOB, and a resume has to rebuild it as one
-  # or the peer comes back read-only and silently loses the reach it was launched
+  # issue #731: a peer's TYPE is a fact of the JOB, and a resume has to rebuild it as
+  # one or the peer comes back read-only and silently loses the reach it was launched
   # with. It rides the job's own record (job.json) - the file that already carries
   # its kind, status, launch and edges - so a fact has one source (#548).
-  describe 'the writer flag a saved job carries (issue #731)' do
+  describe 'the job type a saved job carries (issue #731)' do
     it 'comes back through job_restores as the job it was' do
       Dir.mktmpdir do |dir|
         locator  = SessionLocator.new(dir, session_id: JOB_RUN_ID)
         registry = JobRegistry.new(logger: Logger.new(File::NULL))
         main     = registry.add_job(kind: :main)
         writer   = registry.add_job(kind: :sub_agent, requested_by: main,
-                                    launch: :spawn, writer: true)
+                                    launch: :spawn, type: :sub_agent_writer)
         main.attach_harness(job_agent(dir, 'main chain'))
         writer.attach_harness(job_agent(dir, 'writer chain'))
         SystemSaver.new(locator, registry, logger: Logger.new(File::NULL)).save_run
@@ -417,8 +417,8 @@ RSpec.describe SystemSaver do
         reader = SystemSaver.new(locator, JobRegistry.new(logger: Logger.new(File::NULL)),
                                  logger: Logger.new(File::NULL))
         restored = reader.job_restores
-        expect(restored.find { |r| r[:id] == writer.id }[:writer]).to be(true)
-        expect(restored.find { |r| r[:id] == main.id }[:writer]).to be(false)
+        expect(restored.find { |r| r[:id] == writer.id }[:type]).to eq(:sub_agent_writer)
+        expect(restored.find { |r| r[:id] == main.id }[:type]).to be_nil
       end
     end
   end

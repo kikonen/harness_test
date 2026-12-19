@@ -17,9 +17,9 @@ module Tools
         name: "agent.explore",
         description: "Starts one sub-agent as a job of its own and returns " \
           "its handle at once - it does not wait. The sub-agent has its own message " \
-          "chain and, by default, a read-only tool set (no write, no delete, no " \
-          "shell): it reads " \
-          "code, summarises modules and checks how something is used, and returns " \
+          "chain and, unless write is set, a read-only tool set (no write, no " \
+          "delete, no shell): it reads code, summarises modules and checks how " \
+          "something is used, and returns " \
           "SHORT FINDINGS rather than file contents. Use it for reading you would " \
           "otherwise pull into your own context. Its findings arrive as a message " \
           "naming the job that sent them - answer them in the turn that receives them.",
@@ -32,10 +32,10 @@ module Tools
             },
             write: {
               type: "boolean",
-              description: "Give this peer the FULL tool set and YOUR file grants, " \
-                "so it can change the tree instead of only reading it (issue #731). " \
-                "Use it when you divide work and this peer owns a piece end to end. " \
-                "Off by default: a reading ask stays read-only."
+              description: "Launch this peer as the WRITING sub-agent, so it may " \
+                "create and change files instead of only reading them. Use it when " \
+                "you divide work and this peer owns a piece end to end. Off by " \
+                "default: a reading ask stays read-only."
             }
           },
           required: ["instruction"],
@@ -46,6 +46,9 @@ module Tools
     def execute(args)
       instruction = args["instruction"].to_s.strip
       writer = args["write"] == true
+      # The ask is a boolean; what it MEANS is a row of the tool manifest table
+      # (config/tool_manifests.yml), named here and nowhere else.
+      type = writer ? :sub_agent_writer : nil
 
       return "error: agent.explore needs an instruction" if instruction.empty?
 
@@ -61,7 +64,7 @@ module Tools
       peer = nil
       begin
         peer = registry.spawn_job(
-          kind: :sub_agent, requester:, launch: :explore, writer:) do
+          kind: :sub_agent, requester:, launch: :explore, type:) do
           SubAgent.new(job: peer, instruction:).run
         end
       rescue JobRegistry::NestingLimitError => e
@@ -74,8 +77,7 @@ module Tools
       # bare findings line and a small model answers it lazily (issue #612).
       requester.note_asked(peer.id, instruction)
 
-      role = writer ? "writer sub-agent (full tool set, your file grants)" \
-                    : "read-only sub-agent"
+      role = writer ? "writer sub-agent" : "read-only sub-agent"
       status(:info, "job ##{peer.id} exploring: #{instruction[0, 60]}")
       "job ##{peer.id} started (#{role}, its own job). " \
         "Its findings arrive as a message from job ##{peer.id} - " \
