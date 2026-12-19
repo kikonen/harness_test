@@ -605,8 +605,9 @@ RSpec.describe SessionManager do
   # resumed run can compare them with its own config and say what the saved
   # conversation could call. Stored per connected server (a down server
   # contributed no tools, so it is not part of what the conversation had).
-  # RESUME side (Harness#apply_resume_state -> Mcp::Manager#report_saved_session)
-  # is tested in harness_initialize_spec.rb and manager_spec.rb.
+  # RESUME side (#687: the run owner reports once, CLI#setup ->
+  # Mcp::Manager#report_saved_session) is tested in cli_spec.rb and
+  # manager_spec.rb.
   describe 'MCP connected servers round trip (issue #405)' do
     def save_with_mcp(dir, summary)
       file_list = FileList.new([], workdir: dir, logger: Logger.new(File::NULL))

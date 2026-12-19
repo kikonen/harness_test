@@ -121,6 +121,14 @@ class CLI
       @harness_factory.add_harness_job(kind: :main, base_file_list: @file_list)
     end
 
+    # Compare the saved session's MCP tools with what THIS run loaded (#687):
+    # the run owner reports once, from the one shared manager - every job used
+    # to report its own copy from its resume state. A session with no key reads
+    # as nothing to compare.
+    if resume_data
+      @harness_factory.mcp_manager.report_saved_session(resume_data[:mcp_connected])
+    end
+
     @history  = HistoryManager.new(@locator.workdir, session_id: @locator.session_id)
     foreground_harness.history = @history
 
@@ -205,9 +213,10 @@ class CLI
       ui.puts(renderer.line(type: :ack, content: "interrupted"))
     end
 
-    # An MCP server is a subprocess this run spawned; closing them stops a server
-    # outliving the CLI.
-    foreground_harness.close_mcp
+    # An MCP server is a subprocess this run spawned; closing the run's ONE
+    # manager (#687) stops a server outliving the CLI - and closes it once,
+    # not once per job that held the same object.
+    @harness_factory.close_mcp
 
     settings_only_change = @history.has_pending_entries?
     @history.save

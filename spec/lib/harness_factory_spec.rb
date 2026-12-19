@@ -467,4 +467,49 @@ RSpec.describe HarnessFactory do
       expect(build.system_saver.registry).to be(registry)
     end
   end
+
+  # issue #687: the factory owns ONE Mcp::Manager for the whole run and hands
+  # the same object to every job Harness, so a declared server connects once
+  # however many jobs the run holds - the per-job cost was a subprocess spawn +
+  # handshake per registry, and resume rebuilds a Harness per saved job.
+  describe 'the shared MCP manager (issue #687)' do
+    def mcp_factory(registry)
+      described_class.new(
+        registry:,
+        locator: SessionLocator.new(workdir, session_id: SESSION_ID),
+        settings: SystemSettings.from_options(
+          system_file: Harness::DEFAULT_SYSTEM_PROMPT_FILE, num_ctx: 65_536,
+          mcp_servers: [{ name: 'fs', command: 'ruby', args: [], env: {} }]),
+        file_list: FileList.new([], workdir: workdir, logger: Logger.new(File::NULL)),
+        logger: Logger.new(File::NULL),
+        system_saver: nil)
+    end
+
+    it 'hands every job harness the one manager the factory built' do
+      build = factory(registry: registry_with(:main))
+      main  = build.add_harness_job(kind: :main)
+
+      expect(build.mcp_manager).to be_a(Mcp::Manager)
+      expect(main.harness.mcp).to be(build.mcp_manager)
+    end
+
+    it 'connects a declared server once for the whole run' do
+      tool = Struct.new(:name, :description, :input_schema)
+                .new('ping', 'Ping', {})
+      conn = instance_double('Mcp::ServerConnection')
+      allow(conn).to receive(:connect).and_return([tool])
+      allow(conn).to receive(:close)
+      allow(Mcp::ServerConnection).to receive(:new).and_return(conn)
+
+      registry = registry_with(:main)
+      build    = mcp_factory(registry)
+      main     = build.add_harness_job(kind: :main)
+      second   = build.add_harness_job(kind: :command)
+
+      expect(Mcp::ServerConnection).to have_received(:new).once
+      expect(second.harness.mcp).to be(main.harness.mcp)
+      expect(second.harness.tool_registry.get('fs.ping')).to be_a(Mcp::ToolAdapter)
+      expect(build.mcp_manager.servers.size).to eq(1)
+    end
+  end
 end
