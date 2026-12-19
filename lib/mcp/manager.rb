@@ -37,6 +37,14 @@ module Mcp
 
     attr_reader :logger
 
+    #
+    # ONE MANAGER PER RUN (issue #687): the run's owner builds it and hands the
+    # same object to every job Harness, which builds its own per-KIND tool
+    # registry from it. #load is therefore idempotent per server - a server an
+    # earlier job already reached registers into the new registry from the stored
+    # tools/list answer instead of being connected again. What costs is the
+    # connection (a subprocess spawn + handshake), not the registration, and that
+    # is paid once per run however many jobs the run holds.
     def initialize(logger:)
       @logger       = logger
       @status_notes = []
@@ -44,6 +52,10 @@ module Mcp
       # One ConnectionPool per connected server, keyed by name. The pool owns the
       # connection(s), so close walks the pools rather than a flat connection list.
       @pools        = {}
+      # The tools/list answer each connected server gave, keyed by name: a second
+      # job registry of THIS run registers those tools instead of reconnecting
+      # (#687). Keyed by name because the pool and the state are too.
+      @tool_sets    = {}
     end
 
     # The pool a connected server's tools borrow from (nil for a server that never
@@ -74,7 +86,7 @@ module Mcp
         return
       end
 
-      servers.each { |server| connect_server(registry, server) }
+      servers.each { |server| load_server(registry, server) }
     end
 
     # What the session stores (issue #405): the servers THIS run connected and
@@ -119,6 +131,31 @@ module Mcp
     end
 
     private
+
+    # One server for ONE registry. A server this run already reached (an earlier
+    # job of the same run, sharing this manager - #687) is not connected twice:
+    # the stored tools/list answer registers into the new registry from the same
+    # pool. A server that never connected stays not-connected - retrying it for
+    # every job of the run would repeat the same failure once per job.
+    def load_server(registry, server)
+      state = state_for(server[:name])
+      return connect_server(registry, server) if state.nil?
+
+      register_adapters(registry, state) if state.connected
+    end
+
+    def state_for(name)
+      @servers.find { |server| server.name == name }
+    end
+
+    def register_adapters(registry, state)
+      register_tools(
+        registry,
+        state.name,
+        @pools[state.name],
+        Array(@tool_sets[state.name]),
+        announcing: false)
+    end
 
     def report_saved_server(name, saved_tools)
       state = @servers.find { |server| server.name == name }
@@ -170,22 +207,12 @@ module Mcp
       # to one server (a size > 1 pool) is the later capacity knob; today it is 1.
       pool = ConnectionPool.new([connection])
       @pools[server[:name]] = pool
+      # Kept so a SECOND registry of this run registers the same tools instead of
+      # connecting again (#687).
+      @tool_sets[server[:name]] = mcp_tools
 
-      registered_names = []
-      mcp_tools.each do |mcp_tool|
-        adapter = ToolAdapter.new(
-          server_name: server[:name],
-          mcp_tool:,
-          pool:,
-          logger: @logger)
-        if registry.get(adapter.name)
-          msg = "skipped MCP tool '#{adapter.name}' (name collides with a built-in tool)"
-          note(msg, :warn)
-          next
-        end
-        registry.register(adapter)
-        registered_names << adapter.name
-      end
+      registered_names = register_tools(
+        registry, server[:name], pool, mcp_tools, announcing: true)
       @servers << server_state(
         server,
         connected: true,
@@ -194,6 +221,27 @@ module Mcp
       note(
         "MCP server '#{server[:name]}' connected: #{registered_names.size} tool(s)",
         :info)
+    end
+
+    # Register one server's tools into ONE registry and answer the names that
+    # actually landed. `announcing` is true only for the build that CONNECTED the
+    # server: a later registry of the same run must not repeat a collision note
+    # the banner already carries (#687).
+    def register_tools(registry, name, pool, mcp_tools, announcing:)
+      registered = []
+      mcp_tools.each do |mcp_tool|
+        adapter = ToolAdapter.new(server_name: name, mcp_tool:, pool:, logger: @logger)
+        if registry.get(adapter.name)
+          note(
+            "skipped MCP tool '#{adapter.name}' " \
+              "(name collides with a built-in tool)",
+            :warn) if announcing
+          next
+        end
+        registry.register(adapter)
+        registered << adapter.name
+      end
+      registered
     end
 
     def server_state(server, connected:, tool_names:, error:)

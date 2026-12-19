@@ -107,7 +107,11 @@ module HarnessSpecSupport
     # A spec may pin a non-default job manifest (e.g. :sub_agent) to exercise what
     # that kind is given - notably that a restricted manifest does not connect MCP.
     manifest = opts.delete(:manifest)
+    # The run's ONE Mcp::Manager (#687), over the run's own logger so its notes
+    # land in the same harness.log the Harness writes. A spec may pin its own.
+    mcp      = opts.delete(:mcp) || Mcp::Manager.new(logger:)
     Harness.new(file_list, settings: SystemSettings.from_options(opts),
+                        mcp:,
                         locator: run_locator, logger:, resume_data:,
                         manifest: manifest || ToolManifest::FULL)
   end
