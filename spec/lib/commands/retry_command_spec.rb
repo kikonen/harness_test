@@ -11,6 +11,10 @@ require 'commands/retry_command'
 # console - the log moved but the console looked totally stuck. The command
 # reaches the Harness through the foreground job's harness (#286), so the
 # harness double rides on a real registry's main job.
+#
+# issue #742: a connection failure hits every live job, so /retry heals EVERY
+# job whose chain ends unanswered - the foreground through the run loop, every
+# other through its own worker's queue.
 RSpec.describe Commands::RetryCommand do
   let(:session_manager) { double('session_manager', retry: nil) }
   # The command reads session.pending? itself: nothing to replay is its own
@@ -22,6 +26,14 @@ RSpec.describe Commands::RetryCommand do
   end
   let(:io) { StringIO.new }
   let(:ui) { UI::Console.new(stdout: io) }
+
+  # A second job (#742): a sub-agent whose chain also ends unanswered.
+  let(:bg_session) { double('bg_session', pending?: true) }
+  let(:bg_session_manager) { double('bg_session_manager', retry: nil) }
+  let(:bg_harness) do
+    double('bg_harness', session_manager: bg_session_manager,
+                        session: bg_session, aborted_turn_stats_line: nil)
+  end
 
   # Stub the run loop's drain state: begin_turn takes the QueuedEvent and runs
   # its block synchronously. The spec does not need a real task thread - only
@@ -64,6 +76,19 @@ RSpec.describe Commands::RetryCommand do
     block
   end
 
+  # The multi-job shape (#742): the main job plus one sub-agent job, both with
+  # a pending chain. The sub-agent's worker is stubbed, so no thread spawns -
+  # its posted event waits on the real queue for the spec to admit.
+  def two_job_command
+    registry = JobRegistry.new(logger: Logger.new(File::NULL))
+    registry.add_job(kind: :main, harness:)
+    bg = registry.add_job(kind: :sub_agent, harness: bg_harness)
+    allow(bg).to receive(:worker).and_return(double('worker'))
+    main_loop = loop_double
+    cmd = described_class.new(registry:, file_list: nil, ui:, main_loop:)
+    [cmd, bg, main_loop]
+  end
+
   it 'runs the re-send inside a worker (I/O routed through the drain loop)' do
     block = run_with_captured_block
 
@@ -81,7 +106,7 @@ RSpec.describe Commands::RetryCommand do
     cmd.handle('')
 
     expect(io.string).to include(
-      'nothing to retry - the session ends on an answered reply'
+      'nothing to retry - no job\'s chain ends on an unanswered request'
     )
     expect(main_loop).not_to have_received(:begin_turn)
     expect(session_manager).not_to have_received(:retry)
@@ -95,5 +120,56 @@ RSpec.describe Commands::RetryCommand do
     allow(session_manager).to receive(:retry).and_raise('boom')
 
     expect { command.handle('') }.not_to raise_error
+  end
+
+  # issue #742: the foreground's retry rides begin_turn as before; the
+  # background job's retry rides its OWN worker's queue, which admits it as a
+  # round (or as a mini-turn while one of its own is live).
+  it 'retries a background job on its own worker queue' do
+    cmd, bg, main_loop = two_job_command
+
+    cmd.handle('')
+
+    expect(main_loop).to have_received(:begin_turn).once
+    expect(session_manager).to have_received(:retry)
+
+    event = bg.event_queue.admit_next(timeout: 0.1)
+    expect(event).not_to be_nil
+    expect(event.kind).to eq(:retry)
+    expect(event.job_id).to eq(bg.id)
+    event.block.call
+    expect(bg_session_manager).to have_received(:retry)
+  end
+
+  # The note names the jobs once the shape is not the foreground alone: a
+  # background round has no console until its job is shown.
+  it 'names the retried jobs when a background job joins' do
+    cmd, = two_job_command
+
+    cmd.handle('')
+
+    expect(io.string).to include('retrying job #0 (foreground), job #1')
+  end
+
+  # A finished job already answered its requester; a mid-round job has an
+  # in-flight request that commits or fails its chain - retrying either would
+  # post a redundant round. Only the foreground is retried.
+  it 'skips finished and mid-round jobs' do
+    registry = JobRegistry.new(logger: Logger.new(File::NULL))
+    registry.add_job(kind: :main, harness:)
+    done = registry.add_job(kind: :sub_agent, harness: bg_harness)
+    done.restore_status(:finished)
+    live = registry.add_job(kind: :sub_agent, harness: bg_harness)
+    live.mark_running
+    allow(done).to receive(:worker).and_return(double('worker'))
+    allow(live).to receive(:worker).and_return(double('worker'))
+    main_loop = loop_double
+    cmd = described_class.new(registry:, file_list: nil, ui:, main_loop:)
+
+    cmd.handle('')
+
+    expect(main_loop).to have_received(:begin_turn).once
+    expect(done.event_queue.admit_next(timeout: 0.05)).to be_nil
+    expect(live.event_queue.admit_next(timeout: 0.05)).to be_nil
   end
 end
