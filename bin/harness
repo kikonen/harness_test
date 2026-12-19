@@ -1,14 +1,10 @@
 #!/usr/bin/env bash
-# Launcher: runs the harness from the caller's current directory (the
-# working directory), regardless of where this script is invoked from.
+# Launcher: runs the harness from the caller's working directory, and loops on
+# exit 75 (CLI::EXIT_RELAUNCH) to re-enter the same session (#695, #727).
 set -euo pipefail
 
-# This script lives in bin/; the project root (Gemfile, .env, harness.rb)
-# is its parent directory.
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 
-# .env lives in the project root (it holds HARNESS_MODEL etc.); fall back
-# to the caller's CWD if there is no .env in the project root.
 if [ -f "$ROOT_DIR/.env" ]; then
   set -a
   . "$ROOT_DIR/.env"
@@ -19,7 +15,7 @@ elif [ -f .env ]; then
   set +a
 fi
 
-# Non-interactive shells may not have rbenv set up (no shims on PATH).
+# A non-interactive shell may have no rbenv shims on PATH.
 export RBENV_DIR="$ROOT_DIR"
 if [ -d "$HOME/.rbenv/bin" ]; then
   export PATH="$HOME/.rbenv/bin:$PATH"
@@ -28,34 +24,11 @@ if command -v rbenv >/dev/null 2>&1; then
   eval "$(rbenv init - bash)"
 fi
 
-# bundle exec looks for the Gemfile in the CWD; point it at the one
-# that lives in the project root so it works from any directory.
 if [ -f "$ROOT_DIR/Gemfile" ]; then
   export BUNDLE_GEMFILE="$ROOT_DIR/Gemfile"
 fi
 
-# Self-relaunch loop (issue #695): the harness exits 75 (CLI::EXIT_RELAUNCH)
-# only when the model asked for it through the harness.restart tool (config
-# 'restart_tool: true'), after that run saved its session on the normal exit
-# path. ANY other status - crashes and other system errors included - exits
-# through unchanged.
-# The re-entry is pinned to the EXITING session's id, handed over through a
-# per-invocation file the harness writes on the relaunch path: several
-# harnesses share one repo, so --continue's "newest save" is a race, not a
-# fact. The FIRST run gets the caller's own arguments ("$@"); original flags
-# are NOT replayed on a RELAUNCH: a resumed run restores its own profile and
-# file list, and re-naming -m could only contradict it (same reasoning as
-# #502's resume hint), so a relaunch re-enters with --resume <id> only.
-# The handoff file is "<session id>\n<reason>\n<note for the restarted run>" and
-# its PATH goes over on argv (--relaunch-file), never the environment (issue
-# #727): a run's children inherit ENV, so an env handoff reached every
-# run.command child and every nested harness - and the deletion the CLI does is
-# undone by Bundler.with_unbundled_env at the spawn. The relaunched run reads
-# the file itself, which is what makes it post a restart prompt to the model:
-# without that the model cannot tell a relaunch from a plain resume and the
-# restart achieves nothing.
-# ONE file per invocation - read by the run that starts, written by the one that
-# exits - so no second handoff has to be kept in sync.
+# The handoff path rides argv, not ENV: no child may inherit a restart (#727).
 relaunch_file=$(mktemp "${TMPDIR:-/tmp}/harness-relaunch.XXXXXX") || {
   echo "harness: could not create the relaunch handoff file" >&2
   exit 1
@@ -67,9 +40,7 @@ status=0
 while true; do
   bundle exec ruby "$ROOT_DIR/harness.rb" "${run_args[@]}" \
     --relaunch-file "$relaunch_file" || status=$?
-  # tr -d CR: under an MSYS/Git-Bash coreutils the read tools can return CRLF
-  # even for an LF-written file, and a trailing \r in the id would break
-  # --resume.
+  # tr -d '\r': MSYS read tools return CRLF even for an LF-written file.
   session_id=$(head -n 1 "$relaunch_file" 2>/dev/null | tr -d '\r')
   if [ "$status" -ne 75 ]; then
     exit "$status"
@@ -78,9 +49,7 @@ while true; do
     echo "(relaunching into updated code; resuming session $session_id)"
     run_args=(--verbose --resume "$session_id")
   else
-    # Asked to relaunch but handed over no id: --continue could resume a
-    # DIFFERENT instance's session and post the restart note into a
-    # conversation that never asked for it. Stop instead.
+    # No id: --continue could resume a DIFFERENT instance's session.
     echo "(relaunch aborted: the run asked to relaunch but saved no session to resume)" >&2
     exit 1
   fi
