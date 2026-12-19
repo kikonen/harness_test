@@ -58,12 +58,9 @@ module ToolManifest
       registry.names.select { |name| admits?(entry, name) }
     end
 
-    # Whether an agent whose manifest is +manifest+ (a job TYPE or kind, or FULL/nil)
-    # is given the tool +name+. The tool list is what a manifest is FOR, but two other
-    # facts are DERIVED from it rather than stored beside it (issue #731): which grants
-    # a job is built with, and what its identity block says about its reach. Both ask
-    # this, so they follow the table instead of tracking a flag that could disagree
-    # with it.
+    # Whether the manifest +manifest+ (a type or kind, or FULL/nil) gives the tool
+    # +name+. HarnessFactory derives its grants and its reach wording from this, so
+    # both follow the table instead of a flag that could disagree with it.
     def admits_tool?(manifest, name)
       entry = entry_for(manifest)
       return false if entry.nil?

@@ -161,10 +161,8 @@ RSpec.describe Tools::AgentSpawnTool do
     end
   end
 
-  # issue #731: the conversable peer can own a piece of the work end to end, so the ask
-  # can carry write: true. It names a TYPE on the job (Job#type) rather than a flag:
-  # the type picks the peer's manifest row, and the grants it inherits come with it.
-  # Without the ask the peer stays read-only, whatever it was asked to do.
+  # The ask names a TYPE on the job, not a flag: the type picks the peer's manifest row
+  # and the grants it inherits. Without the ask the peer stays read-only.
   describe 'the write flag' do
     def spawn_with(args)
       seen = :unset

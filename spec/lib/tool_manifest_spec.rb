@@ -79,8 +79,7 @@ RSpec.describe ToolManifest do
       expect(described_class.manifests[:sub_agent]).not_to include('web.fetch')
     end
 
-    # issue #731: a peer that may write is its own TYPE row, not a widening of the
-    # read-only one, so "what may this peer do" stays in this one table.
+    # A peer that may write is its own TYPE row, not a widening of the read-only one.
     it 'names a writing sub-agent type with the full set' do
       expect(described_class.manifests[:sub_agent_writer]).to eq(described_class::FULL)
       expect(described_class.admits_tool?(:sub_agent_writer, 'file.write')).to be(true)
@@ -214,9 +213,8 @@ RSpec.describe ToolManifest do
     end
   end
 
-  # issue #731: two facts the builder needs are NOT the tool list - which grants a job
-  # is built with, and what its identity block says about its reach. Both are READ
-  # through this, so they follow the table instead of tracking a flag beside it.
+  # The builder's grants and its reach wording are READ through this, not stored as a
+  # flag beside the table.
   describe '.admits_tool?' do
     it 'reads the entry a type or kind names' do
       expect(described_class.admits_tool?(nil, 'file.write')).to be(true)

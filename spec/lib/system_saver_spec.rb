@@ -398,10 +398,8 @@ RSpec.describe SystemSaver do
     end
   end
 
-  # issue #731: a peer's TYPE is a fact of the JOB, and a resume has to rebuild it as
-  # one or the peer comes back read-only and silently loses the reach it was launched
-  # with. It rides the job's own record (job.json) - the file that already carries
-  # its kind, status, launch and edges - so a fact has one source (#548).
+  # A resume has to rebuild a peer's type or it comes back read-only. The type rides
+  # job.json, which already carries the job's kind, status, launch and edges.
   describe 'the job type a saved job carries (issue #731)' do
     it 'comes back through job_restores as the job it was' do
       Dir.mktmpdir do |dir|
