@@ -59,10 +59,7 @@ module Commands
     # in-flight request either commits that chain or fails it, and a posted
     # retry would overlap a second request over the same chain.
     def retryable_jobs
-      registry.jobs.select do |job|
-        !job.finished? && !job.running? &&
-          job.harness && job.harness.session.pending?
-      end
+      registry.jobs.select(&:retryable?)
     end
 
     # The foreground rides the run loop's begin_turn (the loop drains it and

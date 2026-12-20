@@ -477,7 +477,7 @@ class MainLoop
       tags.unshift("[#{profile ? "#{profile} (#{effort})" : effort}]")
       badge   = self.class.mode_badge(harness)
       tags   << badge if badge
-      retry_tag = self.class.retry_badge(harness)
+      retry_tag = self.class.retry_badge(shown_job)
       tags     << retry_tag if retry_tag
     end
 
@@ -654,14 +654,14 @@ class MainLoop
     tags.empty? ? nil : tags.join(" ")
   end
 
-  # A shown session left mid-turn - a round that failed (a lost LLM connection),
-  # an interrupted turn, or a resumed job saved as interrupted - is replayable
-  # with /retry. Flag it on the idle line so the user sees the retry is possible
-  # instead of having to try /retry blindly (issue #671). Same predicate /retry
-  # itself gates on (Session#pending?); the idle line only, since a live turn is
-  # never waiting on a retry.
-  def self.retry_badge(harness)
-    harness&.session&.pending? ? "[retry?]" : nil
+  # A shown job left mid-turn - a round that failed (a lost LLM connection), an
+  # interrupted turn, or a resumed job saved as interrupted - is replayable with
+  # /retry. Flag it on the idle line so the user sees the retry is possible
+  # instead of having to try /retry blindly (issue #671). It asks the JOB, which
+  # is the one predicate /retry itself gates on (Job#retryable?): a finished or
+  # mid-round job shows no hint, because the command refuses those (#751).
+  def self.retry_badge(job)
+    job&.retryable? ? "[retry?]" : nil
   end
 
   # The rule is the SHOWN JOB's state, not the queue's: a shown job whose worker
