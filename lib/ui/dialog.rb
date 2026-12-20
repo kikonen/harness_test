@@ -151,6 +151,12 @@ module UI
         raise ArgumentError, "dialog routed through a worker: pass ui: nil" \
           unless ui.nil?
 
+        # Point the status head at the ask before blocking: the /jobs now column
+        # reads this :spinner_detail head to say what a waiting job is doing.
+        worker.push_event(
+          type: :spinner_detail,
+          origin: :dialog,
+          content: { message: status_message })
         # Post a request and block until the main thread services the dialog.
         worker.request(:dialog, dialog: self)
       else
@@ -280,6 +286,12 @@ module UI
       index, total = @position
       label = index && total && total >= 2 ? "dialog #{index}/#{total}" : "dialog"
       @source ? "#{label} - #{@source}" : label
+    end
+
+    # One-line status for the job's spinner head, matching the dialog spinner frame.
+    def status_message
+      headline = title.to_s.split("\n").first.to_s.strip
+      headline.empty? ? "dialog" : "dialog: #{headline}"
     end
 
     # A note wrapped to the content width; each continuation carries the note indent
