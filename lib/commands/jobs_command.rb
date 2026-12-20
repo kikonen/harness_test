@@ -175,20 +175,26 @@ module Commands
       "#{job.status} (retry)"
     end
 
-    # What the job is doing, from the status head its events already leave
-    # behind: every round announces itself and command/compaction status
-    # re-points the same :spinner_detail head the status line's spinner
-    # reads, so the newest message IS the job's latest status (issue #746).
-    # "-" until the job has emitted one.
+    # What the job is doing: a dialog the loop serves or holds FOR the job wins
+    # - the job waits on the user, not on its own agent (issue #747) - else the
+    # latest :spinner_detail head, which every round and command status re-points
+    # (issue #746). "-" until the job has either. main_loop is nil when the
+    # command runs without a loop, so the head is the only source then.
     def now_cell(job)
-      content = job.buffer.latest_head(:spinner_detail)&.content
-      message = content.is_a?(Hash) ? content[:message] : content
-      message = message.to_s.lines.first.to_s.strip
+      message = main_loop&.dialog_message(job.id) || status_message(job)
       return "-" if message.empty?
 
       return message if message.length <= NOW_CELL_WIDTH
 
       "#{message[0, NOW_CELL_WIDTH - 3]}..."
+    end
+
+    # The job's latest status head: the first line of its newest :spinner_detail
+    # message - the same head the status line's spinner reads (issue #746).
+    def status_message(job)
+      content = job.buffer.latest_head(:spinner_detail)&.content
+      message = content.is_a?(Hash) ? content[:message] : content
+      message.to_s.lines.first.to_s.strip
     end
 
     # Only a retained job can be made foreground: a dropped job has no buffer to
