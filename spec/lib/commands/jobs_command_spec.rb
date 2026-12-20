@@ -210,6 +210,32 @@ RSpec.describe Commands::JobsCommand do
       expect(rows.first[5].length).to eq(36)
       expect(rows.first[5]).to end_with('...')
     end
+
+    # issue #747: a job the loop holds a dialog for names the dialog in `now` -
+    # it waits on the user, not on its own agent - while jobs without a dialog
+    # keep their status head.
+    it 'names the dialog a job waits on over its status head' do
+      registry = JobRegistry.new(logger: Logger.new(File::NULL))
+      main = registry.add_job(kind: :main)
+      main.buffer.put(
+        type: :spinner_detail, origin: :worker,
+        content: { message: 'Running a job' })
+      registry.add_job(kind: :sub_agent, requested_by: main)
+      loop_ = double('main_loop')
+      allow(loop_).to receive(:dialog_message) do |job_id|
+        job_id == 0 ? 'dialog: Pick one' : nil
+      end
+
+      io = StringIO.new
+      described_class.new(registry:, file_list: nil, ui: UI::Console.new(stdout: io),
+                          main_loop: loop_).handle('')
+
+      rows = data_rows(io.string).map { |l| split_row(l)[0, 6] }
+      expect(rows).to eq([
+        ['*', '#0', 'main', '-', 'pending', 'dialog: Pick one'],
+        ['', '#1', 'sub_agent', '#0', 'pending', '-']
+      ])
+    end
   end
 
   # The per-job stats: model profile, reasoning effort and context use, read
