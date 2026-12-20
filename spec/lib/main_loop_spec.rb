@@ -2151,20 +2151,26 @@ RSpec.describe MainLoop do
       h
     end
 
-    def loop_with_pending_shown(pending)
+    def loop_with_pending_shown(pending, status: nil)
       registry = JobRegistry.new(logger:)
-      registry.add_job(kind: :main, harness: modeline_harness(pending))
+      job = registry.add_job(kind: :main, harness: modeline_harness(pending))
+      job.finish(nil) if status == :finished
+      job.mark_running if status == :running
       ui = UI::Console.new(stdout: StringIO.new, stdin: StringIO.new)
       MainLoop.new(system_saver: LoopBeatSaver.new, registry:, ui:, commands: Object.new,
                           input_path: InputPath.new(ui:, logger:), logger:)
     end
 
+    def shown_job(pending, status: nil)
+      loop_with_pending_shown(pending, status:).send(:shown_job)
+    end
+
     it 'retry_badge flags a session left mid-turn' do
-      expect(described_class.retry_badge(modeline_harness(true))).to eq('[retry?]')
+      expect(described_class.retry_badge(shown_job(true))).to eq('[retry?]')
     end
 
     it 'retry_badge is nil when the session ends on an answered reply' do
-      expect(described_class.retry_badge(modeline_harness(false))).to be_nil
+      expect(described_class.retry_badge(shown_job(false))).to be_nil
     end
 
     it 'retry_badge is nil with no session at all' do
@@ -2177,6 +2183,19 @@ RSpec.describe MainLoop do
 
     it 'the idle modeline omits it when nothing is left to retry' do
       expect(loop_with_pending_shown(false).modeline_text).not_to include('[retry?]')
+    end
+
+    # issue #751: the hint used to read the session alone, so it promised a
+    # retry the command refuses - a mid-round job's in-flight request owns the
+    # chain, and a finished job already delivered.
+    it 'the idle modeline omits it for a mid-round job with an unanswered chain' do
+      expect(loop_with_pending_shown(true, status: :running).modeline_text)
+        .not_to include('[retry?]')
+    end
+
+    it 'the idle modeline omits it for a finished job with an unanswered chain' do
+      expect(loop_with_pending_shown(true, status: :finished).modeline_text)
+        .not_to include('[retry?]')
     end
   end
 

@@ -148,7 +148,7 @@ module Commands
         job: "##{job.id}",
         kind: job.kind.to_s,
         parent: parent_cell(job.requester_id),
-        status: status_cell(job, harness),
+        status: status_cell(job),
         now: now_cell(job),
         model: AgentStats.model_of(harness),
         reason: AgentStats.reason_of(harness),
@@ -166,13 +166,14 @@ module Commands
 
     # The status cell carries what the job NEEDS, not only its lifecycle: an
     # idle job whose chain ends unanswered is the one /retry heals, and a bare
-    # "pending" reads the same as a healthy idle job (issue #742). A running
-    # job stays as it is: its in-flight request commits or fails the chain.
-    def status_cell(job, harness)
-      return job.status.to_s if job.running? || harness.nil?
-      return job.status.to_s unless harness.session.pending?
+    # "pending" reads the same as a healthy idle job (issue #742). The marker is
+    # Job#retryable? - the command's own gate - so the roster never marks a job
+    # /retry would refuse (#751): a running job's in-flight request commits or
+    # fails the chain, and a finished one already delivered.
+    def status_cell(job)
+      return "#{job.status} (retry)" if job.retryable?
 
-      "#{job.status} (retry)"
+      job.status.to_s
     end
 
     # What the job is doing, from the status head its events already leave

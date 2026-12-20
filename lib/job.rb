@@ -153,6 +153,18 @@ class Job
     @status == :finished
   end
 
+  # Whether /retry would re-send THIS job's chain: a live job whose chain ends
+  # unanswered. A finished job already delivered (or was closed) and a
+  # mid-round job's in-flight request owns the chain, so neither is retryable.
+  # The idle line's [retry?] hint, the /jobs status cell and the command itself
+  # all read THIS one predicate, so no surface can advertise a retry the
+  # command then refuses.
+  def retryable?
+    return false if finished? || running? || harness.nil?
+
+    harness.session.pending?
+  end
+
   # The capability row for this job's launch. A job with no launch (a legacy or
   # plain CLI job) falls back to DEFAULT_CAPS - a round's :done closes it, the
   # behavior every job had before Step B.

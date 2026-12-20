@@ -727,6 +727,45 @@ RSpec.describe Job do
     end
   end
 
+  # issue #751: the idle line's [retry?] hint, the /jobs status cell and the
+  # command all asked DIFFERENT questions, so the roster could advertise a retry
+  # /retry then refused. One predicate, read by all three.
+  describe '#retryable?' do
+    def job_with_chain(pending)
+      session = Object.new
+      session.define_singleton_method(:pending?) { pending }
+      harness = Object.new
+      harness.define_singleton_method(:session) { session }
+      add(:main, harness:)
+    end
+
+    it 'is a live job whose chain ends unanswered' do
+      expect(job_with_chain(true).retryable?).to be(true)
+    end
+
+    it 'is not a healthy idle job (its chain ends answered)' do
+      expect(job_with_chain(false).retryable?).to be(false)
+    end
+
+    it 'is not a mid-round job: its in-flight request owns the chain' do
+      job = job_with_chain(true)
+      job.mark_running
+
+      expect(job.retryable?).to be(false)
+    end
+
+    it 'is not a finished job: it already delivered, or was closed' do
+      job = job_with_chain(true)
+      job.finish(nil)
+
+      expect(job.retryable?).to be(false)
+    end
+
+    it 'is not a job with no harness at all' do
+      expect(add(:main).retryable?).to be(false)
+    end
+  end
+
   describe '#to_s' do
     it 'names the job, its kind and its status' do
       expect(add(:main).to_s).to eq('job #0 main pending')
