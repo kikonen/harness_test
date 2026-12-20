@@ -180,6 +180,36 @@ RSpec.describe Commands::JobsCommand do
 
       expect(rows).to eq([['*', '#0', 'main', '-', 'running']])
     end
+
+    # issue #746: the now column reads the head the job's events already
+    # leave behind - the latest :spinner_detail message the buffer holds.
+    it 'shows each job its latest spinner status' do
+      registry = JobRegistry.new(logger: Logger.new(File::NULL))
+      main = registry.add_job(kind: :main)
+      main.buffer.put(
+        type: :spinner_detail, origin: :worker,
+        content: { message: "Running a job" })
+
+      rows = data_rows(run('', registry)).map { |l| split_row(l)[0, 6] }
+
+      expect(rows).to eq([['*', '#0', 'main', '-', 'pending', 'Running a job']])
+    end
+
+    # A long status keeps the table one row per job: the first line only,
+    # head-cut with "..." at the cell width.
+    it 'clips a long status to the first line within the cell width' do
+      registry = JobRegistry.new(logger: Logger.new(File::NULL))
+      main = registry.add_job(kind: :main)
+      main.buffer.put(
+        type: :spinner_detail, origin: :worker,
+        content: { message: "cd .worktrees/feature-746 and bundle exec rspec " \
+                            "spec/lib/commands/jobs_command_spec.rb\nsecond line" })
+
+      rows = data_rows(run('', registry)).map { |l| split_row(l)[0, 6] }
+
+      expect(rows.first[5].length).to eq(36)
+      expect(rows.first[5]).to end_with('...')
+    end
   end
 
   # The per-job stats: model profile, reasoning effort and context use, read
@@ -214,7 +244,7 @@ RSpec.describe Commands::JobsCommand do
       described_class.new(registry:, file_list: nil, ui: UI::Console.new(stdout: io)).handle('')
 
       row = data_rows(io.string).map { |l| split_row(l) }.first
-      expect(row).to eq(['*', '#0', 'main', '-', 'pending', 'qwen-low', 'low', '100/4096', '0'])
+      expect(row).to eq(['*', '#0', 'main', '-', 'pending', '-', 'qwen-low', 'low', '100/4096', '0'])
       FileUtils.remove_entry(workdir)
     end
 
@@ -227,10 +257,11 @@ RSpec.describe Commands::JobsCommand do
       io = StringIO.new
       described_class.new(registry:, file_list: nil, ui: UI::Console.new(stdout: io)).handle('')
 
-      # The leading cells (mark, job, kind, parent, status) plus the known model
-      # profile; the effort and the blank ctx cell are trimmed and not checked.
-      row = data_rows(io.string).map { |l| split_row(l)[0, 6] }.first
-      expect(row).to eq(['*', '#0', 'main', '-', 'pending', 'plain'])
+      # The leading cells (mark, job, kind, parent, status, now) plus the known
+      # model profile; the effort and the blank ctx cell are trimmed and not
+      # checked.
+      row = data_rows(io.string).map { |l| split_row(l)[0, 7] }.first
+      expect(row).to eq(['*', '#0', 'main', '-', 'pending', '-', 'plain'])
       FileUtils.remove_entry(workdir)
     end
     # The closed-peer regression (issue #618): a peer the parent closed (the drain

@@ -32,6 +32,11 @@ module Commands
       },
       see_also: %w[help session])
 
+    # The width of the `now` cell: the first line of a job's latest status,
+    # head-cut with "..." beyond it, so the roster stays one row per job
+    # whatever a command handle or a compaction message runs to (issue #746).
+    NOW_CELL_WIDTH = 36
+
     # The list, switch and delete forms only touch registry/system state the main
     # thread owns, so they run mid-turn (the owner watches job state while a turn
     # runs). Only `add` is unsafe, and #add refuses it itself: it builds a harness
@@ -65,7 +70,7 @@ module Commands
       emit_list(
         title: "Jobs - live (foreground marked *)",
         kind: :table,
-        columns: %i[mark job kind parent status model reason ctx depth],
+        columns: %i[mark job kind parent status now model reason ctx depth],
         items: registry.jobs.reject(&:finished?).map { |job| job_row(registry, job) },
         origin: "jobs")
 
@@ -144,6 +149,7 @@ module Commands
         kind: job.kind.to_s,
         parent: parent_cell(job.requester_id),
         status: status_cell(job, harness),
+        now: now_cell(job),
         model: AgentStats.model_of(harness),
         reason: AgentStats.reason_of(harness),
         ctx: AgentStats.ctx_of(harness),
@@ -167,6 +173,22 @@ module Commands
       return job.status.to_s unless harness.session.pending?
 
       "#{job.status} (retry)"
+    end
+
+    # What the job is doing, from the status head its events already leave
+    # behind: every round announces itself and command/compaction status
+    # re-points the same :spinner_detail head the status line's spinner
+    # reads, so the newest message IS the job's latest status (issue #746).
+    # "-" until the job has emitted one.
+    def now_cell(job)
+      content = job.buffer.latest_head(:spinner_detail)&.content
+      message = content.is_a?(Hash) ? content[:message] : content
+      message = message.to_s.lines.first.to_s.strip
+      return "-" if message.empty?
+
+      return message if message.length <= NOW_CELL_WIDTH
+
+      "#{message[0, NOW_CELL_WIDTH - 3]}..."
     end
 
     # Only a retained job can be made foreground: a dropped job has no buffer to
