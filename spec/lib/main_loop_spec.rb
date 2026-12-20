@@ -1284,27 +1284,6 @@ RSpec.describe MainLoop do
       expect(loop_.visible_spinner.frame_line).to include('[1 dialog(s) waiting]')
     end
 
-    # issue #747: /jobs names what a job waits on - MainLoop#dialog_message is
-    # the same label the dialog spinner frame shows, for the ask being served
-    # AND for one held behind it.
-    it 'names the dialog a job waits on, served or held' do
-      loop_, background = dialog_loop
-      loop_.handle_request({ type: :__request__, kind: :dialog, job: background.id,
-                             dialog: dialog_double('first') })
-
-      expect(loop_.dialog_message(background.id)).to eq('dialog: Pick one')
-      expect(loop_.dialog_message(0)).to be_nil
-
-      held = loop_.registry.add_job(kind: :command, requested_by: background)
-      held_dialog = dialog_double('second')
-      held_dialog.define_singleton_method(:title) { 'Second ask' }
-      loop_.handle_request({ type: :__request__, kind: :dialog, job: held.id,
-                             dialog: held_dialog })
-
-      expect(loop_.dialog_message(held.id)).to eq('dialog: Second ask')
-      expect(loop_.dialog_message(background.id)).to eq('dialog: Pick one')
-    end
-
     it '/dialog re-prints the open header and lists what waits behind it' do
       loop_, background = dialog_loop
       headers = 0

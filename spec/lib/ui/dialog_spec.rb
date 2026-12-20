@@ -85,6 +85,17 @@ RSpec.describe UI::Dialog do
         expect(task).to receive(:request).with(:dialog, dialog: dialog).and_return(:yes)
         expect(dialog.show(ui: nil)).to eq(:yes)
       end
+
+      # /jobs reads this head to say what a waiting job is doing.
+      it 'points the job status head at the dialog before waiting' do
+        ask = described_class.new(logger:, title: 'Run the migration?', options: options)
+        task = Worker.current
+        expect(task).to receive(:push_event).with(
+          type: :spinner_detail, origin: :dialog,
+          content: { message: 'dialog: Run the migration?' })
+        expect(task).to receive(:request).with(:dialog, dialog: ask).and_return(:yes)
+        ask.show(ui: nil)
+      end
     end
   end
 

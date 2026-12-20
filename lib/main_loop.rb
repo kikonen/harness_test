@@ -564,31 +564,8 @@ class MainLoop
   end
 
   def dialog_spinner_message
-    dialog_message(@active_dialog[:job_id])
-  end
-
-  # The ask's label for the spinner frame and /jobs' now cell: the title's
-  # first line, or "dialog" when the ask carries no title, nil when the job
-  # waits on no dialog at all.
-  def dialog_message(job_id)
-    title = dialog_ask(job_id)
-    return nil if title.nil?
-
+    title = @active_dialog[:dialog].title.to_s.split("\n").first.to_s.strip
     title.empty? ? "dialog" : "dialog: #{title}"
-  end
-
-  # The title of the dialog a job waits on - the one being served, or one held
-  # behind it - or nil when the job waits on no dialog (issue #747).
-  def dialog_ask(job_id)
-    active = @active_dialog
-    return dialog_title(active[:dialog]) if active && active[:job_id] == job_id
-
-    held = @deferred_dialogs.find { |entry| entry[:job] == job_id }
-    held && dialog_title(held[:dialog])
-  end
-
-  def dialog_title(dialog)
-    dialog.title.to_s.split("\n").first.to_s.strip
   end
 
   def dialog_spinner_badge
