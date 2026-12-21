@@ -7,6 +7,9 @@ require "reline"
 require_relative "harness_error"
 require_relative "cli_options"
 require_relative "harness"
+require_relative "acp/agent"
+require_relative "acp/bridge"
+require_relative "acp/connection"
 require_relative "file_list"
 require_relative "error_text"
 require_relative "job_registry"
@@ -50,6 +53,7 @@ class CLI
     @relaunch_handoff = options[:relaunch_file]
     @list_sessions  = options[:list_sessions]
     @delete_session = options[:delete_session]
+    @acp            = options[:acp]
 
     @ui = ui || UI::Console.new(
       stdout: $stdout, stdin: $stdin,
@@ -182,6 +186,9 @@ class CLI
     setup
 
     @history.load
+
+    # ACP mode (issue #756): stdout is the protocol's wire from here on.
+    return run_acp if @acp
 
     UI::Editor.submit_on_enter = !!@settings.double_enter_submit
     UI::Editor.external_editor = @settings.editor
@@ -319,6 +326,32 @@ class CLI
   end
 
   private
+
+  # The ACP run (issue #756): the connection loop IS the run loop - no banner,
+  # no prompt, no goodbye, nothing else on stdout. The session saves on the way
+  # out like any other run.
+  def run_acp
+    connection = nil
+    bridge = Acp::Bridge.new(
+      registry:, harness_factory:, file_list:, logger:)
+    agent = Acp::Agent.new(
+      bridge:,
+      notify: ->(method, params) { connection.notify(method, params) })
+    connection = Acp::Connection.new(
+      input: $stdin, output: $stdout, agent:, logger:)
+    connection.run
+    0
+  rescue Interrupt
+    logger.info "acp: input closed (interrupt)"
+    0
+  ensure
+    @harness_factory&.close_mcp
+    if @history
+      settings_only_change = @history.has_pending_entries?
+      @history.save
+      auto_save_session(settings_only_change)
+    end
+  end
 
   # A --list-sessions / --delete-session run acts on saved sessions and exits: it
   # needs only where sessions live (the locator), so #initialize returns before
