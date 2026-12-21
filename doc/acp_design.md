@@ -152,7 +152,9 @@ A dialog a single choice cannot carry - one that takes a typed answer, or
 several picks at once - is declined with its reason logged, as is any dialog
 when no client channel exists; a client that cannot answer (no implementation,
 an error, a dead connection) is a decline too, so one bad client never fails a
-turn. The logic BEFORE the dialog is untouched: the posture, the allowlist and
+turn. Every decline answers Cancel, never nil: a caller reads a nil answer as
+"not denied", which would run the very command the decline was meant to refuse.
+The logic BEFORE the dialog is untouched: the posture, the allowlist and
 the denylist still decide WHETHER to ask, and a denylisted command still gets no
 "Always allow" option. Only the surface that asks changes.
 

@@ -253,7 +253,8 @@ module Acp
       @logger&.warn(
         "acp: job ##{job.id} request #{event[:kind]} declined " \
           "(#{decline_reason(dialog)})")
-      job.worker&.respond(nil) if job.awaiting?
+      # Cancel, never nil: downstream reads a nil answer as "not denied".
+      job.worker&.respond(UI::Dialog::CANCEL_VALUE) if job.awaiting?
     end
 
     def decline_reason(dialog)
