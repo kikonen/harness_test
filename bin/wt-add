@@ -36,7 +36,12 @@ if [[ "$target" =~ ^[0-9]+$ ]]; then
     is_pr=1
     branch="$(wt_pr_branch "$target")"
     if [ -z "$branch" ]; then
-        echo "error: could not resolve PR #$target to a branch (gh failed or PR not found)" >&2
+        echo "error: could not resolve #$target to a PR branch" >&2
+        if command -v gh >/dev/null 2>&1 &&
+           gh issue view "$target" --json number -q .number >/dev/null 2>&1; then
+            echo "       #$target is an issue, not a pull request - it has no branch to check out." >&2
+            echo "       To start work on it, name a branch instead: bin/wt-add <branch-name>" >&2
+        fi
         exit 1
     fi
 fi
