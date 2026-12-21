@@ -3,9 +3,11 @@
 require "spec_helper"
 require "acp/bridge"
 require "system_settings"
+require "logger"
 require "ui/dialog"
 
 RSpec.describe Acp::Bridge do
+  let(:logger) { Logger.new(File::NULL) }
   let(:worker) { double("worker", abort: nil, respond: nil) }
   let(:session_manager) { double("session_manager", switch_profile: nil) }
   let(:model_config) { double("model_config", active_profile_id: nil) }
@@ -46,7 +48,7 @@ RSpec.describe Acp::Bridge do
     d
   end
   subject(:bridge) do
-    described_class.new(registry:, harness_factory: factory, file_list:)
+    described_class.new(registry:, harness_factory: factory, file_list:, logger:)
   end
 
   before do
@@ -159,7 +161,7 @@ RSpec.describe Acp::Bridge do
       end
     end
     let(:client) do
-      described_class.new(registry:, harness_factory: factory, file_list:, request:)
+      described_class.new(registry:, harness_factory: factory, file_list:, logger:, request:)
     end
 
     def option(title, value)
@@ -231,7 +233,7 @@ RSpec.describe Acp::Bridge do
 
     it "takes a client that cannot answer as a decline, not a failed turn" do
       broken = described_class.new(
-        registry:, harness_factory: factory, file_list:,
+        registry:, harness_factory: factory, file_list:, logger:,
         request: ->(_method, _params) { raise "method not found" })
       expect(worker).to receive(:respond).with(UI::Dialog::CANCEL_VALUE)
       events << request_event(grant)
@@ -254,7 +256,7 @@ RSpec.describe Acp::Bridge do
       end
     end
     let(:client) do
-      described_class.new(registry:, harness_factory: factory, file_list:, request:)
+      described_class.new(registry:, harness_factory: factory, file_list:, logger:, request:)
                      .tap { |b| b.elicitation_form_supported = true }
     end
 
@@ -288,7 +290,7 @@ RSpec.describe Acp::Bridge do
     end
 
     it "declines a typed-answer dialog when the client has no form" do
-      plain = described_class.new(registry:, harness_factory: factory, file_list:, request:)
+      plain = described_class.new(registry:, harness_factory: factory, file_list:, logger:, request:)
       expect(worker).to receive(:respond).with(UI::Dialog::CANCEL_VALUE)
       events << request_event(typed_dialog)
       events << done_event
@@ -323,7 +325,7 @@ RSpec.describe Acp::Bridge do
       end
     end
     let(:client) do
-      described_class.new(registry:, harness_factory: factory, file_list:, request:)
+      described_class.new(registry:, harness_factory: factory, file_list:, logger:, request:)
     end
     let(:asker_worker) { double("asker_worker", respond: nil) }
     let(:asker) do
@@ -361,7 +363,7 @@ RSpec.describe Acp::Bridge do
     it "sends a sub-agent's typed-answer dialog as a form" do
       forms = Queue.new
       form_client = described_class.new(
-        registry:, harness_factory: factory, file_list:,
+        registry:, harness_factory: factory, file_list:, logger:,
         request: ->(method, _params) do
           forms << method
           { "action" => "accept", "content" => { "answer" => "Aggressive" } }
@@ -523,7 +525,7 @@ RSpec.describe Acp::Bridge do
       allow(bare).to receive(:settings)
         .and_return(SystemSettings.from_options({}))
       bare_bridge = described_class.new(
-        registry:, harness_factory: bare, file_list:)
+        registry:, harness_factory: bare, file_list:, logger:)
 
       expect(bare_bridge.config_options).to eq([])
     end

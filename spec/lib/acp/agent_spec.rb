@@ -1,10 +1,13 @@
 # frozen_string_literal: true
 
 require "spec_helper"
+require "logger"
 require "acp/agent"
 
 RSpec.describe Acp::Agent do
-  subject(:agent) { described_class.new }
+  let(:logger) { Logger.new(File::NULL) }
+
+  subject(:agent) { described_class.new(logger:) }
 
   # A bridge double with the config-option surface session/new now calls:
   # the session is opened on the bridge, and the resulting option list is
@@ -34,7 +37,7 @@ RSpec.describe Acp::Agent do
     it "records whether the client advertised form-mode elicitation" do
       bridge = double("bridge")
       allow(bridge).to receive(:elicitation_form_supported=)
-      bridged = described_class.new(bridge:)
+      bridged = described_class.new(bridge:, logger:)
       params = { "protocolVersion" => 1,
                  "clientCapabilities" => { "elicitation" => { "form" => {} } } }
 
@@ -46,7 +49,7 @@ RSpec.describe Acp::Agent do
     it "records no form when the client does not advertise it" do
       bridge = double("bridge")
       allow(bridge).to receive(:elicitation_form_supported=)
-      bridged = described_class.new(bridge:)
+      bridged = described_class.new(bridge:, logger:)
 
       bridged.call("initialize", { "protocolVersion" => 1 })
 
@@ -70,7 +73,7 @@ RSpec.describe Acp::Agent do
 
     it "normalizes the client's mcpServers and hands them to the bridge" do
       bridge = config_bridge
-      bridged = described_class.new(bridge:)
+      bridged = described_class.new(bridge:, logger:)
       session_id = bridged.call("session/new", {
         "cwd" => Dir.pwd,
         "mcpServers" => [{ "name" => "fs", "command" => "/bin/mcp-fs",
@@ -97,7 +100,7 @@ RSpec.describe Acp::Agent do
       allow(bridge).to receive(:open_session) do |sid, cwd, servers|
         opened << [sid, cwd, servers]
       end
-      bridged = described_class.new(bridge:)
+      bridged = described_class.new(bridge:, logger:)
 
       session_id = bridged.call("session/new", {
         "cwd" => Dir.pwd,
@@ -125,14 +128,14 @@ RSpec.describe Acp::Agent do
                  currentValue: "fast", options: [] }
       bridge = config_bridge(options: [option])
 
-      result = described_class.new(bridge:).call(
+      result = described_class.new(bridge:, logger:).call(
         "session/new", { "cwd" => Dir.pwd })
 
       expect(result[:configOptions]).to eq([option])
     end
 
     it "omits configOptions when the bridge offers none" do
-      result = described_class.new(bridge: config_bridge)
+      result = described_class.new(bridge: config_bridge, logger:)
         .call("session/new", { "cwd" => Dir.pwd })
 
       expect(result).not_to have_key(:configOptions)
@@ -145,7 +148,7 @@ RSpec.describe Acp::Agent do
         applied << [sid, config_id, value]
         []
       end
-      bridged = described_class.new(bridge:)
+      bridged = described_class.new(bridge:, logger:)
 
       session_id = bridged.call("session/new", {
         "cwd" => Dir.pwd,
@@ -204,7 +207,7 @@ RSpec.describe Acp::Agent do
       option = { id: "model", currentValue: "fast" }
       bridge = config_bridge
       allow(bridge).to receive(:config_options).with(nil).and_return([option])
-      bridged = described_class.new(bridge:)
+      bridged = described_class.new(bridge:, logger:)
 
       result = bridged.call("session/options", { "cwd" => Dir.pwd })
 
@@ -214,7 +217,7 @@ RSpec.describe Acp::Agent do
     it "answers what an existing session carries" do
       option = { id: "model", currentValue: "strong" }
       bridge = config_bridge
-      bridged = described_class.new(bridge:)
+      bridged = described_class.new(bridge:, logger:)
       session_id = bridged.call("session/new", { "cwd" => Dir.pwd })[:sessionId]
       allow(bridge).to receive(:config_options)
         .with(session_id).and_return([option])
@@ -238,7 +241,7 @@ RSpec.describe Acp::Agent do
     it "applies the option and answers with the full list" do
       bridge = config_bridge
       option = { id: "model", currentValue: "strong" }
-      bridged = described_class.new(bridge:)
+      bridged = described_class.new(bridge:, logger:)
       session_id = bridged.call("session/new", { "cwd" => Dir.pwd })[:sessionId]
       allow(bridge).to receive(:set_config_option)
         .with(session_id, "model", "strong")
@@ -253,7 +256,7 @@ RSpec.describe Acp::Agent do
 
     it "rejects an unknown session" do
       expect do
-        described_class.new(bridge: config_bridge)
+        described_class.new(bridge: config_bridge, logger:)
           .call("session/set_config_option",
                 { "sessionId" => "x", "configId" => "model", "value" => "fast" })
       end.to raise_error(Acp::Error) { |e| expect(e.code).to eq(Acp::INVALID_PARAMS) }
@@ -273,7 +276,9 @@ RSpec.describe Acp::Agent do
   describe "session/prompt" do
     let(:bridge) { config_bridge }
     let(:notes)  { [] }
-    let(:notified) { described_class.new(bridge:, notify: ->(m, p) { notes << [m, p] }) }
+    let(:notified) do
+      described_class.new(bridge:, notify: ->(m, p) { notes << [m, p] }, logger:)
+    end
 
     def new_session
       agent_session = notified.call("session/new", { "cwd" => Dir.pwd })
@@ -330,7 +335,7 @@ RSpec.describe Acp::Agent do
   describe "session/cancel" do
     it "cancels a known session through the bridge" do
       bridge = config_bridge
-      bridged = described_class.new(bridge:)
+      bridged = described_class.new(bridge:, logger:)
       session_id = bridged.call("session/new", { "cwd" => Dir.pwd })[:sessionId]
       expect(bridge).to receive(:cancel).with(session_id)
 

@@ -18,7 +18,7 @@ module Acp
   # with an id of their own and come back as a message with an id and NO method,
   # which #dispatch recognises and hands to the thread that is waiting.
   class Connection
-    def initialize(input:, output:, agent:, logger: nil)
+    def initialize(input:, output:, agent:, logger:)
       @input  = input
       @output = output
       @agent  = agent
@@ -60,7 +60,7 @@ module Acp
       # would otherwise leave this thread waiting on a queue nobody will fill.
       raise Error.new(INTERNAL_ERROR, "the connection ended") if register(id, queue)
 
-      @logger&.info("acp: -> #{method} (id #{id})")
+      @logger.info("acp: -> #{method} (id #{id})")
       write(jsonrpc: "2.0", id:, method:, params:)
 
       message = queue.pop
@@ -107,7 +107,7 @@ module Acp
       params = message["params"].is_a?(Hash) ? message["params"] : {}
       # Wire-level trace: which methods a client actually sends is the first
       # thing to check when a client reports a failure (issue #756).
-      @logger&.info("acp: <- #{method} (id #{message["id"].inspect})")
+      @logger.info("acp: <- #{method} (id #{message["id"].inspect})")
 
       # A notification (no id) gets no response; its errors are logged only.
       if message.key?("id") && !message["id"].nil?
@@ -122,11 +122,11 @@ module Acp
     def deliver(id, message)
       queue = @pending_lock.synchronize { @pending.delete(id) }
       if queue.nil?
-        @logger&.info("acp: <- response (id #{id.inspect}) nobody waits on; dropped")
+        @logger.info("acp: <- response (id #{id.inspect}) nobody waits on; dropped")
         return
       end
 
-      @logger&.info("acp: <- response (id #{id})")
+      @logger.info("acp: <- response (id #{id})")
       queue << message
     end
 
@@ -169,14 +169,14 @@ module Acp
       error[:data] = e.data unless e.data.nil?
       write(jsonrpc: "2.0", id:, error:)
     rescue StandardError => e
-      @logger&.error("acp: #{method} failed: #{e.class}: #{e.message}")
+      @logger.error("acp: #{method} failed: #{e.class}: #{e.message}")
       write(error_message(id, INTERNAL_ERROR, "internal error"))
     end
 
     def silent(method, params)
       @agent.call(method, params)
     rescue StandardError => e
-      @logger&.error("acp: notification #{method} failed: #{e.class}: #{e.message}")
+      @logger.error("acp: notification #{method} failed: #{e.class}: #{e.message}")
     end
 
     def error_message(id, code, message)

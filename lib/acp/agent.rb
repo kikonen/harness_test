@@ -28,7 +28,7 @@ module Acp
     AGENT_TITLE      = "harness_test"
     AGENT_VERSION    = "0.6.0"
 
-    def initialize(bridge: nil, notify: nil, logger: nil)
+    def initialize(bridge: nil, notify: nil, logger:)
       @bridge = bridge
       @notify = notify
       @logger = logger
@@ -94,7 +94,7 @@ module Acp
       # session.
       servers, skipped = McpServers.normalize(params["mcpServers"])
       skipped.each do |entry|
-        @logger&.warn(
+        @logger.warn(
           "acp: ignoring mcpServer #{entry[:name].inspect}: #{entry[:reason]}")
       end
 
@@ -249,7 +249,7 @@ module Acp
       entries.each do |entry|
         @bridge.set_config_option(session_id, entry["configId"], entry["value"])
       rescue Acp::Error
-        @logger&.warn(
+        @logger.warn(
           "acp: ignoring initial config option " \
             "#{entry["configId"].inspect}: not applicable in this session")
       end

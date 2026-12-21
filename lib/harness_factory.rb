@@ -50,7 +50,7 @@ class HarnessFactory
   def register_mcp_servers(servers)
     accepted = @settings.add_mcp_servers(servers)
     Array(servers).reject { |server| accepted.include?(server) }.each do |server|
-      @logger&.warn("mcp: server '#{server[:name]}' already declared; wire entry ignored")
+      @logger.warn("mcp: server '#{server[:name]}' already declared; wire entry ignored")
     end
     accepted
   end
