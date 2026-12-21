@@ -34,11 +34,17 @@ wt_slug() {
     printf '%s' "$1" | tr '/' '-' | tr -c 'A-Za-z0-9._-' '-'
 }
 
-# Resolve a PR number to its head branch name via gh (empty if it cannot).
+# Resolve a PR number to its head branch name via gh. Prints nothing on
+# failure; gh's own error reaches the terminal, so the caller shows the real
+# cause instead of a generic \"could not resolve\".
 wt_pr_branch() {
-    if command -v gh >/dev/null 2>&1; then
-        gh pr view "$1" --json headRefName -q .headRefName 2>/dev/null || true
+    if ! command -v gh >/dev/null 2>&1; then
+        echo "error: gh is not installed - cannot resolve a PR number to a branch" >&2
+        return 0
     fi
+    local out
+    out="$(gh pr view "$1" --json headRefName -q .headRefName)" || return 0
+    printf '%s' "$out"
 }
 
 # A usable start-point ref for a NEW branch: origin's default branch, falling
