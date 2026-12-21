@@ -112,6 +112,17 @@ Everything that is not JSON-RPC must never touch stdout: the top-level
 banner/spinner/goodbye lines, `history_manager.rb`'s `puts` all move to stderr
 or get silenced in ACP mode. The ACP writer owns stdout exclusively.
 
+## Where the run's state lands
+
+`.harness/` - the session log, saved sessions, the memory and plan stores - is
+created under the PROCESS's working directory, never under the checkout the code
+lives in. A client that spawns the agent sets that to its own project dir, so an
+agent run from a worktree still writes its state beside the project it drives.
+Logging is unaffected by ACP mode: the same `SessionLogger` the interactive run
+uses, one file per process, named after a session id that is MINTED FRESH per
+spawn unless the run resumes - which is why the startup line names the log's own
+full path.
+
 ## Consent
 
 The harness's own consent system (command allowlist, dialogs) has no ACP
