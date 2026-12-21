@@ -63,7 +63,7 @@ module Tools
       peer = nil
       begin
         peer = registry.spawn_job(
-          kind: :sub_agent, requester:, launch: :spawn, type:) do
+          kind: :sub_agent, requester:, launch: :spawn, type:, mission: instruction) do
           SubAgent.new(job: peer, instruction:).run
         end
       rescue JobRegistry::NestingLimitError => e

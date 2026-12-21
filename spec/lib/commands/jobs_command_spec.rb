@@ -210,6 +210,33 @@ RSpec.describe Commands::JobsCommand do
       expect(rows.first[5].length).to eq(36)
       expect(rows.first[5]).to end_with('...')
     end
+
+    # The mission column: the instruction that started the job. It rides on the
+    # job itself, so the roster names a peer's task after the tool-call that
+    # carried it has been compacted away.
+    it 'shows the instruction that started each job' do
+      registry = JobRegistry.new(logger: Logger.new(File::NULL))
+      main = registry.add_job(kind: :main)
+      registry.add_job(kind: :sub_agent, requested_by: main, launch: :spawn,
+                       mission: 'find the parser in lib/x.rb')
+
+      rows = data_rows(run('', registry)).map { |l| split_row(l)[0, 7] }
+
+      expect(rows.map(&:last)).to eq(['-', 'find the parser in lib/x.rb'])
+    end
+
+    # A long task statement is head-cut at the cell width, like the now cell.
+    it 'clips a long mission to the cell width' do
+      registry = JobRegistry.new(logger: Logger.new(File::NULL))
+      main = registry.add_job(kind: :main)
+      registry.add_job(kind: :sub_agent, requested_by: main, launch: :spawn,
+                       mission: 'x' * 120)
+
+      rows = data_rows(run('', registry)).map { |l| split_row(l) }
+
+      expect(rows.last[6].length).to eq(36)
+      expect(rows.last[6]).to end_with('...')
+    end
   end
 
   # The per-job stats: model profile, reasoning effort and context use, read
@@ -244,7 +271,8 @@ RSpec.describe Commands::JobsCommand do
       described_class.new(registry:, file_list: nil, ui: UI::Console.new(stdout: io)).handle('')
 
       row = data_rows(io.string).map { |l| split_row(l) }.first
-      expect(row).to eq(['*', '#0', 'main', '-', 'pending', '-', 'qwen-low', 'low', '100/4096', '0'])
+      expect(row).to eq(
+        ['*', '#0', 'main', '-', 'pending', '-', '-', 'qwen-low', 'low', '100/4096', '0'])
       FileUtils.remove_entry(workdir)
     end
 
@@ -257,11 +285,11 @@ RSpec.describe Commands::JobsCommand do
       io = StringIO.new
       described_class.new(registry:, file_list: nil, ui: UI::Console.new(stdout: io)).handle('')
 
-      # The leading cells (mark, job, kind, parent, status, now) plus the known
-      # model profile; the effort and the blank ctx cell are trimmed and not
-      # checked.
-      row = data_rows(io.string).map { |l| split_row(l)[0, 7] }.first
-      expect(row).to eq(['*', '#0', 'main', '-', 'pending', '-', 'plain'])
+      # The leading cells (mark, job, kind, parent, status, now, mission) plus
+      # the known model profile; the effort and the blank ctx cell are trimmed
+      # and not checked.
+      row = data_rows(io.string).map { |l| split_row(l)[0, 8] }.first
+      expect(row).to eq(['*', '#0', 'main', '-', 'pending', '-', '-', 'plain'])
       FileUtils.remove_entry(workdir)
     end
     # The closed-peer regression (issue #618): a peer the parent closed (the drain

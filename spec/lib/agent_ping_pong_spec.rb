@@ -70,8 +70,10 @@ RSpec.describe 'the agent ping-pong round trip (issue #286 Step B)' do
   # (first = the spawn task's answer, second = the follow-up relay answer).
   def spawn_open_peer(main)
     peer = nil
-    allow(registry).to receive(:spawn_job) do |kind:, requester:, launch:, type:, &task|
-      peer = factory.add_harness_job(kind:, requested_by: requester, launch:, type:)
+    allow(registry).to receive(:spawn_job) do |kind:, requester:, launch:, type:,
+                                             mission: nil, &task|
+      peer = factory.add_harness_job(
+        kind:, requested_by: requester, launch:, type:, mission:)
       allow(peer.harness.client).to receive(:chat).and_return(
         { choices: [{ message: { content: 'round one', reasoning: nil, tool_calls: nil } }] },
         { choices: [{ message: { content: 'round two', reasoning: nil, tool_calls: nil } }] }
@@ -98,6 +100,8 @@ RSpec.describe 'the agent ping-pong round trip (issue #286 Step B)' do
     roster = list_tool(main).execute({})
     expect(roster).to include("job ##{peer.id}")
     expect(roster).to include('conversable')
+    # The mission the spawn carried is still nameable here, after the round ran.
+    expect(roster).to include('mission=find the parser')
 
     # 4) send: the live peer takes a :relay round and a second answer comes back;
     #    the peer is still open (a follow-up did not close it).

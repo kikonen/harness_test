@@ -80,6 +80,17 @@ RSpec.describe Tools::AgentSpawnTool do
       expect(peer.closes_on_done?).to be false
     end
 
+    # The instruction rides on the JOB as its mission: the roster and agent.list
+    # name the ask after the tool-call that carried it is gone from the chain.
+    it 'records the instruction as the peer job mission' do
+      main_job
+      allow(main_job.harness.client).to receive(:chat)
+
+      run_tool('instruction' => 'find the parser')
+
+      expect(registry.job(1).mission).to eq('find the parser')
+    end
+
     it 'refuses an empty instruction' do
       expect(run_tool('instruction' => '  ')).to eq('error: agent.spawn needs an instruction')
     end
@@ -121,8 +132,10 @@ RSpec.describe Tools::AgentSpawnTool do
       main.mark_running
       allow(main.harness.client).to receive(:chat)
       peer = nil
-      allow(registry).to receive(:spawn_job) do |kind:, requester:, launch:, type:, &task|
-        peer = factory.add_harness_job(kind:, requested_by: requester, launch:, type:)
+      allow(registry).to receive(:spawn_job) do |kind:, requester:, launch:, type:,
+                                               mission: nil, &task|
+        peer = factory.add_harness_job(
+          kind:, requested_by: requester, launch:, type:, mission:)
         peer.worker.submit_block(kind: :task, block: task)
         peer
       end
@@ -166,9 +179,10 @@ RSpec.describe Tools::AgentSpawnTool do
   describe 'the write flag' do
     def spawn_with(args)
       seen = :unset
-      allow(registry).to receive(:spawn_job) do |kind:, requester:, launch:, type:, &_task|
+      allow(registry).to receive(:spawn_job) do |kind:, requester:, launch:, type:,
+                                               mission: nil, &_task|
         seen = type
-        factory.add_harness_job(kind:, requested_by: requester, launch:, type:)
+        factory.add_harness_job(kind:, requested_by: requester, launch:, type:, mission:)
       end
       answer = run_tool(args)
       [seen, answer]

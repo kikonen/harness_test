@@ -37,6 +37,11 @@ module Commands
     # whatever a command handle or a compaction message runs to (issue #746).
     NOW_CELL_WIDTH = 36
 
+    # The width of the `mission` cell: the first line of the instruction that
+    # started the job, head-cut with "..." beyond it, so a long task statement
+    # cannot push the stats columns off the page.
+    MISSION_CELL_WIDTH = 36
+
     # The list, switch and delete forms only touch registry/system state the main
     # thread owns, so they run mid-turn (the owner watches job state while a turn
     # runs). Only `add` is unsafe, and #add refuses it itself: it builds a harness
@@ -70,7 +75,7 @@ module Commands
       emit_list(
         title: "Jobs - live (foreground marked *)",
         kind: :table,
-        columns: %i[mark job kind parent status now model reason ctx depth],
+        columns: %i[mark job kind parent status now mission model reason ctx depth],
         items: registry.jobs.reject(&:finished?).map { |job| job_row(registry, job) },
         origin: "jobs")
 
@@ -150,6 +155,7 @@ module Commands
         parent: parent_cell(job.requester_id),
         status: status_cell(job),
         now: now_cell(job),
+        mission: mission_cell(job),
         model: AgentStats.model_of(harness),
         reason: AgentStats.reason_of(harness),
         ctx: AgentStats.ctx_of(harness),
@@ -183,13 +189,24 @@ module Commands
     # "-" until the job has emitted one.
     def now_cell(job)
       content = job.buffer.latest_head(:spinner_detail)&.content
-      message = content.is_a?(Hash) ? content[:message] : content
-      message = message.to_s.lines.first.to_s.strip
-      return "-" if message.empty?
+      head_cell(content.is_a?(Hash) ? content[:message] : content, NOW_CELL_WIDTH)
+    end
 
-      return message if message.length <= NOW_CELL_WIDTH
+    # What the job was ASKED to do: the instruction that started it, which rides
+    # on the job itself, so the roster names a peer's task even after a compaction
+    # dropped the tool-call that carried it. "-" for a job nobody asked for.
+    def mission_cell(job)
+      head_cell(job.mission, MISSION_CELL_WIDTH)
+    end
 
-      "#{message[0, NOW_CELL_WIDTH - 3]}..."
+    # A one-line cell: the text's first line, head-cut with "..." beyond +width+,
+    # so the roster stays one row per job whatever the text runs to.
+    def head_cell(text, width)
+      line = text.to_s.lines.first.to_s.strip
+      return "-" if line.empty?
+      return line if line.length <= width
+
+      "#{line[0, width - 3]}..."
     end
 
     # Only a retained job can be made foreground: a dropped job has no buffer to

@@ -11,16 +11,20 @@ module Tools
   # agent.spawn returned, re-queried rather than remembered, so it survives a
   # compaction that would otherwise have dropped the handle text. (doc/task_model_design.md)
   class AgentListTool < Tool
+    # The mission cell's width: the peer's task is NAMED here, not restated, so a
+    # long instruction is head-cut with "..." beyond it.
+    MISSION_WIDTH = 80
+
     def initialize(harness, logger:)
       @harness = harness
       super(
         name: "agent.list",
         description: "Lists the OPEN peer jobs THIS agent started - the ones " \
           "still messageable with agent.send - with id, kind, status, lifetime, " \
-          "and the model/reasoning/context each peer runs on. Finished/closed " \
-          "peers are not listed (they can no longer be " \
-          "messaged). It shows only your own peers - never another agent's. " \
-          "Re-queries the run, so it is correct even after compaction.",
+          "the mission each was started with, and the model/reasoning/context " \
+          "each peer runs on. Finished/closed peers are not listed (they can no " \
+          "longer be messaged). It shows only your own peers - never another " \
+          "agent's. Re-queries the run, so it is correct even after compaction.",
         parameters: {
           type: "object",
           properties: {},
@@ -44,6 +48,8 @@ module Tools
       lines = open.map do |job|
         lifetime = job.closes_on_done? ? "one-off" : "conversable"
         cells = [job.kind, job.status, lifetime]
+        mission = mission_cell(job.mission)
+        cells << "mission=#{mission}" unless mission.empty?
         harness = job.harness
         model = AgentStats.model_of(harness)
         reason = AgentStats.reason_of(harness)
@@ -54,6 +60,18 @@ module Tools
         "job ##{job.id} (#{cells.join(', ')})"
       end
       "your open peer jobs (message these with agent.send):\n" + lines.join("\n")
+    end
+
+    private
+
+    # The instruction that started this peer, folded onto ONE line and head-cut:
+    # the roster names the task, it is not the task. A job nobody asked for has
+    # no mission, and like the blank stats cells the cell is left out.
+    def mission_cell(mission)
+      line = mission.to_s.strip.gsub(/\s+/, " ")
+      return line if line.length <= MISSION_WIDTH
+
+      "#{line[0, MISSION_WIDTH - 3]}..."
     end
   end
 end

@@ -110,7 +110,10 @@ class JobRegistry
   # its lifecycle capabilities are fixed at launch.
   # +type+ is not a lifecycle row either: it picks the tools and grants the peer is
   # BUILT with, so it rides along to the builder and changes nothing here.
-  def spawn_job(kind:, requester:, launch: nil, type: nil, &task)
+  # +mission+ is the instruction that starts the peer: it rides to the JOB, so the
+  # roster and agent.list can still name the ask once the chain that carried the
+  # tool-call is compacted away.
+  def spawn_job(kind:, requester:, launch: nil, type: nil, mission: nil, &task)
     return nil if @job_factory.nil?
 
     # Nesting guard at the single spawn choke point: a job may not be created
@@ -123,7 +126,8 @@ class JobRegistry
       raise NestingLimitError, message
     end
 
-    job = @job_factory.add_harness_job(kind:, requested_by: requester, launch:, type:)
+    job = @job_factory.add_harness_job(
+      kind:, requested_by: requester, launch:, type:, mission:)
     job.worker&.submit_block(kind: :task, block: task)
     job
   end
@@ -161,6 +165,7 @@ class JobRegistry
     launch: nil,
     harness: nil,
     type: nil,
+    mission: nil,
     id: nil
   )
     job = nil
@@ -179,6 +184,7 @@ class JobRegistry
         requested_by:,
         launch:,
         type:,
+        mission:,
         harness:)
       # Copy-on-write: a NEW array, so a reader mid-iteration on the old array is
       # never disturbed by this append.
