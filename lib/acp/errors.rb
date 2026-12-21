@@ -13,11 +13,12 @@ module Acp
     end
   end
 
-  # JSON-RPC 2.0 standard codes. ACP defines no custom codes for the core
-  # methods, so nothing beyond these is needed.
-  PARSE_ERROR      = -32_700
-  INVALID_REQUEST  = -32_600
-  METHOD_NOT_FOUND = -32_601
-  INVALID_PARAMS   = -32_602
-  INTERNAL_ERROR   = -32_603
+  # JSON-RPC 2.0 standard codes, plus -32002 (Resource not found): the ACP
+  # spec names it for a session/options request that names an unknown session.
+  PARSE_ERROR        = -32_700
+  INVALID_REQUEST    = -32_600
+  METHOD_NOT_FOUND   = -32_601
+  RESOURCE_NOT_FOUND = -32_002
+  INVALID_PARAMS     = -32_602
+  INTERNAL_ERROR     = -32_603
 end
