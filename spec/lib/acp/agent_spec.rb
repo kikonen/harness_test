@@ -30,6 +30,28 @@ RSpec.describe Acp::Agent do
       expect(result[:agentInfo][:name]).to eq("harness")
       expect(result[:authMethods]).to eq([])
     end
+
+    it "records whether the client advertised form-mode elicitation" do
+      bridge = double("bridge")
+      allow(bridge).to receive(:elicitation_form_supported=)
+      bridged = described_class.new(bridge:)
+      params = { "protocolVersion" => 1,
+                 "clientCapabilities" => { "elicitation" => { "form" => {} } } }
+
+      bridged.call("initialize", params)
+
+      expect(bridge).to have_received(:elicitation_form_supported=).with(true)
+    end
+
+    it "records no form when the client does not advertise it" do
+      bridge = double("bridge")
+      allow(bridge).to receive(:elicitation_form_supported=)
+      bridged = described_class.new(bridge:)
+
+      bridged.call("initialize", { "protocolVersion" => 1 })
+
+      expect(bridge).to have_received(:elicitation_form_supported=).with(false)
+    end
   end
 
   describe "session/new" do

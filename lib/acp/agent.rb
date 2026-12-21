@@ -26,7 +26,7 @@ module Acp
     PROTOCOL_VERSION = 1
     AGENT_NAME       = "harness"
     AGENT_TITLE      = "harness_test"
-    AGENT_VERSION    = "0.5.0"
+    AGENT_VERSION    = "0.6.0"
 
     def initialize(bridge: nil, notify: nil, logger: nil)
       @bridge = bridge
@@ -38,7 +38,7 @@ module Acp
 
     def call(method, params)
       case method
-      when "initialize" then handle_initialize
+      when "initialize" then handle_initialize(params)
       when "session/new" then handle_session_new(params)
       when "session/options" then handle_session_options(params)
       when "session/set_config_option" then handle_set_config_option(params)
@@ -53,7 +53,8 @@ module Acp
 
     # The spec: answer with the requested version when supported, else with
     # the latest the agent supports. v1 is the only version this agent speaks.
-    def handle_initialize
+    def handle_initialize(params)
+      note_client_capabilities(params)
       {
         protocolVersion: PROTOCOL_VERSION,
         agentCapabilities: {
@@ -72,6 +73,16 @@ module Acp
         },
         authMethods: []
       }
+    end
+
+    # The client's elicitation support decides whether a dialog a permission
+    # cannot carry may go to the client as a form at all: the spec forbids asking
+    # for a mode the client did not advertise.
+    def note_client_capabilities(params)
+      caps = params.is_a?(Hash) ? params["clientCapabilities"] : nil
+      elicit = caps.is_a?(Hash) ? caps["elicitation"] : nil
+      form = elicit.is_a?(Hash) && !elicit["form"].nil?
+      @bridge&.elicitation_form_supported = form
     end
 
     def handle_session_new(params)
