@@ -148,18 +148,25 @@ letting the turn hang. `Acp::Permissions` maps one `UI::Dialog` to one
   tool already expects. An outcome we do not understand, an option we never
   offered and a cancelled turn all read as Cancel - never as an approval.
 
-A dialog a single choice cannot carry - one that takes a typed answer, or
-several picks at once - is declined with its reason logged, as is any dialog
-when no client channel exists; a client that cannot answer (no implementation,
-an error, a dead connection) is a decline too, so one bad client never fails a
-turn. Every decline answers Cancel, never nil: a caller reads a nil answer as
-"not denied", which would run the very command the decline was meant to refuse.
-The logic BEFORE the dialog is untouched: the posture, the allowlist and
-the denylist still decide WHETHER to ask, and a denylisted command still gets no
-"Always allow" option. Only the surface that asks changes.
+A dialog a permission cannot carry but a form can - one that lets the user type
+an answer, the model's own `ui.dialog` - goes to `elicitation/create` in form
+mode when the client advertised it at initialize. The form is one string field
+whose enum is the option titles, Cancel included; the picked title maps back to
+that option's own value, exactly as a permission does. A form field holds one
+value, so the typed-answer escape hatch ("Additional details") does not ride
+along: it is dropped and the log says so. Several picks have no flat-schema form
+and stay declined.
 
-Unmapped: `elicitation/create` - the model's own `ui.dialog` questions and the
-multi-select prefix offers - and the client fs/terminal methods.
+Anything still unrepresentable is declined with its reason logged, as is any
+dialog when no client channel exists; a client that cannot answer (no
+implementation, an error, a dead connection) is a decline too, so one bad client
+never fails a turn. Every decline answers Cancel, never nil: a caller reads a
+nil answer as "not denied", which would run the very command the decline was
+meant to refuse. The logic BEFORE the dialog is untouched: the posture, the
+allowlist and the denylist still decide WHETHER to ask, and a denylisted command
+still gets no "Always allow" option. Only the surface that asks changes.
+
+Unmapped: the multi-select prefix offers and the client fs/terminal methods.
 
 ## Increments
 
@@ -173,18 +180,20 @@ multi-select prefix offers - and the client fs/terminal methods.
    rounds' text and reasoning as chunks (`Acp::Updates`). Token-level deltas
    would need the `RequestLog#chat` seam and the `Harness#stream?` foreground
    gate, which ACP mode does not have.
-5. PARTIAL: consent over `session/request_permission` - a single-choice dialog
-   goes to the client and its decision becomes the dialog's answer. Remaining:
-   `elicitation/create` for typed and multi-select dialogs, `session/load` via
-   the harness's session store, the client fs/terminal methods.
+5. MOSTLY DONE: consent over `session/request_permission` (a single-choice
+   dialog) and a typed-answer `ui.dialog` over `elicitation/create` form mode.
+   Remaining: multi-select offers, `session/load` via the harness's session
+   store, the client fs/terminal methods.
 6. `acp-tck` compliance pass + end-to-end test against a real client.
 
 Known limits after increment 5: one turn at a time across sessions; a session's
 `cwd` runs in the process workdir (warned when it differs); a dialog needing a
-typed answer or several picks is declined (logged) instead of surfaced; a v1
-PermissionOption carries no description, so an option's scope note stays in the
-run's log.
+typed answer only when the client has no form, and several picks at all, is
+declined (logged) instead of surfaced; a form drops the typed-answer escape
+hatch; a v1 PermissionOption carries no description, so an option's scope note
+stays in the run's log.
 
 Specs: `spec/lib/acp/connection_spec.rb`, `spec/lib/acp/agent_spec.rb`,
 `spec/lib/acp/bridge_spec.rb`, `spec/lib/acp/updates_spec.rb`,
-`spec/lib/acp/permissions_spec.rb`, `spec/lib/acp/mcp_servers_spec.rb`.
+`spec/lib/acp/permissions_spec.rb`, `spec/lib/acp/elicitations_spec.rb`,
+`spec/lib/acp/mcp_servers_spec.rb`.

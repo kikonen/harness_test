@@ -242,6 +242,75 @@ RSpec.describe Acp::Bridge do
     end
   end
 
+  describe "elicitation asked of the client" do
+    let(:blocks) { [{ "type" => "text", "text" => "hello" }] }
+    let(:asked) { Queue.new }
+    let(:picked) { { "action" => "accept", "content" => { "answer" => "Aggressive" } } }
+    let(:request) do
+      ->(method, params) do
+        asked << [method, params]
+        picked
+      end
+    end
+    let(:client) do
+      described_class.new(registry:, harness_factory: factory, file_list:, request:)
+                     .tap { |b| b.elicitation_form_supported = true }
+    end
+
+    def option(title, value)
+      UI::Dialog::Option.new(title:, value:)
+    end
+
+    def request_event(dialog)
+      { job: 7, type: :__request__, kind: :dialog, dialog: }
+    end
+
+    def typed_dialog
+      UI::Dialog.new(
+        title: "Which approach?",
+        options: [option("Conservative", :conservative), option("Aggressive", :aggressive)],
+        free_text: true,
+        logger: nil)
+    end
+
+    it "sends a typed-answer dialog as a form and answers with the pick" do
+      expect(worker).to receive(:respond).with(:aggressive)
+      events << request_event(typed_dialog)
+      events << done_event
+      client.prompt(session_id: "s1", cwd: "/work", blocks:) { |_u| nil }
+
+      method, params = asked.pop
+      expect(method).to eq("elicitation/create")
+      expect(params[:mode]).to eq("form")
+      expect(params.dig(:requestedSchema, :properties, "answer", :enum))
+        .to eq(["Conservative", "Aggressive", "Cancel"])
+    end
+
+    it "declines a typed-answer dialog when the client has no form" do
+      plain = described_class.new(registry:, harness_factory: factory, file_list:, request:)
+      expect(worker).to receive(:respond).with(UI::Dialog::CANCEL_VALUE)
+      events << request_event(typed_dialog)
+      events << done_event
+      plain.prompt(session_id: "s1", cwd: "/work", blocks:) { |_u| nil }
+
+      expect(asked).to be_empty
+    end
+
+    it "declines a several-pick dialog even with a form available" do
+      multi = UI::Dialog.new(
+        title: "Pick some",
+        options: [option("a", :a), option("b", :b)],
+        multi_select: true,
+        logger: nil)
+      expect(worker).to receive(:respond).with(UI::Dialog::CANCEL_VALUE)
+      events << request_event(multi)
+      events << done_event
+      client.prompt(session_id: "s1", cwd: "/work", blocks:) { |_u| nil }
+
+      expect(asked).to be_empty
+    end
+  end
+
   describe "the turn's session/update stream" do
     let(:blocks) { [{ "type" => "text", "text" => "hello" }] }
 

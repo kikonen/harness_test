@@ -2,6 +2,7 @@
 
 require_relative "errors"
 require_relative "permissions"
+require_relative "elicitations"
 require_relative "updates"
 
 module Acp
@@ -41,10 +42,17 @@ module Acp
       @file_list = file_list
       @logger = logger
       @request = request
+      @elicitation_form = false
       @turn_lock     = Mutex.new
       @sessions_lock = Mutex.new
       @sessions  = {}
       @cancelled = {}
+    end
+
+    # Set from the initialize request: whether the client advertised form-mode
+    # elicitation, which decides if a typed-answer dialog may reach it as a form.
+    def elicitation_form_supported=(value)
+      @elicitation_form = value ? true : false
     end
 
     # Called at session/new: the session's state exists from here on (the job
@@ -207,14 +215,37 @@ module Acp
     end
 
     # A request is never left outstanding: the client answers it, or the turn
-    # ends with a decline. Either way the worker stops blocking.
+    # ends with a decline. Either way the worker stops blocking. A dialog a
+    # permission cannot carry goes to elicitation form mode when the client
+    # advertised it, and is declined otherwise.
     def answer_request(session_id, job, event, updates)
       dialog = event[:dialog]
-      return decline_request(job, event, dialog) unless askable?(dialog)
+      if permission_askable?(dialog)
+        ask_via_permission(session_id, job, dialog, updates)
+      elsif elicitation_askable?(dialog)
+        ask_via_elicitation(session_id, job, dialog, updates)
+      else
+        decline_request(job, event, dialog)
+      end
+    end
 
+    def ask_via_permission(session_id, job, dialog, updates)
       params = Permissions.params_for(session_id, dialog, open_call: updates.open_call)
       log_offer(job, dialog)
-      value = Permissions.value_for(dialog, ask_client(params))
+      result = ask_client("session/request_permission", params)
+      answer(job, Permissions.value_for(dialog, result))
+    end
+
+    def ask_via_elicitation(session_id, job, dialog, updates)
+      params = Elicitations.params_for(
+        session_id, dialog, tool_call_id: updates.open_call && updates.open_call[:id])
+      log_offer(job, dialog)
+      log_dropped_hatch(job, dialog)
+      result = ask_client("elicitation/create", params)
+      answer(job, Elicitations.value_for(dialog, result))
+    end
+
+    def answer(job, value)
       @logger&.info("acp: job ##{job.id} client answered #{value.inspect}")
       job.worker&.respond(value) if job.awaiting?
     end
@@ -230,17 +261,32 @@ module Acp
     # A client that cannot answer - no implementation, an error response, a
     # connection that died - is a DECLINE, never a failed turn: the tool sees the
     # "not allowed" it would see on the console's Cancel, and the run goes on.
-    def ask_client(params)
-      @request.call("session/request_permission", params)
+    def ask_client(method, params)
+      @request.call(method, params)
     rescue StandardError => e
-      @logger&.warn("acp: session/request_permission failed: #{e.class}: #{e.message}")
+      @logger&.warn("acp: #{method} failed: #{e.class}: #{e.message}")
       nil
     end
 
-    # Only what a single-choice consent can carry: no typed answer, no several
-    # picks at once, and a client that can be asked at all.
-    def askable?(dialog)
+    # A permission request: only what a single-choice consent can carry - no typed
+    # answer, no several picks at once - and a client that can be asked at all.
+    def permission_askable?(dialog)
       !@request.nil? && Permissions.representable?(dialog)
+    end
+
+    # A form: a single choice (a typed answer is fine), the client advertised
+    # form-mode elicitation, and a client that can be asked at all.
+    def elicitation_askable?(dialog)
+      !@request.nil? && @elicitation_form && Elicitations.representable?(dialog)
+    end
+
+    # A form field holds one value, so a dialog's typed-answer escape hatch does
+    # not ride along; the log says it was dropped rather than losing it silently.
+    def log_dropped_hatch(job, dialog)
+      return unless dialog.free_text
+
+      @logger&.info(
+        "acp: job ##{job.id} elicitation drops the typed-answer option (one form field)")
     end
 
     def head_of(dialog)
