@@ -516,6 +516,34 @@ text is the answer; Ctrl+D cancels the dialog (never the run); `/dialog`
 re-prints the header. The request/reply axis 4d left alone is untouched - the
 worker still blocks in its reply queue, only the main thread's serving changed.
 
+## SHIPPED: the action-needed marker (#753)
+
+A dialog waiting on a person used to surface as small plain text - `[N want
+input]` on the turn frame, a clause of the idle message - and the field report
+was a sub-agent parked on an access-gate grant dialog while its parent's turn
+looked perfectly normal. It is now a segment of its own, `Spinner#alert`, drawn
+right after the frame glyph with a glyph of its OWN (`ALERT_FRAMES`, one step
+per `ALERT_STRIDE` working frames), so the line reads as two spinners and the
+one that needs an answer pulses beside the working one.
+
+Three rules hold it together:
+
+- **It outranks the message.** `SURVIVAL_PRIORITY` puts `:alert` directly under
+  `:glyph`: a narrow terminal truncates the working text before the marker
+  instead of losing it with the suffix. A person's answer is the one thing on
+  this line that cannot be given up.
+- **It keys on outstanding DIALOGS**, not on "any job awaiting". `Job#awaiting?`
+  is deliberately broader - `Worker#request` raises it for every kind - so the
+  kind rides along on `Job#mark_awaiting(value, kind:)` and
+  `Job#awaiting_dialog?` answers the question; a request kind no human is part
+  of cannot then make the marker cry wolf. The count is every job blocked on a
+  dialog LESS the one being served: that one is on screen as the dialog frame,
+  which carries no marker (the count of dialogs held BEHIND it stays on that
+  frame's badge).
+- **It replaces the plain count rather than adding to it**: `wants_input_badge`
+  and the idle message's "N job(s) want input" clause are gone, so the number is
+  stated once - in the palette's dialog-alert hue, loudly.
+
 ## Remaining work (issue #286)
 
 - Mid-turn `/retry` conversion; `/jobs add` last (it builds an agent).

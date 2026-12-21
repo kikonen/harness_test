@@ -1919,18 +1919,20 @@ RSpec.describe MainLoop do
 
     # A background job blocked on a dialog the user has not answered is flagged
     # on the idle line too, so a sub-agent's ask is visible instead of silent.
-    it 'the idle line flags a background job waiting on input' do
+    # It is the action-needed marker that says so now (#753), not a plain clause
+    # of the message: the marker is loud and survives a narrow terminal.
+    it 'the idle line flags a background job waiting on a dialog' do
       stdin = StringIO.new
       def stdin.input_pending?
         false
       end
       loop_ = tick_loop(stdin)
       background = loop_.registry.add_job(kind: :command, requested_by: loop_.shown_job)
-      background.mark_awaiting
+      background.mark_awaiting(true, kind: :dialog)
 
       loop_.run_tick([])
 
-      expect(loop_.visible_spinner&.frame_line).to include('1 job(s) want input')
+      expect(loop_.visible_spinner&.frame_line).to include('1 dialog needs input')
       loop_.worker&.stop
     end
     # The stuck-running repair (the e63caae8 report): the drain saw the shown
@@ -2254,6 +2256,108 @@ RSpec.describe MainLoop do
     it 'the idle modeline carries the marker too' do
       registry, _main = peer_registry(:sub_agent)
       expect(peer_loop(registry).modeline_text).to include('[job 0 main +1]')
+    end
+  end
+
+  # Issue #753: a dialog waiting on a person has to be UNMISSABLE. The field
+  # report was a sub-agent parked on an access-gate grant dialog while its
+  # parent's turn looked perfectly normal, so the marker keys on outstanding
+  # DIALOGS and rides on a segment of its own - not on the trailing plain-text
+  # badge that was easy to miss.
+  describe 'the action-needed marker (issue #753)' do
+    # A dialog held behind a live turn: the shape the field report saw. The
+    # loop's own frame is the turn's, and the marker has to be on it.
+    it 'flags a dialog held behind a live turn' do
+      loop_, background = dialog_loop
+      allow(loop_).to receive(:turn_busy?).and_return(true)
+      # What Worker#request does before it posts the ask: the job is on the hook
+      # for an answer, and that flag is what the marker reads.
+      background.mark_awaiting(true, kind: :dialog)
+      loop_.handle_request(
+        { type: :__request__, kind: :dialog, job: background.id,
+          dialog: dialog_double('confirmed') }
+      )
+      loop_.ensure_spinner_running
+
+      frame = loop_.visible_spinner.frame_line
+
+      expect(frame).to include('! 1 dialog needs input')
+      expect(frame).to include(UI::Spinner::ALERT_FRAMES[0])
+    end
+
+    it 'names the count in the plural when more than one dialog waits' do
+      loop_, background = dialog_loop
+      other = loop_.registry.add_job(kind: :sub_agent, requested_by: loop_.shown_job)
+      background.mark_awaiting(true, kind: :dialog)
+      other.mark_awaiting(true, kind: :dialog)
+      loop_.ensure_spinner_running
+
+      expect(loop_.visible_spinner.frame_line).to include('! 2 dialogs need input')
+    end
+
+    # The issue's "Keying" rule: the marker is about a HUMAN's answer, so an
+    # await of another kind must not raise it.
+    it 'stays quiet for an await that is not a dialog' do
+      loop_, background = dialog_loop
+      background.mark_awaiting(true, kind: :consent)
+      loop_.ensure_spinner_running
+
+      expect(loop_.visible_spinner.frame_line).not_to include('need input')
+    end
+
+    it 'counts every job blocked on a dialog, less the one already on screen' do
+      loop_, background = dialog_loop
+      other = loop_.registry.add_job(kind: :sub_agent, requested_by: loop_.shown_job)
+      [loop_.shown_job, background, other].each do |job|
+        job.mark_awaiting(true, kind: :dialog)
+      end
+
+      expect(loop_.outstanding_dialog_count).to eq(3)
+
+      loop_.start_dialog(background.id, dialog_double('first'))
+      expect(loop_.outstanding_dialog_count).to eq(2)
+    end
+
+    # The dialog frame NAMES the dialog it is serving, so the marker would only
+    # repeat what is on screen; the count it would carry stays on the badge.
+    it 'keeps the marker off the dialog frame' do
+      loop_, background = dialog_loop
+      loop_.handle_request({ type: :__request__, kind: :dialog, job: background.id,
+                             dialog: dialog_double('first') })
+      loop_.handle_request({ type: :__request__, kind: :dialog, job: background.id,
+                             dialog: dialog_double('second') })
+
+      loop_.render_status_line(false)
+      frame = loop_.visible_spinner.frame_line
+
+      expect(frame).to include('[1 dialog(s) waiting]')
+      expect(frame).not_to include('need input')
+    end
+
+    it 'paints the marker with the palette dialog-alert role' do
+      palette = UI::Palette.fetch('default')
+      ui = UI::Console.new(stdout: StringIO.new, stdin: StringIO.new, palette:)
+      loop_ = spec_loop(ui:)
+      loop_.shown_job.mark_awaiting(true, kind: :dialog)
+
+      expect(loop_.action_needed_alert)
+        .to eq(palette.paint(:dialog_alert, '! 1 dialog needs input'))
+    end
+
+    # A sink with no palette paints nothing (--no-color, a plain console): the
+    # marker stays loud in TEXT, which is all such a terminal can carry.
+    it 'leaves the marker unpainted when the sink paints nothing' do
+      loop_ = spec_loop
+      loop_.shown_job.mark_awaiting(true, kind: :dialog)
+
+      expect(loop_.action_needed_alert).to eq('! 1 dialog needs input')
+    end
+
+    it 'has no marker at all when nothing waits' do
+      loop_ = spec_loop
+
+      expect(loop_.action_needed_alert).to be_nil
+      expect(loop_.outstanding_dialog_count).to be_zero
     end
   end
 end
