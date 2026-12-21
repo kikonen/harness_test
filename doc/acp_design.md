@@ -1,8 +1,8 @@
 # ACP support (issue #756)
 
 Expose the harness as an [Agent Client Protocol](https://agentclientprotocol.com)
-agent over `stdio` so editors/clients (T3 Code) can drive it as a custom
-provider: JSON-RPC 2.0, one message per line (NDJSON), protocol **v1**.
+agent over `stdio` so any ACP client - an editor, an agent runtime - can drive it
+as a custom provider: JSON-RPC 2.0, one message per line (NDJSON), protocol **v1**.
 
 ## Layers
 
@@ -144,7 +144,7 @@ project's configured posture; the consent code itself is never weakened.
    gate, which ACP mode does not have.
 5. Elicitation / permission mapping, `session/load` via the harness's
    session store.
-6. `acp-tck` compliance pass + end-to-end test against T3 Code.
+6. `acp-tck` compliance pass + end-to-end test against a real client.
 
 Known limits after increment 4: one turn at a time across sessions; a session's
 `cwd` runs in the process workdir (warned when it differs); consent/dialog

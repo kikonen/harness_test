@@ -12,24 +12,24 @@ RSpec.describe SystemSettings do
   # declared list the registry reads at build time; the owner's config wins a
   # name collision.
   describe '#add_mcp_servers' do
-    let(:fs)  { { name: 'fs', command: '/bin/fs', args: [], env: {} } }
-    let(:t3)  { { name: 't3', command: '/bin/t3', args: [], env: {} } }
-    let(:dup) { { name: 'fs', command: '/other', args: [], env: {} } }
+    let(:fs)     { { name: 'fs', command: '/bin/fs', args: [], env: {} } }
+    let(:remote) { { name: 'remote', command: '/bin/remote', args: [], env: {} } }
+    let(:dup)    { { name: 'fs', command: '/other', args: [], env: {} } }
 
     it 'appends new servers and dedupes by name, config winning' do
       s = build(mcp_servers: [fs])
 
-      accepted = s.add_mcp_servers([dup, t3])
+      accepted = s.add_mcp_servers([dup, remote])
 
-      expect(accepted).to eq([t3])
-      expect(s.mcp_servers).to eq([fs, t3])
+      expect(accepted).to eq([remote])
+      expect(s.mcp_servers).to eq([fs, remote])
     end
 
     it 'starts the declared list when nothing is configured' do
       s = build
 
-      expect(s.add_mcp_servers([t3])).to eq([t3])
-      expect(s.mcp_servers).to eq([t3])
+      expect(s.add_mcp_servers([remote])).to eq([remote])
+      expect(s.mcp_servers).to eq([remote])
     end
 
     it 'accepts an empty or missing list' do

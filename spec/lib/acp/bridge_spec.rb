@@ -197,7 +197,7 @@ RSpec.describe Acp::Bridge do
 
   describe "MCP servers" do
     let(:servers) do
-      [{ name: "t3-fs", command: "/bin/mcp-fs", args: [], env: {} }]
+      [{ name: "remote-fs", command: "/bin/mcp-fs", args: [], env: {} }]
     end
     let(:blocks) { [{ "type" => "text", "text" => "hello" }] }
 
@@ -245,7 +245,8 @@ RSpec.describe Acp::Bridge do
         |_update| nil
       end
 
-      expect(logger).to have_received(:info).with(/declares 1 MCP server\(s\) \(t3-fs\)/)
+      expect(logger).to have_received(:info)
+        .with(/declares 1 MCP server\(s\) \(remote-fs\)/)
     end
   end
 
