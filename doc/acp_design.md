@@ -132,7 +132,11 @@ full path.
 
 A worker asking for consent blocks on `Worker#request`; in ACP mode the bridge
 owns that inbox instead of the MainLoop, so it ANSWERS the request rather than
-letting the turn hang. `Acp::Permissions` maps one `UI::Dialog` to one
+letting the turn hang. The asker is the job the event NAMES, resolved from the
+registry: a sub-agent's own `ui.dialog` or consent is answered on ITS worker,
+over the live session's connection - a request is never dropped for belonging
+to another job, which would hang that worker for the rest of the run.
+`Acp::Permissions` maps one `UI::Dialog` to one
 `session/request_permission`:
 
 - the dialog's title and its notes become the tool call the turn already
