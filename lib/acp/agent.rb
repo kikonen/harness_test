@@ -23,7 +23,7 @@ module Acp
     PROTOCOL_VERSION = 1
     AGENT_NAME       = "harness"
     AGENT_TITLE      = "harness_test"
-    AGENT_VERSION    = "0.1.0"
+    AGENT_VERSION    = "0.2.0"
 
     def initialize(bridge: nil, notify: nil, logger: nil)
       @bridge = bridge
