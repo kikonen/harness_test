@@ -71,7 +71,7 @@ module Acp
         option = dialog.options.find do |opt|
           opt.title == title && opt.value != UI::Dialog::FREE_TEXT
         end
-        option&.value || UI::Dialog::CANCEL_VALUE
+        option ? option.value : UI::Dialog::CANCEL_VALUE
       end
 
       def message_for(dialog)

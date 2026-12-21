@@ -28,7 +28,7 @@ module Acp
     AGENT_TITLE      = "harness_test"
     AGENT_VERSION    = "0.6.0"
 
-    def initialize(bridge: nil, notify: nil, logger:)
+    def initialize(bridge:, notify:, logger:)
       @bridge = bridge
       @notify = notify
       @logger = logger
@@ -82,7 +82,7 @@ module Acp
       caps = params.is_a?(Hash) ? params["clientCapabilities"] : nil
       elicit = caps.is_a?(Hash) ? caps["elicitation"] : nil
       form = elicit.is_a?(Hash) && !elicit["form"].nil?
-      @bridge&.elicitation_form_supported = form
+      @bridge.elicitation_form_supported = form
     end
 
     def handle_session_new(params)
@@ -106,11 +106,11 @@ module Acp
       @sessions_lock.synchronize do
         @sessions[session_id] = { cwd:, mcp_servers: servers }
       end
-      @bridge&.open_session(session_id, cwd, servers)
+      @bridge.open_session(session_id, cwd, servers)
       apply_config_entries(session_id, entries)
 
       result = { sessionId: session_id }
-      options = @bridge&.config_options(session_id) || []
+      options = @bridge.config_options(session_id)
       result[:configOptions] = options unless options.empty?
       result
     end
@@ -128,7 +128,7 @@ module Acp
         end
       end
 
-      { configOptions: @bridge&.config_options(session_id) || [] }
+      { configOptions: @bridge.config_options(session_id) }
     end
 
     # The client changed one option (idle or mid-turn): the bridge applies it
@@ -139,7 +139,6 @@ module Acp
       unless known
         raise Error.new(INVALID_PARAMS, "unknown session: #{session_id}")
       end
-      raise Error.new(INTERNAL_ERROR, "no bridge is wired") if @bridge.nil?
 
       {
         configOptions: @bridge.set_config_option(
@@ -158,10 +157,9 @@ module Acp
       unless blocks.is_a?(Array)
         raise Error.new(INVALID_PARAMS, "prompt must be an array of blocks")
       end
-      raise Error.new(INTERNAL_ERROR, "no bridge is wired") if @bridge.nil?
 
       emit = lambda do |update|
-        @notify&.call("session/update", { sessionId: session_id, update: })
+        @notify.call("session/update", { sessionId: session_id, update: })
       end
       stop_reason =
         @bridge.prompt(
@@ -177,7 +175,7 @@ module Acp
       known = @sessions_lock.synchronize { @sessions.key?(session_id) }
       raise Error.new(INVALID_PARAMS, "unknown session: #{session_id}") unless known
 
-      @bridge&.cancel(session_id)
+      @bridge.cancel(session_id)
       {}
     end
 
@@ -244,8 +242,6 @@ module Acp
     # cannot apply (unknown option, value not allowed) is ignored with a
     # warning - the option keeps its default - never a failed session.
     def apply_config_entries(session_id, entries)
-      return if @bridge.nil?
-
       entries.each do |entry|
         @bridge.set_config_option(session_id, entry["configId"], entry["value"])
       rescue Acp::Error
