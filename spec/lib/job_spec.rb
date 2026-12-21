@@ -133,6 +133,37 @@ RSpec.describe Job do
       expect(job.awaiting?).to be false
     end
 
+    # The status line's action-needed marker keys on the DIALOG kind, not on the
+    # bare flag: an await no human is part of must not raise it (#753).
+    describe 'the awaited kind (#753)' do
+      it 'is nil while nothing is awaited' do
+        job = add(:main)
+        expect(job.awaiting_kind).to be_nil
+        expect(job.awaiting_dialog?).to be false
+      end
+
+      it 'names a dialog request and answers the dialog question' do
+        job = add(:main)
+        job.mark_awaiting(true, kind: :dialog)
+        expect(job.awaiting_kind).to eq(:dialog)
+        expect(job.awaiting_dialog?).to be true
+      end
+      it 'does not call an await of another kind a dialog' do
+        job = add(:main)
+        job.mark_awaiting(true, kind: :consent)
+        expect(job.awaiting?).to be true
+        expect(job.awaiting_dialog?).to be false
+      end
+
+      it 'clears the kind with the wait, so a stale one never lingers' do
+        job = add(:main)
+        job.mark_awaiting(true, kind: :dialog)
+        job.mark_awaiting(false)
+        expect(job.awaiting_kind).to be_nil
+        expect(job.awaiting_dialog?).to be false
+      end
+    end
+
   end
 
   # The value the caller awaits: the block's value lands as the :done event's

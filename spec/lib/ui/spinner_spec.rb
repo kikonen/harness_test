@@ -108,6 +108,82 @@ RSpec.describe UI::Spinner do
       # No stray trailing space before the line ends (suffix must be absent).
       expect(out).not_to include('Working... ')
     end
+  # Issue #753: a dialog waiting on a person used to surface only as plain text
+  # in the trailing badge, which is easy to miss and first to be dropped. The
+  # marker is now a segment of its own - drawn after the glyph, with a glyph of
+  # its own turning on its own cadence - so it is loud and a narrow terminal
+  # sacrifices the working message before it.
+  describe '#alert (issue #753: the action-needed marker)' do
+    it 'is nil by default (renders nothing, frame format unchanged)' do
+      spinner = described_class.new('Working', ui: quiet_console)
+      expect(spinner.alert).to be_nil
+      expect(spinner.line(0)).to eq("#{UI::Spinner::FRAMES[0]} Working...")
+    end
+
+    it 'draws its glyph and text right after the frame glyph' do
+      out = capture('Working') do |spinner|
+        spinner.alert = '! 1 dialog needs input'
+        spinner.start
+        spinner.render!
+        spinner.stop
+      end
+      expect(out).to include(
+        "#{UI::Spinner::FRAMES[0]} #{UI::Spinner::ALERT_FRAMES[0]} " \
+        '! 1 dialog needs input Working...')
+    end
+
+    it 're-evaluates a callable alert every frame so it tracks live state' do
+      waiting = 1
+      out = capture('Working') do |spinner|
+        spinner.alert = -> { waiting.zero? ? nil : "! #{waiting} waiting" }
+        spinner.start
+        spinner.render!
+        waiting = 2
+        spinner.render!
+        spinner.stop
+      end
+      expect(out).to include('! 1 waiting')
+      expect(out).to include('! 2 waiting')
+    end
+
+    it 'renders a nil alert value as nothing on the very next frame' do
+      out = capture('Working') do |spinner|
+        spinner.alert = '! need input'
+        spinner.start
+        spinner.render!
+        spinner.alert = nil
+        spinner.render!
+        spinner.stop
+      end
+      expect(out).to include(
+        "#{UI::Spinner::FRAMES[0]} #{UI::Spinner::ALERT_FRAMES[0]} ! need input")
+      expect(out).to include("#{UI::Spinner::FRAMES[1]} Working...")
+      expect(out).not_to include("#{UI::Spinner::FRAMES[1]} #{UI::Spinner::ALERT_FRAMES[0]}")
+    end
+
+    it 'falls back to no marker when the callable raises' do
+      out = capture('Working') do |spinner|
+        spinner.alert = -> { raise 'boom' }
+        spinner.start
+        spinner.render!
+        spinner.stop
+      end
+      expect(out).to include("#{UI::Spinner::FRAMES[0]} Working...")
+    end
+
+    # The nested pulse: the marker turns on its OWN cadence (ALERT_STRIDE working
+    # frames per marker glyph), so the line reads as two spinners and the one a
+    # person must answer moves beside the working one instead of with it.
+    it 'turns its own glyph on a slower cadence than the working glyph' do
+      spinner = described_class.new('Working', ui: quiet_console)
+      spinner.alert = '! need input'
+
+      expect(spinner.line(0)).to include("#{UI::Spinner::ALERT_FRAMES[0]} ! need input")
+      expect(spinner.line(1)).to include("#{UI::Spinner::ALERT_FRAMES[0]} ! need input")
+      expect(spinner.line(2)).to include("#{UI::Spinner::ALERT_FRAMES[1]} ! need input")
+    end
+  end
+
 
     # The suffix is drawn VERBATIM: a leading blank reserves the rate number's
     # tens column and a trailing blank pads the tail segment to its fixed width
@@ -516,6 +592,19 @@ RSpec.describe UI::Spinner do
       fit = spinner.fit_line(0, 30)
       expect(width_of(fit)).to be <= 30
       expect(fit).to eq("#{UI::Spinner::FRAMES[0]} Sending to local / ollama...")
+    end
+
+    # Issue #753: the action-needed marker outranks the message - a dialog a
+    # person must answer is the one thing on this line they cannot miss, so the
+    # working text is what a narrow terminal gives up first.
+    it 'keeps the action-needed marker whole while the message is truncated' do
+      spinner = full_spinner(badge: nil, elapsed: nil)
+      spinner.alert = '! 1 dialog needs input'
+      fit = spinner.fit_line(0, 30)
+
+      expect(width_of(fit)).to be <= 30
+      expect(fit).to include('! 1 dialog needs input')
+      expect(fit).not_to include('Sending to local / ollama...')
     end
 
     it 'truncates the message only as the last resort, glyph never dropped' do

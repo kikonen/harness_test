@@ -10,6 +10,13 @@ module UI
   class Spinner
     FRAMES = ["⠋", "⠙", "⠹", "⠸", "⠼", "⠴", "⠦", "⠧", "⠇", "⠏"]
 
+    # The action-needed marker's OWN cycle (issue #753): a dialog waiting on a
+    # person animates a second glyph, at half the working glyph's rate, so the
+    # line reads as two spinners and the one that needs an answer pulses beside
+    # the working one instead of hiding in a trailing badge.
+    ALERT_FRAMES = ["◜", "◠", "◝", "◞", "◡", "◟"].freeze
+    ALERT_STRIDE = 2
+
     # A DETECTED width keeps this many columns free: writing a frame into every column makes the
     # terminal wrap the line, which lands the next frame's "\r\e[2K" on the wrong row and leaves
     # residue. Detection lives in UI::Width, not a second copy here.
@@ -21,6 +28,17 @@ module UI
     def badge=(value)
       @badge = value
     end
+
+    # The ACTION-NEEDED marker (issue #753): a dialog waiting on the user, drawn
+    # as its own segment right after the glyph. It is not a badge: a person has
+    # to answer it, so it gets a segment of its own (#SURVIVAL_PRIORITY) and a
+    # glyph of its own (#render_alert), and the loop paints it in the palette's
+    # dialog-alert hue. nil/blank renders nothing. String or callable, as #badge=.
+    def alert=(value)
+      @alert = value
+    end
+
+    attr_reader :alert
 
     attr_reader :badge
 
@@ -75,6 +93,7 @@ module UI
       @resumable = false  # started and not yet stopped
       @frame     = 0
       @badge     = nil
+      @alert     = nil
       @elapsed   = nil
       @columns   = nil
       @glyph     = nil
@@ -148,9 +167,10 @@ module UI
 
     # One frame as a plain string (no \r, no write, NO fitting). Public so tests assert the exact
     # frame text without capturing stdout, and so the full frame is always available to the log.
+    # Composed from the SAME segments #fit_line decides how much of survives, so the two can
+    # never drift apart as segments are added.
     def line(i)
-      "#{frame_glyph(i)}#{render_elapsed}#{message_segment}" \
-        "#{render_suffix}#{render_badge}"
+      frame_parts(i).values.join
     end
 
     def frame_line
@@ -163,7 +183,9 @@ module UI
     # segment with it. Glyph and message are anchors (glyph never dropped). The suffix is what runs
     # past 100 columns, so it is sacrificed first; the badge survives above it because a consent
     # posture ([YOLO]) must stay visible. A frame that already fits is returned unchanged.
-    SURVIVAL_PRIORITY = %i[glyph message elapsed badge suffix].freeze
+    # The action-needed marker sits directly under the glyph: a dialog a person
+    # must answer outranks the working message as well (issue #753).
+    SURVIVAL_PRIORITY = %i[glyph alert message elapsed badge suffix].freeze
 
     def fit_line(i, width)
       fit_parts(frame_parts(i), width)
@@ -220,6 +242,7 @@ module UI
     def frame_parts(i)
       {
         glyph: frame_glyph(i),
+        alert: render_alert(i),
         elapsed: render_elapsed,
         message: message_segment,
         suffix: render_suffix,
@@ -295,6 +318,23 @@ module UI
       text.empty? ? "" : " #{text}"
     rescue StandardError
       ""
+    end
+
+    # Resolve the action-needed marker for this frame: its own glyph, turning on
+    # its own cadence, then the text the loop built. Any failure resolves to no
+    # marker - the spinner must never abort on a transient read error.
+    def render_alert(i)
+      value = @alert.respond_to?(:call) ? @alert.call : @alert
+      text  = value.to_s.strip
+      return "" if text.empty?
+
+      " #{alert_glyph(i)} #{text}"
+    rescue StandardError
+      ""
+    end
+
+    def alert_glyph(i)
+      ALERT_FRAMES[(i / ALERT_STRIDE) % ALERT_FRAMES.size]
     end
 
     # Resolve the suffix for this frame. A callable is invoked fresh each frame so it tracks live

@@ -112,6 +112,7 @@ class Job
     @worker       = worker
     @status       = :pending
     @awaiting     = false
+    @awaiting_kind = nil
     @peer_deliveries = 0
     # The peer-delivery counter is incremented on the SENDER's thread (deliver)
     # and decremented on THIS job's worker thread (take_*), and read by the main
@@ -287,8 +288,23 @@ class Job
     @awaiting
   end
 
-  def mark_awaiting(value = true)
+  # What the job asked for and is waiting on. The STATUS LINE keys its
+  # action-needed marker on this, not on #awaiting?: a request that is not a
+  # dialog is not something a person has to answer (issue #753).
+  def awaiting_kind
+    @awaiting_kind
+  end
+
+  def awaiting_dialog?
+    @awaiting && @awaiting_kind == :dialog
+  end
+
+  # +kind+ names the request being awaited (Worker#request passes its type) and
+  # is cleared with the wait, so a finished request never leaves a stale kind.
+  def mark_awaiting(value = true, kind: nil)
     @awaiting = value
+    @awaiting_kind = value ? kind : nil
+    value
   end
 
   # The submits this job's queue is HOLDING: a submit the worker parked because

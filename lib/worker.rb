@@ -559,7 +559,9 @@ class Worker
 
   def request(type, **payload)
     @pending_reply = Thread::Queue.new
-    @job.mark_awaiting(true)
+    # The KIND rides along: the status line's action-needed marker is about
+    # DIALOGS, and this is the one place that knows what was asked (issue #753).
+    @job.mark_awaiting(true, kind: type)
     push_event(type: :__request__, kind: type, **payload)
     # The reply pop blocks the worker, so everything posted while the request
     # was outstanding waits in the queue. Unblocking here is what lets the

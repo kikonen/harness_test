@@ -503,16 +503,16 @@ class MainLoop
       detail[:suffix],
       ui:)
     spinner.badge = lambda do
-      tags = [
-        self.class.turn_badge(
-          job: shown_job,
-          harness: worker.harness,
-          peers: active_agent_count),
-        wants_input_badge
-      ]
-      tags.compact.join(" ")
+      self.class.turn_badge(
+        job: shown_job,
+        harness: worker.harness,
+        peers: active_agent_count)
     end
     spinner.elapsed = -> { worker.elapsed_label }
+    # A dialog waiting on the user is flagged on EVERY frame that is not the
+    # dialog's own: the turn frame is where the field report saw it missing
+    # (issue #753).
+    spinner.alert = -> { action_needed_alert }
     spinner.start
     @spinner = spinner
   end
@@ -529,21 +529,19 @@ class MainLoop
     visible_spinner.bare  = true
     visible_spinner.elapsed = nil
     visible_spinner.badge = nil
+    visible_spinner.alert = -> { action_needed_alert }
     visible_spinner.update_detail(
       message: idle_spinner_message,
       suffix: modeline_text.rstrip)
   end
 
   # The idle line's message: empty when nothing else is running, so the frame is
-  # the prompt line alone; otherwise a brief count of the background work, and of
-  # any background job blocked waiting on a dialog the user has not answered.
+  # the prompt line alone; otherwise a brief count of the background work. A
+  # dialog waiting on the user is NOT one of these: it is the action-needed
+  # marker's to announce, loudly (#action_needed_alert).
   def idle_spinner_message
-    parts = []
     busy = registry.jobs.count { |job| job != shown_job && job.running? }
-    parts << "#{busy} background job(s) working" if busy.positive?
-    wants = wants_input_count
-    parts << "#{wants} job(s) want input" if wants.positive?
-    parts.join(", ")
+    busy.positive? ? "#{busy} background job(s) working" : ""
   end
 
   # The dialog frame: the ask's title, the SHOWN job's tag (the status line's
@@ -558,6 +556,10 @@ class MainLoop
     visible_spinner.bare  = true
     visible_spinner.elapsed = nil
     visible_spinner.badge = dialog_spinner_badge
+    # The dialog is already on screen - this frame NAMES it - so the marker would
+    # only repeat what the user is looking at. What waits BEHIND it stays on the
+    # badge, which is the count this frame owns.
+    visible_spinner.alert = nil
     visible_spinner.update_detail(
       message: dialog_spinner_message,
       suffix: self.class.job_tag(shown_job, peers: active_agent_count))
@@ -582,18 +584,28 @@ class MainLoop
     registry.jobs.count { |job| job != shown && !job.finished? }
   end
 
-  # Background jobs blocked on an outstanding dialog the user has not answered
-  # (deferred or being served): the count the status line flags so a background
-  # ask is never silent. Reads awaiting? - no new cross-thread state.
-  def wants_input_count
-    shown = shown_job
-    registry.jobs.count { |job| !job.equal?(shown) && job.awaiting? }
+  # Dialogs a PERSON has to answer (issue #753): every job blocked on a dialog
+  # request, less the one being served right now - that one is on screen as the
+  # dialog frame. Keyed on the dialog KIND, not on #awaiting?: a request no
+  # human is part of must not raise the marker.
+  def outstanding_dialog_count
+    served = @active_dialog ? 1 : 0
+
+    [registry.jobs.count(&:awaiting_dialog?) - served, 0].max
   end
 
-  # The live-line marker for that count, shown alongside the turn badge.
-  def wants_input_badge
-    count = wants_input_count
-    count.zero? ? nil : "[#{count} want input]"
+  # The action-needed marker: the count in the palette's dialog-alert hue, nil
+  # when nothing waits. The spinner draws it as a segment of its own with a glyph
+  # of its own, so a narrow terminal truncates the message before it rather than
+  # losing it with the suffix. The palette is resolved per call like every other
+  # line, so a mid-session /palette switch reaches the next frame.
+  def action_needed_alert
+    count = outstanding_dialog_count
+    return nil if count.zero?
+
+    text = count == 1 ? "! 1 dialog needs input" : "! #{count} dialogs need input"
+    palette = UI::Renderer.palette_for(ui:, settings: @settings)
+    palette ? palette.paint(:dialog_alert, text) : text
   end
 
   # The loop's spinner (nil before first tick); a test or caller may install one.
