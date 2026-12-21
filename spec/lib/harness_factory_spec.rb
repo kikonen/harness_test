@@ -597,5 +597,27 @@ RSpec.describe HarnessFactory do
       expect(second.harness.tool_registry.get('fs.ping')).to be_a(Mcp::ToolAdapter)
       expect(build.mcp_manager.servers.size).to eq(1)
     end
+
+    # issue #756: servers a client publishes over ACP (session/new mcpServers)
+    # join the declared list, so jobs built afterwards load them too.
+    it 'registers wire-declared servers into the declared list' do
+      build = factory(registry: registry_with(:main))
+      wire  = { name: 't3', command: 'ruby', args: [], env: {} }
+
+      accepted = build.register_mcp_servers([wire])
+
+      expect(accepted).to eq([wire])
+      expect(build.settings.mcp_servers).to eq([wire])
+    end
+
+    it 'refuses a wire entry whose name the config already declared' do
+      build = mcp_factory(registry_with(:main)) # declares 'fs'
+      dup   = { name: 'fs', command: '/other', args: [], env: {} }
+
+      accepted = build.register_mcp_servers([dup])
+
+      expect(accepted).to eq([])
+      expect(build.settings.mcp_servers.map { |s| s[:name] }).to eq(['fs'])
+    end
   end
 end

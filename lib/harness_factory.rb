@@ -42,6 +42,19 @@ class HarnessFactory
     @mcp_manager.close
   end
 
+  # Servers a client published over ACP (session/new mcpServers): appended to
+  # the run's declared list, so the next job built loads them (the shared
+  # manager connects each once per run and caches by name). A name the config
+  # (or an earlier wire entry) already declared wins: the duplicate is
+  # refused, with a note. Returns the servers that were added.
+  def register_mcp_servers(servers)
+    accepted = @settings.add_mcp_servers(servers)
+    Array(servers).reject { |server| accepted.include?(server) }.each do |server|
+      @logger&.warn("mcp: server '#{server[:name]}' already declared; wire entry ignored")
+    end
+    accepted
+  end
+
   def add_harness_job(
     kind:,
     dependencies: [],

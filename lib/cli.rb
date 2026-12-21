@@ -336,6 +336,7 @@ class CLI
       registry:, harness_factory:, file_list:, logger:)
     agent = Acp::Agent.new(
       bridge:,
+      logger:,
       notify: ->(method, params) { connection.notify(method, params) })
     connection = Acp::Connection.new(
       input: $stdin, output: $stdout, agent:, logger:)

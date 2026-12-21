@@ -156,6 +156,23 @@ class SystemSettings
     @options[:mcp_servers]
   end
 
+  # Servers a client published over the wire (ACP session/new mcpServers):
+  # appended to the declared list so every job built from now on loads them.
+  # Deduped by name - a name already declared (config first, then earlier
+  # wire entries) keeps the first entry. Returns the servers that were added.
+  def add_mcp_servers(list)
+    declared = (@options[:mcp_servers] ||= [])
+    accepted = []
+    Array(list).each do |server|
+      name = server[:name]
+      next if declared.any? { |entry| entry[:name] == name }
+
+      declared << server
+      accepted << server
+    end
+    accepted
+  end
+
   # The per-type sub-agent model profiles (issue #630): a symbol-keyed hash naming
   # a profile id for each of explore / spawn / default. Empty when nothing is
   # configured (the run-wide profile is then used for every sub-agent). HarnessFactory

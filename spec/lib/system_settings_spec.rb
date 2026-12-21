@@ -8,6 +8,39 @@ RSpec.describe SystemSettings do
     described_class.from_options(options)
   end
 
+  # Servers a client published over ACP (session/new mcpServers) join the
+  # declared list the registry reads at build time; the owner's config wins a
+  # name collision.
+  describe '#add_mcp_servers' do
+    let(:fs)  { { name: 'fs', command: '/bin/fs', args: [], env: {} } }
+    let(:t3)  { { name: 't3', command: '/bin/t3', args: [], env: {} } }
+    let(:dup) { { name: 'fs', command: '/other', args: [], env: {} } }
+
+    it 'appends new servers and dedupes by name, config winning' do
+      s = build(mcp_servers: [fs])
+
+      accepted = s.add_mcp_servers([dup, t3])
+
+      expect(accepted).to eq([t3])
+      expect(s.mcp_servers).to eq([fs, t3])
+    end
+
+    it 'starts the declared list when nothing is configured' do
+      s = build
+
+      expect(s.add_mcp_servers([t3])).to eq([t3])
+      expect(s.mcp_servers).to eq([t3])
+    end
+
+    it 'accepts an empty or missing list' do
+      s = build
+
+      expect(s.add_mcp_servers([])).to eq([])
+      expect(s.add_mcp_servers(nil)).to eq([])
+      expect(s.mcp_servers).to eq([])
+    end
+  end
+
   describe 'posture defaults (no options)' do
     it 'starts every posture at the conservative default' do
       s = build

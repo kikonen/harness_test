@@ -13,7 +13,8 @@ RSpec.describe Acp::Agent do
       expect(result[:protocolVersion]).to eq(1)
       expect(result[:agentCapabilities]).to eq(
         loadSession: false,
-        promptCapabilities: { image: false, embeddedContext: false }
+        promptCapabilities: { image: false, embeddedContext: false },
+        mcpCapabilities: { http: true, sse: true }
       )
       expect(result[:agentInfo][:name]).to eq("harness")
       expect(result[:authMethods]).to eq([])
@@ -33,6 +34,39 @@ RSpec.describe Acp::Agent do
       expect(agent.call("session/new", { "cwd" => "/no/such/dir" })[:sessionId])
         .to match(%r{\A[0-9a-f-]{36}\z})
     end
+
+    it "normalizes the client's mcpServers and hands them to the bridge" do
+      bridge = double("bridge")
+      bridged = described_class.new(bridge:)
+      session_id = bridged.call("session/new", {
+        "cwd" => Dir.pwd,
+        "mcpServers" => [{ "name" => "fs", "command" => "/bin/mcp-fs",
+                          "env" => [{ "name" => "K", "value" => "v" }] }]
+      })[:sessionId]
+      allow(bridge).to receive(:prompt)
+        .with(session_id:, cwd: Dir.pwd,
+              mcp_servers: [{ name: "fs", command: "/bin/mcp-fs",
+                              args: [], env: { "K" => "v" } }],
+              blocks: [{ "type" => "text", "text" => "hi" }])
+        .and_return("end_turn")
+
+      result = bridged.call("session/prompt", {
+        "sessionId" => session_id,
+        "prompt" => [{ "type" => "text", "text" => "hi" }]
+      })
+
+      expect(result).to eq(stopReason: "end_turn")
+    end
+
+    it "warns and skips a malformed mcpServer entry" do
+      logger = double("logger", warn: nil)
+      warned = described_class.new(logger:)
+      warned.call("session/new", {
+        "cwd" => Dir.pwd, "mcpServers" => [{ "command" => "/bin/x" }]
+      })
+
+      expect(logger).to have_received(:warn).with(/needs a name/)
+    end
   end
 
   describe "session/prompt" do
@@ -48,7 +82,8 @@ RSpec.describe Acp::Agent do
     it "runs the bridge and answers with its stop reason" do
       session_id = new_session
       allow(bridge).to receive(:prompt)
-        .with(session_id:, cwd: Dir.pwd, blocks: [{ "type" => "text", "text" => "hi" }])
+        .with(session_id:, cwd: Dir.pwd, mcp_servers: [],
+              blocks: [{ "type" => "text", "text" => "hi" }])
         .and_return("end_turn")
 
       result = notified.call("session/prompt", {

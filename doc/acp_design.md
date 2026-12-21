@@ -13,12 +13,22 @@ provider: JSON-RPC 2.0, one message per line (NDJSON), protocol **v1**.
   (`lib/acp/errors.rb`).
 - `lib/acp/agent.rb` - the v1 method surface: `initialize` (negotiates v1,
   advertises `loadSession: false`, no auth methods), `session/new` (validates
-  `cwd`, returns a session id; `mcpServers` accepted and ignored - the harness
-  has its own MCP wiring), `session/prompt` (runs the bridge, answers with
+  `cwd`, returns a session id; normalizes the client's `mcpServers` and hands
+  them to the bridge), `session/prompt` (runs the bridge, answers with
   `stopReason`), `session/cancel`. It owns the session map and never touches
   the harness.
+- `lib/acp/mcp_servers.rb` - translates the wire `mcpServers` entries (stdio
+  `command/args/env`, `http`/`sse` `url/headers`, pairs as
+  `[{name, value}]`) into the hashes the harness MCP config declares. A
+  malformed entry is skipped with a reason (never fatal - one bad client entry
+  must not fail the session); values stay literal (no `${ENV}` expansion, a
+  config-file rule). `initialize` advertises `mcpCapabilities: {http, sse}`.
 - the BRIDGE - the harness-side adapter (increment 2), responding to
-  `prompt(session_id:, cwd:, blocks:, &emit)` and `cancel(session_id:)`.
+  `prompt(session_id:, cwd:, blocks:, mcp_servers:, &emit)` and
+  `cancel(session_id:)`. At session creation it registers the session's MCP
+  servers with the factory (settings dedupe by name; config wins), BEFORE the
+  job is built - the registry reads the declared list at build time and the
+  shared Mcp manager connects each server once per run.
   `emit.call(update)` sends one `session/update` notification.
 
 ## Bridge mapping (from the loop's own seams)

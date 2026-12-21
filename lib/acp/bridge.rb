@@ -27,10 +27,10 @@ module Acp
       @cancelled = {}
     end
 
-    def prompt(session_id:, cwd:, blocks:, &emit)
+    def prompt(session_id:, cwd:, blocks:, mcp_servers: nil, &emit)
       text = blocks.filter_map { |b| b["text"] if b["type"] == "text" }.join("\n")
       @turn_lock.synchronize do
-        job = session_for(session_id, cwd)[:job]
+        job = session_for(session_id, cwd, mcp_servers)[:job]
         @registry.record_user_prompt(text, job:)
         @registry.route_input(job.id, text)
         wait_turn(session_id, job, emit)
@@ -50,14 +50,14 @@ module Acp
 
     private
 
-    def session_for(session_id, cwd)
+    def session_for(session_id, cwd, mcp_servers)
       @sessions_lock.synchronize do
         @cancelled[session_id] = false
-        @sessions[session_id] ||= create_session(session_id, cwd)
+        @sessions[session_id] ||= create_session(session_id, cwd, mcp_servers)
       end
     end
 
-    def create_session(session_id, cwd)
+    def create_session(session_id, cwd, mcp_servers)
       # The cwd ACP names is honored only when it IS the run's working
       # directory: a second FileList would need its own grants and protected
       # dirs, and running an ungranted tree from a wire-supplied path is not
@@ -67,11 +67,26 @@ module Acp
           "acp: session #{session_id} cwd #{cwd} differs from the run's " \
             "workdir #{@file_list.workdir}; running in the latter")
       end
+      register_mcp_servers(session_id, mcp_servers)
 
       job = @factory.add_harness_job(
         kind: :main, launch: :spawn, base_file_list: @file_list)
       @logger&.info("acp: session #{session_id} -> job ##{job.id}")
       { job:, cwd: }
+    end
+
+    # The client's servers join the run's declared set BEFORE the job is
+    # built: the registry reads the declared list at build time, and the
+    # shared Mcp manager connects them (and caches by name) from then on.
+    def register_mcp_servers(session_id, servers)
+      return if servers.nil? || servers.empty?
+
+      accepted = @factory.register_mcp_servers(servers)
+      names = accepted.map { |s| s[:name] }.join(", ")
+      suffix = names.empty? ? "" : " (#{names})"
+      @logger&.info(
+        "acp: session #{session_id} declares " \
+          "#{accepted.size} MCP server(s)#{suffix}")
     end
 
     def wait_turn(session_id, job, emit)
