@@ -69,6 +69,11 @@ class Job
   # kind's own). The builder resolves it; nothing here reads the name.
   attr_reader :type
 
+  # The instruction that started this job (a peer's mission; nil when nobody asked
+  # for it). A JOB fact, not session text: a compaction that drops the spawning
+  # tool-call leaves it readable by the roster and by agent.list.
+  attr_reader :mission
+
   attr_accessor :worker
 
   # The half-typed mid-turn note the editor hands back for the NEXT read. It is
@@ -87,6 +92,7 @@ class Job
     harness: nil,
     launch: nil,
     type: nil,
+    mission: nil,
     worker: nil
   )
     raise ArgumentError, "unknown job kind: #{kind}" unless Job::KINDS.include?(kind)
@@ -101,6 +107,7 @@ class Job
     @harness      = harness
     @launch       = launch
     @type         = type
+    @mission      = mission
     @requester_id = requested_by&.id
     @worker       = worker
     @status       = :pending

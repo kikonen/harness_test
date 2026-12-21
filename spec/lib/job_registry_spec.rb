@@ -283,6 +283,23 @@ RSpec.describe JobRegistry do
       expect(main.take_value(0)).to eq(:work)
       peer.worker.stop
     end
+
+    # The mission rides to the job through the builder, so a view can name what a
+    # peer was asked after the tool-call that carried it is gone from the chain.
+    it 'carries the mission to the job it builds' do
+      main = registry.add_job(kind: :main)
+      factory = Object.new
+      allow(factory).to receive(:add_harness_job) do |kind:, requested_by:, launch:, type:,
+                                                    mission:|
+        registry.add_job(kind:, requested_by:, launch:, type:, mission:)
+      end
+      registry.job_factory = factory
+
+      spawned = registry.spawn_job(kind: :sub_agent, requester: main,
+                                   mission: 'find the parser') { :work }
+
+      expect(spawned.mission).to eq('find the parser')
+    end
   end
 
   # issue #520 / #608: nesting safety. depth_of reads how deep a job sits, a
@@ -368,8 +385,9 @@ RSpec.describe JobRegistry do
         main = r.add_job(kind: :main)
         child = r.add_job(kind: :sub_agent, requested_by: main)
         factory = Object.new
-        allow(factory).to receive(:add_harness_job) do |kind:, requested_by:, launch:, type:|
-          r.add_job(kind:, requested_by:, launch:, type:)
+        allow(factory).to receive(:add_harness_job) do |kind:, requested_by:, launch:, type:,
+                                                      mission: nil|
+          r.add_job(kind:, requested_by:, launch:, type:, mission:)
         end
         r.job_factory = factory
 

@@ -61,11 +61,13 @@ class HarnessFactory
     requested_by: nil,
     launch: nil,
     type: nil,
+    mission: nil,
     resume_data: nil,
     base_file_list: nil,
     id: nil
   )
-    job = @registry.add_job(kind:, dependencies:, requested_by:, launch:, type:, id:)
+    job = @registry.add_job(
+      kind:, dependencies:, requested_by:, launch:, type:, mission:, id:)
     build_for(job, resume_data:, base_file_list:) && job
   end
 

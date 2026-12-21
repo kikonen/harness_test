@@ -139,4 +139,45 @@ RSpec.describe Tools::AgentListTool do
       expect(row).not_to include('ctx=')
     end
   end
+
+  # The mission is what makes the roster worth re-querying after a compaction:
+  # the task each peer was started with, readable without the chain that carried
+  # the spawning tool-call. It rides on the JOB, so this reads it off the job.
+  describe 'the mission cell' do
+    it 'names the task each peer was started with' do
+      main = main_job
+      peer = registry.add_job(kind: :sub_agent, requested_by: main, launch: :spawn,
+                              mission: 'find the parser in lib/x.rb')
+
+      row = tool.execute({}).lines.find { |l| l.include?("job ##{peer.id}") }
+
+      expect(row).to include('mission=find the parser in lib/x.rb')
+    end
+
+    # A job nobody asked for (a /jobs add, a rebuilt saved job) has no mission,
+    # and like the blank stats cells the cell is left out rather than shown empty.
+    it 'leaves the cell out for a peer with no mission' do
+      main = main_job
+      registry.add_job(kind: :sub_agent, requested_by: main, launch: :spawn)
+
+      expect(tool.execute({})).not_to include('mission=')
+    end
+
+    # The roster names the task, it does not restate it: a long instruction is
+    # folded onto one line and head-cut, so one peer stays one line.
+    it 'folds and head-cuts a long mission' do
+      main = main_job
+      registry.add_job(
+        kind: :sub_agent, requested_by: main, launch: :spawn,
+        mission: "first line\n#{'word ' * 40}second line")
+
+      row = tool.execute({}).lines.find { |l| l.include?('mission=') }
+      mission = row[/mission=(.+)\)$/, 1]
+
+      expect(mission).not_to include("\n")
+      expect(mission.length).to eq(Tools::AgentListTool::MISSION_WIDTH)
+      expect(mission).to end_with('...')
+      expect(mission).to start_with('first line word')
+    end
+  end
 end
