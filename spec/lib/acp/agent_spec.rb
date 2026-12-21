@@ -27,11 +27,11 @@ RSpec.describe Acp::Agent do
       expect(result[:sessionId]).to match(%r{\A[0-9a-f-]{36}\z})
     end
 
-    it "rejects a missing or nonexistent cwd" do
-      expect { agent.call("session/new", {}) }
-        .to raise_error(Acp::Error) { |e| expect(e.code).to eq(Acp::INVALID_PARAMS) }
-      expect { agent.call("session/new", { "cwd" => "/no/such/dir" }) }
-        .to raise_error(Acp::Error) { |e| expect(e.code).to eq(Acp::INVALID_PARAMS) }
+    it "falls back to the process cwd for a missing or nonexistent cwd" do
+      expect(agent.call("session/new", {})[:sessionId])
+        .to match(%r{\A[0-9a-f-]{36}\z})
+      expect(agent.call("session/new", { "cwd" => "/no/such/dir" })[:sessionId])
+        .to match(%r{\A[0-9a-f-]{36}\z})
     end
   end
 

@@ -62,8 +62,11 @@ module Acp
 
     def handle_session_new(params)
       cwd = params["cwd"]
+      # Lenient by design: a client that omits the cwd (or names one that is
+      # not a directory) gets the process's own. Refusing the session would
+      # fail the whole connection over a field the agent can answer itself.
       unless cwd.is_a?(String) && File.directory?(cwd)
-        raise Error.new(INVALID_PARAMS, "cwd must be an existing directory")
+        cwd = Dir.pwd
       end
 
       # mcpServers are accepted and ignored for now: the harness has its own

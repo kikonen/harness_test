@@ -56,6 +56,10 @@ module Acp
 
       method = message["method"]
       params = message["params"].is_a?(Hash) ? message["params"] : {}
+      # Wire-level trace: which methods a client actually sends is the first
+      # thing to check when a client reports a failure (issue #756).
+      @logger&.info("acp: <- #{method} (id #{message["id"].inspect})")
+
       # A notification (no id) gets no response; its errors are logged only.
       if message.key?("id") && !message["id"].nil?
         track { respond(message["id"], method, params) }

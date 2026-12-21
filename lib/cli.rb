@@ -339,6 +339,7 @@ class CLI
       notify: ->(method, params) { connection.notify(method, params) })
     connection = Acp::Connection.new(
       input: $stdin, output: $stdout, agent:, logger:)
+    logger.info "acp: serving on stdio (pid #{Process.pid})"
     connection.run
     0
   rescue Interrupt

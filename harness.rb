@@ -36,9 +36,11 @@ Thread.current.name = "main"
 begin
   exit CLI.new.run
 rescue HarnessError => e
-  puts "Error: #{e.message}"
+  # stderr, never stdout: a boot error must not pollute a piped stdout - and in
+  # ACP mode (--acp) stdout is the protocol's wire (issue #756).
+  $stderr.puts "Error: #{e.message}"
   exit 1
 rescue Interrupt
-  puts "\nGoodbye."
+  $stderr.puts "\nGoodbye."
   exit 0
 end
