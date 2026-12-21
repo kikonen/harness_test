@@ -3,6 +3,7 @@
 require "spec_helper"
 require "acp/bridge"
 require "system_settings"
+require "ui/dialog"
 
 RSpec.describe Acp::Bridge do
   let(:worker) { double("worker", abort: nil, respond: nil) }
@@ -143,6 +144,101 @@ RSpec.describe Acp::Bridge do
       bridge.prompt(
         session_id: "s1", cwd: "/work",
         blocks: [{ "type" => "text", "text" => "again" }]) { |_update| nil }
+    end
+  end
+
+  describe "consent asked of the client" do
+    let(:blocks) { [{ "type" => "text", "text" => "hello" }] }
+    let(:asked) { Queue.new }
+    let(:picked) { { "outcome" => { "outcome" => "selected", "optionId" => "option-1" } } }
+    let(:request) do
+      ->(method, params) do
+        asked << [method, params]
+        picked
+      end
+    end
+    let(:client) do
+      described_class.new(registry:, harness_factory: factory, file_list:, request:)
+    end
+
+    def option(title, value)
+      UI::Dialog::Option.new(title:, value:)
+    end
+
+    def grant
+      UI::Dialog.new(
+        title: "Access requested (delete): tmp/x",
+        options: [option("Allow", :flat), option("Allow only this file", :file)],
+        logger: nil)
+    end
+
+    def request_event(dialog)
+      { job: 7, type: :__request__, kind: :dialog, dialog: }
+    end
+
+    def turn(dialog)
+      events << request_event(dialog)
+      events << done_event
+      client.prompt(session_id: "s1", cwd: "/work", blocks:) { |_u| nil }
+    end
+
+    it "answers the dialog with the option the client picked" do
+      expect(worker).to receive(:respond).with(:file)
+      turn(grant)
+
+      method, params = asked.pop
+      expect(method).to eq("session/request_permission")
+      expect(params[:sessionId]).to eq("s1")
+      expect(params[:options].map { |o| o[:name] })
+        .to eq(["Allow", "Allow only this file", "Cancel"])
+    end
+
+    it "names the tool call the turn already reported" do
+      events << { job: 7, type: :tool_call,
+                  content: { phase: :start, call_id: "c1", name: "file.delete" } }
+      turn(grant)
+
+      _method, params = asked.pop
+      expect(params[:toolCall][:toolCallId]).to eq("tool-call-1")
+      expect(params[:toolCall][:kind]).to eq("delete")
+    end
+
+    it "declines a dialog that takes a typed answer" do
+      logger = double("logger", info: nil, warn: nil)
+      typed_bridge = described_class.new(
+        registry:, harness_factory: factory, file_list:, logger:, request:)
+      typed = UI::Dialog.new(
+        title: "Which one?", free_text: true,
+        options: [option("A", :a)], logger: nil)
+      expect(worker).to receive(:respond).with(nil)
+      events << request_event(typed)
+      events << done_event
+      typed_bridge.prompt(session_id: "s1", cwd: "/work", blocks:) { |_u| nil }
+
+      expect(logger).to have_received(:warn).with(/typed answer/)
+      expect(asked).to be_empty
+    end
+
+    it "declines when there is no client channel to ask" do
+      expect(worker).to receive(:respond).with(nil)
+      events << request_event(grant)
+      events << done_event
+      bridge.prompt(session_id: "s1", cwd: "/work", blocks:) { |_u| nil }
+
+      expect(asked).to be_empty
+    end
+
+    it "takes a client that cannot answer as a decline, not a failed turn" do
+      broken = described_class.new(
+        registry:, harness_factory: factory, file_list:,
+        request: ->(_method, _params) { raise "method not found" })
+      expect(worker).to receive(:respond).with(UI::Dialog::CANCEL_VALUE)
+      events << request_event(grant)
+      events << done_event
+
+      stop = broken.prompt(session_id: "s1", cwd: "/work", blocks:) { |_u| nil }
+
+      expect(stop).to eq("end_turn")
     end
   end
 

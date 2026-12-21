@@ -47,8 +47,23 @@ RSpec.describe Acp::Connection do
     expect(messages.first["id"]).to be_nil
   end
 
-  it "answers a message without a method string as invalid request" do
-    send_lines(jsonrpc: "2.0", id: 3, params: {})
+  it "answers a message with neither an id nor a method as invalid request" do
+    send_lines(jsonrpc: "2.0", params: {})
+    connection.run
+
+    expect(messages.first["error"]["code"]).to eq(-32_600)
+    expect(messages.first["id"]).to be_nil
+  end
+
+  it "drops a response no request of ours is waiting on" do
+    send_lines(jsonrpc: "2.0", id: 3, result: { "outcome" => "selected" })
+    connection.run
+
+    expect(messages).to be_empty
+  end
+
+  it "answers a message with a method that is not a string as invalid request" do
+    send_lines(jsonrpc: "2.0", id: 3, method: 42, params: {})
     connection.run
 
     expect(messages.first["error"]["code"]).to eq(-32_600)
@@ -135,5 +150,86 @@ RSpec.describe Acp::Connection do
     runner.join
 
     expect(messages.map { |m| m["id"] }).to contain_exactly(1, 2)
+  end
+
+  # The agent asking the CLIENT: a real pipe, because our request can only be
+  # answered once it is on the wire, and a StringIO is read to EOF at once.
+  describe "the agent's own requests" do
+    let(:pipes) { IO.pipe }
+    let(:client_side) { pipes.last }
+    let(:conn) { described_class.new(input: pipes.first, output:, agent:) }
+
+    after { pipes.each { |io| io.close unless io.closed? } }
+
+    def on_wire
+      deadline = Time.now + 5
+      loop do
+        found = messages.find { |m| m["method"] == "session/request_permission" }
+        return found if found
+        raise "timed out waiting for the agent's request" if Time.now > deadline
+
+        sleep 0.01
+      end
+    end
+
+    def say(hash)
+      client_side.puts(JSON.generate(hash))
+      client_side.flush
+    end
+
+    # The asking side with its outcome captured: a request that RAISES must not
+    # leave the spec's queue empty and the example hanging on it.
+    def asking
+      asked = Queue.new
+      Thread.new do
+        params = { "sessionId" => "s" }
+        asked << [:answered, conn.request("session/request_permission", params)]
+      rescue StandardError => e
+        asked << [:failed, e]
+      end
+      asked
+    end
+
+    it "sends its request and returns the client's answer" do
+      asked = asking
+      sent = on_wire
+      expect(sent["params"]).to eq({ "sessionId" => "s" })
+      expect(sent["id"]).to be_a(Integer)
+
+      say(jsonrpc: "2.0", id: sent["id"],
+          result: { "outcome" => { "outcome" => "selected", "optionId" => "option-0" } })
+      client_side.close
+      conn.run
+
+      kind, answer = asked.pop
+      expect(kind).to eq(:answered)
+      expect(answer).to eq({ "outcome" => { "outcome" => "selected",
+                                            "optionId" => "option-0" } })
+    end
+
+    it "raises when the client answers with an error" do
+      asked = asking
+      sent = on_wire
+      say(jsonrpc: "2.0", id: sent["id"],
+          error: { "code" => -32_601, "message" => "method not found" })
+      client_side.close
+      conn.run
+
+      kind, error = asked.pop
+      expect(kind).to eq(:failed)
+      expect(error.code).to eq(-32_601)
+      expect(error.message).to eq("method not found")
+    end
+
+    it "fails a request still outstanding when the connection ends" do
+      asked = asking
+      on_wire
+      client_side.close
+      conn.run
+
+      kind, error = asked.pop
+      expect(kind).to eq(:failed)
+      expect(error.message).to eq("the connection ended")
+    end
   end
 end

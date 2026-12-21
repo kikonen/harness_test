@@ -12,14 +12,23 @@ module Acp
   # mutex, so a handler's session/update notifications interleave safely with
   # responses. #run returns once the input ends AND every dispatched handler
   # has answered - the process must not exit mid-response.
+  #
+  # Both directions live here. The client's REQUESTS are dispatched as before;
+  # the agent's own requests (#request, today session/request_permission) go out
+  # with an id of their own and come back as a message with an id and NO method,
+  # which #dispatch recognises and hands to the thread that is waiting.
   class Connection
     def initialize(input:, output:, agent:, logger: nil)
       @input  = input
       @output = output
       @agent  = agent
       @logger = logger
-      @write_lock = Mutex.new
-      @threads    = []
+      @write_lock   = Mutex.new
+      @threads      = []
+      @pending_lock = Mutex.new
+      @pending      = {}
+      @next_id      = 0
+      @eof          = false
     end
 
     # Reads until EOF, then waits for the in-flight handlers.
@@ -30,6 +39,7 @@ module Acp
 
         dispatch(line)
       end
+      fail_pending
       @threads.each(&:join)
     end
 
@@ -37,6 +47,31 @@ module Acp
     # a prompt turn as session/update.
     def notify(method, params)
       write(jsonrpc: "2.0", method:, params:)
+    end
+
+    # Ask the CLIENT and block for its answer - the agent side of a permission
+    # request. Returns the response's `result`; raises when the client answers
+    # with an error, and when the connection ends first, because neither is an
+    # approval.
+    def request(method, params)
+      id = next_id
+      queue = Thread::Queue.new
+      # Registered and checked as ONE step: a connection that ended in between
+      # would otherwise leave this thread waiting on a queue nobody will fill.
+      raise Error.new(INTERNAL_ERROR, "the connection ended") if register(id, queue)
+
+      @logger&.info("acp: -> #{method} (id #{id})")
+      write(jsonrpc: "2.0", id:, method:, params:)
+
+      message = queue.pop
+      return message["result"] if message.key?("result")
+
+      error = message["error"].is_a?(Hash) ? message["error"] : {}
+      raise Error.new(
+        error["code"] || INTERNAL_ERROR,
+        error["message"] || "#{method} failed")
+    ensure
+      unregister(id)
     end
 
     private
@@ -49,8 +84,22 @@ module Acp
         return
       end
 
-      unless message.is_a?(Hash) && message["method"].is_a?(String)
-        id = message.is_a?(Hash) ? message["id"] : nil
+      unless message.is_a?(Hash)
+        return write(error_message(nil, INVALID_REQUEST, "invalid request"))
+      end
+
+      # A response carries an id and no method: it answers one of OUR requests
+      # and goes to that waiter and nowhere else.
+      if message["method"].nil?
+        id = message["id"]
+        return write(error_message(id, INVALID_REQUEST, "invalid request")) if id.nil?
+
+        deliver(id, message)
+        return
+      end
+
+      unless message["method"].is_a?(String)
+        id = message["id"]
         return write(error_message(id, INVALID_REQUEST, "invalid request"))
       end
 
@@ -66,6 +115,45 @@ module Acp
       else
         track { silent(method, params) }
       end
+    end
+
+    # Hand a response to the request waiting on its id. An id nobody waits on -
+    # a late answer, or one answered twice - is logged and dropped.
+    def deliver(id, message)
+      queue = @pending_lock.synchronize { @pending.delete(id) }
+      if queue.nil?
+        @logger&.info("acp: <- response (id #{id.inspect}) nobody waits on; dropped")
+        return
+      end
+
+      @logger&.info("acp: <- response (id #{id})")
+      queue << message
+    end
+
+    # EOF: no answer is coming, so no thread waits forever. Every waiter wakes
+    # with an error its caller has to read as a refusal.
+    def fail_pending
+      error = { "code" => INTERNAL_ERROR, "message" => "the connection ended" }
+      @pending_lock.synchronize do
+        @eof = true
+        @pending.each_value { |queue| queue << { "error" => error } }
+        @pending.clear
+      end
+    end
+
+    def next_id
+      @pending_lock.synchronize { @next_id += 1 }
+    end
+
+    def register(id, queue)
+      @pending_lock.synchronize do
+        @pending[id] = queue
+        @eof
+      end
+    end
+
+    def unregister(id)
+      @pending_lock.synchronize { @pending.delete(id) }
     end
 
     def track(&)
