@@ -146,6 +146,55 @@ RSpec.describe Acp::Bridge do
     end
   end
 
+  describe "the turn's session/update stream" do
+    let(:blocks) { [{ "type" => "text", "text" => "hello" }] }
+
+    def turn
+      collected = []
+      stop = bridge.prompt(
+        session_id: "s1", cwd: "/work", blocks:) { |u| collected << u }
+      [stop, collected]
+    end
+
+    it "reports tool activity and each round's text as it arrives" do
+      events << { job: 7, type: :tool_call, origin: "file.read",
+                  content: { phase: :start, call_id: "c1", name: "file.read" } }
+      events << { job: 7, type: :tool_call, origin: "file.read",
+                  content: { phase: :end, call_id: "c1", name: "file.read",
+                             succeeded: true, text: "42 lines" } }
+      events << { job: 7, type: :response, origin: :session_manager,
+                  content: "read it" }
+      events << done_event
+
+      stop, collected = turn
+
+      expect(stop).to eq("end_turn")
+      expect(collected.map { |u| u[:sessionUpdate] }).to eq(
+        %w[tool_call tool_call_update agent_message_chunk])
+      expect(collected.last[:content][:text]).to eq("read it")
+    end
+
+    it "does not repeat the answer when the rounds already sent it" do
+      events << { job: 7, type: :response, content: "hi there" }
+      events << done_event
+
+      _stop, collected = turn
+
+      expect(collected.size).to eq(1)
+    end
+
+    it "keeps another job's tool activity out of the session" do
+      events << { job: 99, type: :tool_call,
+                  content: { phase: :start, call_id: "c1", name: "file.read" } }
+      events << done_event
+
+      _stop, collected = turn
+
+      expect(collected.map { |u| u[:sessionUpdate] })
+        .to eq(["agent_message_chunk"])
+    end
+  end
+
   describe "MCP servers" do
     let(:servers) do
       [{ name: "t3-fs", command: "/bin/mcp-fs", args: [], env: {} }]

@@ -1,6 +1,7 @@
 # frozen_string_literal: true
 
 require_relative "errors"
+require_relative "updates"
 
 module Acp
   # The harness-side adapter between the protocol layer and the run. Each ACP
@@ -182,6 +183,7 @@ module Acp
     end
 
     def wait_turn(session_id, job, emit)
+      updates = Updates.new
       loop do
         event = @registry.tick
         next if event.nil? || event[:job] != job.id
@@ -190,7 +192,9 @@ module Acp
         when :__request__
           decline_request(job, event)
         when :done
-          return finish(session_id, job, event[:result], emit)
+          return finish(session_id, job, event[:result], emit, updates)
+        else
+          updates.feed(event).each { |update| emit.call(update) }
         end
       end
     end
@@ -202,14 +206,11 @@ module Acp
       job.worker&.respond(nil) if job.awaiting?
     end
 
-    def finish(session_id, job, result, emit)
+    # The turn's end: what the mapper owes (the calls left open, the answer when
+    # no round sent text) goes out first, then the stop reason.
+    def finish(session_id, job, result, emit, updates)
+      updates.finish(result).each { |update| emit.call(update) }
       stop = @cancelled[session_id] ? "cancelled" : "end_turn"
-      text = result.to_s
-      unless text.empty?
-        emit.call(
-          sessionUpdate: "agent_message_chunk",
-          content: { type: "text", text: })
-      end
       @logger&.info("acp: job ##{job.id} turn done (#{stop})")
       stop
     end

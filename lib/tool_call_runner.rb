@@ -71,6 +71,8 @@ class ToolCallRunner
     args = unwrapped
 
     announce(func_name, ports)
+    call_id = next_call_id
+    emit_tool_call(:start, call_id, func_name)
 
     begin
       # Call-scoped options are a generic bag the batch owner fills per call (issue
@@ -82,9 +84,11 @@ class ToolCallRunner
       # A ToolResult is normalized where its text is built and carries raw image
       # bytes beside it; flattening the object to #to_s would lose the images.
       text = result.is_a?(ToolResult) ? result : TextNormalizer.normalize(result)
+      emit_tool_call(:end, call_id, func_name, succeeded: true, text:)
       budget_result(func_name, text, ports)
     rescue => e
       logger.error ErrorText.detailed(e, "tool #{func_name} failed")
+      emit_tool_call(:end, call_id, func_name, succeeded: false, text: ErrorText.label(e))
       "error: #{ErrorText.label(e)}"
     end
   end
@@ -297,6 +301,21 @@ class ToolCallRunner
       :spinner_detail,
       origin: :harness,
       content: { message: name, suffix: ports.tool_wait_suffix })
+  end
+
+  # The tool boundary as an event: a control type, so the console keeps drawing
+  # the tool's own status line and only an ACP client reads this off the inbox.
+  def emit_tool_call(phase, call_id, name, succeeded: nil, text: nil)
+    content = { phase:, call_id:, name:, succeeded: }
+    content[:text] = OutputBudget.log_excerpt(text) if text
+    Worker.emit(:tool_call, origin: name, content:)
+  end
+
+  # A call's start and end are paired by this, not by the model's own id: those
+  # are not guaranteed unique across rounds.
+  def next_call_id
+    @call_seq = (@call_seq || 0) + 1
+    "call-#{@call_seq}"
   end
 
   # The harness' spill plumbing is a port, not a back reference.

@@ -26,6 +26,9 @@ provider: JSON-RPC 2.0, one message per line (NDJSON), protocol **v1**.
   malformed entry is skipped with a reason (never fatal - one bad client entry
   must not fail the session); values stay literal (no `${ENV}` expansion, a
   config-file rule). `initialize` advertises `mcpCapabilities: {http, sse}`.
+- `lib/acp/updates.rb` - the run's event stream translated into
+  `session/update` payloads: the tool boundary, each round's text and
+  reasoning, and the turn's end.
 - the BRIDGE - the harness-side adapter (increment 2), responding to
   `open_session(session_id, cwd, mcp_servers)` (called at session/new: the
   session's entry exists, its job is still unbuilt), `config_options(session_id
@@ -58,15 +61,43 @@ keeps its default). `session/options` with an unknown `sessionId` answers
 `-32002`. Boolean options are never emitted (they need a client capability
 this agent does not offer).
 
+## Session updates (increment 4)
+
+The bridge ticks the registry inbox for its own job and hands every event to
+`Acp::Updates`, which answers with the payloads to send:
+
+| harness event | session/update |
+| - | - |
+| `:tool_call` start | `tool_call` - id, name, kind, `in_progress` |
+| `:tool_call` end | `tool_call_update` - completed/failed + the result |
+| `:response` | `agent_message_chunk`, one per LLM round |
+| `:plan` | `agent_thought_chunk` |
+| `:done` | closes the calls still open, then the answer if no round sent one |
+
+The tool boundary is an event of its own (`:tool_call`, emitted by
+`ToolCallRunner#execute` around every call and again in its rescue, so a tool
+that raises still closes). It is a CONTROL type - in `Job::CONTROL_TYPES` and
+`Worker::CONTROL_EVENTS` - so it is never buffered or drawn on the console: the
+console keeps showing the tool's own status line, and only an ACP client reads
+this. The existing events are not enough: `:spinner_detail` is shared with the
+worker's round and every dialog, `:tool_plan` is one gated line per batch, and
+`:status_*` never fires for a tool that raises.
+
+Tool INPUT is not forwarded (`rawInput`): an argument bag can hold a whole file
+or a credential, and the client gains nothing the run's own log does not have.
+Tool output is bounded by `OutputBudget.log_excerpt` (2 KB), the bound the log
+line already uses.
+
 ## Bridge mapping (from the loop's own seams)
 
 - A prompt turn is `JobRegistry#route_input(job_id, text)` (or
   `CommandHandler#handle` for slash-command handling); the turn's end is the
   `:done` event on the registry inbox (`round: :submit`), whose `:result` is
-  the final assistant text - that maps to an `agent_message_chunk` followed by
-  the `session/prompt` response (`stopReason: "end_turn"`).
-- Tool activity rides the job's buffer events between submissions; they map to
-  `tool_call` / `tool_call_update` updates.
+  the final assistant text - the FALLBACK answer, for a turn whose rounds sent
+  no text of their own - followed by the `session/prompt` response
+  (`stopReason: "end_turn"`).
+- Tool activity rides the `:tool_call` boundary event, and each round's text
+  and reasoning are chunks of their own, so a turn shows its work as it runs.
 - One ACP session maps to one retained job; submits queue as further turns on
   the same job, so multi-turn conversations need no extra state. The job is
   built lazily at the first prompt: a session that is never prompted (a
@@ -96,14 +127,17 @@ project's configured posture; the consent code itself is never weakened.
    against the configured model.
 3. DONE: config options - the model selector over `session/options`,
    `session/set_config_option` and initial `configOptions` on `session/new`.
-4. Streaming + tool_call updates from the loop's event stream.
+4. DONE: tool_call / tool_call_update from the tool boundary event, and the
+   rounds' text and reasoning as chunks (`Acp::Updates`). Token-level deltas
+   would need the `RequestLog#chat` seam and the `Harness#stream?` foreground
+   gate, which ACP mode does not have.
 5. Elicitation / permission mapping, `session/load` via the harness's
    session store.
 6. `acp-tck` compliance pass + end-to-end test against T3 Code.
 
-Known limits after increment 3: one turn at a time across sessions; a session's
+Known limits after increment 4: one turn at a time across sessions; a session's
 `cwd` runs in the process workdir (warned when it differs); consent/dialog
 requests are declined (logged) instead of surfaced.
 
 Specs: `spec/lib/acp/connection_spec.rb`, `spec/lib/acp/agent_spec.rb`,
-`spec/lib/acp/bridge_spec.rb`.
+`spec/lib/acp/bridge_spec.rb`, `spec/lib/acp/updates_spec.rb`.
