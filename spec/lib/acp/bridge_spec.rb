@@ -115,7 +115,7 @@ RSpec.describe Acp::Bridge do
   end
 
   it "declines a request that would otherwise block the worker" do
-    expect(worker).to receive(:respond).with(nil)
+    expect(worker).to receive(:respond).with(UI::Dialog::CANCEL_VALUE)
     events << { job: 7, type: :__request__, kind: :dialog }
     events << done_event
 
@@ -210,7 +210,7 @@ RSpec.describe Acp::Bridge do
       typed = UI::Dialog.new(
         title: "Which one?", free_text: true,
         options: [option("A", :a)], logger: nil)
-      expect(worker).to receive(:respond).with(nil)
+      expect(worker).to receive(:respond).with(UI::Dialog::CANCEL_VALUE)
       events << request_event(typed)
       events << done_event
       typed_bridge.prompt(session_id: "s1", cwd: "/work", blocks:) { |_u| nil }
@@ -220,7 +220,7 @@ RSpec.describe Acp::Bridge do
     end
 
     it "declines when there is no client channel to ask" do
-      expect(worker).to receive(:respond).with(nil)
+      expect(worker).to receive(:respond).with(UI::Dialog::CANCEL_VALUE)
       events << request_event(grant)
       events << done_event
       bridge.prompt(session_id: "s1", cwd: "/work", blocks:) { |_u| nil }
