@@ -29,6 +29,11 @@ as a custom provider: JSON-RPC 2.0, one message per line (NDJSON), protocol **v1
 - `lib/acp/updates.rb` - the run's event stream translated into
   `session/update` payloads: the tool boundary, each round's text and
   reasoning, and the turn's end.
+- `lib/acp/permissions.rb` - one `UI::Dialog` translated to one
+  `session/request_permission` and the client's outcome back to that option's
+  own value; a dialog a single choice cannot carry is refused here, not mangled.
+  The wire side of the question is `Connection#request`, the agent's only
+  request to the client.
 - the BRIDGE - the harness-side adapter (increment 2), responding to
   `open_session(session_id, cwd, mcp_servers)` (called at session/new: the
   session's entry exists, its job is still unbuilt), `config_options(session_id
@@ -125,10 +130,34 @@ full path.
 
 ## Consent
 
-The harness's own consent system (command allowlist, dialogs) has no ACP
-equivalent until elicitation (`session/request_permission`, client fs/terminal
-methods) is mapped - a later increment. Until then ACP mode runs under the
-project's configured posture; the consent code itself is never weakened.
+A worker asking for consent blocks on `Worker#request`; in ACP mode the bridge
+owns that inbox instead of the MainLoop, so it ANSWERS the request rather than
+letting the turn hang. `Acp::Permissions` maps one `UI::Dialog` to one
+`session/request_permission`:
+
+- the dialog's title and its notes become the tool call the turn already
+  reported as in progress, so the client links the prompt to the tool that is
+  waiting instead of showing a second, empty one;
+- every option becomes a PermissionOption: a positional `optionId`, the option's
+  title as `name`, and a `kind` of `allow_once`, `allow_always` when the
+  option's VALUE is a standing grant (`{always_allow: ...}` - the two producers
+  that save a command prefix or a host) or `reject_once` for Cancel. `kind` is a
+  UI hint only: the harness owns every remembered decision, its allowlist and
+  its grants;
+- the picked `optionId` maps back to that option's OWN value, which is what the
+  tool already expects. An outcome we do not understand, an option we never
+  offered and a cancelled turn all read as Cancel - never as an approval.
+
+A dialog a single choice cannot carry - one that takes a typed answer, or
+several picks at once - is declined with its reason logged, as is any dialog
+when no client channel exists; a client that cannot answer (no implementation,
+an error, a dead connection) is a decline too, so one bad client never fails a
+turn. The logic BEFORE the dialog is untouched: the posture, the allowlist and
+the denylist still decide WHETHER to ask, and a denylisted command still gets no
+"Always allow" option. Only the surface that asks changes.
+
+Unmapped: `elicitation/create` - the model's own `ui.dialog` questions and the
+multi-select prefix offers - and the client fs/terminal methods.
 
 ## Increments
 
@@ -142,13 +171,18 @@ project's configured posture; the consent code itself is never weakened.
    rounds' text and reasoning as chunks (`Acp::Updates`). Token-level deltas
    would need the `RequestLog#chat` seam and the `Harness#stream?` foreground
    gate, which ACP mode does not have.
-5. Elicitation / permission mapping, `session/load` via the harness's
-   session store.
+5. PARTIAL: consent over `session/request_permission` - a single-choice dialog
+   goes to the client and its decision becomes the dialog's answer. Remaining:
+   `elicitation/create` for typed and multi-select dialogs, `session/load` via
+   the harness's session store, the client fs/terminal methods.
 6. `acp-tck` compliance pass + end-to-end test against a real client.
 
-Known limits after increment 4: one turn at a time across sessions; a session's
-`cwd` runs in the process workdir (warned when it differs); consent/dialog
-requests are declined (logged) instead of surfaced.
+Known limits after increment 5: one turn at a time across sessions; a session's
+`cwd` runs in the process workdir (warned when it differs); a dialog needing a
+typed answer or several picks is declined (logged) instead of surfaced; a v1
+PermissionOption carries no description, so an option's scope note stays in the
+run's log.
 
 Specs: `spec/lib/acp/connection_spec.rb`, `spec/lib/acp/agent_spec.rb`,
-`spec/lib/acp/bridge_spec.rb`, `spec/lib/acp/updates_spec.rb`.
+`spec/lib/acp/bridge_spec.rb`, `spec/lib/acp/updates_spec.rb`,
+`spec/lib/acp/permissions_spec.rb`, `spec/lib/acp/mcp_servers_spec.rb`.

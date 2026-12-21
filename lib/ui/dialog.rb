@@ -81,6 +81,11 @@ module UI
 
     attr_reader :title, :options, :notes, :position
 
+    # A front end that is not the console has to be able to tell whether it can
+    # represent this dialog at all before it offers it: a typed answer or several
+    # picks have no single-choice consent equivalent.
+    attr_reader :free_text, :multi_select
+
     # The job tag the drain loop stamps when it serves this dialog for a job
     # OTHER than the shown one, so the head names which job asked. nil otherwise.
     attr_accessor :source

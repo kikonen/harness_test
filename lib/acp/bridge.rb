@@ -1,6 +1,7 @@
 # frozen_string_literal: true
 
 require_relative "errors"
+require_relative "permissions"
 require_relative "updates"
 
 module Acp
@@ -18,9 +19,10 @@ module Acp
   # ACP mode runs WITHOUT the MainLoop, so the bridge owns the registry inbox
   # while a turn is live: it ticks the registry (full record semantics, so a
   # sub-agent's answer still routes to its requester), watches its own job's
-  # :done, and answers any consent/dialog request as a decline - a worker
-  # blocked on a request would otherwise hang the turn forever. The real
-  # mapping (ACP elicitation, client fs/terminal) is a later increment.
+  # :done, and answers EVERY request - a worker blocked on one would hang the
+  # turn forever. A dialog ACP can carry goes to the client as
+  # `session/request_permission` and the client's decision becomes that
+  # dialog's answer; the rest is declined, as before.
   #
   # Turns are serialized: one prompt at a time across all sessions. The
   # registry inbox is ONE queue, and only one drain may serve it.
@@ -29,11 +31,16 @@ module Acp
     # as the ACP `model` category select.
     MODEL_OPTION_ID = "model"
 
-    def initialize(registry:, harness_factory:, file_list:, logger: nil)
+    # +request+ asks the CLIENT a question and blocks for its answer
+    # (->(method, params) -> result hash); nil means there is no client to ask,
+    # so every request is declined. The CLI builds it over the connection, the
+    # same way the emit block reaches #prompt.
+    def initialize(registry:, harness_factory:, file_list:, logger: nil, request: nil)
       @registry = registry
       @factory  = harness_factory
       @file_list = file_list
       @logger = logger
+      @request = request
       @turn_lock     = Mutex.new
       @sessions_lock = Mutex.new
       @sessions  = {}
@@ -190,7 +197,7 @@ module Acp
 
         case event[:type]
         when :__request__
-          decline_request(job, event)
+          answer_request(session_id, job, event, updates)
         when :done
           return finish(session_id, job, event[:result], emit, updates)
         else
@@ -199,11 +206,62 @@ module Acp
       end
     end
 
-    def decline_request(job, event)
+    # A request is never left outstanding: the client answers it, or the turn
+    # ends with a decline. Either way the worker stops blocking.
+    def answer_request(session_id, job, event, updates)
+      dialog = event[:dialog]
+      return decline_request(job, event, dialog) unless askable?(dialog)
+
+      params = Permissions.params_for(session_id, dialog, open_call: updates.open_call)
+      log_offer(job, dialog)
+      value = Permissions.value_for(dialog, ask_client(params))
+      @logger&.info("acp: job ##{job.id} client answered #{value.inspect}")
+      job.worker&.respond(value) if job.awaiting?
+    end
+
+    # What was offered, in the log: a v1 PermissionOption carries no description,
+    # so a producer's scope notes reach the client only through the titles.
+    def log_offer(job, dialog)
+      offered = dialog.options.map(&:title).join(" | ")
+      @logger&.info("acp: job ##{job.id} asks the client: #{head_of(dialog)}")
+      @logger&.info("acp: job ##{job.id} offered [#{offered}]")
+    end
+
+    # A client that cannot answer - no implementation, an error response, a
+    # connection that died - is a DECLINE, never a failed turn: the tool sees the
+    # "not allowed" it would see on the console's Cancel, and the run goes on.
+    def ask_client(params)
+      @request.call("session/request_permission", params)
+    rescue StandardError => e
+      @logger&.warn("acp: session/request_permission failed: #{e.class}: #{e.message}")
+      nil
+    end
+
+    # Only what a single-choice consent can carry: no typed answer, no several
+    # picks at once, and a client that can be asked at all.
+    def askable?(dialog)
+      !@request.nil? && Permissions.representable?(dialog)
+    end
+
+    def head_of(dialog)
+      dialog.title.to_s.split("\n").first.to_s.strip
+    end
+
+    # A consent that never reaches the user is what an operator has to be able to
+    # see, so the decline names its reason.
+    def decline_request(job, event, dialog)
       @logger&.warn(
-        "acp: job ##{job.id} request #{event[:kind]} has no dialog surface " \
-          "in ACP mode; declining")
+        "acp: job ##{job.id} request #{event[:kind]} declined " \
+          "(#{decline_reason(dialog)})")
       job.worker&.respond(nil) if job.awaiting?
+    end
+
+    def decline_reason(dialog)
+      return "not a dialog" unless dialog.is_a?(UI::Dialog)
+      return "takes a typed answer" if dialog.free_text
+      return "takes several picks" if dialog.multi_select
+
+      "no client channel"
     end
 
     # The turn's end: what the mapper owes (the calls left open, the answer when

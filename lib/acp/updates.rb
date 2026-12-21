@@ -82,22 +82,29 @@ module Acp
       updates
     end
 
+    # The tool call this turn has open, as {id:, name:}, or nil. A permission
+    # request names it, so the client links the prompt to the call that is
+    # waiting instead of showing a second, empty one.
+    def open_call
+      @open.values.last
+    end
+
     private
 
     def tool_updates(content)
       return [] unless content.is_a?(Hash)
 
       case content[:phase]
-      when :start then open_call(content[:name], content[:call_id])
+      when :start then start_call(content[:name], content[:call_id])
       when :end then close_call(content[:call_id], content[:succeeded], content[:text])
       else []
       end
     end
 
-    def open_call(name, call_id)
+    def start_call(name, call_id)
       @seq += 1
       id = "tool-call-#{@seq}"
-      @open[call_id] = id
+      @open[call_id] = { id:, name: name.to_s }
       [
         {
           sessionUpdate: "tool_call",
@@ -118,12 +125,12 @@ module Acp
     end
 
     def close_call(call_id, succeeded, text)
-      id = @open.delete(call_id)
-      return [] if id.nil?
+      open = @open.delete(call_id)
+      return [] if open.nil?
 
       update = {
         sessionUpdate: "tool_call_update",
-        toolCallId: id,
+        toolCallId: open[:id],
         status: succeeded ? "completed" : "failed"
       }
       blocks = text_content(text)

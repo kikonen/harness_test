@@ -333,7 +333,10 @@ class CLI
   def run_acp
     connection = nil
     bridge = Acp::Bridge.new(
-      registry:, harness_factory:, file_list:, logger:)
+      registry:, harness_factory:, file_list:, logger:,
+      # The bridge asks the CLIENT for a consent the console would have shown;
+      # the connection is built just below, so this closes over the local.
+      request: ->(method, params) { connection.request(method, params) })
     agent = Acp::Agent.new(
       bridge:,
       logger:,
