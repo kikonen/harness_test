@@ -36,7 +36,7 @@ module Acp
     # (->(method, params) -> result hash); nil means there is no client to ask,
     # so every request is declined. The CLI builds it over the connection, the
     # same way the emit block reaches #prompt.
-    def initialize(registry:, harness_factory:, file_list:, logger: nil, request: nil)
+    def initialize(registry:, harness_factory:, file_list:, logger:, request: nil)
       @registry = registry
       @factory  = harness_factory
       @file_list = file_list
@@ -135,7 +135,7 @@ module Acp
       # dirs, and running an ungranted tree from a wire-supplied path is not
       # a trade this increment makes. Warn and run in the process's workdir.
       if cwd != @file_list.workdir
-        @logger&.warn(
+        @logger.warn(
           "acp: session #{session_id} cwd #{cwd} differs from the run's " \
             "workdir #{@file_list.workdir}; running in the latter")
       end
@@ -148,9 +148,9 @@ module Acp
         kind: :main, launch: :spawn, base_file_list: @file_list)
       if entry[:model]
         job.harness.session_manager.switch_profile(entry[:model])
-        @logger&.info("acp: session #{session_id} model: #{entry[:model]}")
+        @logger.info("acp: session #{session_id} model: #{entry[:model]}")
       end
-      @logger&.info("acp: session #{session_id} -> job ##{job.id}")
+      @logger.info("acp: session #{session_id} -> job ##{job.id}")
       job
     end
 
@@ -163,7 +163,7 @@ module Acp
       accepted = @factory.register_mcp_servers(servers)
       names = accepted.map { |s| s[:name] }.join(", ")
       suffix = names.empty? ? "" : " (#{names})"
-      @logger&.info(
+      @logger.info(
         "acp: session #{session_id} declares " \
           "#{accepted.size} MCP server(s)#{suffix}")
     end
@@ -232,7 +232,7 @@ module Acp
     def answer_request(session_id, event, updates)
       asker = @registry.job(event[:job])
       if asker.nil?
-        @logger&.warn("acp: request from job ##{event[:job]} dropped (no such job)")
+        @logger.warn("acp: request from job ##{event[:job]} dropped (no such job)")
         return
       end
 
@@ -263,7 +263,7 @@ module Acp
     end
 
     def answer(job, value)
-      @logger&.info("acp: job ##{job.id} client answered #{value.inspect}")
+      @logger.info("acp: job ##{job.id} client answered #{value.inspect}")
       job.worker&.respond(value) if job.awaiting?
     end
 
@@ -271,8 +271,8 @@ module Acp
     # so a producer's scope notes reach the client only through the titles.
     def log_offer(job, dialog)
       offered = dialog.options.map(&:title).join(" | ")
-      @logger&.info("acp: job ##{job.id} asks the client: #{head_of(dialog)}")
-      @logger&.info("acp: job ##{job.id} offered [#{offered}]")
+      @logger.info("acp: job ##{job.id} asks the client: #{head_of(dialog)}")
+      @logger.info("acp: job ##{job.id} offered [#{offered}]")
     end
 
     # A client that cannot answer - no implementation, an error response, a
@@ -281,7 +281,7 @@ module Acp
     def ask_client(method, params)
       @request.call(method, params)
     rescue StandardError => e
-      @logger&.warn("acp: #{method} failed: #{e.class}: #{e.message}")
+      @logger.warn("acp: #{method} failed: #{e.class}: #{e.message}")
       nil
     end
 
@@ -302,7 +302,7 @@ module Acp
     def log_dropped_hatch(job, dialog)
       return unless dialog.free_text
 
-      @logger&.info(
+      @logger.info(
         "acp: job ##{job.id} elicitation drops the typed-answer option (one form field)")
     end
 
@@ -313,7 +313,7 @@ module Acp
     # A consent that never reaches the user is what an operator has to be able to
     # see, so the decline names its reason.
     def decline_request(job, event, dialog)
-      @logger&.warn(
+      @logger.warn(
         "acp: job ##{job.id} request #{event[:kind]} declined " \
           "(#{decline_reason(dialog)})")
       # Cancel, never nil: downstream reads a nil answer as "not denied".
@@ -333,7 +333,7 @@ module Acp
     def finish(session_id, job, result, emit, updates)
       updates.finish(result).each { |update| emit.call(update) }
       stop = @cancelled[session_id] ? "cancelled" : "end_turn"
-      @logger&.info("acp: job ##{job.id} turn done (#{stop})")
+      @logger.info("acp: job ##{job.id} turn done (#{stop})")
       stop
     end
   end

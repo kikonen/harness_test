@@ -253,10 +253,10 @@ class Job
     return nil if manager.nil?
 
     manager.save_job_session
-    @registry.logger&.info("job #{id} saved (finish)")
+    @registry.logger.info("job #{id} saved (finish)")
     nil
   rescue StandardError => e
-    @registry.logger&.warn("job #{id} finish save failed: #{e.class}: #{e.message}")
+    @registry.logger.warn("job #{id} finish save failed: #{e.class}: #{e.message}")
     nil
   end
 

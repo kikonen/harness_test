@@ -3,14 +3,16 @@
 require "spec_helper"
 require "json"
 require "stringio"
+require "logger"
 require "acp/connection"
 require "acp/agent"
 
 RSpec.describe Acp::Connection do
+  let(:logger) { Logger.new(File::NULL) }
   let(:output) { StringIO.new }
-  let(:agent)  { Acp::Agent.new }
+  let(:agent)  { Acp::Agent.new(logger:) }
   let(:input)  { StringIO.new }
-  subject(:connection) { described_class.new(input:, output:, agent:) }
+  subject(:connection) { described_class.new(input:, output:, agent:, logger:) }
 
   def messages
     output.string.lines.map { |line| JSON.parse(line) }
@@ -81,7 +83,7 @@ RSpec.describe Acp::Connection do
     failing = double("agent")
     allow(failing).to receive(:call)
       .and_raise(Acp::Error.new(Acp::INVALID_PARAMS, "bad params", "k" => 1))
-    conn = described_class.new(input:, output:, agent: failing)
+    conn = described_class.new(input:, output:, agent: failing, logger:)
     send_lines(jsonrpc: "2.0", id: 5, method: "session/new", params: {})
     conn.run
 
@@ -94,7 +96,7 @@ RSpec.describe Acp::Connection do
   it "answers an escaping handler exception as internal error" do
     failing = double("agent")
     allow(failing).to receive(:call).and_raise("boom")
-    conn = described_class.new(input:, output:, agent: failing)
+    conn = described_class.new(input:, output:, agent: failing, logger:)
     send_lines(jsonrpc: "2.0", id: 6, method: "initialize", params: {})
     conn.run
 
@@ -132,7 +134,7 @@ RSpec.describe Acp::Connection do
         { protocolVersion: 1 }
       end
     end
-    conn = described_class.new(input:, output:, agent: slow)
+    conn = described_class.new(input:, output:, agent: slow, logger:)
     send_lines(
       { jsonrpc: "2.0", id: 1, method: "session/prompt", params: {} },
       { jsonrpc: "2.0", id: 2, method: "initialize", params: {} }
@@ -157,7 +159,7 @@ RSpec.describe Acp::Connection do
   describe "the agent's own requests" do
     let(:pipes) { IO.pipe }
     let(:client_side) { pipes.last }
-    let(:conn) { described_class.new(input: pipes.first, output:, agent:) }
+    let(:conn) { described_class.new(input: pipes.first, output:, agent:, logger:) }
 
     after { pipes.each { |io| io.close unless io.closed? } }
 
