@@ -353,7 +353,7 @@ class CLI
     logger.info "acp: input closed (interrupt)"
     0
   ensure
-    @harness_factory&.close_mcp
+    @harness_factory.close_mcp
     if @history
       settings_only_change = @history.has_pending_entries?
       @history.save

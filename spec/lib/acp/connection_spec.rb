@@ -10,7 +10,13 @@ require "acp/agent"
 RSpec.describe Acp::Connection do
   let(:logger) { Logger.new(File::NULL) }
   let(:output) { StringIO.new }
-  let(:agent)  { Acp::Agent.new(logger:) }
+  let(:bridge) do
+    d = double("bridge")
+    allow(d).to receive(:elicitation_form_supported=)
+    d
+  end
+  let(:notify) { ->(*) {} }
+  let(:agent)  { Acp::Agent.new(bridge:, notify:, logger:) }
   let(:input)  { StringIO.new }
   subject(:connection) { described_class.new(input:, output:, agent:, logger:) }
 

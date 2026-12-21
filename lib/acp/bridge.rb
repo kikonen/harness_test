@@ -90,7 +90,8 @@ module Acp
         raise Error.new(INVALID_PARAMS, "no such model profile: #{value.inspect}")
       end
 
-      entry[:job]&.harness&.session_manager&.switch_profile(value)
+      job = entry[:job]
+      job.harness.session_manager.switch_profile(value) if job
       @sessions_lock.synchronize { entry[:model] = value }
       config_options(session_id)
     end
@@ -113,7 +114,7 @@ module Acp
         @cancelled[session_id] = true
         job = @sessions.dig(session_id, :job)
       end
-      job&.worker&.abort
+      job.worker.abort if job
     end
 
     private
@@ -264,7 +265,7 @@ module Acp
 
     def answer(job, value)
       @logger.info("acp: job ##{job.id} client answered #{value.inspect}")
-      job.worker&.respond(value) if job.awaiting?
+      job.worker.respond(value) if job.awaiting?
     end
 
     # What was offered, in the log: a v1 PermissionOption carries no description,
@@ -317,7 +318,7 @@ module Acp
         "acp: job ##{job.id} request #{event[:kind]} declined " \
           "(#{decline_reason(dialog)})")
       # Cancel, never nil: downstream reads a nil answer as "not denied".
-      job.worker&.respond(UI::Dialog::CANCEL_VALUE) if job.awaiting?
+      job.worker.respond(UI::Dialog::CANCEL_VALUE) if job.awaiting?
     end
 
     def decline_reason(dialog)
