@@ -201,11 +201,18 @@ module Acp
       updates = Updates.new
       loop do
         event = @registry.tick
-        next if event.nil? || event[:job] != job.id
+        next if event.nil?
+
+        # A request is answered WHATEVER job raised it: the asker blocks on its
+        # OWN reply, so dropping another job's request would hang that worker
+        # for the rest of the run - a sub-agent's ui.dialog, its tool's consent.
+        if event[:type] == :__request__
+          answer_request(session_id, event, updates)
+          next
+        end
+        next if event[:job] != job.id
 
         case event[:type]
-        when :__request__
-          answer_request(session_id, job, event, updates)
         when :done
           return finish(session_id, job, event[:result], emit, updates)
         else
@@ -218,14 +225,24 @@ module Acp
     # ends with a decline. Either way the worker stops blocking. A dialog a
     # permission cannot carry goes to elicitation form mode when the client
     # advertised it, and is declined otherwise.
-    def answer_request(session_id, job, event, updates)
+    #
+    # The asker is the job the event NAMES, not always the session's: a
+    # sub-agent's worker blocks on its own reply, and the client is asked over
+    # the live session's connection whatever tree the asker sits in.
+    def answer_request(session_id, event, updates)
+      asker = @registry.job(event[:job])
+      if asker.nil?
+        @logger&.warn("acp: request from job ##{event[:job]} dropped (no such job)")
+        return
+      end
+
       dialog = event[:dialog]
       if permission_askable?(dialog)
-        ask_via_permission(session_id, job, dialog, updates)
+        ask_via_permission(session_id, asker, dialog, updates)
       elsif elicitation_askable?(dialog)
-        ask_via_elicitation(session_id, job, dialog, updates)
+        ask_via_elicitation(session_id, asker, dialog, updates)
       else
-        decline_request(job, event, dialog)
+        decline_request(asker, event, dialog)
       end
     end
 

@@ -36,6 +36,7 @@ RSpec.describe Acp::Bridge do
     d = double("registry")
     allow(d).to receive(:record_user_prompt)
     allow(d).to receive(:route_input)
+    allow(d).to receive(:job) { |id| { 7 => job }[id] }
     allow(d).to receive(:tick) do
       events.pop(true)
     rescue ThreadError
@@ -308,6 +309,105 @@ RSpec.describe Acp::Bridge do
       client.prompt(session_id: "s1", cwd: "/work", blocks:) { |_u| nil }
 
       expect(asked).to be_empty
+    end
+  end
+
+  describe "a sub-agent's request" do
+    let(:blocks) { [{ "type" => "text", "text" => "hello" }] }
+    let(:asked) { Queue.new }
+    let(:picked) { { "outcome" => { "outcome" => "selected", "optionId" => "option-1" } } }
+    let(:request) do
+      ->(method, params) do
+        asked << [method, params]
+        picked
+      end
+    end
+    let(:client) do
+      described_class.new(registry:, harness_factory: factory, file_list:, request:)
+    end
+    let(:asker_worker) { double("asker_worker", respond: nil) }
+    let(:asker) do
+      instance_double(Job, id: 42, worker: asker_worker, awaiting?: true)
+    end
+
+    before do
+      allow(registry).to receive(:job) { |id| { 7 => job, 42 => asker }[id] }
+    end
+
+    def option(title, value)
+      UI::Dialog::Option.new(title:, value:)
+    end
+
+    def grant
+      UI::Dialog.new(
+        title: "Access requested (delete): tmp/x",
+        options: [option("Allow", :flat), option("Allow only this file", :file)],
+        logger: nil)
+    end
+
+    it "answers a sub-agent's dialog and routes the pick to the ASKING job" do
+      expect(asker_worker).to receive(:respond).with(:file)
+      expect(worker).not_to receive(:respond)
+      events << { job: 42, type: :__request__, kind: :dialog, dialog: grant }
+      events << done_event
+
+      client.prompt(session_id: "s1", cwd: "/work", blocks:) { |_u| nil }
+
+      method, params = asked.pop
+      expect(method).to eq("session/request_permission")
+      expect(params[:sessionId]).to eq("s1")
+    end
+
+    it "sends a sub-agent's typed-answer dialog as a form" do
+      forms = Queue.new
+      form_client = described_class.new(
+        registry:, harness_factory: factory, file_list:,
+        request: ->(method, _params) do
+          forms << method
+          { "action" => "accept", "content" => { "answer" => "Aggressive" } }
+        end)
+      form_client.elicitation_form_supported = true
+      typed = UI::Dialog.new(
+        title: "Which approach?",
+        options: [option("Conservative", :conservative),
+                  option("Aggressive", :aggressive)],
+        free_text: true,
+        logger: nil)
+      expect(asker_worker).to receive(:respond).with(:aggressive)
+      events << { job: 42, type: :__request__, kind: :dialog, dialog: typed }
+      events << done_event
+
+      form_client.prompt(session_id: "s1", cwd: "/work", blocks:) { |_u| nil }
+
+      expect(forms.pop).to eq("elicitation/create")
+    end
+
+    it "declines a sub-agent dialog no channel can carry on the asking job" do
+      multi = UI::Dialog.new(
+        title: "Pick some",
+        options: [option("a", :a), option("b", :b)],
+        multi_select: true,
+        logger: nil)
+      expect(asker_worker).to receive(:respond).with(UI::Dialog::CANCEL_VALUE)
+      events << { job: 42, type: :__request__, kind: :dialog, dialog: multi }
+      events << done_event
+
+      client.prompt(session_id: "s1", cwd: "/work", blocks:) { |_u| nil }
+
+      expect(asked).to be_empty
+    end
+
+    it "drops a request from a job the registry no longer knows" do
+      logger = double("logger", info: nil, warn: nil)
+      logged = described_class.new(
+        registry:, harness_factory: factory, file_list:, logger:, request:)
+      events << { job: 99, type: :__request__, kind: :dialog }
+      events << done_event
+
+      stop = logged.prompt(session_id: "s1", cwd: "/work", blocks:) { |_u| nil }
+
+      expect(stop).to eq("end_turn")
+      expect(logger).to have_received(:warn).with(/no such job/)
     end
   end
 
