@@ -340,7 +340,10 @@ class CLI
       notify: ->(method, params) { connection.notify(method, params) })
     connection = Acp::Connection.new(
       input: $stdin, output: $stdout, agent:, logger:)
-    logger.info "acp: serving on stdio (pid #{Process.pid})"
+    # The log's own path on the line: a client-spawned agent's state dir follows
+    # the client's project dir, not the checkout the code lives in.
+    logger.info "acp: serving on stdio (pid #{Process.pid}, " \
+      "log #{@locator.session_log_path})"
     connection.run
     0
   rescue Interrupt
