@@ -2,15 +2,33 @@
 
 require "spec_helper"
 require "acp/bridge"
+require "system_settings"
 
 RSpec.describe Acp::Bridge do
   let(:worker) { double("worker", abort: nil, respond: nil) }
+  let(:session_manager) { double("session_manager", switch_profile: nil) }
+  let(:model_config) { double("model_config", active_profile_id: nil) }
+  let(:harness) { double("harness", session_manager:, model_config:) }
   let(:job) do
     instance_double(
-      Job, id: 7, worker:, awaiting?: true
+      Job, id: 7, worker:, awaiting?: true, harness:
     )
   end
-  let(:factory) { double("factory") }
+  # The real settings view the factory exposes: the bridge reads the profile
+  # catalogue, the resolved default and the id lookup through it.
+  let(:settings) do
+    SystemSettings.from_options(
+      model_profiles: [
+        { id: "fast", model: "fast-model", url: "http://fast.test/v1" },
+        { id: "strong", model: "strong-model", url: "http://strong.test/v1" }
+      ],
+      default_profile_id: "fast")
+  end
+  let(:factory) do
+    d = double("factory")
+    allow(d).to receive(:settings).and_return(settings)
+    d
+  end
   let(:file_list) { double("file_list", workdir: "/work") }
   let(:events) { Queue.new }
   let(:registry) do
@@ -179,6 +197,88 @@ RSpec.describe Acp::Bridge do
       end
 
       expect(logger).to have_received(:info).with(/declares 1 MCP server\(s\) \(t3-fs\)/)
+    end
+  end
+
+  describe "config options" do
+    let(:blocks) { [{ "type" => "text", "text" => "hello" }] }
+
+    it "offers nothing when the run declares no profiles" do
+      bare = double("factory")
+      allow(bare).to receive(:settings)
+        .and_return(SystemSettings.from_options({}))
+      bare_bridge = described_class.new(
+        registry:, harness_factory: bare, file_list:)
+
+      expect(bare_bridge.config_options).to eq([])
+    end
+
+    it "lists the profiles as one model select, defaulting to the run's" do
+      option = bridge.config_options.first
+
+      expect(option[:id]).to eq("model")
+      expect(option[:category]).to eq("model")
+      expect(option[:type]).to eq("select")
+      expect(option[:currentValue]).to eq("fast")
+      expect(option[:options]).to eq([
+        { value: "fast", name: "fast", description: "fast-model" },
+        { value: "strong", name: "strong", description: "strong-model" }
+      ])
+    end
+
+    it "opens a session without building its job" do
+      bridge.open_session("s1", "/work", [])
+
+      expect(factory).not_to have_received(:add_harness_job)
+      expect(bridge.config_options("s1").first[:currentValue]).to eq("fast")
+    end
+
+    it "registers an opened session's servers at open time" do
+      servers = [{ name: "fs", command: "/bin/mcp-fs", args: [], env: {} }]
+      expect(factory).to receive(:register_mcp_servers)
+        .with(servers).and_return(servers)
+
+      bridge.open_session("s1", "/work", servers)
+
+      expect(factory).not_to have_received(:add_harness_job)
+    end
+
+    it "switches a live job's profile and answers with the full list" do
+      events << done_event
+      bridge.prompt(session_id: "s1", cwd: "/work", blocks:) { |_u| nil }
+
+      expect(session_manager).to receive(:switch_profile).with("strong")
+      result = bridge.set_config_option("s1", "model", "strong")
+
+      expect(result.first[:currentValue]).to eq("strong")
+    end
+
+    it "applies a model chosen before the job exists at build time" do
+      bridge.open_session("s1", "/work", [])
+      bridge.set_config_option("s1", "model", "strong")
+
+      expect(session_manager).to receive(:switch_profile).with("strong")
+      events << done_event
+      bridge.prompt(session_id: "s1", cwd: "/work", blocks:) { |_u| nil }
+    end
+
+    it "follows the job's live profile when the client chose nothing" do
+      allow(model_config).to receive(:active_profile_id).and_return("strong")
+      events << done_event
+      bridge.prompt(session_id: "s1", cwd: "/work", blocks:) { |_u| nil }
+
+      expect(bridge.config_options("s1").first[:currentValue]).to eq("strong")
+    end
+
+    it "rejects an unknown session, option id and profile value" do
+      expect { bridge.set_config_option("nope", "model", "fast") }
+        .to raise_error(Acp::Error) { |e| expect(e.code).to eq(Acp::INVALID_PARAMS) }
+
+      bridge.open_session("s1", "/work", [])
+      expect { bridge.set_config_option("s1", "mode", "fast") }
+        .to raise_error(Acp::Error) { |e| expect(e.code).to eq(Acp::INVALID_PARAMS) }
+      expect { bridge.set_config_option("s1", "model", "nope") }
+        .to raise_error(Acp::Error) { |e| expect(e.code).to eq(Acp::INVALID_PARAMS) }
     end
   end
 end

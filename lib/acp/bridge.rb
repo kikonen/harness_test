@@ -1,10 +1,18 @@
 # frozen_string_literal: true
 
+require_relative "errors"
+
 module Acp
   # The harness-side adapter between the protocol layer and the run. Each ACP
   # session gets its OWN harness job (a :main job with the :spawn lifecycle
   # row, so a round's :done never closes it and the same job serves the
   # session's next prompt), and a prompt turn is that job's :submit round.
+  #
+  # A session's state opens at session/new (#open_session) but its job is
+  # built lazily at the first prompt, so a session that is never prompted -
+  # a client's connectivity probe, say - costs an entry, not a harness. A
+  # model chosen before the job exists waits on the entry and lands when the
+  # job is built.
   #
   # ACP mode runs WITHOUT the MainLoop, so the bridge owns the registry inbox
   # while a turn is live: it ticks the registry (full record semantics, so a
@@ -16,6 +24,10 @@ module Acp
   # Turns are serialized: one prompt at a time across all sessions. The
   # registry inbox is ONE queue, and only one drain may serve it.
   class Bridge
+    # The one config option this bridge publishes: the run's model profiles,
+    # as the ACP `model` category select.
+    MODEL_OPTION_ID = "model"
+
     def initialize(registry:, harness_factory:, file_list:, logger: nil)
       @registry = registry
       @factory  = harness_factory
@@ -25,6 +37,46 @@ module Acp
       @sessions_lock = Mutex.new
       @sessions  = {}
       @cancelled = {}
+    end
+
+    # Called at session/new: the session's state exists from here on (the job
+    # itself is still built at the first prompt), so the client can read and
+    # set config options before its first turn. Idempotent per session id.
+    def open_session(session_id, cwd, mcp_servers)
+      @sessions_lock.synchronize do
+        @sessions[session_id] ||= open_entry(session_id, cwd, mcp_servers)
+      end
+    end
+
+    # The options a session offers, as ACP config-option hashes. With no
+    # session id: what a NEW session would start with (the run's defaults).
+    def config_options(session_id = nil)
+      profiles = @factory.settings.model_profiles
+      return [] if profiles.empty?
+
+      entry = @sessions_lock.synchronize { @sessions[session_id] }
+      [model_option(entry, profiles)]
+    end
+
+    # Applies one option and returns the COMPLETE option list (the spec: a
+    # set_config_option answer always carries the full state). The switch
+    # lands on the session's job when it exists, else on the entry until the
+    # job is built.
+    def set_config_option(session_id, config_id, value)
+      entry = @sessions_lock.synchronize { @sessions[session_id] }
+      if entry.nil?
+        raise Error.new(INVALID_PARAMS, "unknown session: #{session_id}")
+      end
+      unless config_id == MODEL_OPTION_ID
+        raise Error.new(INVALID_PARAMS, "unknown config option: #{config_id.inspect}")
+      end
+      unless value.is_a?(String) && @factory.settings.find_profile(value)
+        raise Error.new(INVALID_PARAMS, "no such model profile: #{value.inspect}")
+      end
+
+      entry[:job]&.harness&.session_manager&.switch_profile(value)
+      @sessions_lock.synchronize { entry[:model] = value }
+      config_options(session_id)
     end
 
     def prompt(session_id:, cwd:, blocks:, mcp_servers: nil, &emit)
@@ -53,11 +105,15 @@ module Acp
     def session_for(session_id, cwd, mcp_servers)
       @sessions_lock.synchronize do
         @cancelled[session_id] = false
-        @sessions[session_id] ||= create_session(session_id, cwd, mcp_servers)
+        entry = @sessions[session_id] ||= open_entry(session_id, cwd, mcp_servers)
+        entry[:job] ||= build_job(session_id, entry)
+        entry
       end
     end
 
-    def create_session(session_id, cwd, mcp_servers)
+    # The session's state without its job: created at session/new (#open_session),
+    # or at the first prompt for a bridge that was never opened.
+    def open_entry(session_id, cwd, mcp_servers)
       # The cwd ACP names is honored only when it IS the run's working
       # directory: a second FileList would need its own grants and protected
       # dirs, and running an ungranted tree from a wire-supplied path is not
@@ -68,11 +124,18 @@ module Acp
             "workdir #{@file_list.workdir}; running in the latter")
       end
       register_mcp_servers(session_id, mcp_servers)
+      { job: nil, cwd:, model: nil }
+    end
 
+    def build_job(session_id, entry)
       job = @factory.add_harness_job(
         kind: :main, launch: :spawn, base_file_list: @file_list)
+      if entry[:model]
+        job.harness.session_manager.switch_profile(entry[:model])
+        @logger&.info("acp: session #{session_id} model: #{entry[:model]}")
+      end
       @logger&.info("acp: session #{session_id} -> job ##{job.id}")
-      { job:, cwd: }
+      job
     end
 
     # The client's servers join the run's declared set BEFORE the job is
@@ -87,6 +150,35 @@ module Acp
       @logger&.info(
         "acp: session #{session_id} declares " \
           "#{accepted.size} MCP server(s)#{suffix}")
+    end
+
+    def model_option(entry, profiles)
+      {
+        id: MODEL_OPTION_ID,
+        name: "Model",
+        description: "The model profile this session runs",
+        category: "model",
+        type: "select",
+        currentValue: current_profile_id(entry),
+        options: profiles.map do |profile|
+          {
+            value: profile.id,
+            name: profile.name || profile.id,
+            description: profile.model
+          }
+        end
+      }
+    end
+
+    # The session's model: the client's last choice, else the job's live
+    # profile, else the run's default.
+    def current_profile_id(entry)
+      return entry[:model] if entry && entry[:model]
+
+      job = entry && entry[:job]
+      return job.harness.model_config.active_profile_id if job
+
+      @factory.settings.resolved_profile_id
     end
 
     def wait_turn(session_id, job, emit)

@@ -14,6 +14,9 @@ module Acp
   #
   # The bridge responds to:
   #
+  #   open_session(session_id, cwd, mcp_servers)
+  #   config_options(session_id = nil) -> [option hash]
+  #   set_config_option(session_id, config_id, value) -> [option hash]
   #   prompt(session_id:, cwd:, mcp_servers:, blocks:, &emit) -> stop_reason
   #   cancel(session_id:)
   #
@@ -23,7 +26,7 @@ module Acp
     PROTOCOL_VERSION = 1
     AGENT_NAME       = "harness"
     AGENT_TITLE      = "harness_test"
-    AGENT_VERSION    = "0.2.0"
+    AGENT_VERSION    = "0.3.0"
 
     def initialize(bridge: nil, notify: nil, logger: nil)
       @bridge = bridge
@@ -35,8 +38,10 @@ module Acp
 
     def call(method, params)
       case method
-      when "initialize"     then handle_initialize
-      when "session/new"    then handle_session_new(params)
+      when "initialize" then handle_initialize
+      when "session/new" then handle_session_new(params)
+      when "session/options" then handle_session_options(params)
+      when "session/set_config_option" then handle_set_config_option(params)
       when "session/prompt" then handle_session_prompt(params)
       when "session/cancel" then handle_session_cancel(params)
       else
@@ -54,6 +59,9 @@ module Acp
         agentCapabilities: {
           loadSession: false,
           promptCapabilities: { image: false, embeddedContext: false },
+          # The session-level config selectors: the client may read them with
+          # session/options and set them on session/new and mid-session.
+          sessionCapabilities: { options: {} },
           # The gem's HTTP transport serves both remote shapes (the server
           # connection comment in lib/mcp/server_connection.rb), so both are
           # advertised: a client may publish http or sse servers.
@@ -67,28 +75,65 @@ module Acp
     end
 
     def handle_session_new(params)
-      cwd = params["cwd"]
-      # Lenient by design: a client that omits the cwd (or names one that is
-      # not a directory) gets the process's own. Refusing the session would
-      # fail the whole connection over a field the agent can answer itself.
-      unless cwd.is_a?(String) && File.directory?(cwd)
-        cwd = Dir.pwd
-      end
+      cwd = resolve_cwd(params["cwd"])
 
       # The client's MCP servers join the run's declared set (the bridge
-      # registers them before the session's job is built); a malformed entry
-      # is skipped with a warning rather than failing the session.
+      # registers them when the session opens, before its job is built); a
+      # malformed entry is skipped with a warning rather than failing the
+      # session.
       servers, skipped = McpServers.normalize(params["mcpServers"])
       skipped.each do |entry|
         @logger&.warn(
           "acp: ignoring mcpServer #{entry[:name].inspect}: #{entry[:reason]}")
       end
 
+      # Schema-checked BEFORE the session exists: a malformed configOptions
+      # entry refuses the whole request without leaving a session behind.
+      entries = checked_config_entries(params["configOptions"])
+
       session_id = SecureRandom.uuid
       @sessions_lock.synchronize do
         @sessions[session_id] = { cwd:, mcp_servers: servers }
       end
-      { sessionId: session_id }
+      @bridge&.open_session(session_id, cwd, servers)
+      apply_config_entries(session_id, entries)
+
+      result = { sessionId: session_id }
+      options = @bridge&.config_options(session_id) || []
+      result[:configOptions] = options unless options.empty?
+      result
+    end
+
+    # What a session would start with (no sessionId), or what an existing one
+    # carries (sessionId): answered WITHOUT creating, resuming or changing
+    # anything - the client shows its selectors before the first prompt. The
+    # bridge reads the run's profile catalogue; no MCP server is touched.
+    def handle_session_options(params)
+      session_id = params["sessionId"]
+      unless session_id.nil?
+        known = @sessions_lock.synchronize { @sessions.key?(session_id) }
+        unless known
+          raise Error.new(RESOURCE_NOT_FOUND, "unknown session: #{session_id}")
+        end
+      end
+
+      { configOptions: @bridge&.config_options(session_id) || [] }
+    end
+
+    # The client changed one option (idle or mid-turn): the bridge applies it
+    # and answers with the COMPLETE option list, the shape the spec requires.
+    def handle_set_config_option(params)
+      session_id = params["sessionId"]
+      known = @sessions_lock.synchronize { @sessions.key?(session_id) }
+      unless known
+        raise Error.new(INVALID_PARAMS, "unknown session: #{session_id}")
+      end
+      raise Error.new(INTERNAL_ERROR, "no bridge is wired") if @bridge.nil?
+
+      {
+        configOptions: @bridge.set_config_option(
+          session_id, params["configId"], params["value"])
+      }
     end
 
     def handle_session_prompt(params)
@@ -123,6 +168,80 @@ module Acp
 
       @bridge&.cancel(session_id)
       {}
+    end
+
+    # Lenient by design: a client that omits the cwd (or names one that is
+    # not a directory) gets the process's own. Refusing the session would
+    # fail the whole connection over a field the agent can answer itself.
+    def resolve_cwd(cwd)
+      return cwd if cwd.is_a?(String) && File.directory?(cwd)
+
+      Dir.pwd
+    end
+
+    # The spec's schema rules for session/new configOptions: every entry a
+    # hash with a configId, no configId twice, and a value matching the
+    # entry's declared type (select -> String, boolean -> true/false). A
+    # schema violation refuses the request; an entry valid in shape but
+    # naming an option or value the agent cannot apply is ignored at apply
+    # time instead.
+    def checked_config_entries(field)
+      return [] if field.nil?
+      unless field.is_a?(Array)
+        raise Error.new(INVALID_PARAMS, "configOptions must be an array")
+      end
+
+      seen = {}
+      field.each do |entry|
+        unless entry.is_a?(Hash)
+          raise Error.new(INVALID_PARAMS, "configOptions entries must be objects")
+        end
+
+        config_id = entry["configId"]
+        unless config_id.is_a?(String) && !config_id.empty?
+          raise Error.new(INVALID_PARAMS, "configOptions entries need a configId")
+        end
+        if seen.key?(config_id)
+          raise Error.new(
+            INVALID_PARAMS,
+            "duplicate configId in configOptions: #{config_id}")
+        end
+        seen[config_id] = true
+        check_config_value(entry, config_id)
+      end
+      field
+    end
+
+    def check_config_value(entry, config_id)
+      type  = entry.fetch("type", "select")
+      value = entry["value"]
+      ok =
+        case type
+        when "boolean" then [true, false].include?(value)
+        else value.is_a?(String)
+        end
+      return if ok
+
+      raise Error.new(
+        INVALID_PARAMS,
+        "configOptions entry #{config_id.inspect} needs a " \
+          "#{type} value")
+    end
+
+    # Applies the initial option values in list order, as if the client had
+    # called session/set_config_option once per entry. An entry the bridge
+    # cannot apply (unknown option, value not allowed) is ignored with a
+    # warning - the option keeps its default - never a failed session.
+    def apply_config_entries(session_id, entries)
+      return if @bridge.nil?
+
+      entries.each do |entry|
+        @bridge.set_config_option(session_id, entry["configId"], entry["value"])
+      rescue Acp::Error
+        @logger&.warn(
+          "acp: ignoring initial config option " \
+            "#{entry["configId"].inspect}: not applicable in this session")
+      end
     end
   end
 end
