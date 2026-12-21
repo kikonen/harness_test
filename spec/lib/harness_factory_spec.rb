@@ -602,7 +602,7 @@ RSpec.describe HarnessFactory do
     # join the declared list, so jobs built afterwards load them too.
     it 'registers wire-declared servers into the declared list' do
       build = factory(registry: registry_with(:main))
-      wire  = { name: 't3', command: 'ruby', args: [], env: {} }
+      wire  = { name: 'remote', command: 'ruby', args: [], env: {} }
 
       accepted = build.register_mcp_servers([wire])
 
