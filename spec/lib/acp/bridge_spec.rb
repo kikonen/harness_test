@@ -127,4 +127,58 @@ RSpec.describe Acp::Bridge do
         blocks: [{ "type" => "text", "text" => "again" }]) { |_update| nil }
     end
   end
+
+  describe "MCP servers" do
+    let(:servers) do
+      [{ name: "t3-fs", command: "/bin/mcp-fs", args: [], env: {} }]
+    end
+    let(:blocks) { [{ "type" => "text", "text" => "hello" }] }
+
+    it "registers the session's servers before the job is built" do
+      expect(factory).to receive(:register_mcp_servers).with(servers).ordered
+        .and_return(servers)
+      expect(factory).to receive(:add_harness_job).ordered
+        .with(kind: :main, launch: :spawn, base_file_list: file_list)
+        .and_return(job)
+      events << done_event
+
+      bridge.prompt(session_id: "s1", cwd: "/work", blocks:, mcp_servers: servers) do
+        |_update| nil
+      end
+    end
+
+    it "registers nothing when the session declares no servers" do
+      allow(factory).to receive(:register_mcp_servers)
+      events << done_event
+      prompt_text
+
+      expect(factory).not_to have_received(:register_mcp_servers)
+    end
+
+    it "registers once, on the session's first prompt only" do
+      expect(factory).to receive(:register_mcp_servers).once.and_return(servers)
+      events << done_event
+      events << done_event
+
+      2.times do
+        bridge.prompt(session_id: "s1", cwd: "/work", blocks:, mcp_servers: servers) do
+          |_update| nil
+        end
+      end
+    end
+
+    it "logs what the session declared" do
+      logger = double("logger", info: nil, warn: nil)
+      logged = described_class.new(
+        registry:, harness_factory: factory, file_list:, logger:)
+      allow(factory).to receive(:register_mcp_servers).and_return(servers)
+      events << done_event
+
+      logged.prompt(session_id: "s1", cwd: "/work", blocks:, mcp_servers: servers) do
+        |_update| nil
+      end
+
+      expect(logger).to have_received(:info).with(/declares 1 MCP server\(s\) \(t3-fs\)/)
+    end
+  end
 end
