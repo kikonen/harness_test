@@ -339,6 +339,75 @@ RSpec.describe ToolCallRunner do
     end
   end
 
+  # The tool boundary as an event: the console already draws the tool's own
+  # status line, so this exists for an ACP client reading the inbox - and it
+  # must fire for a tool that RAISES, or the client shows a call that never ends.
+  describe '#execute tool_call events' do
+    let(:task) { emit_task }
+    around do |example|
+      @old_current = Thread.current[:harness_worker]
+      Thread.current[:harness_worker] = task
+      example.run
+    ensure
+      Thread.current[:harness_worker] = @old_current
+    end
+
+    def quiet_tool
+      Class.new(Tool) do
+        def execute(_args)
+          'ok'
+        end
+      end.new(name: 'ui.notify', description: 'fake', parameters: {},
+              logger: Logger.new(File::NULL))
+    end
+
+    def raising_tool
+      Class.new(Tool) do
+        def execute(_args)
+          raise 'boom'
+        end
+      end.new(name: 'ui.notify', description: 'fake', parameters: {},
+              logger: Logger.new(File::NULL))
+    end
+
+    def call
+      { id: 'c1', function: { name: 'ui.notify', arguments: '{}' } }
+    end
+
+    def tool_events
+      drain_outbox(task).select { |m| m[:type] == :tool_call }
+    end
+
+    it 'reports the boundary of a call: a start, then its result' do
+      ports.tool_registry.register(quiet_tool)
+
+      expect(runner.execute(call, ports)).to eq('ok')
+
+      events = tool_events
+      expect(events.map { |m| m[:content][:phase] }).to eq(%i[start end])
+      expect(events.map { |m| m[:content][:call_id] }.uniq.size).to eq(1)
+      expect(events.last[:content][:succeeded]).to be(true)
+      expect(events.last[:content][:text]).to eq('ok')
+    end
+
+    it 'still closes the call when the tool raises' do
+      ports.tool_registry.register(raising_tool)
+
+      runner.execute(call, ports)
+
+      expect(tool_events.last[:content][:succeeded]).to be(false)
+    end
+
+    it 'pairs two calls of the same tool by their own id' do
+      ports.tool_registry.register(quiet_tool)
+
+      2.times { runner.execute(call, ports) }
+
+      expect(tool_events.map { |m| m[:content][:call_id] })
+        .to eq(%w[call-1 call-1 call-2 call-2])
+    end
+  end
+
   # Some models wrap a call's arguments in an extra top-level "arguments" key,
   # so the tool reads its own parameters as missing (e.g. run.command gets
   # {"arguments": {"command": ...}} and 'command' is nil). #execute unwraps

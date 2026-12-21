@@ -42,7 +42,8 @@ class Job
   # Types the executor handles as control flow: they are never stored as
   # output, so the registry's single writer must skip them. :close is the
   # parent's explicit-close request for a conversable peer (agent.close).
-  CONTROL_TYPES = %i[error_ctrl __request__ close].freeze
+  # :tool_call is the tool boundary an ACP client reads off the inbox.
+  CONTROL_TYPES = %i[error_ctrl __request__ close tool_call].freeze
 
   # What an interrupted turn delivers to a request it still owes: a stop
   # signal is not an answer, so a blocked requester needs a value a tool can

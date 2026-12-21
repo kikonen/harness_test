@@ -38,7 +38,8 @@ class Worker
 
   # Event types the drain loop treats as control flow (never stored or rendered).
   # :close is a lifecycle request handled in JobRegistry#record, not output.
-  CONTROL_EVENTS = %i[error_ctrl __request__ close].freeze
+  # :tool_call is the tool boundary an ACP client reads, not console output.
+  CONTROL_EVENTS = %i[error_ctrl __request__ close tool_call].freeze
 
   # A round the user did not name (a :submit turn) keeps the loop's own default
   # wording rather than announcing itself.
