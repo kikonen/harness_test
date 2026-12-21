@@ -52,11 +52,16 @@ project's configured posture; the consent code itself is never weakened.
 ## Increments
 
 1. Transport + method surface + specs (this layer; no CLI flag yet).
-2. Bridge + `--acp` flag (CLIOptions/apply_config/SystemSettings) + a scripted
-   client smoke test (initialize -> session/new -> session/prompt).
+2. DONE: Bridge + `--acp` flag + a scripted client smoke test (initialize ->
+   session/new -> session/prompt -> session/update -> end_turn), verified live
+   against the configured model.
 3. Streaming + tool_call updates from the loop's event stream.
 4. Elicitation / permission mapping, `session/load` via the harness's
    session store.
 5. `acp-tck` compliance pass + end-to-end test against T3 Code.
+
+Known limits after increment 2: one turn at a time across sessions; a session's
+`cwd` runs in the process workdir (warned when it differs); consent/dialog
+requests are declined (logged) instead of surfaced.
 
 Specs: `spec/lib/acp/connection_spec.rb`, `spec/lib/acp/agent_spec.rb`.

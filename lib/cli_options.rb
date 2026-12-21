@@ -84,6 +84,12 @@ class CLIOptions
         opts[:delete_session] = v
       end
       o.on(
+        "--acp",
+        "Run as an Agent Client Protocol (ACP) agent on stdio: JSON-RPC 2.0 " \
+          "in, JSON-RPC out, nothing else on stdout (issue #756).") do
+        opts[:acp] = true
+      end
+      o.on(
         "--relaunch-file FILE",
         "The bin/harness launcher's per-invocation relaunch handoff file " \
           "(issue #695, #727). The previous run's session id, reason and note " \
