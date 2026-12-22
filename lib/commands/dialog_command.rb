@@ -6,12 +6,12 @@ module Commands
   # /dialog - bring the waiting dialog to the user.
   #
   # The dialog is a MODE of the main loop: its state is loop state, so output
-  # scrolling the header away never loses the ask. With a dialog open this
-  # re-prints its header and lists the ones held behind it; with nothing open it
-  # serves the oldest held one, which is how the status line's action-needed
-  # marker is answered. "/dialog <n>" serves the n-th waiting dialog instead.
-  # Either way it asks the loop for the EDITOR on the next tick, so the dialog
-  # is the line the user types into rather than a frame the foreground scrolls.
+  # scrolling the header away never loses the ask. This re-prints the header of
+  # the dialog being served and lists the ones waiting behind it, which is how
+  # the status line's action-needed marker is answered. "/dialog <n>" brings the
+  # n-th waiting one to the front instead. Either way it asks the loop for the
+  # EDITOR on the next tick, so the dialog is the line the user types into
+  # rather than a frame the foreground scrolls.
   class DialogCommand < Command
     HELP = CommandHelp.new(
       usage: "dialog [n]",
@@ -30,7 +30,7 @@ module Commands
 
     private
 
-    # A number names a WAITING dialog (#list_deferred_dialogs prints them in
+    # A number names a WAITING dialog (#list_waiting_dialogs prints them in
     # this order). Anything else says so rather than doing nothing.
     def serve_held(number)
       return emit_role(:note, "/dialog takes the number of a waiting dialog") \

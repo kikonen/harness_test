@@ -54,9 +54,10 @@ it - and every tick peeks for a keypress before entering the editor - the SAME
 input path the idle prompt and the steering note use (`InputPath#read`, the
 shared multi-line editor). The frame's job tag is the SHOWN job's, like every
 frame's: the status line's tag names the shown job, and the asking job is
-named on the dialog head and by `/dialog`. The mode's state is loop state
-(`@active_dialog`), so output scrolling the header away never loses the ask:
-`/dialog` re-prints it and lists what waits behind it.
+named on the dialog head and by `/dialog`. The mode's state is loop state - the
+`@dialogs` queue, whose HEAD is the dialog being served (#778) - so output
+scrolling the header away never loses the ask: `/dialog` re-prints it and lists
+what waits behind it.
 
 While the mode is open, one submitted block is routed like every other line:
 
@@ -104,11 +105,15 @@ instead, so a `:dialog` request that reaches the main loop is precisely the
 the user on the main thread (the same `perform_direct` path a background consent
 uses), rather than cancelling it in silence as it once did.
 
-It never interrupts a live foreground turn: while the shown job is running the
-ask is HELD (`@deferred_dialogs`) and flagged on the status line ("N job(s) want
-input"), and it is served on the first idle tick. Before asking, the loop prints
-a short replay of that sub-agent's own recent work (its buffer tail) so the ask
-is answerable; the richer contextual presentation is issue #609.
+A live foreground turn is NOT a reason to hold one: the ask belongs to a PERSON,
+and holding it behind a turn is what left a sub-agent parked with nothing on the
+status line while its parent looked normal (#753). ONE ask is on screen at a
+time and the rest wait behind it, in ONE priority list - `@dialogs`, whose head
+is the dialog being served (#778). Every change of head presents the new ask
+(context replay when the asker is not the shown job, then its header), so no ask
+waits with nothing on screen. Before asking, the loop prints a short replay of
+that sub-agent's own recent work (its buffer tail) so the ask is answerable; the
+richer contextual presentation is issue #609.
 
 ## Multiple dialogs in one batch (issue #658)
 

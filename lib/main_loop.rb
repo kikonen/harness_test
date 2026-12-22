@@ -71,11 +71,11 @@ class MainLoop
     @spinner     = nil
     @draft       = nil
     @raw_stdin   = nil
-    # Background dialogs held over a live foreground turn, served when it ends.
-    @deferred_dialogs = []
-    # A dialog being served non-blocking: its header is printed and the answer
-    # is collected across ticks so other jobs can drain (issue #639).
-    @active_dialog = nil
+    # The run's dialogs in ONE priority list (issue #778): the head is the
+    # dialog being served - its header is on screen and its answer is collected
+    # across ticks so other jobs keep draining (issue #639) - and the rest wait
+    # behind it.
+    @dialogs = []
     @next_save_beat = Process.clock_gettime(Process::CLOCK_MONOTONIC) + SAVE_HEARTBEAT_INTERVAL
   end
 
@@ -189,7 +189,7 @@ class MainLoop
     live = turn_busy?
     post_save_beat
 
-    if @active_dialog
+    if active_dialog
       service_active_dialog
       live = turn_busy?
       render_status_line(live)
@@ -213,7 +213,6 @@ class MainLoop
       eof = read_pending_note?
       error[0] = "stdin closed (Ctrl+D)" if eof
     else
-      drain_deferred_dialogs
       eof = idle_read_eof?
     end
 
@@ -411,7 +410,7 @@ class MainLoop
   def abort_turn(job)
     worker = job&.worker
     worker&.abort
-    @active_dialog = nil if @active_dialog&.dig(:job_id) == job&.id
+    drop_head if active_dialog&.dig(:job_id) == job&.id
     # A round that does not observe StopSignal within the abort grace (work
     # blocked in a C call the interpreter cannot interrupt) is STILL live, so the
     # loop would read the user's next submit as a steering note into a turn they
@@ -570,13 +569,14 @@ class MainLoop
   end
 
   def dialog_spinner_message
-    title = dialog_title(@active_dialog[:dialog])
+    title = dialog_title(active_dialog[:dialog])
     title.empty? ? "dialog" : "dialog: #{title}"
   end
 
   def dialog_spinner_badge
-    count = @deferred_dialogs.size
-    count.zero? ? nil : "[#{count} dialog(s) waiting]"
+    # The head is on screen; the badge counts what waits BEHIND it (#778).
+    count = @dialogs.size - 1
+    count.positive? ? "[#{count} dialog(s) waiting]" : nil
   end
 
   # How many OTHER live agents the run has (issue #680): every registry job
@@ -593,7 +593,7 @@ class MainLoop
   # dialog frame. Keyed on the dialog KIND, not on #awaiting?: a request no
   # human is part of must not raise the marker.
   def outstanding_dialog_count
-    served = @active_dialog ? 1 : 0
+    served = active_dialog ? 1 : 0
 
     [registry.jobs.count(&:awaiting_dialog?) - served, 0].max
   end
@@ -708,7 +708,7 @@ class MainLoop
     # The dialog frame WINS over both other frames: while a dialog is being
     # served the run waits on a human answer, whatever the shown job's
     # state. The mode's status line is redrawn every tick like the others.
-    if @active_dialog
+    if active_dialog
       ensure_dialog_spinner_running
       visible_spinner&.render!
       return
@@ -808,23 +808,18 @@ class MainLoop
     # confirm, and holding it behind a turn is what left a sub-agent parked with
     # nothing on the status line while its parent looked perfectly normal
     # (#753's field report).
-    if @active_dialog
+    if active_dialog
       hold_dialog(target, dialog)
-    elsif registry.foreground?(target.id)
-      # The shown job's own dialog: its worker is blocked on this very reply, so
-      # the answer must not wait behind another dialog - and it does not, because
-      # only ONE dialog is served at a time and this one is the first to arrive.
-      start_dialog(target.id, dialog)
     else
-      start_dialog(target.id, dialog, context: true)
+      start_dialog(target.id, dialog)
     end
   end
 
-  # Queue a dialog behind the one being served AND SAY SO. The queue is loop
+  # Queue a dialog BEHIND the one being served AND SAY SO. The queue is loop
   # state the user cannot see, and a held ask that surfaces later - the moment
   # the dialog in front of it closes - reads as a different dialog entirely.
   def hold_dialog(job, dialog)
-    @deferred_dialogs << { job: job.id, dialog: }
+    @dialogs << dialog_entry(job.id, dialog)
     print_line(
       renderer.line(
         type: :note,
@@ -833,17 +828,46 @@ class MainLoop
           "held behind the open dialog; /dialog reaches it"))
   end
 
-  # Begin a dialog non-blocking: print its header (with context replay for a
-  # background job) and set @active_dialog. The answer is collected on later
-  # ticks by #service_active_dialog.
-  def start_dialog(job_id, dialog, context: false)
+  # Take an ask as the head of the queue and put it on screen. The answer is
+  # collected on later ticks by #service_active_dialog.
+  def start_dialog(job_id, dialog)
+    @dialogs.unshift(dialog_entry(job_id, dialog))
+    present_head
+  end
+
+  # The dialog being served: the head of the queue (#dialogs), nil when none is.
+  def active_dialog
+    @dialogs.first
+  end
+
+  # Put the queue's head on screen: what the asking job was doing - unless it is
+  # the SHOWN job, whose own work the user is already reading - then the ask's
+  # header. EVERY change of head goes through here (a new ask, an answered one,
+  # a rotated one, an interrupted one), so the ONE dialog on screen is always
+  # the head and there is no state where asks wait with nothing presented (#778).
+  def present_head
+    state = active_dialog
+    return if state.nil?
+
+    job = registry.job(state[:job_id])
     erase_status_line
-    if context
-      job = registry.job(job_id)
-      render_sub_agent_context(job) if job
-    end
-    dialog.render_header(ui)
-    @active_dialog = { dialog:, job_id:, draft: nil, read_now: false }
+    render_sub_agent_context(job) if job && !registry.foreground?(job.id)
+    state[:dialog].render_header(ui)
+  end
+
+  # Take the dialog being served off the screen and hand it to the next ask
+  # waiting behind it.
+  def drop_head
+    @dialogs.shift
+    present_head
+  end
+
+  # The queue's ONE entry shape (issue #778): who asked and what it asked, plus
+  # the two bits of state a SERVED dialog carries - the editor's draft and the
+  # request for the next tick to read it. Every entry has all four, which is
+  # what lets a dialog rotated off the head keep its draft.
+  def dialog_entry(job_id, dialog)
+    { job_id:, dialog:, draft: nil, read_now: false }
   end
 
   # Service the active dialog: when input is available (peek-gated like the
@@ -851,19 +875,18 @@ class MainLoop
   # the way the mode routes every line: a "/command" or "!cmd" goes to the
   # dispatcher and the dialog STAYS open, a bare line is the answer, an editor
   # round-trip keeps its text as the draft, and EOF cancels the dialog - never
-  # the run. When the dialog completes, answer the requesting job and drain
-  # any deferred dialogs behind it.
+  # the run. When the dialog completes, answer the requesting job and present
+  # the ask waiting behind it.
   def service_active_dialog
     return unless dialog_input_ready?
 
-    state = @active_dialog
+    state = active_dialog
     state[:read_now] = false
     job = registry.job(state[:job_id])
     # The worker is alive but no longer awaiting: the request was answered from
     # elsewhere (abort/stop sent INTERRUPTED_ANSWER). The active dialog is stale.
     if job.nil? || (job.worker&.alive? && !job.awaiting?)
-      @active_dialog = nil
-      drain_deferred_dialogs
+      drop_head
       return
     end
 
@@ -902,57 +925,49 @@ class MainLoop
     !idle_read_peek_gated? || input_path.pending?
   end
 
-  # A dialog resolved: route the answer to the waiting job and start the next
-  # deferred one if any.
+  # A dialog resolved: route the answer to the job that asked, then take it off
+  # the screen and present the ask waiting behind it.
   def finish_dialog(job_id, value)
-    @active_dialog = nil
     target = registry.job(job_id)
     answer_request(target, value) if target
-    drain_deferred_dialogs
+    drop_head
   end
 
-  # True while the loop is serving a dialog or holding one for later - the
-  # states the dialog mode is in, and what /dialog can report.
+  # True while the loop holds a dialog - the one being served or one waiting
+  # behind it: the state the dialog mode is in, and what /dialog can report.
   def dialog_waiting?
-    !@active_dialog.nil? || !@deferred_dialogs.empty?
+    !@dialogs.empty?
   end
 
-  # /dialog: BRING THE ASK TO THE USER. With a dialog open it re-prints that
-  # dialog's header (the dialog's state is LOOP state, so output scrolling the
-  # header away never loses the ask) and lists the ones held behind it; with
-  # nothing open it SERVES the oldest held one. That is the route from the
-  # status line's action-needed marker to an answer: the marker said a dialog
-  # waited and there was no way to reach it (#753's follow-up).
+  # /dialog: BRING THE ASK TO THE USER. It re-prints the header of the dialog
+  # being served (the dialog's state is LOOP state, so output scrolling the
+  # header away never loses the ask) and lists the ones waiting behind it. That
+  # is the route from the status line's action-needed marker to an answer: the
+  # marker said a dialog waited and there was no way to reach it (#753).
   def redraw_dialog
-    state = @active_dialog
-    return if state.nil? && @deferred_dialogs.empty?
+    state = active_dialog
+    return if state.nil?
 
     clear_spinner
-    if state
-      state[:dialog].render_header(ui)
-      list_deferred_dialogs
-    else
-      drain_deferred_dialogs
-    end
+    state[:dialog].render_header(ui)
+    list_waiting_dialogs
     request_dialog_read
   end
 
   # /dialog <n>: serve the n-th WAITING dialog (1-based, the order
-  # #list_deferred_dialogs prints) instead of the oldest. The dialog being
-  # served owns the input path and cannot be jumped. Answers whether one was
-  # served, so the command can say so when nothing waits by that number.
+  # #list_waiting_dialogs prints) instead of the one on screen. It ROTATES to
+  # the head, so an ask can be answered out of order while another is open: the
+  # one it displaces keeps its place in the queue and its draft. Answers the
+  # entry served, so the command can say so when nothing waits by that number.
   def serve_dialog(number)
-    return nil if @active_dialog
+    index = number.to_i
+    return nil if index.zero? || @dialogs[index].nil?
 
-    index = number.to_i - 1
-    pending = @deferred_dialogs[index]
-    return nil if pending.nil?
-
-    @deferred_dialogs.delete_at(index)
-    start_dialog(pending[:job], pending[:dialog], context: true)
-    list_deferred_dialogs
+    @dialogs.insert(0, @dialogs.delete_at(index))
+    present_head
+    list_waiting_dialogs
     request_dialog_read
-    pending
+    @dialogs.first
   end
 
   # The user asked to answer, so the next tick reads: the dialog stops being a
@@ -960,23 +975,25 @@ class MainLoop
   # the peek gate holds the loop in spinner mode until a stray keypress lands -
   # and the foreground keeps printing over the console while they look for it.
   def request_dialog_read
-    return if @active_dialog.nil?
+    state = active_dialog
+    return if state.nil?
 
-    @active_dialog[:read_now] = true
+    state[:read_now] = true
   end
 
   # The request belongs to the DIALOG it was made for, so it dies with it: a
   # dialog answered or abandoned never leaves a read waiting for a later one.
   def dialog_read_requested?
-    !@active_dialog.nil? && @active_dialog[:read_now]
+    state = active_dialog
+    !state.nil? && state[:read_now]
   end
 
-  # The dialogs held behind the open one, each named by the job that asked AND
-  # by what it asked: a bare job tag does not tell the user whether they can
-  # answer it.
-  def list_deferred_dialogs
-    @deferred_dialogs.each do |pending|
-      job = registry.job(pending[:job])
+  # The dialogs waiting BEHIND the one being served, each named by the job that
+  # asked AND by what it asked: a bare job tag does not tell the user whether
+  # they can answer it.
+  def list_waiting_dialogs
+    @dialogs.drop(1).each do |pending|
+      job = registry.job(pending[:job_id])
       next if job.nil?
 
       tag = self.class.job_tag(job)
@@ -1018,17 +1035,6 @@ class MainLoop
         content: entry.content.to_s)
       ui.puts(line)
     end
-  end
-
-  # The queue's own promotion: a dialog held behind the open one is started as
-  # soon as that one closes (#finish_dialog), and an idle tick picks up whatever
-  # the loop was never asked about.
-  def drain_deferred_dialogs
-    return if @deferred_dialogs.empty?
-    return if @active_dialog
-
-    pending = @deferred_dialogs.shift
-    start_dialog(pending[:job], pending[:dialog], context: true)
   end
 
   # A request is answered on the CHANNEL the requester waits on: a live worker
