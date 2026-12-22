@@ -10,11 +10,13 @@ module Commands
   # re-prints its header and lists the ones held behind it; with nothing open it
   # serves the oldest held one, which is how the status line's action-needed
   # marker is answered. "/dialog <n>" serves the n-th waiting dialog instead.
+  # Either way it asks the loop for the EDITOR on the next tick, so the dialog
+  # is the line the user types into rather than a frame the foreground scrolls.
   class DialogCommand < Command
     HELP = CommandHelp.new(
       usage: "dialog [n]",
-      summary: "Show the dialog waiting for your answer, or serve the " \
-        "n-th one held behind it",
+      summary: "Show the dialog waiting for your answer and take the line to " \
+        "answer it, or serve the n-th one held behind it",
       group: :general,
       see_also: %w[help jobs])
 
