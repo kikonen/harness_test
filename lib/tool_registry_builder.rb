@@ -232,7 +232,22 @@ class ToolRegistryBuilder
       @manifest,
       registry,
       mcp_names: @mcp.servers.flat_map(&:tool_names))
-    registry.only(allow)
+    admitted = registry.only(allow)
+    # The meta-tools hold the registry they were REGISTERED into - the
+    # pre-filter set - so for a kind whose manifest narrows it, tools.list
+    # and tools.search would report tools the job may not call (#750's test:
+    # time.sleep listed for a sub-agent, never callable). For `full` kinds
+    # registered == admitted, which is why the leak stayed invisible until
+    # sub_agent exposed it. Rebind both to the admitted set: the manifest is
+    # the ONE source of enabled tools, and every surface - callable schema,
+    # list, search - must be that same filtered set.
+    if admitted.get("tools.list")
+      admitted.register(Tools::ToolsListTool.new(admitted, logger:))
+    end
+    if admitted.get("tools.search")
+      admitted.register(Tools::ToolsSearchTool.new(admitted, logger:))
+    end
+    admitted
   end
 
   private
