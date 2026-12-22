@@ -5,7 +5,8 @@ The wait ladder, one rung per fact:
 - **sleep** (`time.sleep`, #750) - TIME: no event to wait for, a bounded blind
   pause.
 - **await** (`jobs.await`, #773) - an EVENT this turn needs now: block until
-  the named job delivers, or the deadline passes.
+  the named job - or the first / every job of a set - delivers, or the deadline
+  passes.
 - **yield** - the free wait: end the turn; a job's answer or finish wakes an
   idle worker through the delivery path by itself. Every rung's description
   points here first when the model can afford it.
@@ -15,25 +16,33 @@ The wait ladder, one rung per fact:
 The worker thread is the ONLY admitter of its own event queue, so while a tool
 blocks, arrivals sit unadmitted and nothing wakes the tool. `jobs.await` turns
 that around: the tool runs on the worker thread, so it may admit the queue
-itself under a bounded deadline (`Job#await_delivery`) - the blocking
+itself under a bounded deadline (`Job#await_deliveries`) - the blocking
 `admit_next` IS the wake; a sleep loop would never see arrivals. The admit is
 bounded to `Job::DEFAULT_POLL_TIMEOUT`, the worker's idle cadence: an
 unbounded timed pop slept past pushes and never woke (measured, Ruby 4.0.7),
 and a bounded one lets an abort's `StopSignal` raise land between iterations.
 
-Claim = consume. The delivery the tool waited for leaves the staged window and
-is counted out (the `#take_peer_messages` pair, via `Job#claim_delivery`), so
-the turn's request boundary (`Job#take_held_notes`) never reads it twice.
+Claim = consume. The deliveries the tool waited for leave the staged window and
+are counted out (the `#take_peer_messages` pair, via `Job#await_deliveries`),
+so the turn's request boundary (`Job#take_held_notes`) never reads them twice.
 Every OTHER arrival stays staged: a mid-turn submit is the turn's next
 steering note, another peer's answer waits for the chain - exactly what every
-long tool call already does.
+long tool call already does. A set taking its FIRST delivery consumes the
+winner only; the losers stay staged for the normal claim points.
 
 ## Contract
 
 - `jobs.await(job_id, timeout)` - default 120s, capped at 300s (sleep's cap);
-  an over-cap request is clamped and the return says so.
+  an over-cap request is clamped and the return says so (only when a wait
+  actually happened).
+- `job_id` is ONE id or a SET of them. A set takes `all: false` (the
+  default): the FIRST delivery among them wins - by arrival, not id order -
+  and the others stay staged. `all: true` waits for EVERY job and returns one
+  delivery per job; a partial all-wait names the job that stayed silent and
+  lists the deliveries that did arrive - claimed either way.
 - A delivery already held is claimed before any lookup: a job that finished
-  and was dropped from the registry still left its answer there.
+  and was dropped from the registry still left its answer there - which also
+  VALIDATES its id in a set, where a registry lookup would no longer know it.
 - A job delivers to ITS requester: awaiting someone else's job is refused up
   front ("delivers to job #M, not to you"), not learned through a timeout.
 - A timeout is honest, not fatal: "did not deliver within Ns - a late

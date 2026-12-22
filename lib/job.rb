@@ -344,42 +344,40 @@ class Job
     texts
   end
 
-  # Consume ONE held delivery from +job_id+ - the in-turn claim (jobs.await,
-  # #773). Admit first, then select from the staged window: the same claim
-  # points #take_held_notes/#take_peer_messages use, so a delivery is read
-  # exactly once. The claimed event leaves the window and is counted out; every
-  # other arrival stays staged for the normal claim points. Returns the claimed
-  # event, or nil when nothing from that job is held - a job that finished and
-  # was dropped from the registry still left its answer here.
-  def claim_delivery(job_id)
+  # The held deliveries of +job_ids+ - the in-turn PEEK (jobs.await, #773):
+  # admit arrivals, then the first staged :deliver each job left, keyed by job
+  # in arrival order, WITHOUT consuming. A delivery already held IS a result,
+  # and a job that finished and was dropped from the registry still left its
+  # answer here - so the tool validates its ids against this before any lookup.
+  def peek_deliveries_from(job_ids)
     event_queue.admit_arrived
-    event = staged_delivery_from(job_id)
-    return nil if event.nil?
-
-    consume_delivery(event)
-    event
+    staged_deliveries_from(job_ids)
   end
 
-  # Block the CALLING thread until a delivery from +job_id+ arrives on THIS job's
-  # queue, or +timeout+ seconds pass. The caller is the job's own worker thread
-  # (the jobs.await tool runs there), so it may admit the queue itself - the
-  # window belongs to that thread alone - and the blocking #admit_next is what
-  # wakes it; a sleep loop would never see arrivals. The admit is BOUNDED to
-  # DEFAULT_POLL_TIMEOUT, the worker's idle cadence (a bounded pop is what lets
-  # an abort's StopSignal raise land between iterations), so the deadline is
-  # rechecked every tick. Returns the claimed event (its payload may
-  # legitimately be nil), or nil on timeout.
-  def await_delivery(job_id, timeout)
+  # Block the CALLING thread until the set's deliveries arrive on THIS job's
+  # queue, or +timeout+ seconds pass, and CLAIM them. +all+ false returns the
+  # FIRST delivery among the set - the others stay staged; true waits for every
+  # job and returns its first delivery each. Held deliveries count as arrived,
+  # so an already-covered set returns at once. The caller is the job's own
+  # worker thread (the jobs.await tool runs there), so it may admit the queue
+  # itself - the window belongs to that thread alone - and the blocking
+  # #admit_next is what wakes it; a sleep loop would never see arrivals. The
+  # admit is BOUNDED to DEFAULT_POLL_TIMEOUT, the worker's idle cadence (a
+  # bounded pop is what lets an abort's StopSignal raise land between
+  # iterations), so the deadline is rechecked every tick. Returns
+  # {job_id => claimed event} (a payload may legitimately be nil); on timeout
+  # the jobs that never delivered are simply absent from it.
+  def await_deliveries(job_ids, all:, timeout:)
     deadline = Process.clock_gettime(Process::CLOCK_MONOTONIC) + timeout
     loop do
       event_queue.admit_arrived
-      event = staged_delivery_from(job_id)
-      if event
-        consume_delivery(event)
-        return event
+      found = staged_deliveries_from(job_ids)
+      if all ? found.size == job_ids.size : !found.empty?
+        return claim_deliveries(all ? found : found.take(1).to_h)
       end
+
       left = deadline - Process.clock_gettime(Process::CLOCK_MONOTONIC)
-      return nil if left <= 0
+      return claim_deliveries(found) if left <= 0
 
       event_queue.admit_next(timeout: [left, DEFAULT_POLL_TIMEOUT].min)
     end
@@ -548,13 +546,26 @@ class Job
     }
   end
 
-  # A held :deliver from +job_id+. A raw value in the queue (take_value's
-  # domain) has no sender and is never a claim.
-  def staged_delivery_from(job_id)
-    event_queue.snapshot.find do |event|
-      event.respond_to?(:kind) && event.kind == :deliver &&
-        event.respond_to?(:from) && event.from == job_id
+  # The first staged :deliver per job in +job_ids+, keyed by job in arrival
+  # order. A raw value in the queue (take_value's domain) has no sender and
+  # is never a claim.
+  def staged_deliveries_from(job_ids)
+    found = {}
+    event_queue.snapshot.each do |event|
+      next unless event.respond_to?(:kind) && event.kind == :deliver
+      next unless event.respond_to?(:from) && job_ids.include?(event.from)
+
+      found[event.from] ||= event
     end
+    found
+  end
+
+  # Take the claimed events out of the window and out of the count - the pair
+  # #take_peer_messages performs for every delivery it claims - and hand them
+  # back keyed by job.
+  def claim_deliveries(events)
+    events.each_value { |event| consume_delivery(event) }
+    events
   end
 
   # Take the claimed event out of the window and out of the count - the pair
