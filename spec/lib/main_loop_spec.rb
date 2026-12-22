@@ -1051,34 +1051,64 @@ RSpec.describe MainLoop do
       expect(loop_.ui.stdout.string).to include('needs your input')
     end
 
-    it 'holds a background dialog over a live foreground turn, flagged' do
-      loop_, background = dialog_loop
-      allow(loop_).to receive(:turn_busy?).and_return(true)
-      dialog = dialog_double('confirmed')
-
-      loop_.handle_request(
-        { type: :__request__, kind: :dialog, job: background.id, dialog: }
-      )
-
-      # Deferred: nothing answered yet, held for the idle tick, and counted.
-      expect(background.take_value(0)).to be_nil
-      expect(loop_.instance_variable_get(:@deferred_dialogs).size).to eq(1)
-    end
-
-    it 'serves a held background dialog once the shown job is idle' do
+    # Owner rule: ONE dialog is on screen at a time and everything else waits
+    # behind it. A live foreground turn is NOT a reason to hold - the ask belongs
+    # to a person, and holding it behind a turn is what left a sub-agent parked
+    # with nothing on the status line while its parent looked normal (#753).
+    it 'serves a background dialog even over a live foreground turn' do
       loop_, background = dialog_loop
       allow(loop_).to receive(:turn_busy?).and_return(true)
       dialog = dialog_double('confirmed')
       stub_dialog_input(loop_)
+
       loop_.handle_request(
         { type: :__request__, kind: :dialog, job: background.id, dialog: }
       )
-      allow(loop_).to receive(:turn_busy?).and_return(false)
-
-      loop_.drain_deferred_dialogs
       loop_.send(:service_active_dialog)
 
       expect(background.take_value(0)).to eq('confirmed')
+      expect(loop_.instance_variable_get(:@deferred_dialogs)).to be_empty
+    end
+
+    # A held ask is ANNOUNCED when it is held: the queue is loop state the user
+    # cannot see, and one that surfaces later - the moment the dialog in front of
+    # it closes - reads as a different dialog entirely.
+    it 'announces a dialog held behind the open one, with the route to it' do
+      loop_, background = dialog_loop
+      loop_.handle_request(
+        { type: :__request__, kind: :dialog, job: background.id,
+          dialog: dialog_double('first') }
+      )
+      loop_.handle_request(
+        { type: :__request__, kind: :dialog, job: background.id,
+          dialog: dialog_double('second') }
+      )
+
+      expect(loop_.ui.stdout.string).to include('held behind the open dialog')
+      expect(loop_.ui.stdout.string).to include('/dialog reaches it')
+    end
+
+    # The queue's promotion, without a turn in the way: the held ask is served
+    # when the dialog in front of it closes.
+    it 'serves a held background dialog once the open one is answered' do
+      loop_, background = dialog_loop
+      stub_dialog_input(
+        loop_,
+        UI::Editor::EDITOR_RESULT.new('1', :submitted),
+        UI::Editor::EDITOR_RESULT.new('2', :submitted)
+      )
+      loop_.handle_request(
+        { type: :__request__, kind: :dialog, job: background.id,
+          dialog: dialog_double('first') }
+      )
+      loop_.handle_request(
+        { type: :__request__, kind: :dialog, job: background.id,
+          dialog: dialog_double('second') }
+      )
+      loop_.send(:service_active_dialog)
+      loop_.send(:service_active_dialog)
+
+      expect([background.take_value(0), background.take_value(0)]).to eq(%w[first second])
     end
 
     # The dialog head names the asking job, so a sub-agent's ask is not confused
@@ -2265,23 +2295,19 @@ RSpec.describe MainLoop do
   # DIALOGS and rides on a segment of its own - not on the trailing plain-text
   # badge that was easy to miss.
   describe 'the action-needed marker (issue #753)' do
-    # A dialog held behind a live turn: the shape the field report saw. The
-    # loop's own frame is the turn's, and the marker has to be on it.
-    it 'flags a dialog held behind a live turn' do
+    # The window the marker owns: a job has posted its ask (Worker#request has
+    # raised the flag) and the loop has not taken the request off the inbox yet,
+    # so the status line is still the turn's - and a dialog that is already
+    # outstanding must not be invisible for even that long.
+    it 'flags a dialog that has not reached the input path yet' do
       loop_, background = dialog_loop
-      allow(loop_).to receive(:turn_busy?).and_return(true)
-      # What Worker#request does before it posts the ask: the job is on the hook
-      # for an answer, and that flag is what the marker reads.
       background.mark_awaiting(true, kind: :dialog)
-      loop_.handle_request(
-        { type: :__request__, kind: :dialog, job: background.id,
-          dialog: dialog_double('confirmed') }
-      )
       loop_.ensure_spinner_running
 
       frame = loop_.visible_spinner.frame_line
 
       expect(frame).to include('! 1 dialog needs input')
+      expect(frame).to include('(/dialog)')
       expect(frame).to include(UI::Spinner::ALERT_FRAMES[0])
     end
 
@@ -2341,7 +2367,7 @@ RSpec.describe MainLoop do
       loop_.shown_job.mark_awaiting(true, kind: :dialog)
 
       expect(loop_.action_needed_alert)
-        .to eq(palette.paint(:dialog_alert, '! 1 dialog needs input'))
+        .to eq(palette.paint(:dialog_alert, '! 1 dialog needs input (/dialog)'))
     end
 
     # A sink with no palette paints nothing (--no-color, a plain console): the
@@ -2350,7 +2376,7 @@ RSpec.describe MainLoop do
       loop_ = spec_loop
       loop_.shown_job.mark_awaiting(true, kind: :dialog)
 
-      expect(loop_.action_needed_alert).to eq('! 1 dialog needs input')
+      expect(loop_.action_needed_alert).to eq('! 1 dialog needs input (/dialog)')
     end
 
     it 'has no marker at all when nothing waits' do
@@ -2358,6 +2384,78 @@ RSpec.describe MainLoop do
 
       expect(loop_.action_needed_alert).to be_nil
       expect(loop_.outstanding_dialog_count).to be_zero
+    end
+
+    # The ROUTE the marker points at. With nothing open the status line is not
+    # the dialog's, so a held ask is reachable from nowhere else: /dialog serves
+    # the oldest one (context replay + header) instead of printing a job tag and
+    # leaving the user nothing to type into.
+    it '/dialog serves the oldest held dialog when none is open' do
+      loop_, background = dialog_loop
+      loop_.handle_request(
+        { type: :__request__, kind: :dialog, job: background.id,
+          dialog: dialog_double('first') }
+      )
+      loop_.handle_request(
+        { type: :__request__, kind: :dialog, job: background.id,
+          dialog: dialog_double('second') }
+      )
+      # What an interrupt leaves behind: the open dialog gone, the queue intact.
+      loop_.instance_variable_set(:@active_dialog, nil)
+
+      loop_.redraw_dialog
+
+      expect(loop_.instance_variable_get(:@active_dialog)[:job_id]).to eq(background.id)
+      expect(loop_.ui.stdout.string).to include('needs your input')
+    end
+
+    # /dialog <n> picks WHICH waiting dialog to serve, in the order the list
+    # prints them.
+    it '/dialog <n> serves the n-th waiting dialog' do
+      loop_, background = dialog_loop
+      other = loop_.registry.add_job(kind: :sub_agent, requested_by: loop_.shown_job)
+      # Three asks: the first takes the input path, the other two wait behind it.
+      loop_.handle_request(
+        { type: :__request__, kind: :dialog, job: background.id,
+          dialog: dialog_double('first') }
+      )
+      loop_.handle_request(
+        { type: :__request__, kind: :dialog, job: background.id,
+          dialog: dialog_double('second') }
+      )
+      loop_.handle_request(
+        { type: :__request__, kind: :dialog, job: other.id,
+          dialog: dialog_double('third') }
+      )
+      loop_.instance_variable_set(:@active_dialog, nil)
+
+      expect(loop_.serve_dialog(2)).not_to be_nil
+      expect(loop_.instance_variable_get(:@active_dialog)[:job_id]).to eq(other.id)
+    end
+
+    it '/dialog <n> serves nothing when no dialog waits by that number' do
+      loop_, = dialog_loop
+
+      expect(loop_.serve_dialog(1)).to be_nil
+    end
+
+    # The list says what each held ask IS, not only who asked: a bare job tag
+    # does not tell the user whether they can answer it.
+    it '/dialog lists the held dialogs by job and by title' do
+      loop_, background = dialog_loop
+      held = dialog_double('second')
+      held.define_singleton_method(:title) { "Which file?\nand a second line" }
+      loop_.handle_request(
+        { type: :__request__, kind: :dialog, job: background.id,
+          dialog: dialog_double('first') }
+      )
+      loop_.handle_request(
+        { type: :__request__, kind: :dialog, job: background.id, dialog: held }
+      )
+
+      loop_.redraw_dialog
+
+      expect(loop_.ui.stdout.string).to include('[job 1 command] Which file?')
     end
   end
 end
