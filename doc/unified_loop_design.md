@@ -570,12 +570,22 @@ marker is the one that is guaranteed to be on screen.
 into: on a host that can peek its stdin, `dialog_input_ready?` waits for a
 keypress before `service_active_dialog` enters the editor, so the loop stays in
 spinner mode and the foreground keeps printing while the user looks for the ask.
-An explicit `/dialog` therefore sets `@dialog_read_requested`, which
-`dialog_input_ready?` honours once: the next tick enters the editor, the console
-stops, and the dialog is the line the user types into. An AUTOMATIC escalation
-does not set it - #639's non-blocking dialog stays as it was. ESC is already the
-way out: an `InputPath::ROUND_TRIP` keeps the draft, `service_active_dialog`
-carries it, and the ask is still there for the next `/dialog`.
+An explicit `/dialog` therefore asks for the read (`#request_dialog_read`),
+which `dialog_input_ready?` honours once: the next tick enters the editor, the
+console stops, and the dialog is the line the user types into. An AUTOMATIC
+escalation does not ask - #639's non-blocking dialog stays as it was. ESC is
+already the way out: an `InputPath::ROUND_TRIP` keeps the draft,
+`service_active_dialog` carries it, and the ask is still there for the next
+`/dialog`.
+
+The request is the DIALOG's, not the loop's: it lives in `@active_dialog`
+(`:read_now`) and is read through `#dialog_read_requested?`, so it dies with the
+dialog it was made for - an answered or abandoned dialog never leaves a read
+waiting for a later one. That tick also does NOT drain
+(`run_tick`: `dialog_read_requested? ? false : drain_tick(...)`): draining first
+printed the foreground's output BETWEEN the dialog's header and the editor's
+prompt, pushing the ask - the one thing the user came to read - off the screen.
+The dialog gets the line with nothing printed in front of it.
 
 ## Remaining work (issue #286)
 
