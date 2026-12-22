@@ -95,30 +95,32 @@ module Commands
       # what the history record captured at trim time (issue #618).
       kept = registry.jobs.select(&:finished?).map do |job|
         history_row(
-          job.id,
-          job.kind,
-          job.status,
-          parent_cell(job.requester_id),
-          AgentStats.model_of(job.harness),
-          AgentStats.reason_of(job.harness),
-          AgentStats.ctx_of(job.harness),
-          registry.depth_of(job))
+          id: job.id,
+          kind: job.kind,
+          status: job.status,
+          parent: parent_cell(job.requester_id),
+          mission: job.mission,
+          model: AgentStats.model_of(job.harness),
+          reason: AgentStats.reason_of(job.harness),
+          ctx: AgentStats.ctx_of(job.harness),
+          depth: registry.depth_of(job))
       end
       trimmed = registry.history.map do |h|
         history_row(
-          h.id,
-          h.kind,
-          h.status,
-          parent_cell(h.requester_id),
-          h.model,
-          h.reason,
-          h.ctx,
-          h.depth)
+          id: h.id,
+          kind: h.kind,
+          status: h.status,
+          parent: parent_cell(h.requester_id),
+          mission: h.mission,
+          model: h.model,
+          reason: h.reason,
+          ctx: h.ctx,
+          depth: h.depth)
       end
       emit_list(
         title: "Job history (finished jobs; oldest trimmed past the cap roll off)",
         kind: :table,
-        columns: %i[job kind status parent model reason ctx depth],
+        columns: %i[job kind status parent mission model reason ctx depth],
         items: kept + trimmed,
         empty: "no job history",
         origin: "jobs")
@@ -128,12 +130,17 @@ module Commands
       registry.jobs.count(&:finished?) + registry.history.size
     end
 
-    def history_row(id, kind, status, parent, model, reason, ctx, depth)
+    # Keywords, not nine positions: mission and model are both free text, and a
+    # swapped pair would read as a plausible row.
+    def history_row(
+      id:, kind:, status:, parent:, mission:, model:, reason:, ctx:, depth:
+    )
       {
         job: "##{id}",
         kind: kind.to_s,
         status: status.to_s,
         parent:,
+        mission: head_cell(mission, MISSION_CELL_WIDTH),
         model:,
         reason:,
         ctx:,

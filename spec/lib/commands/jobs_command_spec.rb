@@ -40,6 +40,12 @@ RSpec.describe Commands::JobsCommand do
        .reject { |l| split_row(l)[0] == 'mark' }
   end
 
+  # The history table's rows. #data_rows drops the LIVE header by its `mark` cell;
+  # the history header reads `job`, so these are picked by the id cell instead.
+  def history_rows(out)
+    data_rows(out).map { |l| split_row(l) }.select { |r| r[0].to_s.match?(/\A#\d+\z/) }
+  end
+
   describe 'the flat-list report' do
     it 'lists every retained job and marks the foreground one' do
       registry = JobRegistry.new(logger: Logger.new(File::NULL))
@@ -102,6 +108,28 @@ RSpec.describe Commands::JobsCommand do
       out = run('history', registry)
       expect(out).to include("##{older.id}")
       expect(out).to include('command')
+    end
+
+    # The history table names the mission for BOTH halves: a job still retained
+    # reads it off the job, a trimmed one off the record its trim captured.
+    it 'names the mission in history for a kept job and a trimmed one' do
+      registry = JobRegistry.new(tasks_kept: 1, logger: Logger.new(File::NULL))
+      fg = registry.add_job(kind: :command)
+      trimmed = registry.add_job(
+        kind: :sub_agent, requested_by: fg, mission: 'the trimmed ask')
+      trimmed.finish(nil)
+      kept = registry.add_job(
+        kind: :sub_agent, requested_by: fg, mission: 'the kept ask')
+      kept.finish(nil)
+
+      rows = history_rows(run('history', registry))
+      mission = ->(id) { rows.find { |r| r[0] == "##{id}" }[4] }
+
+      # The oldest finished job is the one the cap trims; the newest stays.
+      expect(registry.job(trimmed.id)).to be_nil
+      expect(registry.job(kept.id)).not_to be_nil
+      expect(mission.(trimmed.id)).to eq('the trimmed ask')
+      expect(mission.(kept.id)).to eq('the kept ask')
     end
 
     # The live roster is never empty: the run's main job (#0) is always present

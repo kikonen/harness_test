@@ -320,11 +320,11 @@ class SessionLocator
   # EVERY retained job with a saved conversation dir: each job's own chain, kind, status and shown
   # tail, keyed by its SAVED id. No job is excluded - on restore no job is foreground yet; the
   # system owner rebuilds these jobs with their saved ids, then decides which is foreground. Each
-  # entry is {id:, kind:, status:, launch:, requested_by:, session:, replay_tail:}; requested_by is
-  # the saved requester's id (an id, not a Job - the system owner re-links it to the live Job once
-  # every job exists). A job whose dir was dropped has no entry. A flat session has no per-job tree
-  # so contributes nothing (read_system would raise - hence the system_dir? guard). Reading a saved
-  # file is main-safe; putting these into live jobs is the system owner's.
+  # entry is {id:, kind:, status:, launch:, mission:, requested_by:, session:, replay_tail:};
+  # requested_by is the saved requester's id (an id, not a Job - the system owner re-links it to
+  # the live Job once every job exists). A job whose dir was dropped has no entry. A flat session has
+  # no per-job tree so contributes nothing (read_system would raise - hence the system_dir? guard).
+  # Reading a saved file is main-safe; putting these into live jobs is the system owner's.
   def job_restores
     return [] unless system_dir?
 
@@ -342,6 +342,7 @@ class SessionLocator
         status: record_data[:status] || entry[:status],
         launch: record_data[:launch]&.to_sym,
         type: record_data[:type]&.to_sym,
+        mission: record_data[:mission],
         requested_by: record_data[:requested_by],
         session: job_restore_hash(job_id),
         replay_tail: Array(parse_json(job_replay_file_path(job_id)))
