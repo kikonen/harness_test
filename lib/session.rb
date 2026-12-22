@@ -66,6 +66,30 @@ class Session
     nil
   end
 
+  # The tool_calls no tool result ever answered. An interrupted round leaves them
+  # open, and a chain that re-sends an open call is one the server rejects.
+  def unanswered_tool_calls
+    answered = @messages.filter_map { |m| m[:tool_call_id] if m[:role] == "tool" }
+    asked = @messages.filter_map do |m|
+      Array(m[:tool_calls]) if m[:role] == "assistant"
+    end.flatten
+    asked.reject { |call| answered.include?(call[:id]) }
+  end
+
+  # Close the calls an interrupt left open: the one the user answered takes their
+  # answer, the rest take a note, so the chain a retry re-sends carries a result
+  # for every call it asks about (#772).
+  def close_unanswered_calls(call_id:, answer:, skipped:)
+    unanswered_tool_calls.each do |call|
+      @messages << {
+        role: "tool",
+        tool_call_id: call[:id],
+        content: call[:id] == call_id ? answer : skipped
+      }
+    end
+    self
+  end
+
   def add_user(content)
     @messages << { role: "user", content: }
     @user_prompts += 1

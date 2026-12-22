@@ -579,6 +579,57 @@ RSpec.describe Session do
     end
   end
 
+  # issue #772: a dialog that blocks mid-batch leaves its SIBLINGS open too - a
+  # resumed run answers the one the user saw and closes the rest, so the chain a
+  # retry re-sends never carries a call the server would reject.
+  describe '#unanswered_tool_calls and #close_unanswered_calls (issue #772)' do
+    def batch(*names)
+      session.add_user('do the thing')
+      session.add_assistant_message(
+        { role: 'assistant', content: nil,
+          tool_calls: names.map { |n| { id: n, function: { name: n, arguments: '{}' } } } }
+      )
+    end
+
+    def answer(call_id, content)
+      session.messages << { role: 'tool', tool_call_id: call_id, content: }
+    end
+
+    it 'is empty for a chain whose every call was answered' do
+      batch('file.read')
+      answer('file.read', 'ok')
+      expect(session.unanswered_tool_calls).to be_empty
+    end
+
+    it 'names the calls an interrupted batch left open' do
+      batch('file.read', 'ui.dialog')
+      answer('file.read', 'ok')
+      expect(session.unanswered_tool_calls.map { |c| c[:id] }).to eq(['ui.dialog'])
+    end
+
+    it 'closes every open call, the answered one taking the answer' do
+      batch('file.read', 'ui.dialog', 'file.write')
+      answer('file.read', 'ok')
+
+      session.close_unanswered_calls(
+        call_id: 'ui.dialog', answer: 'selected: a', skipped: 'interrupted')
+
+      closed = session.messages.last(2)
+      expect(closed.map { |m| m[:tool_call_id] }).to eq(%w[ui.dialog file.write])
+      expect(closed.map { |m| m[:content] }).to eq(['selected: a', 'interrupted'])
+    end
+
+    it 'appends nothing when the chain has no open call' do
+      batch('file.read')
+      answer('file.read', 'ok')
+      before = session.messages.size
+
+      session.close_unanswered_calls(call_id: 'x', answer: 'a', skipped: 's')
+
+      expect(session.messages.size).to eq(before)
+    end
+  end
+
   # issue #251: /session reports the server-side performance of the last
   # request when the server measured it, and says nothing when it did not.
   # #474: #summary returns structured {field:, value:} rows (read by /session as
