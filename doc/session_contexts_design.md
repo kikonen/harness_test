@@ -44,6 +44,22 @@ has its own name.
 Rule: at process/global level the word "session" does not appear; every use of
 "session" in code, comments and docs resolves to one of the terms above.
 
+### The word "harness"
+
+The project name doubles as a class name, so "harness" carries at least five
+senses: the whole system; the `Harness` class (ONE per job - the turn engine
+and its conversation, doc/harness_job_design.md); the `.harness/` state dir;
+`harness.log`; derived names (HarnessError, HarnessFactory, add_harness_job).
+
+In discussion "the Harness class" and "the harness" must be told apart. The
+class rename is worth doing but NOT inside this work (D6): the shape is still
+moving (#286 moved postures and the run record out, #582 moved the per-turn
+tool loop to TurnRunner, SessionContext comes next), a rename touches every
+file, and it would collide with in-flight work. The later slice names the
+class from what is left - the leading candidate is the design doc's own
+phrase, "turn engine" - and settles what TurnRunner becomes at the same
+time. Until it lands the rule: say "the Harness class" for lib/harness.rb.
+
 ## What a session context owns
 
 | piece | today | under contexts |
