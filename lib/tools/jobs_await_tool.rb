@@ -45,8 +45,8 @@ module Tools
               anyOf: [
                 {
                   type: "integer",
-                  description: "The id of the job to wait for (the number " \
-                    "agent.spawn returned, or a /jobs id)"
+                  description: "The id of the job to wait for " \
+                    "(from agent.spawn / agent.list)"
                 },
                 {
                   type: "array",
