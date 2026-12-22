@@ -55,7 +55,7 @@ round, and `Job#restore_status` maps `:interrupted` and a legacy `:running` back
 
 ## What the resumed run shows
 
-`CLI#restore_jobs` (`lib/cli.rb:424-465`) rebuilds every saved job, restores its
+`CLI#restore_jobs` (`lib/cli.rb:424-466`) rebuilds every saved job, restores its
 status and replay tail, and re-links requesters. It creates no dialog, marks nothing
 awaiting, and prints nothing about a job that was mid-ask. The job comes back
 `:pending` with a chain ending on an unanswered `ui_dialog` call.

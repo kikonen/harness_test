@@ -746,55 +746,6 @@ end
     end
   end
 
-  # issue #772: the question a killed run never got an answer to is still in the
-  # saved chain, so a resume rebuilds it from the call's arguments instead of
-  # losing it.
-  describe '#resumed_dialog_asks (issue #772)' do
-    def resumed_cli
-      stdout  = StringIO.new
-      console = UI::Console.new(stdout: stdout, stdin: StringIO.new,
-                                palette: UI::Palette.fetch('none'))
-      cli = described_class.new(options, console)
-      cli.setup
-      cli
-    end
-
-    def dialog_args
-      '{"title":"Pick one","options":[{"title":"A","value":"a"}]}'
-    end
-
-    def seed_unanswered_dialog(job)
-      job.harness.session.add_user('do the thing')
-      job.harness.session.add_assistant_message(
-        { role: 'assistant', content: nil,
-          tool_calls: [{ id: 't1', function: { name: 'ui.dialog',
-                                               arguments: dialog_args } }] }
-      )
-    end
-
-    it 'rebuilds the ask from the call the chain never answered' do
-      cli = resumed_cli
-      job = cli.instance_variable_get(:@harness_factory)
-                 .add_harness_job(kind: :sub_agent)
-      seed_unanswered_dialog(job)
-
-      asks = cli.send(:resumed_dialog_asks)
-
-      expect(asks.size).to eq(1)
-      expect(asks.first[:job]).to eq(job)
-      expect(asks.first[:call_id]).to eq('t1')
-      expect(asks.first[:dialog].title).to eq('Pick one')
-    end
-
-    it 'finds nothing on a run whose chains are all answered' do
-      cli = resumed_cli
-      cli.instance_variable_get(:@harness_factory)
-         .add_harness_job(kind: :sub_agent)
-
-      expect(cli.send(:resumed_dialog_asks)).to be_empty
-    end
-  end
-
   # issue #553: the replay block is printed BEFORE the startup banner, so the
   # run's own facts stay one contiguous block instead of wrapping the replay.
   # resume.replay_on_startup (default on) gates the automatic redraw; /replay

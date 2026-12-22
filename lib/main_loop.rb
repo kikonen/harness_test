@@ -1,6 +1,7 @@
 # frozen_string_literal: true
 
 require "io/console"
+require "json"
 require_relative "input_path"
 require_relative "freeze_watchdog"
 require_relative "error_text"
@@ -140,6 +141,9 @@ class MainLoop
     error     = [] # the live turn's error slot (see #drain_tick)
 
     begin
+      # The question a killed round never got an answer to goes back on screen
+      # before the first tick, so a resume is not a dead job (#772).
+      resume_pending_dialogs
       loop do
         eof = run_tick(error)
         # A command that ENDS the run (/exit) is decided by its own effect, not
@@ -840,18 +844,6 @@ class MainLoop
     present_head
   end
 
-  # Queue the asks a RESUME rebuilt from the saved chains (#772): a job whose
-  # chain still ends on a ui.dialog call that was never answered. They join the
-  # ONE dialog queue like any ask - the head is the one being served - but their
-  # answer has no worker to be replied to, so #finish_dialog writes it into the
-  # chain instead.
-  def queue_resumed_asks(asks)
-    asks.each do |ask|
-      @dialogs << dialog_entry(ask[:job].id, ask[:dialog], resumed: ask)
-    end
-    present_head
-  end
-
   # The dialog being served: the head of the queue (#dialogs), nil when none is.
   def active_dialog
     @dialogs.first
@@ -1170,5 +1162,50 @@ class MainLoop
       markdown: @settings&.markdown?,
       markdown_max_width: @settings&.markdown_max_width,
       reasoning_lines: @settings&.reasoning_lines)
+  end
+
+  # Queue the asks a RESUME rebuilt from the saved chains (#772): a job whose
+  # chain still ends on a ui.dialog call that was never answered. They join the
+  # ONE dialog queue like any ask - the head is the one being served - but their
+  # answer has no worker to be replied to, so #finish_dialog writes it into the
+  # chain instead.
+  def queue_resumed_asks(asks)
+    asks.each do |ask|
+      @dialogs << dialog_entry(ask[:job].id, ask[:dialog], resumed: ask)
+    end
+    present_head
+  end
+
+  # A resumed run puts the question it never got back on screen: the ui.dialog
+  # call a saved chain is still waiting on carries its arguments, and they are
+  # the only durable copy of it. Scanning the registry needs no "was this a
+  # resume" flag - a fresh run's chains hold no such call.
+  def resume_pending_dialogs
+    asks = registry.jobs.filter_map { |job| resume_ask_for(job) }
+    queue_resumed_asks(asks) unless asks.empty?
+  end
+
+  # The ask ONE job's chain is still waiting on, nil when there is none or when
+  # the call cannot be rebuilt into a question.
+  def resume_ask_for(job)
+    call = job.harness&.session&.unanswered_dialog_ask
+    return nil if call.nil?
+
+    dialog = dialog_tool.build_dialog(call_args(call))
+    return nil if dialog.is_a?(String)
+
+    { job:, dialog:, call_id: call[:id] }
+  end
+
+  def dialog_tool
+    @dialog_tool ||= Tools::DialogTool.new(logger:)
+  end
+
+  # A call's arguments are JSON text in the chain; the builder takes the hash the
+  # model sent. Unparseable means there is no question to rebuild.
+  def call_args(call)
+    JSON.parse(call.dig(:function, :arguments).to_s)
+  rescue JSON::ParserError
+    {}
   end
 end

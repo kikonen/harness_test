@@ -121,8 +121,9 @@ An ask exists only in memory - the `UI::Dialog` in the queue, the worker's reply
 channel, the job's `@awaiting` flags - and no save file carries any of it. A resume
 therefore rebuilds it from the CHAIN: the assistant message that asked is saved before
 its batch runs, so an unanswered `ui.dialog` call is the question's only durable copy.
-`Session#unanswered_dialog_ask` finds it, `DialogTool#build_dialog` rebuilds the dialog
-from the call's arguments, and the loop queues it like any ask.
+The loop scans the registry before its first tick: `Session#unanswered_dialog_ask`
+finds the call, `DialogTool#build_dialog` rebuilds the dialog from its arguments, and
+the ask joins the queue like any other.
 
 Its answer has no worker to be replied to, so it is written into the chain as that
 call's tool result, the batch's other open calls are closed with a note, and the job's

@@ -2670,7 +2670,7 @@ RSpec.describe MainLoop do
       dialog = dialog_double(:a)
       ask = { job: main, dialog:, call_id: 't1' }
 
-      loop_.queue_resumed_asks([ask])
+      loop_.send(:queue_resumed_asks, [ask])
 
       expect(served_dialog(loop_)).to eq(job_id: main.id, dialog:, draft: nil,
                                                 read_now: false, resumed: ask)
@@ -2679,8 +2679,8 @@ RSpec.describe MainLoop do
     it 'writes the answer into the chain and re-posts the job round' do
       loop_, main, session, commands = resumed_shown_loop
       allow(commands).to receive(:submit_turn)
-      loop_.queue_resumed_asks([{ job: main, dialog: dialog_double(:a),
-                                  call_id: 't1' }])
+      loop_.send(:queue_resumed_asks, [{ job: main, dialog: dialog_double(:a),
+                                         call_id: 't1' }])
 
       loop_.send(:finish_dialog, main.id, :a)
 
@@ -2696,8 +2696,8 @@ RSpec.describe MainLoop do
       commands = loop_.instance_variable_get(:@commands)
       allow(commands).to receive(:submit_turn)
       allow(main).to receive(:harness).and_return(nil)
-      loop_.queue_resumed_asks([{ job: main, dialog: dialog_double(:a),
-                                  call_id: 't1' }])
+      loop_.send(:queue_resumed_asks, [{ job: main, dialog: dialog_double(:a),
+                                         call_id: 't1' }])
 
       loop_.send(:finish_dialog, main.id, :a)
 
@@ -2709,10 +2709,68 @@ RSpec.describe MainLoop do
       loop_, background = dialog_loop
       allow(loop_).to receive(:render_sub_agent_context)
 
-      loop_.queue_resumed_asks(
-        [{ job: background, dialog: dialog_double(:a), call_id: 't1' }])
+      loop_.send(:queue_resumed_asks,
+                 [{ job: background, dialog: dialog_double(:a), call_id: 't1' }])
 
       expect(loop_).not_to have_received(:render_sub_agent_context)
+    end
+
+    # The scan the loop runs before its first tick: the REGISTRY is the source,
+    # so no caller hands the loop a list of asks and no caller has to know what
+    # a dialog is (#772 - the CLI owns neither).
+    describe 'the scan over the registry' do
+      def dialog_arguments
+        '{"title":"Pick one","options":[{"title":"A","value":"a"}]}'
+      end
+
+      # A job carrying a REAL chain, the way a resume hands it back: the harness
+      # stand-in only has to answer #session.
+      def chain_for(job)
+        session = Session.new('system prompt', file_cache: SessionFileCache.new)
+        harness = Object.new
+        harness.define_singleton_method(:session) { session }
+        job.attach_harness(harness)
+        session
+      end
+
+      def ask_dialog(session, arguments: dialog_arguments)
+        session.add_user('do the thing')
+        session.add_assistant_message(
+          { role: 'assistant', content: nil,
+            tool_calls: [{ id: 't1',
+                           function: { name: 'ui.dialog', arguments: } }] }
+        )
+      end
+
+      it 'puts the ask a saved chain is still waiting on back on screen' do
+        loop_ = dialog_loop.first
+        ask_dialog(chain_for(loop_.shown_job))
+
+        loop_.send(:resume_pending_dialogs)
+
+        served = served_dialog(loop_)
+        expect(served[:job_id]).to eq(loop_.shown_job.id)
+        expect(served[:resumed][:call_id]).to eq('t1')
+        expect(served[:dialog].title).to eq('Pick one')
+      end
+
+      it 'queues nothing when the chain holds no unanswered call' do
+        loop_ = dialog_loop.first
+        chain_for(loop_.shown_job).add_user('do the thing')
+
+        loop_.send(:resume_pending_dialogs)
+
+        expect(dialog_queue(loop_)).to be_empty
+      end
+
+      it 'queues nothing when the call arguments are not a question' do
+        loop_ = dialog_loop.first
+        ask_dialog(chain_for(loop_.shown_job), arguments: 'not json')
+
+        loop_.send(:resume_pending_dialogs)
+
+        expect(dialog_queue(loop_)).to be_empty
+      end
     end
   end
 end
