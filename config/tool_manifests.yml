@@ -59,6 +59,14 @@ timed: full
 # ui.dialog IS granted - a peer can still ask a question - but the identity block
 # warns it runs in the background and to prefer a stated assumption, since a
 # background dialog surfaces to the user mid-run and blocks that job.
+# time.sleep IS granted even though it is not a read: it is inert (no
+# workspace access, no consent path) and this kind's list has no run.command,
+# so without it a sub-agent has no pause primitive at all (#750). The
+# wait-for-parent rule lives in the tool's own description, which reaches
+# every kind.
+#
+# The manifest is the ONE source of enabled tools: tools.list / tools.search
+# report the admitted set, never the pre-filter registry (issue #750).
 
 sub_agent:
   - file.list
@@ -81,6 +89,7 @@ sub_agent:
   - plan.read
   - plan.search
   - sessions.search
+  - time.sleep
   - ui.dialog
   - agent.*
   - "mcp:*"
