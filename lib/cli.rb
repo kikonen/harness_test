@@ -18,6 +18,7 @@ require_relative "history_manager"
 require_relative "session_locator"
 require_relative "command_handler"
 require_relative "main_loop"
+require_relative "tools/dialog_tool"
 require_relative "ui"
 require_relative "harness_factory"
 require_relative "session_logger"
@@ -208,6 +209,10 @@ class CLI
         logger:)
 
       @main_loop = @commands.main_loop
+      # A dialog the model asked and never got an answer to is still recoverable:
+      # its arguments are in the saved chain, so the resumed run puts the ask back
+      # on screen instead of losing it (#772).
+      @main_loop.queue_resumed_asks(resumed_dialog_asks) if resumed_run?
       post_relaunch_prompt
       @main_loop.run
     rescue Interrupt
@@ -463,6 +468,34 @@ class CLI
       "(foreground ##{@registry.foreground})"
 
     report_dropped_jobs
+  end
+
+  # The asks a resume can still put back on screen (#772): a job whose chain ends
+  # on a ui.dialog call that was never answered. The call's arguments are the
+  # question's only durable copy, so the dialog is rebuilt from them - through the
+  # tool's own builder, so what the user is shown is what the model asked for.
+  def resumed_dialog_asks
+    @registry.jobs.filter_map do |job|
+      call = job.harness&.session&.unanswered_dialog_ask
+      next if call.nil?
+
+      dialog = dialog_tool.build_dialog(call_args(call))
+      next if dialog.is_a?(String)
+
+      { job:, dialog:, call_id: call[:id] }
+    end
+  end
+
+  def dialog_tool
+    @dialog_tool ||= Tools::DialogTool.new(logger:)
+  end
+
+  # A call's arguments are JSON text in the chain; the builder takes the hash the
+  # model sent. Unparseable means there is no question to rebuild.
+  def call_args(call)
+    JSON.parse(call.dig(:function, :arguments).to_s)
+  rescue JSON::ParserError
+    {}
   end
 
   def auto_save_session(settings_only_change = false)

@@ -9,6 +9,7 @@ require_relative "queued_event"
 require_relative "ui/renderer"
 require_relative "ui/dialog"
 require_relative "ui/spinner"
+require_relative "tools/dialog_tool"
 
 # MainLoop: the run's ONE main loop on the MAIN thread (issue #286 increment 3).
 # It replaces CLI#run's idle loop and the per-turn drain loop: the idle prompt
@@ -22,6 +23,10 @@ class MainLoop
   NOTE_PROMPT = "> "
   IDLE_PROMPT = "  "
   DEFAULT_SPINNER_MESSAGE = "Working"
+  # What the model is told about a call an interrupt never let run: a resumed
+  # dialog's answer closes the batch it sat in, and those calls never happened
+  # (#772).
+  RESUMED_CALL_SKIPPED = "not run - the run was interrupted before this call ran"
   # The idle status line is the PROMPT line re-drawn as a live line: the glyph is
   # fixed (no animation) and there is no turn clock, because both describe a
   # round that is not running. The suffix is the run's own modeline.
@@ -835,6 +840,18 @@ class MainLoop
     present_head
   end
 
+  # Queue the asks a RESUME rebuilt from the saved chains (#772): a job whose
+  # chain still ends on a ui.dialog call that was never answered. They join the
+  # ONE dialog queue like any ask - the head is the one being served - but their
+  # answer has no worker to be replied to, so #finish_dialog writes it into the
+  # chain instead.
+  def queue_resumed_asks(asks)
+    asks.each do |ask|
+      @dialogs << dialog_entry(ask[:job].id, ask[:dialog], resumed: ask)
+    end
+    present_head
+  end
+
   # The dialog being served: the head of the queue (#dialogs), nil when none is.
   def active_dialog
     @dialogs.first
@@ -851,8 +868,16 @@ class MainLoop
 
     job = registry.job(state[:job_id])
     erase_status_line
-    render_sub_agent_context(job) if job && !registry.foreground?(job.id)
+    render_sub_agent_context(job) if context_replay_wanted?(state, job)
     state[:dialog].render_header(ui)
+  end
+
+  # What the asking job was doing, printed when the user is not already watching
+  # it. A RESUMED ask is exempt: its job redrew its own output when the run came
+  # back, so replaying the tail a second time would print the same block twice
+  # (#772).
+  def context_replay_wanted?(state, job)
+    state[:resumed].nil? && !job.nil? && !registry.foreground?(job.id)
   end
 
   # Take the dialog being served off the screen and hand it to the next ask
@@ -863,11 +888,12 @@ class MainLoop
   end
 
   # The queue's ONE entry shape (issue #778): who asked and what it asked, plus
-  # the two bits of state a SERVED dialog carries - the editor's draft and the
-  # request for the next tick to read it. Every entry has all four, which is
-  # what lets a dialog rotated off the head keep its draft.
-  def dialog_entry(job_id, dialog)
-    { job_id:, dialog:, draft: nil, read_now: false }
+  # the bits of state a SERVED dialog carries - the editor's draft, the request
+  # for the next tick to read it, and (for an ask a RESUME rebuilt from the saved
+  # chain) what its answer has to be written back into. Every entry has all of
+  # them, which is what lets a dialog rotated off the head keep its draft.
+  def dialog_entry(job_id, dialog, resumed: nil)
+    { job_id:, dialog:, draft: nil, read_now: false, resumed: }
   end
 
   # Service the active dialog: when input is available (peek-gated like the
@@ -929,8 +955,41 @@ class MainLoop
   # the screen and present the ask waiting behind it.
   def finish_dialog(job_id, value)
     target = registry.job(job_id)
-    answer_request(target, value) if target
+    state = @dialogs.find { |entry| entry[:job_id] == job_id }
+    if state && state[:resumed]
+      answer_resumed_dialog(state, target, value)
+    else
+      answer_request(target, value) if target
+    end
     drop_head
+  end
+
+  # Write a resumed ask's answer into the chain that asked: the call the user
+  # answered takes it, the batch's other open calls are closed, and the job's
+  # round is posted again so the model carries on with the answer in hand (#772).
+  def answer_resumed_dialog(state, job, value)
+    session = job&.harness&.session
+    return if session.nil?
+
+    session.close_unanswered_calls(
+      call_id: state[:resumed][:call_id],
+      answer: Tools::DialogTool.format_choice(value),
+      skipped: RESUMED_CALL_SKIPPED)
+    post_resumed_retry(job)
+  end
+
+  # The routing /retry itself uses: the shown job's round rides the loop, another
+  # job's rides its own worker's queue.
+  def post_resumed_retry(job)
+    return if job.nil? || job.harness.nil?
+
+    block = -> { job.harness.session_manager.retry }
+    if job.equal?(shown_job)
+      commands.submit_turn(kind: :retry, job_id: job.id, block:)
+    else
+      job.worker || registry.worker_for(job)
+      job.event_queue.post(QueuedEvent.build(kind: :retry, job_id: job.id, block:))
+    end
   end
 
   # True while the loop holds a dialog - the one being served or one waiting

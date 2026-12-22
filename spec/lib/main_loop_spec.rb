@@ -2648,4 +2648,71 @@ RSpec.describe MainLoop do
       expect(loop_.dialog_read_requested?).to be false
     end
   end
+
+  # issue #772: a dialog the model asked and never got an answer to is still in
+  # the saved chain, so a resume rebuilds it and puts it back on screen. There is
+  # no worker waiting on the answer, so the answer is WRITTEN INTO THE CHAIN and
+  # the job's round is posted again.
+  describe 'a dialog a resume rebuilt from the chain (issue #772)' do
+    # The shown (foreground) job, carrying a chain the spec fills in.
+    def resumed_shown_loop
+      loop_, = dialog_loop
+      main = loop_.shown_job
+      session = instance_double(Session)
+      allow(session).to receive(:close_unanswered_calls)
+      allow(main).to receive(:harness)
+                       .and_return(instance_double(Harness, session:))
+      [loop_, main, session, loop_.instance_variable_get(:@commands)]
+    end
+
+    it 'puts the rebuilt ask on screen, marked as a resume' do
+      loop_, main, = resumed_shown_loop
+      dialog = dialog_double(:a)
+      ask = { job: main, dialog:, call_id: 't1' }
+
+      loop_.queue_resumed_asks([ask])
+
+      expect(served_dialog(loop_)).to eq(job_id: main.id, dialog:, draft: nil,
+                                                read_now: false, resumed: ask)
+    end
+
+    it 'writes the answer into the chain and re-posts the job round' do
+      loop_, main, session, commands = resumed_shown_loop
+      allow(commands).to receive(:submit_turn)
+      loop_.queue_resumed_asks([{ job: main, dialog: dialog_double(:a),
+                                  call_id: 't1' }])
+
+      loop_.send(:finish_dialog, main.id, :a)
+
+      expect(session).to have_received(:close_unanswered_calls).with(
+        call_id: 't1', answer: 'selected: :a',
+        skipped: MainLoop::RESUMED_CALL_SKIPPED)
+      expect(commands).to have_received(:submit_turn)
+        .with(kind: :retry, job_id: main.id, block: kind_of(Proc))
+    end
+
+    it 'drops a resumed ask whose job has no chain to write into' do
+      loop_, main, = resumed_shown_loop
+      commands = loop_.instance_variable_get(:@commands)
+      allow(commands).to receive(:submit_turn)
+      allow(main).to receive(:harness).and_return(nil)
+      loop_.queue_resumed_asks([{ job: main, dialog: dialog_double(:a),
+                                  call_id: 't1' }])
+
+      loop_.send(:finish_dialog, main.id, :a)
+
+      expect(commands).not_to have_received(:submit_turn)
+      expect(dialog_queue(loop_)).to be_empty
+    end
+
+    it 'does not replay the asking job output a second time' do
+      loop_, background = dialog_loop
+      allow(loop_).to receive(:render_sub_agent_context)
+
+      loop_.queue_resumed_asks(
+        [{ job: background, dialog: dialog_double(:a), call_id: 't1' }])
+
+      expect(loop_).not_to have_received(:render_sub_agent_context)
+    end
+  end
 end
