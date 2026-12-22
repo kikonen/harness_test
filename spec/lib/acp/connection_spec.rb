@@ -79,7 +79,7 @@ RSpec.describe Acp::Connection do
   end
 
   it "answers an unknown method with method not found" do
-    send_lines(jsonrpc: "2.0", id: 4, method: "session/load", params: {})
+    send_lines(jsonrpc: "2.0", id: 4, method: "session/nope", params: {})
     connection.run
 
     expect(messages.first["error"]["code"]).to eq(-32_601)

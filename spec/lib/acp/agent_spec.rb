@@ -17,6 +17,7 @@ RSpec.describe Acp::Agent do
   def config_bridge(options: [])
     d = double("bridge")
     allow(d).to receive(:open_session)
+    allow(d).to receive(:load_session)
     allow(d).to receive(:config_options).and_return(options)
     allow(d).to receive(:set_config_option).and_return([])
     allow(d).to receive(:elicitation_form_supported=)
@@ -30,7 +31,7 @@ RSpec.describe Acp::Agent do
 
       expect(result[:protocolVersion]).to eq(1)
       expect(result[:agentCapabilities]).to eq(
-        loadSession: false,
+        loadSession: true,
         promptCapabilities: { image: false, embeddedContext: false },
         sessionCapabilities: { options: {} },
         mcpCapabilities: { http: true, sse: true }
@@ -334,8 +335,68 @@ RSpec.describe Acp::Agent do
     end
   end
 
+  describe "session/load" do
+    it "restores the session and answers with the options it carries" do
+      bridged = described_class.new(bridge:, notify:, logger:)
+      expect(bridge).to receive(:load_session)
+        .with("s1", Dir.pwd, [])
+
+      result = bridged.call("session/load", { "sessionId" => "s1" })
+
+      expect(result).to eq({})
+    end
+
+    it "replays through session/update notifications as it restores" do
+      notes = []
+      bridged = described_class.new(
+        bridge:, notify: ->(m, p) { notes << [m, p] }, logger:)
+      allow(bridge).to receive(:load_session) do |_id, _cwd, _servers, &emit|
+        emit.call({ sessionUpdate: "user_message_chunk" })
+      end
+
+      bridged.call("session/load", { "sessionId" => "s1" })
+
+      expect(notes).to eq([["session/update", {
+        sessionId: "s1", update: { sessionUpdate: "user_message_chunk" }
+      }]])
+    end
+
+    it "hands the bridge the cwd, the servers and the initial options" do
+      bridged = described_class.new(bridge:, notify:, logger:)
+      expect(bridge).to receive(:load_session)
+        .with("s1", Dir.pwd,
+              [{ name: "fs", command: "/bin/cat", args: [], env: {} }])
+      expect(bridge).to receive(:set_config_option)
+        .with("s1", "model", "strong")
+
+      bridged.call(
+        "session/load",
+        { "sessionId" => "s1",
+          "mcpServers" => [{ "name" => "fs", "command" => "/bin/cat" }],
+          "configOptions" => [{ "configId" => "model", "value" => "strong" }] })
+    end
+
+    it "refuses a request without a sessionId" do
+      expect { bridged_load({}) }
+        .to raise_error(Acp::Error) { |e| expect(e.code).to eq(Acp::INVALID_PARAMS) }
+    end
+
+    it "passes an unknown session through as resource not found" do
+      allow(bridge).to receive(:load_session)
+        .and_raise(Acp::Error.new(Acp::RESOURCE_NOT_FOUND, "unknown session"))
+
+      expect { bridged_load("sessionId" => "gone") }
+        .to raise_error(Acp::Error) { |e| expect(e.code).to eq(Acp::RESOURCE_NOT_FOUND) }
+    end
+
+    def bridged_load(params)
+      described_class.new(bridge:, notify:, logger:)
+                    .call("session/load", params)
+    end
+  end
+
   it "answers an unknown method with method not found" do
-    expect { agent.call("session/load", {}) }
+    expect { agent.call("session/nope", {}) }
       .to raise_error(Acp::Error) { |e| expect(e.code).to eq(Acp::METHOD_NOT_FOUND) }
   end
 end
