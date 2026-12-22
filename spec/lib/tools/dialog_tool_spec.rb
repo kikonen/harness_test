@@ -226,4 +226,41 @@ RSpec.describe Tools::DialogTool do
       expect(out).to eq("cancelled (user's details: \"the options miss Z\")")
     end
   end
+
+  # issue #772: a resume rebuilds a question from the saved chain, so the same
+  # arguments must produce the same dialog WITHOUT showing anything.
+  context '#build_dialog (issue #772)' do
+    it 'builds the dialog the args describe' do
+      dialog = tool.build_dialog(base_args)
+
+      expect(dialog.title).to eq('Pick some tools')
+      # The dialog appends its own "Additional details" and "Cancel" options, so
+      # the model's are the head of the list.
+      expect(dialog.options.map(&:title).first(3)).to eq(%w[A B C])
+      expect(dialog.options.map(&:value).first(3)).to eq(%i[a b c])
+    end
+
+    it 'falls back to the neutral title when the model sent none' do
+      args = base_args.reject { |key, _| key == 'title' }
+
+      expect(tool.build_dialog(args).title).to eq(described_class::DEFAULT_TITLE)
+    end
+
+    it 'returns an error string instead of a dialog for a malformed call' do
+      expect(tool.build_dialog(base_args.merge('options' => []))).to be_a(String)
+    end
+  end
+
+  # The answer's shape is what the MODEL reads, so a rebuilt ask reports it the
+  # same way a live one does.
+  context '.format_choice (issue #772)' do
+    it 'reports a plain selection' do
+      expect(described_class.format_choice(:a)).to eq('selected: :a')
+    end
+
+    it 'reports a dismissal' do
+      expect(described_class.format_choice(UI::Dialog::CANCEL_VALUE))
+        .to include('cancelled')
+    end
+  end
 end

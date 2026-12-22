@@ -95,6 +95,20 @@ module Tools
     end
 
     def execute(args, position: nil)
+      dialog = build_dialog(args, position:)
+      return dialog if dialog.is_a?(String)
+
+      # ui: nil - the worker routes the dialog to the MAIN THREAD, which serves
+      # the I/O (issue #40).
+      self.class.format_choice(dialog.show(ui: nil))
+    end
+
+    # The Dialog a call describes, before anyone is asked. A resume rebuilds a
+    # question from the saved chain through THIS, so what the user is shown after
+    # a resume is what the model meant - the same validation, the same defaults
+    # (#772). An error String means the call was malformed: the caller reports it
+    # instead of showing a dialog.
+    def build_dialog(args, position: nil)
       title = args["title"]
       # Title is model-optional (issue #427): a missing or blank title is not an
       # error - it gets the neutral DEFAULT_TITLE so the dialog still has a head.
@@ -146,7 +160,7 @@ module Tools
 
       # position is the batch slot the caller passed when ONE batch asked several
       # dialogs (#658): nil (a standalone or single-dialog batch) keeps the plain head.
-      choice = UI::Dialog.new(
+      UI::Dialog.new(
         title:,
         options:,
         note: args["note"],
@@ -155,11 +169,41 @@ module Tools
         multi_select: args["multi_select"] == true,
         position:,
         logger:
-        # ui: nil - the worker routes the dialog to the MAIN THREAD, which serves
-        # the I/O (issue #40).
-      ).show(ui: nil)
+      )
+    end
 
-      format_choice(choice)
+    # What the model is told about an answer - one shape every caller reports, so
+    # a rebuilt ask's answer reads to the model exactly as the ask it asked did
+    # (#772). A class method: it is a pure function of the choice, and the resume
+    # path that answers a rebuilt ask has no DialogTool of its own.
+    def self.format_choice(choice)
+      ft = UI::Dialog::FREE_TEXT
+      cv = UI::Dialog::CANCEL_VALUE
+
+      if choice == cv
+        "cancelled (the user dismissed the dialog without choosing an option)"
+      elsif choice.is_a?(Array) && choice.size == 2 &&
+            choice[0] == cv && choice[1].is_a?(String)
+        # [:cancelled, 'one-line reason']
+        "cancelled (user's note: \"#{choice[1]}\")"
+      elsif choice.is_a?(Array) && choice.size == 2 &&
+            choice[0] == cv && choice[1].is_a?(Array) && choice[1][0] == ft
+        # [:cancelled, [FREE_TEXT, text]] - cancel + details block
+        "cancelled (user's details: \"#{choice[1][1]}\")"
+      elsif choice.is_a?(Array) && choice.size == 2 && choice[0] == ft
+        # [FREE_TEXT, text]: only "Additional details" was picked.
+        "free text response from the user: \"#{choice[1]}\""
+      elsif choice.is_a?(Array) && choice.last.is_a?(Array) &&
+            choice.last.size == 2 && choice.last[0] == ft
+        # [v1, v2, ..., [FREE_TEXT, text]]: selections + details.
+        vals = choice[0..-2].map(&:inspect).join(", ")
+        "selected: #{vals} (user's details: \"#{choice.last[1]}\")"
+      elsif choice.is_a?(Array)
+        # Multi-select without details: array of values.
+        "selected: #{choice.map(&:inspect).join(', ')}"
+      else
+        "selected: #{choice.inspect}"
+      end
     end
 
     private
@@ -246,36 +290,6 @@ module Tools
         return raw
       end
       parsed.is_a?(Hash) ? parsed : raw
-    end
-
-    def format_choice(choice)
-      ft = UI::Dialog::FREE_TEXT
-      cv = UI::Dialog::CANCEL_VALUE
-
-      if choice == cv
-        "cancelled (the user dismissed the dialog without choosing an option)"
-      elsif choice.is_a?(Array) && choice.size == 2 &&
-            choice[0] == cv && choice[1].is_a?(String)
-        # [:cancelled, 'one-line reason']
-        "cancelled (user's note: \"#{choice[1]}\")"
-      elsif choice.is_a?(Array) && choice.size == 2 &&
-            choice[0] == cv && choice[1].is_a?(Array) && choice[1][0] == ft
-        # [:cancelled, [FREE_TEXT, text]] - cancel + details block
-        "cancelled (user's details: \"#{choice[1][1]}\")"
-      elsif choice.is_a?(Array) && choice.size == 2 && choice[0] == ft
-        # [FREE_TEXT, text]: only "Additional details" was picked.
-        "free text response from the user: \"#{choice[1]}\""
-      elsif choice.is_a?(Array) && choice.last.is_a?(Array) &&
-            choice.last.size == 2 && choice.last[0] == ft
-        # [v1, v2, ..., [FREE_TEXT, text]]: selections + details.
-        vals = choice[0..-2].map(&:inspect).join(", ")
-        "selected: #{vals} (user's details: \"#{choice.last[1]}\")"
-      elsif choice.is_a?(Array)
-        # Multi-select without details: array of values.
-        "selected: #{choice.map(&:inspect).join(', ')}"
-      else
-        "selected: #{choice.inspect}"
-      end
     end
   end
 end
