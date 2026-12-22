@@ -449,6 +449,39 @@ RSpec.describe Session do
     end
   end
 
+  # The grants a resume gets are the ones the RECORD names. A job's own file
+  # carries none - system.json does - so restoring one must leave the caller's
+  # list alone instead of clearing it into nothing (an ACP session/load hands a
+  # job's own record to a job that shares the run's file list).
+  describe '#restore and the access grants' do
+    around do |example|
+      Dir.mktmpdir('session-spec') { |dir| @workdir = dir; example.run }
+    end
+
+    let(:probe) { File.join(@workdir, 'a.txt') }
+
+    def restore_into(record)
+      list = FileList.new([], workdir: @workdir, logger: Logger.new(File::NULL))
+      list.add_dir(@workdir, :rw)
+      described_class.new('sys', file_cache: SessionFileCache.new).restore(record, list)
+      list
+    end
+
+    it 'leaves the list alone when the record names no access' do
+      expect(restore_into(messages: []).readable?(probe)).to be(true)
+    end
+
+    it 'replaces the list when the record names one elsewhere' do
+      record = { access: { write: { dirs: [Dir.pwd] } } }
+
+      expect(restore_into(record).readable?(probe)).to be(false)
+    end
+
+    it 'clears to nothing when the record names an access that grants nothing' do
+      expect(restore_into(access: {}).readable?(probe)).to be(false)
+    end
+  end
+
   # issue #208: the session is the working chain, so a turn that died
   # mid-loop ends on a `tool` result or on an assistant message with
   # unanswered tool_calls. /retry must be able to resume from all of those

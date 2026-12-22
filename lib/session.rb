@@ -336,8 +336,13 @@ class Session
     self
   end
 
-  # Older files used flat "files"/"dirs"/"trees" lists (read AND write).
+  # Older files used flat "files"/"dirs"/"trees" lists (read AND write). A
+  # record naming NONE of them describes no access at all, and the caller's
+  # list is then left alone: a job's own file carries no grants (system.json
+  # does), so clearing on one would take the run's standing grant with it.
   def restore_access_grants(data, file_list)
+    return unless describes_access?(data)
+
     file_list.clear
 
     access = data[:access] || data["access"]
@@ -357,6 +362,12 @@ class Session
   end
 
   private
+
+  # True when the record names the access it grants: the modern :access hash,
+  # or one of the flat lists an older file used.
+  def describes_access?(data)
+    data.key?("access") || %i[access files dirs trees].any? { |k| data.key?(k) }
+  end
 
   def system_message
     { role: "system", content: @system_prompt }
