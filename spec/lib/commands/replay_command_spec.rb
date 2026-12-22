@@ -111,6 +111,43 @@ RSpec.describe Commands::ReplayCommand do
       expect(out).to include("user:  sub line")
     end
 
+    # issue #752: the count is the first bare number that is not the selector's
+    # own argument, so it may sit on EITHER side of the selector. A trailing count
+    # used to be dropped silently - "job 1 20" printed the default 10 and said
+    # nothing about the 20 it had ignored.
+    it 'counts a count given after the job id' do
+      registry = recorded_registry
+      5.times { |i| registry.record_report_output(type: :text, origin: 'c', content: "l#{i}") }
+
+      out = run('job 0 3', registry)
+
+      expect(out).to include('3 of 7 recorded lines')
+      expect(out).not_to include('l0')
+    end
+
+    it 'counts a count given after all' do
+      registry = recorded_registry
+      5.times { |i| registry.record_report_output(type: :text, origin: 'c', content: "l#{i}") }
+
+      out = run('all 3', registry)
+
+      expect(out).to include('Replay [job 0 main] FOREGROUND (main, pending): 3 of 7 recorded lines')
+      expect(out).to include('Replay [job 1 sub_agent]')
+    end
+
+    # The token after `job` is the id and never the count: reading it as the count
+    # would tail a different job than the one the user named.
+    it 'reads the token after job as the id, not as the count' do
+      registry = recorded_registry
+      registry.foreground = registry.job(1).id
+      registry.record_user_prompt('background line')
+
+      out = run('job 1 20', registry)
+
+      expect(out).to include('Replay [job 1 sub_agent] FOREGROUND')
+      expect(out).to include('background line')
+    end
+
     it 'reports an id the registry does not retain' do
       registry = JobRegistry.new(logger: Logger.new(File::NULL))
       registry.add_job(kind: :main)

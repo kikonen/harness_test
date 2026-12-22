@@ -24,7 +24,8 @@ module Commands
       forms: ["replay [n]", "replay [n] job <id>", "replay [n] all"],
       form_notes: {
         "replay [n]" => "the foreground job's tail, last n lines (default 10)",
-        "replay [n] job <id>" => "one job's own tail",
+        "replay [n] job <id>" => "one job's own tail; the count may also come " \
+          "after the id",
         "replay [n] all" => "every retained job's tail, each labelled"
       },
       see_also: %w[help session jobs sessions])
@@ -46,15 +47,21 @@ module Commands
 
     private
 
-    # The count is the first bare number BEFORE a selector word: "all 20" counts
-    # 20, "job 1" names job 1 (its digits belong to the selector).
     def limit_for(parts)
-      selector = parts.index { |part| %w[all job].include?(part) }
-      scoped   = selector ? parts[0...selector] : parts
-      @limit   = scoped.find { |part| part.match?(/\A\d+\z/) }&.to_i || DEFAULT_LIMIT
+      index  = count_index(parts)
+      @limit = index ? parts[index].to_i : DEFAULT_LIMIT
       return emit_role(:note, "limit 0 prints nothing") if @limit.zero?
 
       @limit
+    end
+
+    # The first bare number that is NOT the selector's own argument: the token
+    # after `job` is the id, so every other bare number is the count and may sit
+    # on either side of the selector ("20 all", "all 20", "job 1 20").
+    def count_index(parts)
+      selector = parts.index { |part| %w[all job].include?(part) }
+      id_at    = selector && parts[selector] == "job" ? selector + 1 : nil
+      parts.each_index.find { |i| i != id_at && parts[i].match?(/\A\d+\z/) }
     end
 
     def job_for(parts)

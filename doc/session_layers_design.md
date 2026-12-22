@@ -756,8 +756,21 @@ entry between two `RULE_WIDTH` rules, with the same roles and palette, and a hea
 names which job it is (`Replay [job 0 main] FOREGROUND (main, pending): 3 of 3 recorded
 lines`). A flattened table of entries would be a listing, not a replay: the value is
 that the line a user saw is the line they get back. `n` picks how many lines of the tail
-to show and is the first bare number before a selector word (`all 20` = 20 lines,
-`job 1` = job 1); the record itself stays capped by the saved window (`max_saved`).
+to show and is the first bare number that is NOT the selector's own argument, so it may
+sit on either side: `20 all`, `all 20` and `job 1 20` all count 20, the token after
+`job` stays the id, and `job 1` alone keeps the default 10. The record itself stays
+capped by the saved window (`max_saved`).
+
+**Reaching it** (issue #752): a command nobody points at is typed from memory, and the
+job id has to be remembered with it. `/jobs` is where the ids are named, so it names the
+command too: `each job's own recorded lines: /replay job <id>` under its table (always,
+finished jobs or not), and `replay` in its HELP `see_also`. No new selector word: once
+the roster names the id, the syntax is the only thing left to learn.
+
+The pointer is USER-facing only. The model-facing `agent.list` roster does not carry it:
+a slash command is the user's to type, so a line telling the model who may run it spends
+context on something the model cannot act on - the same reason a finished job's record
+stays out of that roster (issue #618). Do not re-add it.
 
 **Whose record a job carries** (the rule `/replay` depends on): a tail lands in the
 buffer of the job that **owns** it, and only there.
