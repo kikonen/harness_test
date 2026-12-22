@@ -66,5 +66,11 @@ RSpec.describe ToolRegistryBuilder do
         expect(registry.names).to include('time.sleep', 'time.now')
       end
     end
+
+    it 'admits the in-turn wait (jobs.await, #773)' do
+      registry_for(false, manifest: :sub_agent) do |registry|
+        expect(registry.names).to include('jobs.await')
+      end
+    end
   end
 end

@@ -225,6 +225,7 @@ RSpec.describe ToolManifest do
       expect(described_class.admits_tool?(:sub_agent, 'file.read')).to be(true)
       expect(described_class.admits_tool?(:sub_agent, 'file.write')).to be(false)
       expect(described_class.admits_tool?(:sub_agent, 'ui.notify')).to be(false)
+      expect(described_class.admits_tool?(:sub_agent, 'jobs.await')).to be(true)
       expect(described_class.admits_tool?(:sub_agent_writer, 'file.write')).to be(true)
     end
 
