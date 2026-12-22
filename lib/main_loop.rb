@@ -954,16 +954,20 @@ class MainLoop
     request_dialog_read
   end
 
-  # /dialog <n>: serve the n-th WAITING dialog (1-based, the order
-  # #list_waiting_dialogs prints) instead of the one on screen. It ROTATES to
-  # the head, so an ask can be answered out of order while another is open: the
-  # one it displaces keeps its place in the queue and its draft. Answers the
-  # entry served, so the command can say so when nothing waits by that number.
-  def serve_dialog(number)
-    index = number.to_i
-    return nil if index.zero? || @dialogs[index].nil?
+  # /dialog next|prev: WALK the queue. A positive step sends the dialog being
+  # served to the BACK and the next one takes the head; a negative one takes the
+  # last and puts it at the front. The list ROTATES, so the order never shifts
+  # under the user the way a number would (#778) - and the dialog it displaces
+  # keeps its place and its draft. Answers the entry now served, so the command
+  # can say so when there is nothing to walk to.
+  def rotate_dialog(step)
+    return nil if @dialogs.size < 2
 
-    @dialogs.insert(0, @dialogs.delete_at(index))
+    if step.positive?
+      @dialogs.push(@dialogs.shift)
+    else
+      @dialogs.unshift(@dialogs.pop)
+    end
     present_head
     list_waiting_dialogs
     request_dialog_read

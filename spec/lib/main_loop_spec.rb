@@ -2429,14 +2429,14 @@ RSpec.describe MainLoop do
       expect(loop_.ui.stdout.string).to include('needs your input')
     end
 
-    # /dialog <n> picks WHICH waiting dialog to serve, in the order the list
-    # prints them.
-    it '/dialog <n> serves the n-th waiting dialog' do
+    # The queue is WALKED, not numbered: a number re-numbered the whole queue
+    # every time it was used (#778). "next" sends the dialog on screen to the
+    # BACK and the next one takes the head, and the queue is a circle.
+    it 'next walks the queue round and round' do
       loop_, background = dialog_loop
       other = loop_.registry.add_job(kind: :sub_agent, requested_by: loop_.shown_job)
-      # Three asks: the first takes the input path, the other two wait behind it.
       loop_.handle_request(
-        { type: :__request__, kind: :dialog, job: background.id,
+        { type: :__request__, kind: :dialog, job: loop_.shown_job.id,
           dialog: dialog_double('first') }
       )
       loop_.handle_request(
@@ -2448,13 +2448,40 @@ RSpec.describe MainLoop do
           dialog: dialog_double('third') }
       )
 
-      expect(loop_.serve_dialog(2)).not_to be_nil
+      loop_.rotate_dialog(1)
+      expect(served_dialog(loop_)[:job_id]).to eq(background.id)
+
+      loop_.rotate_dialog(1)
+      expect(served_dialog(loop_)[:job_id]).to eq(other.id)
+
+      # Round again: the queue wraps, it does not run out of asks.
+      loop_.rotate_dialog(1)
+      expect(served_dialog(loop_)[:job_id]).to eq(loop_.shown_job.id)
+    end
+
+    it 'prev walks the queue the other way' do
+      loop_, background = dialog_loop
+      other = loop_.registry.add_job(kind: :sub_agent, requested_by: loop_.shown_job)
+      loop_.handle_request(
+        { type: :__request__, kind: :dialog, job: loop_.shown_job.id,
+          dialog: dialog_double('first') }
+      )
+      loop_.handle_request(
+        { type: :__request__, kind: :dialog, job: background.id,
+          dialog: dialog_double('second') }
+      )
+      loop_.handle_request(
+        { type: :__request__, kind: :dialog, job: other.id,
+          dialog: dialog_double('third') }
+      )
+
+      loop_.rotate_dialog(-1)
       expect(served_dialog(loop_)[:job_id]).to eq(other.id)
     end
 
-    # The queue ROTATES instead of refusing (#778): /dialog <n> works while a
-    # dialog is open, and the one it displaces keeps its place - and its draft.
-    it '/dialog <n> rotates a waiting ask in, draft and all' do
+    # Walking keeps what the dialog on screen had: the one that moves to the
+    # back keeps its place AND its draft, so nothing typed is lost (#778).
+    it 'walking the queue keeps the draft of the dialog it displaced' do
       loop_, background = dialog_loop
       other = loop_.registry.add_job(kind: :sub_agent, requested_by: loop_.shown_job)
       allow(loop_.input_path).to receive(:read) do
@@ -2471,17 +2498,22 @@ RSpec.describe MainLoop do
       loop_.send(:service_active_dialog) # the round-trip leaves the draft
       expect(served_dialog(loop_)[:draft]).to eq('half typed')
 
-      loop_.serve_dialog(1)
+      loop_.rotate_dialog(1)
 
       expect(served_dialog(loop_)[:job_id]).to eq(other.id)
       expect(dialog_queue(loop_).last[:draft]).to eq('half typed')
       expect(loop_.dialog_spinner_badge).to eq('[1 dialog(s) waiting]')
     end
 
-    it '/dialog <n> serves nothing when no dialog waits by that number' do
-      loop_, = dialog_loop
+    it 'walking the queue does nothing when only one dialog is open' do
+      loop_, background = dialog_loop
+      loop_.handle_request(
+        { type: :__request__, kind: :dialog, job: background.id,
+          dialog: dialog_double('only') }
+      )
 
-      expect(loop_.serve_dialog(1)).to be_nil
+      expect(loop_.rotate_dialog(1)).to be_nil
+      expect(served_dialog(loop_)[:job_id]).to eq(background.id)
     end
 
     # The list says what each held ask IS, not only who asked: a bare job tag
@@ -2532,9 +2564,9 @@ RSpec.describe MainLoop do
       expect(loop_.dialog_read_requested?).to be false
     end
 
-    # Serving a HELD ask is the same gesture: it lands in the editor at once,
-    # not behind another keypress.
-    it '/dialog <n> enters the editor for the dialog it served' do
+    # Walking to a WAITING ask is the same gesture: it lands in the editor at
+    # once, not behind another keypress.
+    it 'walking to an ask enters the editor for the dialog it served' do
       loop_, background = peek_gated_dialog_loop
       other = loop_.registry.add_job(kind: :sub_agent, requested_by: loop_.shown_job)
       reads = 0
@@ -2551,7 +2583,7 @@ RSpec.describe MainLoop do
           dialog: dialog_double('held') }
       )
 
-      loop_.serve_dialog(1)
+      loop_.rotate_dialog(1)
       loop_.send(:service_active_dialog)
 
       expect(reads).to eq(1)

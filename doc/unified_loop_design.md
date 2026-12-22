@@ -556,11 +556,15 @@ a reason to hold.
 That leaves the marker pointing at a queue, so the queue got a route:
 
 - a held ask is ANNOUNCED when it is held, naming the job and `/dialog`;
-- `/dialog` with nothing open SERVES the oldest held ask (context replay +
-  header) instead of printing a job tag, and `/dialog <n>` serves the n-th, in
-  the order the list prints them;
 - the list names each held ask by job AND by title - a bare job tag does not say
   whether the user can answer it.
+
+The queue is WALKED rather than numbered (#778): `/dialog next` (or `n`) sends
+the dialog on screen to the BACK and the next one takes the head, `/dialog prev`
+(or `p`) walks the other way, and the queue is a circle. A number was the first
+answer to "which one", but it re-numbered the whole queue every time it was
+used - after `/dialog 3` the numbers meant something different from what the
+list had just printed, which is how the user got lost.
 
 The marker stays in the SPINNER (owner rule): the status line is the only surface
 a busy foreground cannot scroll away, so a hint printed by a command is worth
