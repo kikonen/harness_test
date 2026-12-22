@@ -29,6 +29,10 @@ Every OTHER arrival stays staged: a mid-turn submit is the turn's next
 steering note, another peer's answer waits for the chain - exactly what every
 long tool call already does. A set taking its FIRST delivery consumes the
 winner only; the losers stay staged for the normal claim points.
+The gone-check reads the registry, never the queue: the wait selects and
+claims by identity (`#drop_staged`), so the window keeps arrival order for
+every event it does not claim - a held submit keeps its place among the
+deliveries beside it.
 
 ## Contract
 
@@ -43,6 +47,12 @@ winner only; the losers stay staged for the normal claim points.
 - A delivery already held is claimed before any lookup: a job that finished
   and was dropped from the registry still left its answer there - which also
   VALIDATES its id in a set, where a registry lookup would no longer know it.
+- A job the registry DROPS mid-wait with nothing staged can never deliver:
+  the loop stops on it and the return names it ("job #N is gone from the
+  run") instead of sitting out the deadline. The common deaths already
+  deliver - an errored round ends in a `:done` the requester receives (nil
+  result, "(no value)"), a close finishes with a delivery - so only a removed
+  or trimmed-away job is truly silent.
 - A job delivers to ITS requester: awaiting someone else's job is refused up
   front ("delivers to job #M, not to you"), not learned through a timeout.
 - A timeout is honest, not fatal: "did not deliver within Ns - a late

@@ -246,6 +246,76 @@ RSpec.describe Tools::JobsAwaitTool do
     end
   end
 
+  # A job the registry DROPS with nothing staged can never deliver: the wait
+  # names it and returns instead of sitting out the deadline. (The common
+  # deaths already deliver: an errored round ends in a :done the requester
+  # receives, a close finishes with a delivery.)
+  describe 'a job gone from the run' do
+    it 'stops waiting and says so when a single job is removed mid-wait' do
+      Thread.new do
+        sleep 0.2
+        registry.remove_job(peer)
+      end
+
+      out = tool.execute('job_id' => peer.id, 'timeout' => 3)
+
+      expect(out).to eq(
+        "error: job ##{peer.id} is gone from the run - a late delivery still " \
+        'arrives as a peer message'
+      )
+    end
+
+    it 'says none of the set delivered when every job is removed mid-wait' do
+      Thread.new do
+        sleep 0.2
+        registry.remove_job(peer)
+        registry.remove_job(other_peer)
+      end
+
+      out = tool.execute('job_id' => [peer.id, other_peer.id], 'timeout' => 3)
+
+      expect(out).to eq(
+        "error: none of jobs ##{peer.id}, ##{other_peer.id} delivered: the " \
+        'jobs are gone from the run - a late delivery still arrives as a ' \
+        'peer message'
+      )
+    end
+
+    it 'still waits for the live job when one of the set is gone' do
+      Thread.new do
+        sleep 0.1
+        registry.remove_job(peer)
+      end
+      Thread.new do
+        sleep 0.3
+        other_peer.deliver_to_requester('the answer')
+      end
+
+      out = tool.execute('job_id' => [peer.id, other_peer.id], 'timeout' => 5)
+
+      expect(out).to include("job ##{other_peer.id} delivered")
+      expect(out).to include('the answer')
+    end
+
+    it 'names a gone job in an all-wait instead of timing out' do
+      peer.deliver_to_requester('first answer')
+      Thread.new do
+        sleep 0.2
+        registry.remove_job(other_peer)
+      end
+
+      out = tool.execute(
+        'job_id' => [peer.id, other_peer.id], 'all' => true, 'timeout' => 3)
+
+      expect(out).to eq(
+        "error: job ##{other_peer.id} is gone from the run " \
+        "(1 of 2 delivered):\n" \
+        "##{peer.id}: first answer\n" \
+        "a late delivery still arrives as a peer message"
+      )
+    end
+  end
+
   describe 'refusals' do
     it 'refuses a job id that is neither an integer nor a list' do
       expect(tool.execute('job_id' => '5'))
