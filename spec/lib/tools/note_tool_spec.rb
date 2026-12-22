@@ -6,9 +6,9 @@ require 'tools/note_tool'
 RSpec.describe Tools::NoteTool do
   subject(:tool) { described_class.new(logger: Logger.new(File::NULL)) }
 
-  it 'has the session.note name and a grant-focused description (issue #138)' do
+  it 'has the session.note name and a description free of grant mechanics' do
     expect(tool.name).to eq('session.note')
-    expect(tool.description).to include('grant')
+    expect(tool.description).not_to include('grant')
     expect(tool.namespace).to eq('session')
   end
 

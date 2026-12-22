@@ -28,7 +28,7 @@ module Tools
         description: "Returns an image file from disk to the model as pixels " \
           "(or, for a model without vision, as a reachable path). " \
           "Paths are relative to the working directory and go through " \
-          "the same read-grant rules as file.read. The type is sniffed " \
+          "the same access rules as file.read. The type is sniffed " \
           "from the bytes, so the extension does not have to be right. " \
           "Use it to look at a screenshot or any image already in the " \
           "working directory; use file.read for text.",

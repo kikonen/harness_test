@@ -75,14 +75,10 @@ Keep this in mind:
 - A memory (issue #10) is a short durable note the model saves with `memory.add`:
   it names a note NAME, never a path, so it needs no grant; `.harness/memories/`
   itself stays blocked to the file tools. The store holds over sessions.
-- Access modes (read / write / delete) are tracked separately: a write grant
-  implies read, but neither read nor write implies delete.
-- Destructive operations (file delete, dir delete) require a DELETE grant
-  from the tool layer - do not bypass it, and never reach the same result
-  through a shell command instead. `dir.delete` takes a whole tree (the tree
-  is validated up front, one grant covers it, every removed path is logged);
-  `rm -rf` through `run.command` is therefore never needed and logs only the
-  command string, not what it removed.
+- Destructive operations (file delete, dir delete) require explicit user
+  approval - do not bypass it, and never reach the same result through a
+  shell command instead. `dir.delete` takes a whole tree at once; `rm -rf`
+  through `run.command` is therefore never needed.
 - Consent code: new code must never weaken the disaster denylist
   (`CommandAllowlist.disaster?`) - a well-known disaster keeps the consent
   dialog in EVERY posture with no "Always allow" option - and anything that

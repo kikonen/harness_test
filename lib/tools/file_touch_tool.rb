@@ -19,7 +19,7 @@ module Tools
           "a file.write or file.patch blocked by 'changed externally since " \
           "you last read it' can proceed. Use it when you know the external " \
           "change is expected; it does NOT create or modify the file and does " \
-          "not bypass a write grant. Paths are relative to the working directory.",
+          "not bypass access rules. Paths are relative to the working directory.",
         parameters: {
           type: "object",
           properties: {
