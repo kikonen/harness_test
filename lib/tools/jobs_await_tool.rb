@@ -8,14 +8,20 @@ module Tools
   # answer or finish wakes an idle worker), await is for an EVENT this turn
   # needs now. It blocks the calling worker on its own job's queue - the tool
   # runs on the worker thread, so it admits arrivals itself under a bounded
-  # deadline (Job#await_delivery) - and CLAIMS the delivery it waited for:
+  # deadline (Job#await_deliveries) - and CLAIMS the deliveries it waited for:
   # consumed, returned as this tool's result, never read twice at the turn's
-  # request boundary. Design: doc/await_tool_design.md
+  # request boundary. job_id is one id or a SET: a set takes the FIRST
+  # delivery among them (all: false) or waits for EVERY job (all: true).
+  # Design: doc/await_tool_design.md
   class JobsAwaitTool < Tool
     # The same "low minutes" cap as time.sleep: a wrong value stays a wait,
     # not a stall. An over-cap request is clamped, and the return says so.
     MAX_WAIT_SECONDS = 300
     DEFAULT_WAIT_SECONDS = 120
+
+    # One message for every malformed job_id: the schema takes an integer or a
+    # list of them, and the error says exactly that.
+    BAD_IDS = "error: job_id must be a non-negative integer or a list of them"
 
     def initialize(harness, logger:)
       @harness = harness
@@ -23,19 +29,37 @@ module Tools
         name: "jobs.await",
         description: "Blocks the calling worker until the named job delivers " \
           "something - an answer to your ask, or its finish - or the wait " \
-          "passes, then returns what it delivered. Use it when THIS turn " \
-          "needs that result to continue. Otherwise end the turn instead: a " \
-          "job's answer or finish wakes an idle worker by itself, the free " \
-          "wait. A timeout is honest, not fatal - a late delivery still " \
-          "arrives as a peer message. The wait unwinds if the turn is " \
+          "passes, then returns what it delivered. job_id takes one id or a " \
+          "LIST of them: with a list, all: false (the default) returns the " \
+          "FIRST delivery among the set - the others stay staged - and " \
+          "all: true waits until EVERY job has delivered. Use it when THIS " \
+          "turn needs that result to continue. Otherwise end the turn " \
+          "instead: a job's answer or finish wakes an idle worker by itself, " \
+          "the free wait. A timeout is honest, not fatal - a late delivery " \
+          "still arrives as a peer message. The wait unwinds if the turn is " \
           "aborted.",
         parameters: {
           type: "object",
           properties: {
             job_id: {
-              type: "integer",
-              description: "The id of the job to wait for (the number " \
-                "agent.spawn returned, or a /jobs id)"
+              anyOf: [
+                {
+                  type: "integer",
+                  description: "The id of the job to wait for (the number " \
+                    "agent.spawn returned, or a /jobs id)"
+                },
+                {
+                  type: "array",
+                  items: { type: "integer" },
+                  description: "A set of job ids to wait for together"
+                }
+              ],
+              description: "One job id, or a list of them"
+            },
+            all: {
+              type: "boolean",
+              description: "With a set: true waits for EVERY job to deliver, " \
+                "false (the default) returns the first delivery among them"
             },
             timeout: {
               type: "number",
@@ -49,10 +73,11 @@ module Tools
     end
 
     def execute(args)
-      job_id = args["job_id"]
-      unless job_id.is_a?(Integer) && job_id >= 0
-        return "error: job_id must be a non-negative integer"
-      end
+      ids, invalid = parse_ids(args["job_id"])
+      return invalid if invalid
+
+      all = args.fetch("all", false)
+      return "error: all must be true or false" unless [true, false].include?(all)
 
       raw_timeout = args["timeout"]
       if raw_timeout.nil?
@@ -70,49 +95,103 @@ module Tools
 
       job = registry.job(@harness.session_manager.job_id)
       return "error: no job runs this call" if job.nil?
-      return "error: a job cannot await itself" if job_id == job.id
+      return "error: a job cannot await itself" if ids.include?(job.id)
 
-      # A delivery already held IS the result: claim it before any lookup, so a
-      # job that finished and was dropped still answers here.
-      event = job.claim_delivery(job_id)
-      return delivered_line(job_id, event.payload, 0) unless event.nil?
+      # A delivery already held IS a result: it validates its id before any
+      # lookup, so a job that finished and was dropped still answers here.
+      held = job.peek_deliveries_from(ids)
+      ids.each do |id|
+        next if held.key?(id)
 
-      target = registry.job(job_id)
-      return "error: job ##{job_id} is not known to this run" if target.nil?
-      return not_yours(job_id, target) unless target.requester_id == job.id
-
-      announce(job_id, wait)
-      started = Process.clock_gettime(Process::CLOCK_MONOTONIC)
-      event   = job.await_delivery(job_id, wait)
-      if event.nil?
-        return timeout_line(job_id, wait, capped, raw_timeout)
+        target = registry.job(id)
+        return "error: job ##{id} is not known to this run" if target.nil?
+        return not_yours(id, target) unless target.requester_id == job.id
       end
 
-      waited = (Process.clock_gettime(Process::CLOCK_MONOTONIC) - started).round(1)
-      line = delivered_line(job_id, event.payload, waited)
-      return line unless capped
+      will_wait = all ? held.size < ids.size : held.empty?
+      announce(ids, wait) if will_wait
 
-      "#{line} (requested #{raw_timeout}s, capped at #{MAX_WAIT_SECONDS}s)"
+      started = Process.clock_gettime(Process::CLOCK_MONOTONIC)
+      found   = job.await_deliveries(ids, all:, timeout: wait)
+      elapsed = Process.clock_gettime(Process::CLOCK_MONOTONIC) - started
+      waited  = will_wait ? elapsed.round(1) : 0
+      cap     = capped && will_wait ? cap_text(raw_timeout) : nil
+
+      shape(ids, found, all, wait, waited, cap)
     end
 
     private
 
+    # job_id is one id or a set: parse it into a validated, de-duplicated list.
+    # Returns [ids, nil], or [nil, error line].
+    def parse_ids(raw)
+      return [nil, BAD_IDS] unless raw.is_a?(Integer) || raw.is_a?(Array)
+
+      ids = (raw.is_a?(Integer) ? [raw] : raw).uniq
+      return [nil, BAD_IDS] unless ids.all? { |id| id.is_a?(Integer) && id >= 0 }
+      return [nil, "error: job_id must name at least one job"] if ids.empty?
+
+      [ids, nil]
+    end
+
+    # The shape of the return. One id - or a set taking its FIRST delivery -
+    # answers with the winner line; a set that waits for EVERY job lists every
+    # delivery, or names the job that stayed silent and keeps what arrived.
+    def shape(ids, found, all, wait, waited, cap)
+      return shape_all(ids, found, wait, cap) if all && ids.size > 1
+
+      if found.empty?
+        line = ids.size == 1 ? timeout_line(ids.first, wait) : none_line(ids, wait)
+        return "#{line}#{cap_tail(cap)}"
+      end
+
+      job_id, event = found.first
+      "#{delivered_line(job_id, event, waited)}#{cap_tail(cap)}"
+    end
+
+    # The every-job shape: the complete set lists each delivery; the partial
+    # one names the job that stayed silent. The deliveries that DID arrive are
+    # claimed either way - listed here, never read a second time.
+    def shape_all(ids, found, wait, cap)
+      missing = ids.find { |id| !found.key?(id) }
+      items   = ids.filter_map { |id| delivery_item(id, found[id]) if found.key?(id) }
+      body    = items.empty? ? "" : "\n#{items.join("\n")}"
+      return "all #{ids.size} jobs delivered:#{body}#{cap_tail(cap)}" if missing.nil?
+
+      head = "error: job ##{missing} did not deliver within #{wait}s " \
+        "(#{items.size} of #{ids.size} delivered):"
+      "#{head}#{body}\na late delivery still arrives as a peer message" + cap_tail(cap)
+    end
+
     # The result line: what the job delivered, and how long the wait took when
     # it took any. A finished job may deliver no value at all - said so, not
     # hidden behind an empty string.
-    def delivered_line(job_id, payload, waited)
-      value = payload.nil? ? "(no value)" : payload.to_s
-      return "job ##{job_id} delivered: #{value}" unless waited.positive?
+    def delivered_line(job_id, event, waited)
+      return "job ##{job_id} delivered: #{payload_text(event)}" unless waited.positive?
 
-      "job ##{job_id} delivered after #{waited}s: #{value}"
+      "job ##{job_id} delivered after #{waited}s: #{payload_text(event)}"
     end
 
-    def timeout_line(job_id, wait, capped, requested)
-      line = "error: job ##{job_id} did not deliver within #{wait}s - a late " \
-        "delivery still arrives as a peer message"
-      return line unless capped
+    def delivery_item(job_id, event)
+      "##{job_id}: #{payload_text(event)}"
+    end
 
-      "#{line} (requested #{requested}s, capped at #{MAX_WAIT_SECONDS}s)"
+    def payload_text(event)
+      event.payload.nil? ? "(no value)" : event.payload.to_s
+    end
+
+    def timeout_line(job_id, wait)
+      "error: job ##{job_id} did not deliver within #{wait}s - a late " \
+        "delivery still arrives as a peer message"
+    end
+
+    def none_line(ids, wait)
+      "error: none of jobs #{id_list(ids)} delivered within #{wait}s - a late " \
+        "delivery still arrives as a peer message"
+    end
+
+    def id_list(ids)
+      ids.map { |id| "##{id}" }.join(", ")
     end
 
     # A job delivers to ITS requester: awaiting someone else's job would wait
@@ -128,11 +207,20 @@ module Tools
 
     # The wait on the status head - the one universal channel (#747): the
     # runner's announce already names the tool, this names the wait.
-    def announce(job_id, wait)
+    def announce(ids, wait)
+      label = ids.size == 1 ? "job ##{ids.first}" : "jobs #{id_list(ids)}"
       Worker.emit(
         :spinner_detail,
         origin: name,
-        content: { message: "awaiting job ##{job_id} (up to #{wait}s)" })
+        content: { message: "awaiting #{label} (up to #{wait}s)" })
+    end
+
+    def cap_text(requested)
+      "(requested #{requested}s, capped at #{MAX_WAIT_SECONDS}s)"
+    end
+
+    def cap_tail(cap)
+      cap ? " #{cap}" : ""
     end
   end
 end

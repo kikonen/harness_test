@@ -15,7 +15,8 @@ require 'tools/jobs_await_tool'
 # STOPPED (the factory attaches one; its idle loop would race the spec thread
 # for the staged window) - the unit-test stance: the spec thread plays the
 # admitter. Deliveries are posted straight onto the main job's queue, the same
-# events a finished peer would leave there.
+# events a finished peer would leave there. One describe covers a SET of ids:
+# any-winner, every-job, partial and dropped-job shapes.
 AWAIT_SESSION_ID = 'cccccccc-0000-0000-0000-000000000000'
 
 RSpec.describe Tools::JobsAwaitTool do
@@ -59,17 +60,26 @@ RSpec.describe Tools::JobsAwaitTool do
       kind: :sub_agent, requested_by: main_job, launch: :spawn)
   end
 
+  # A second peer of the main one, for the set examples.
+  def other_peer
+    @other_peer ||= factory.add_harness_job(
+      kind: :sub_agent, requested_by: main_job, launch: :spawn)
+  end
+
   def tool
     @tool ||= Tools::JobsAwaitTool.new(main_job.harness, logger: Logger.new(File::NULL))
   end
 
   describe 'the contract' do
-    it 'is jobs.await, waits for one job, and tells the ladder apart' do
+    it 'is jobs.await, waits for one job or a set, and tells the ladder apart' do
       expect(tool.name).to eq('jobs.await')
       expect(tool.namespace).to eq('jobs')
       expect(tool.parameters[:required]).to eq(['job_id'])
       expect(tool.description).to include('Blocks the calling worker')
       expect(tool.description).to include('end the turn')
+      branches = tool.parameters[:properties][:job_id][:anyOf]
+      expect(branches.map { |branch| branch[:type] }).to eq(%w[integer array])
+      expect(tool.parameters[:properties][:all][:type]).to eq('boolean')
     end
   end
 
@@ -129,13 +139,139 @@ RSpec.describe Tools::JobsAwaitTool do
     end
   end
 
+  describe 'a set of jobs' do
+    it 'returns the FIRST delivery among the set, whatever the id order' do
+      peer.deliver_to_requester('first answer')
+      other_peer.deliver_to_requester('second answer')
+
+      out = tool.execute('job_id' => [other_peer.id, peer.id], 'timeout' => 1)
+
+      expect(out).to eq("job ##{peer.id} delivered: first answer")
+      # The loser stays staged for the turn's next request boundary.
+      expect(main_job.take_held_notes).to eq(
+        [["Message from another agent (job ##{other_peer.id}): second answer", :peer]]
+      )
+    end
+
+    it 'waits for any one job of the set to deliver late' do
+      Thread.new do
+        sleep 0.2
+        other_peer.deliver_to_requester('late answer')
+      end
+
+      out = tool.execute('job_id' => [peer.id, other_peer.id], 'timeout' => 5)
+
+      expect(out).to include("job ##{other_peer.id} delivered after")
+      expect(out).to include('late answer')
+      expect(main_job.take_held_notes).to eq([])
+    end
+
+    it 'says none of the set delivered when the wait passes' do
+      out = tool.execute('job_id' => [peer.id, other_peer.id], 'timeout' => 0.2)
+
+      expect(out).to eq(
+        "error: none of jobs ##{peer.id}, ##{other_peer.id} delivered within " \
+        '0.2s - a late delivery still arrives as a peer message'
+      )
+    end
+
+    it 'waits for EVERY job when all is true, one delivery each' do
+      Thread.new do
+        sleep 0.1
+        peer.deliver_to_requester('first answer')
+        sleep 0.1
+        other_peer.deliver_to_requester('second answer')
+      end
+
+      out = tool.execute(
+        'job_id' => [peer.id, other_peer.id], 'all' => true, 'timeout' => 5)
+
+      expect(out).to eq(
+        "all 2 jobs delivered:\n" \
+        "##{peer.id}: first answer\n" \
+        "##{other_peer.id}: second answer"
+      )
+      expect(main_job.take_held_notes).to eq([])
+    end
+
+    it 'names the job that stayed silent when an all-wait times out' do
+      peer.deliver_to_requester('first answer')
+
+      out = tool.execute(
+        'job_id' => [peer.id, other_peer.id], 'all' => true, 'timeout' => 0.2)
+
+      expect(out).to eq(
+        "error: job ##{other_peer.id} did not deliver within 0.2s " \
+        "(1 of 2 delivered):\n" \
+        "##{peer.id}: first answer\n" \
+        "a late delivery still arrives as a peer message"
+      )
+      # The delivery that DID arrive is claimed - never read a second time.
+      expect(main_job.take_held_notes).to eq([])
+    end
+
+    it 'answers a job the registry already dropped, from its held delivery' do
+      peer.deliver_to_requester('last words')
+      registry.remove_job(peer)
+
+      out = tool.execute('job_id' => [peer.id, other_peer.id], 'timeout' => 0.2)
+
+      expect(out).to eq("job ##{peer.id} delivered: last words")
+    end
+
+    it 'takes a set with a repeated id once, and keeps the single shape' do
+      peer.deliver_to_requester('the answer')
+
+      expect(tool.execute('job_id' => [peer.id, peer.id]))
+        .to eq("job ##{peer.id} delivered: the answer")
+    end
+
+    it 'keeps the single-job shape when all is set on one id' do
+      peer.deliver_to_requester('the answer')
+
+      expect(tool.execute('job_id' => peer.id, 'all' => true))
+        .to eq("job ##{peer.id} delivered: the answer")
+    end
+
+    it 'notes the cap when an over-cap set wait clamped but delivered' do
+      Thread.new do
+        sleep 0.2
+        other_peer.deliver_to_requester('answer')
+      end
+
+      out = tool.execute('job_id' => [peer.id, other_peer.id], 'timeout' => 600)
+
+      expect(out).to include("job ##{other_peer.id} delivered after")
+      expect(out).to include('(requested 600s, capped at 300s)')
+    end
+  end
+
   describe 'refusals' do
-    it 'refuses a job id that is not an integer' do
+    it 'refuses a job id that is neither an integer nor a list' do
       expect(tool.execute('job_id' => '5'))
-        .to eq('error: job_id must be a non-negative integer')
-      expect(tool.execute('job_id' => -1)).to eq('error: job_id must be a non-negative integer')
-      expect(tool.execute({}))
-        .to eq('error: job_id must be a non-negative integer')
+        .to eq('error: job_id must be a non-negative integer or a list of them')
+      expect(tool.execute('job_id' => -1)).to eq(
+        'error: job_id must be a non-negative integer or a list of them'
+      )
+      expect(tool.execute({})).to eq(
+        'error: job_id must be a non-negative integer or a list of them'
+      )
+    end
+
+    it 'refuses an empty set and a set with a bad member' do
+      expect(tool.execute('job_id' => []))
+        .to eq('error: job_id must name at least one job')
+      expect(tool.execute('job_id' => [peer.id, 'x'])).to eq(
+        'error: job_id must be a non-negative integer or a list of them'
+      )
+      expect(tool.execute('job_id' => [peer.id, -1])).to eq(
+        'error: job_id must be a non-negative integer or a list of them'
+      )
+    end
+
+    it 'refuses an all that is not a boolean' do
+      expect(tool.execute('job_id' => peer.id, 'all' => 'yes'))
+        .to eq('error: all must be true or false')
     end
 
     it 'refuses a timeout that is not a positive number' do
@@ -149,8 +285,18 @@ RSpec.describe Tools::JobsAwaitTool do
       expect(tool.execute('job_id' => main_job.id)).to eq('error: a job cannot await itself')
     end
 
+    it 'refuses a set that includes the job itself' do
+      expect(tool.execute('job_id' => [peer.id, main_job.id]))
+        .to eq('error: a job cannot await itself')
+    end
+
     it 'refuses an unknown job' do
       expect(tool.execute('job_id' => 999))
+        .to eq('error: job #999 is not known to this run')
+    end
+
+    it 'refuses a set with an unknown id' do
+      expect(tool.execute('job_id' => [peer.id, 999]))
         .to eq('error: job #999 is not known to this run')
     end
 
@@ -163,6 +309,14 @@ RSpec.describe Tools::JobsAwaitTool do
       child = factory.add_harness_job(
         kind: :sub_agent, requested_by: parent, launch: :spawn)
       expect(tool.execute('job_id' => child.id))
+        .to eq("error: job ##{child.id} delivers to job ##{parent.id}, not to you")
+    end
+
+    it 'refuses a set with a job that delivers to someone else' do
+      parent = factory.add_harness_job(kind: :sub_agent, requested_by: nil)
+      child = factory.add_harness_job(
+        kind: :sub_agent, requested_by: parent, launch: :spawn)
+      expect(tool.execute('job_id' => [peer.id, child.id]))
         .to eq("error: job ##{child.id} delivers to job ##{parent.id}, not to you")
     end
   end
