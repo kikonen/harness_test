@@ -114,6 +114,8 @@ line already uses.
   the same job, so multi-turn conversations need no extra state. The job is
   built lazily at the first prompt: a session that is never prompted (a
   client's probe) costs an entry, not a harness.
+  A submit that lands while the session's OWN turn is live is the exception:
+  it is a steering note, not a turn (below).
 - `session/cancel` posts the stop the loop already has (`/stop`-style), so a
   cancelled turn answers `stopReason: "cancelled"`.
 
@@ -152,6 +154,57 @@ NEW run's session dir, so the next restart reads it back.
 user text, the assistant's reasoning then its text, and each tool call opened
 and closed. Tool input and output are NOT replayed, for the reason the live
 stream does not forward them either.
+
+## Mid-turn steering
+
+A `session/prompt` that lands while the session's OWN turn is live is not a
+turn: it is a note for that turn. The bridge routes it to the job's queue
+(`JobRegistry#route_input`) WITHOUT taking the turn lock, so the worker parks it
+and `TurnRunner` claims it at the turn's next request boundary - the seam the
+console's held submit rides - and injects it as a
+`"User note (mid-turn): ..."` user message. The turn continues and the
+in-flight tool's work is never unwound.
+
+Three decisions carry it:
+
+- **The answer is immediate.** v1's `stopReason` describes how a TURN ended and
+  a note ends none, so an accepted note answers `end_turn`: it reads as
+  accepted without claiming a turn. Holding the response until the turn ends
+  (the v2 RFD's "a held prompt's response stays pending until insertion") was
+  the alternative - it leaves the client's request pending with no way to learn
+  the note landed, and v2's `messageId` acknowledgment is the real answer.
+- **The note is echoed.** It goes back to the client as one
+  `user_message_chunk` `session/update`, the payload a `session/load` replay
+  uses for a user message, so the client sees the note enter the chain.
+- **A cancelled session is never steered.** `session/cancel` unwinds the turn
+  it cancels, and a note routed into a dying turn is discarded by the next
+  `run_prompt` (`Harness#report_discarded_note`) instead of injected. So
+  `cancel` clears the session's live-turn flag, and the prompt that follows
+  runs as a turn of its own, serialized behind the dead one as before.
+
+Steering therefore needs the client to send the prompt WITHOUT cancelling
+first. T3 Code does not: a mid-turn message reaches it as `session/cancel`
+followed by `session/prompt` (20 such cancels across the run logs, each
+followed by a prompt 0-16 s later), so over T3 a note still aborts the live
+turn. That is the spec's own reading - cancel means cancel - but it is not the
+redirection the user meant, and no agent-side rule fixes it without redefining
+what `session/cancel` owes the chain.
+
+Why T3 cannot be made to send the prompt alone, read out of its own bundle:
+`AcpAdapterV2.steerTurn` steers only when its flavor's
+`steersWithPrompt(initializeResult)` is true or the flavor supplies a native
+`steering` hook, and `makeAcpAdapterV2` has exactly three flavors - Antigravity
+(`agentInfo.version >= 1.5.0`), fx and Kiro. This harness is the `acpRegistry`
+driver, which defines neither, so the gate lives on T3's driver table and no
+`agentInfo` the agent advertises turns it on.
+
+Holding the cancel is not an answer either: `interruptTurn` fires the runtime's
+cancel and then waits on the ADAPTER's turn `completed` deferred for 10 s, and
+that deferred settles when the in-flight `session/prompt` returns - which the
+abort already does. (The runtime's own cancel timeout belongs to
+`cancelBehavior: 'wait-for-prompt'`, set by Antigravity and fx alone; a generic
+agent is built with `interruptPromptOnCancel: false`, a cancel T3 never waits
+for.)
 
 ## Stdout discipline (the protocol's lifeline)
 
@@ -241,6 +294,9 @@ typed answer only when the client has no form, and several picks at all, is
 declined (logged) instead of surfaced; a form drops the typed-answer escape
 hatch; a v1 PermissionOption carries no description, so an option's scope note
 stays in the run's log.
+
+A mid-turn note steers only a client that prompts WITHOUT cancelling first, so
+a client that cancels-then-prompts (T3) still aborts the live turn.
 
 Limits of `session/load`: only the ACP session's OWN job is restored - a saved
 run's sub-agent peers are not; a run whose job dir is gone answers `-32002`

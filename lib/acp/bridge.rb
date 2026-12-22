@@ -28,7 +28,9 @@ module Acp
   # dialog's answer; the rest is declined, as before.
   #
   # Turns are serialized: one prompt at a time across all sessions. The
-  # registry inbox is ONE queue, and only one drain may serve it.
+  # registry inbox is ONE queue, and only one drain may serve it. A prompt
+  # that lands while ITS OWN session's turn is live is not a turn at all but
+  # a steering note for that turn (#steer), so it never waits on the lock.
   class Bridge
     # The one config option this bridge publishes: the run's model profiles,
     # as the ACP `model` category select.
@@ -130,13 +132,25 @@ module Acp
       config_options(session_id)
     end
 
+    # A prompt is a turn when this session has none live, and a STEERING NOTE
+    # when it does. The note rides the live turn's next request boundary, the
+    # seam TurnRunner already claims held submits at; taking the turn lock for
+    # it would serialize the note behind the very turn it redirects.
     def prompt(session_id:, cwd:, blocks:, mcp_servers: nil, &emit)
       text = blocks.filter_map { |b| b["text"] if b["type"] == "text" }.join("\n")
+      job = live_job(session_id)
+      return steer(session_id, job, text, &emit) if job
+
       @turn_lock.synchronize do
         job = session_for(session_id, cwd, mcp_servers)[:job]
-        @registry.record_user_prompt(text, job:)
-        @registry.route_input(job.id, text)
-        wait_turn(session_id, job, emit)
+        mark_turn_live(session_id, true)
+        begin
+          @registry.record_user_prompt(text, job:)
+          @registry.route_input(job.id, text)
+          wait_turn(session_id, job, emit)
+        ensure
+          mark_turn_live(session_id, false)
+        end
       end
     end
 
@@ -146,12 +160,46 @@ module Acp
       job = nil
       @sessions_lock.synchronize do
         @cancelled[session_id] = true
-        job = @sessions.dig(session_id, :job)
+        entry = @sessions[session_id]
+        # The turn is unwinding, so a prompt that follows is a new turn and
+        # never a note for a turn already dying: one would be discarded by it.
+        entry[:turn_live] = false if entry
+        job = entry && entry[:job]
       end
       job.worker.abort if job
     end
 
     private
+
+    # The job of the turn live for THIS session right now, else nil. Read
+    # without the turn lock: a note must never wait for the turn it steers.
+    def live_job(session_id)
+      @sessions_lock.synchronize do
+        entry = @sessions[session_id]
+        entry && entry[:turn_live] ? entry[:job] : nil
+      end
+    end
+
+    def mark_turn_live(session_id, live)
+      @sessions_lock.synchronize do
+        entry = @sessions[session_id]
+        entry[:turn_live] = live if entry
+      end
+    end
+
+    # The note joins the live turn's queue and the prompt is answered AT ONCE.
+    # v1's stopReason describes how a TURN ended and a note ends none, so
+    # "end_turn" is the value that reads as accepted without claiming a turn;
+    # holding the response until the turn ends would leave the client asking
+    # with no way to learn the note landed. v2's messageId acknowledgment is
+    # the real answer to that and is out of reach here.
+    def steer(session_id, job, text, &emit)
+      @registry.record_user_prompt(text, job:)
+      @registry.route_input(job.id, text)
+      emit.call(sessionUpdate: "user_message_chunk", content: { type: "text", text: })
+      @logger.info("acp: session #{session_id} steered job ##{job.id} mid-turn")
+      "end_turn"
+    end
 
     def session_for(session_id, cwd, mcp_servers)
       @sessions_lock.synchronize do
@@ -175,7 +223,7 @@ module Acp
             "workdir #{@file_list.workdir}; running in the latter")
       end
       register_mcp_servers(session_id, mcp_servers)
-      { job: nil, cwd:, model: nil }
+      { job: nil, cwd:, model: nil, turn_live: false }
     end
 
     # A job is remembered the moment it exists, before its first turn: the
