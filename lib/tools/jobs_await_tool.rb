@@ -12,7 +12,8 @@ module Tools
   # consumed, returned as this tool's result, never read twice at the turn's
   # request boundary. job_id is one id or a SET: a set takes the FIRST
   # delivery among them (all: false) or waits for EVERY job (all: true).
-  # Design: doc/await_tool_design.md
+  # A job the registry drops mid-wait without delivering is named as gone
+  # instead of waited for to the deadline. Design: doc/await_tool_design.md
   class JobsAwaitTool < Tool
     # The same "low minutes" cap as time.sleep: a wrong value stays a wait,
     # not a stall. An over-cap request is clamped, and the return says so.
@@ -112,12 +113,14 @@ module Tools
       announce(ids, wait) if will_wait
 
       started = Process.clock_gettime(Process::CLOCK_MONOTONIC)
-      found   = job.await_deliveries(ids, all:, timeout: wait)
+      result  = job.await_deliveries(ids, all:, timeout: wait)
+      found   = result[:deliveries]
+      gone    = result[:gone]
       elapsed = Process.clock_gettime(Process::CLOCK_MONOTONIC) - started
       waited  = will_wait ? elapsed.round(1) : 0
       cap     = capped && will_wait ? cap_text(raw_timeout) : nil
 
-      shape(ids, found, all, wait, waited, cap)
+      shape(ids, found, gone, all, wait, waited, cap)
     end
 
     private
@@ -136,12 +139,13 @@ module Tools
 
     # The shape of the return. One id - or a set taking its FIRST delivery -
     # answers with the winner line; a set that waits for EVERY job lists every
-    # delivery, or names the job that stayed silent and keeps what arrived.
-    def shape(ids, found, all, wait, waited, cap)
-      return shape_all(ids, found, wait, cap) if all && ids.size > 1
+    # delivery, or names the job that stayed silent and keeps what arrived. A
+    # job gone from the run is named as such - it will never answer.
+    def shape(ids, found, gone, all, wait, waited, cap)
+      return shape_all(ids, found, gone, wait, cap) if all && ids.size > 1
 
       if found.empty?
-        line = ids.size == 1 ? timeout_line(ids.first, wait) : none_line(ids, wait)
+        line = empty_line(ids, gone, wait)
         return "#{line}#{cap_tail(cap)}"
       end
 
@@ -149,17 +153,33 @@ module Tools
       "#{delivered_line(job_id, event, waited)}#{cap_tail(cap)}"
     end
 
+    # Nothing delivered: say WHY. A job gone from the run will never answer;
+    # a job that is merely silent might yet - a late delivery arrives as a
+    # peer message.
+    def empty_line(ids, gone, wait)
+      if gone.any?
+        return ids.size == 1 ? gone_line(ids.first) : none_gone_line(ids)
+      end
+
+      ids.size == 1 ? timeout_line(ids.first, wait) : none_line(ids, wait)
+    end
+
     # The every-job shape: the complete set lists each delivery; the partial
     # one names the job that stayed silent. The deliveries that DID arrive are
     # claimed either way - listed here, never read a second time.
-    def shape_all(ids, found, wait, cap)
+    def shape_all(ids, found, gone, wait, cap)
       missing = ids.find { |id| !found.key?(id) }
       items   = ids.filter_map { |id| delivery_item(id, found[id]) if found.key?(id) }
       body    = items.empty? ? "" : "\n#{items.join("\n")}"
       return "all #{ids.size} jobs delivered:#{body}#{cap_tail(cap)}" if missing.nil?
 
-      head = "error: job ##{missing} did not deliver within #{wait}s " \
-        "(#{items.size} of #{ids.size} delivered):"
+      head = if gone.any?
+               "error: job ##{gone.first} is gone from the run " \
+                 "(#{items.size} of #{ids.size} delivered):"
+             else
+               "error: job ##{missing} did not deliver within #{wait}s " \
+                 "(#{items.size} of #{ids.size} delivered):"
+             end
       "#{head}#{body}\na late delivery still arrives as a peer message" + cap_tail(cap)
     end
 
@@ -183,6 +203,16 @@ module Tools
     def timeout_line(job_id, wait)
       "error: job ##{job_id} did not deliver within #{wait}s - a late " \
         "delivery still arrives as a peer message"
+    end
+
+    def gone_line(job_id)
+      "error: job ##{job_id} is gone from the run - a late delivery still " \
+        "arrives as a peer message"
+    end
+
+    def none_gone_line(ids)
+      "error: none of jobs #{id_list(ids)} delivered: the jobs are gone from " \
+        "the run - a late delivery still arrives as a peer message"
     end
 
     def none_line(ids, wait)

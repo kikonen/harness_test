@@ -364,20 +364,34 @@ class Job
   # #admit_next is what wakes it; a sleep loop would never see arrivals. The
   # admit is BOUNDED to DEFAULT_POLL_TIMEOUT, the worker's idle cadence (a
   # bounded pop is what lets an abort's StopSignal raise land between
-  # iterations), so the deadline is rechecked every tick. Returns
-  # {job_id => claimed event} (a payload may legitimately be nil); on timeout
-  # the jobs that never delivered are simply absent from it.
+  # iterations), so the deadline is rechecked every tick.
+  # A job the registry has DROPPED (removed or trimmed) and left no delivery
+  # behind is gone: it can never deliver, so the wait does not sit out the
+  # deadline for it. Returns {deliveries: {job_id => claimed event}, gone:
+  # [job ids]} - a payload may legitimately be nil; the jobs that never
+  # delivered are simply absent from :deliveries.
   def await_deliveries(job_ids, all:, timeout:)
     deadline = Process.clock_gettime(Process::CLOCK_MONOTONIC) + timeout
     loop do
       event_queue.admit_arrived
       found = staged_deliveries_from(job_ids)
       if all ? found.size == job_ids.size : !found.empty?
-        return claim_deliveries(all ? found : found.take(1).to_h)
+        claimed = all ? found : found.take(1).to_h
+        return { deliveries: claim_deliveries(claimed), gone: [] }
+      end
+
+      missing = job_ids - found.keys
+      gone = missing.select { |id| @registry.job(id).nil? }
+      hopeless = gone.size == missing.size
+
+      if all ? gone.any? : hopeless
+        return { deliveries: claim_deliveries(found), gone: }
       end
 
       left = deadline - Process.clock_gettime(Process::CLOCK_MONOTONIC)
-      return claim_deliveries(found) if left <= 0
+      if left <= 0
+        return { deliveries: claim_deliveries(found), gone: }
+      end
 
       event_queue.admit_next(timeout: [left, DEFAULT_POLL_TIMEOUT].min)
     end
