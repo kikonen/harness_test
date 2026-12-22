@@ -535,7 +535,8 @@ end
 
     # requested_by / launch / statuses let a test seed a conversable (:spawn) peer
     # still OPEN and linked to its parent, the shape issue #286's resume must keep.
-    def seed_layered_system(id, job_ids, foreground: 0, requested_by: {}, launch: {}, statuses: {})
+    def seed_layered_system(id, job_ids, foreground: 0, requested_by: {}, launch: {},
+                            statuses: {}, missions: {})
       locator = SessionLocator.new(workdir, session_id: id)
       status_for = ->(j) { statuses.fetch(j, 'finished') }
       FileUtils.mkdir_p(File.dirname(locator.system_file_path))
@@ -555,7 +556,7 @@ end
                    JSON.generate({ id: j, kind: j.zero? ? 'main' : 'sub_agent',
                                    status: status_for.(j), result: nil,
                                    requested_by: requested_by[j], launch: launch[j],
-                                   dependencies: [] }))
+                                   mission: missions[j], dependencies: [] }))
         File.write(locator.job_replay_file_path(j),
                    JSON.generate([{ type: 'response', origin: 'session_manager',
                                     content: "job#{j} shown" }]))
@@ -650,6 +651,23 @@ end
       # agent.list's parent filter, run as the main job, now finds the peer.
       children = cli.registry.jobs.select { |j| j.requester_id == cli.registry.job(0).id }
       expect(children.map(&:id)).to eq([1])
+    end
+
+    # The mission is a job fact (#749): a save writes it into job.json and a resume
+    # reads it back, so a resumed run's rosters still name what each peer was asked
+    # even though the chain that carried the instruction is a different thing.
+    it 'restores the mission a saved job recorded' do
+      id = 'f6f6f6f6-1111-2222-3333-444444444444'
+      seed_layered_system(
+        id, [0, 1], requested_by: { 1 => 0 }, launch: { 1 => 'spawn' },
+        statuses: { 1 => 'pending' }, missions: { 1 => 'find the parser in lib/x.rb' })
+      allow(ui).to receive(:puts)
+
+      cli = described_class.new(layered_options.merge(resume: id), ui)
+      cli.setup
+
+      expect(cli.registry.job(1).mission).to eq('find the parser in lib/x.rb')
+      expect(cli.registry.job(0).mission).to be_nil
     end
 
     it 'restores nothing for a #207 flat session (no jobs/ tree to read)' do

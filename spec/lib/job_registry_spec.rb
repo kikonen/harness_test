@@ -191,6 +191,19 @@ RSpec.describe JobRegistry do
       expect(r.history.first.kind).to eq(:command)
     end
 
+    # The mission is captured at trim like the stats: the job's harness (and the
+    # chain that carried the instruction) is gone once it leaves @jobs.
+    it 'a trimmed history record keeps the mission that started the job' do
+      r = JobRegistry.new(tasks_kept: 1, logger: Logger.new(File::NULL))
+      fg = r.add_job(kind: :command)
+      older = r.add_job(kind: :sub_agent, requested_by: fg, mission: 'find the parser')
+      older.finish(nil)
+      r.add_job(kind: :command, requested_by: fg).finish(nil)
+
+      expect(r.job(older.id)).to be_nil
+      expect(r.history.first.mission).to eq('find the parser')
+    end
+
     it 'history is bounded at tasks_kept: the oldest entries roll off' do
       r = JobRegistry.new(tasks_kept: 1, logger: Logger.new(File::NULL))
       fg = r.add_job(kind: :command)
@@ -208,12 +221,13 @@ RSpec.describe JobRegistry do
       session.define_singleton_method(:context_used) { { tokens: 120 } }
       harness = Struct.new(:model_config, :session_manager, :session).new(
         model, Struct.new(:param_overrides).new(reason), session)
-      job = Struct.new(:id, :kind, :launch, :requester_id, :status, :harness)
-                  .new(5, :sub_agent, :spawn, 0, :finished, harness)
+      job = Struct.new(:id, :kind, :launch, :requester_id, :status, :mission, :harness)
+                  .new(5, :sub_agent, :spawn, 0, :finished, 'read the lexer', harness)
 
       entry = JobRegistry::HistoryEntry.from_job(job, 1)
 
       expect(entry.id).to eq(5)
+      expect(entry.mission).to eq('read the lexer')
       expect(entry.model).to eq('qwen-low')
       expect(entry.reason).to eq('low')
       expect(entry.ctx).to eq('120/4096')

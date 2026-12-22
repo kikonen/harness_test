@@ -226,10 +226,12 @@ table), never an edit to `JobRegistry#record`/`retain` or to the kind axis.
 job is and how long it lives; none says what it was ASKED to do, and that text lived only
 in the chain - a compaction left the parent unable to name its own tasks. `Job#mission`
 carries the instruction the launcher was given (`spawn_job` passes it to the builder) and
-both views read it from there: `/jobs`' mission column, `agent.list`'s `mission=` cell.
-The parent's `@peer_asks` stays as it was - it labels an incoming answer with the ask it
-answers, the LATEST ask, not the mission. The mission is not written per job yet, so a
-resumed run names no mission.
+every view reads it from there: `/jobs`' mission column, the same column in `/jobs history`
+(a job trimmed past the cap reads it off its history record, captured at trim like the
+stats), and `agent.list`'s `mission=` cell. The parent's `@peer_asks` stays as it was - it
+labels an incoming answer with the ask it answers, the LATEST ask, not the mission. The
+mission rides `job.json` the way kind/launch/type do, so a resumed run rebuilds the job
+still naming what it was asked.
 
 
 **The TYPE seam is filled in for divided work (#731): the writer is a ROW, not a flag.**

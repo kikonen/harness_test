@@ -305,7 +305,7 @@ RSpec.describe SystemRecord do
       job1 = locator.read_job_record(1)
       # The round trip is JSON: a Symbol value reads back as a String.
       expect(job0).to eq(id: 0, kind: 'main', status: 'pending', result: nil,
-                         requested_by: nil, launch: nil, type: nil,
+                         requested_by: nil, launch: nil, type: nil, mission: nil,
                          dependencies: [])
       expect(job1[:kind]).to eq('sub_agent')
       expect(job1[:status]).to eq('finished')
@@ -340,6 +340,31 @@ RSpec.describe SystemRecord do
       # job_restores carries the fact so CLI#restore_jobs rebuilds it.
       restored = locator.job_restores.find { |r| r[:id] == child.id }
       expect(restored[:launch]).to eq(:spawn)
+    end
+  end
+
+  # The mission is a job fact like kind/launch/type: it rides job.json, so a
+  # resumed run rebuilds the peer naming the ask that started it (#749).
+  it 'persists the mission into job.json and reads it back through job_restores' do
+    Dir.mktmpdir do |dir|
+      id      = 'd4d4d4d4-0000-0000-0000-000000000000'
+      locator = SessionLocator.new(dir, session_id: id)
+      registry = JobRegistry.new(logger: Logger.new(File::NULL))
+      main  = registry.add_job(kind: :main)
+      child = registry.add_job(kind: :sub_agent, requested_by: main, launch: :spawn,
+                               mission: 'find the parser in lib/x.rb')
+
+      described_class.new(registry).write_system_files(locator, session_h(id, dir))
+
+      expect(locator.read_job_record(child.id)[:mission])
+        .to eq('find the parser in lib/x.rb')
+      expect(locator.read_job_record(main.id)[:mission]).to be_nil
+
+      # job_restores only lists a job that has a saved conversation file; seed one
+      # for the child so the restore reader (what CLI#restore_jobs consumes) runs.
+      File.write(locator.job_session_file_path(child.id), JSON.generate(messages: []))
+      restored = locator.job_restores.find { |r| r[:id] == child.id }
+      expect(restored[:mission]).to eq('find the parser in lib/x.rb')
     end
   end
 
@@ -419,6 +444,7 @@ RSpec.describe SystemRecord do
       expect(locator.read_job_record(0)).to eq(
         id: 0,
         kind: 'main',
+        mission: nil,
         status: 'pending',
         result: nil,
         requested_by: nil,

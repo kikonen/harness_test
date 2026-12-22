@@ -199,6 +199,7 @@ class SystemRecord
       type: job.type,
       id: job_id,
       kind: job.kind,
+      mission: job.mission,
       status: saved_status(job),
       result: result_value(job),
       requested_by: job.requested_by&.id,
@@ -233,6 +234,7 @@ class SystemRecord
     {
       id: 0,
       kind: :main,
+      mission: nil,
       status: :pending,
       result: nil,
       requested_by: nil,

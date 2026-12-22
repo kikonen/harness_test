@@ -432,6 +432,7 @@ class CLI
         resume_data: resume,
         launch: restore[:launch],
         type: restore[:type],
+        mission: restore[:mission],
         base_file_list: main_turn ? @file_list : nil,
         id: restore[:id])
       job.restore_status(restore[:status])
