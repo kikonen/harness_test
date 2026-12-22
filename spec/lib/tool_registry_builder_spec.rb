@@ -12,7 +12,7 @@ require 'system_settings'
 # a run whose config opted in. WHICH kind sees it is the manifest's business
 # (tool_manifests.yml); this pins only registration.
 RSpec.describe ToolRegistryBuilder do
-  def registry_for(restart_tool)
+  def registry_for(restart_tool, manifest: ToolManifest::FULL)
     Dir.mktmpdir do |dir|
       logger = Logger.new(File::NULL)
       yield ToolRegistryBuilder.new(
@@ -21,7 +21,8 @@ RSpec.describe ToolRegistryBuilder do
         settings: SystemSettings.from_options({ restart_tool: }),
         mcp: Mcp::Manager.new(logger:),
         logger:,
-        locator: SessionLocator.new(dir)
+        locator: SessionLocator.new(dir),
+        manifest:
       ).build
     end
   end
@@ -35,6 +36,35 @@ RSpec.describe ToolRegistryBuilder do
   it 'does not register it by default' do
     registry_for(false) do |registry|
       expect(registry.names).not_to include('harness.restart')
+    end
+  end
+
+  # The manifest is the ONE source of enabled tools (issue #750): a kind whose
+  # manifest narrows the set must not be TOLD about tools it may not call
+  # either - tools.list / tools.search report the admitted set, not the
+  # pre-filter registry they were registered into.
+  describe 'a manifest-narrowed kind' do
+    it 'lists exactly the admitted tools from tools.list' do
+      registry_for(false, manifest: :sub_agent) do |registry|
+        out = registry.get('tools.list').execute({})
+        expect(out).to include('file.read -')
+        expect(out).not_to include('file.write -')
+        expect(out).not_to include('run.command -')
+        expect(out.split("\n").size).to eq(registry.names.size)
+      end
+    end
+
+    it 'searches only the admitted tools' do
+      registry_for(false, manifest: :sub_agent) do |registry|
+        out = registry.get('tools.search').execute('query' => 'file.write')
+        expect(out).to eq("no tools match 'file.write'")
+      end
+    end
+
+    it 'admits time.sleep, the sub-agent kind only pause primitive' do
+      registry_for(false, manifest: :sub_agent) do |registry|
+        expect(registry.names).to include('time.sleep')
+      end
     end
   end
 end
