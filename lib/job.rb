@@ -344,6 +344,47 @@ class Job
     texts
   end
 
+  # Consume ONE held delivery from +job_id+ - the in-turn claim (jobs.await,
+  # #773). Admit first, then select from the staged window: the same claim
+  # points #take_held_notes/#take_peer_messages use, so a delivery is read
+  # exactly once. The claimed event leaves the window and is counted out; every
+  # other arrival stays staged for the normal claim points. Returns the claimed
+  # event, or nil when nothing from that job is held - a job that finished and
+  # was dropped from the registry still left its answer here.
+  def claim_delivery(job_id)
+    event_queue.admit_arrived
+    event = staged_delivery_from(job_id)
+    return nil if event.nil?
+
+    consume_delivery(event)
+    event
+  end
+
+  # Block the CALLING thread until a delivery from +job_id+ arrives on THIS job's
+  # queue, or +timeout+ seconds pass. The caller is the job's own worker thread
+  # (the jobs.await tool runs there), so it may admit the queue itself - the
+  # window belongs to that thread alone - and the blocking #admit_next is what
+  # wakes it; a sleep loop would never see arrivals. The admit is BOUNDED to
+  # DEFAULT_POLL_TIMEOUT, the worker's idle cadence (a bounded pop is what lets
+  # an abort's StopSignal raise land between iterations), so the deadline is
+  # rechecked every tick. Returns the claimed event (its payload may
+  # legitimately be nil), or nil on timeout.
+  def await_delivery(job_id, timeout)
+    deadline = Process.clock_gettime(Process::CLOCK_MONOTONIC) + timeout
+    loop do
+      event_queue.admit_arrived
+      event = staged_delivery_from(job_id)
+      if event
+        consume_delivery(event)
+        return event
+      end
+      left = deadline - Process.clock_gettime(Process::CLOCK_MONOTONIC)
+      return nil if left <= 0
+
+      event_queue.admit_next(timeout: [left, DEFAULT_POLL_TIMEOUT].min)
+    end
+  end
+
   # The keep-open test a retention rule reads: a delivery this job RECEIVED that
   # nobody has injected yet, plus a RESULT it OWES that has not been injected.
   # Either way the conversation still needs this job. Counted on the job rather
@@ -505,6 +546,22 @@ class Job
     event_queue.snapshot.select { |event|
       event.kind == :submit || event.kind == :deliver
     }
+  end
+
+  # A held :deliver from +job_id+. A raw value in the queue (take_value's
+  # domain) has no sender and is never a claim.
+  def staged_delivery_from(job_id)
+    event_queue.snapshot.find do |event|
+      event.respond_to?(:kind) && event.kind == :deliver &&
+        event.respond_to?(:from) && event.from == job_id
+    end
+  end
+
+  # Take the claimed event out of the window and out of the count - the pair
+  # #take_peer_messages performs for every delivery it claims.
+  def consume_delivery(event)
+    event_queue.drop_staged([event])
+    @deliveries_lock.synchronize { @peer_deliveries -= 1 }
   end
 
   # The text a held delivery becomes in the receiving conversation: the sender

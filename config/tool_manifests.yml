@@ -64,6 +64,8 @@ timed: full
 # no run.command, so without it a sub-agent has no pause primitive (#750)
 # and no clock. The wait-for-parent rule lives in time.sleep's own
 # description, which reaches every kind.
+# jobs.await is the wait ladder's in-turn rung (#773): a peer that launched a
+# job may need its answer now, inside the turn, instead of ending it.
 #
 # Read-only namespaces are granted whole where every tool in them qualifies
 # (tools.*, skills.*, sessions.*, time.*); git.* carries one negation -
@@ -91,6 +93,7 @@ sub_agent:
   - plan.search
   - sessions.*
   - time.*
+  - jobs.await
   - ui.dialog
   - agent.*
   - "mcp:*"

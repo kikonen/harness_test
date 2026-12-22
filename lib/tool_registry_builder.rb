@@ -14,6 +14,7 @@ require_relative "tools/notify_tool"
 require_relative "tools/dialog_tool"
 require_relative "tools/get_time_tool"
 require_relative "tools/sleep_tool"
+require_relative "tools/jobs_await_tool"
 require_relative "tools/file_list_tool"
 require_relative "tools/file_read_tool"
 require_relative "tools/file_image_tool"
@@ -111,6 +112,7 @@ class ToolRegistryBuilder
     registry.register(Tools::DialogTool.new(logger:))
     registry.register(Tools::GetTimeTool.new(logger:))
     registry.register(Tools::SleepTool.new(logger:))
+    registry.register(Tools::JobsAwaitTool.new(@harness, logger:))
     registry.register(Tools::FileListTool.new(@file_list, logger:))
 
     registry.register(
