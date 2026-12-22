@@ -163,6 +163,118 @@ RSpec.describe Acp::Bridge do
     end
   end
 
+  describe "mid-turn steering" do
+    let(:blocks) { [{ "type" => "text", "text" => "hello" }] }
+    let(:routed) { Queue.new }
+    let(:threads) { [] }
+
+    before do
+      allow(registry).to receive(:route_input) { |id, text| routed << [id, text] }
+    end
+
+    # A turn thread outlives a FAILED example and would spin on the registry
+    # double for the rest of the run, so every thread this group starts is
+    # killed on the way out.
+    after do
+      threads.each { |t| t.kill if t.alive? }
+    end
+
+    def track(thread)
+      threads << thread
+      thread
+    end
+
+    # A live turn parks in wait_turn until an example pushes its done event, so
+    # "a turn is live" is exactly "route_input has been called for it".
+    def start_turn(session_id = "s1")
+      track(Thread.new do
+        bridge.prompt(session_id:, cwd: "/work", blocks:) { |_u| nil }
+      end)
+    end
+
+    def wait_for_live_turn
+      200.times do
+        begin
+          routed.pop(true)
+          return
+        rescue ThreadError
+          sleep 0.01
+        end
+      end
+      raise "the turn never reached its first request"
+    end
+
+    # The answer rides a queue because Thread#join returns the THREAD, never
+    # the block's value: an example asserts the thread is done, then pops.
+    def steer_turn(session_id = "s1", text: "do Y instead")
+      updates = []
+      answers = Queue.new
+      thread = track(Thread.new do
+        answers << bridge.prompt(
+          session_id:, cwd: "/work",
+          blocks: [{ "type" => "text", "text" => text }]) { |u| updates << u }
+      end)
+      { thread:, updates:, answers: }
+    end
+
+    it "routes a prompt that lands mid-turn to the live job and answers at once" do
+      turn = start_turn
+      wait_for_live_turn
+
+      note = steer_turn
+      expect(note[:thread].join(2)).not_to be_nil
+      expect(note[:answers].pop(true)).to eq("end_turn")
+      expect(factory).to have_received(:add_harness_job).once
+      expect(routed.pop).to eq([7, "do Y instead"])
+      expect(note[:updates]).to eq([{
+        sessionUpdate: "user_message_chunk",
+        content: { type: "text", text: "do Y instead" }
+      }])
+
+      events << done_event
+      turn.join(2)
+    end
+
+    it "leaves another session's prompt to wait for the turn lock" do
+      turn = start_turn
+      wait_for_live_turn
+      note = steer_turn("s2")
+
+      expect(note[:thread].join(0.2)).to be_nil
+      events << done_event # s1's turn ends
+      turn.join(2)
+      events << done_event # s2 then runs its OWN turn
+      expect(note[:thread].join(2)).not_to be_nil
+      expect(note[:answers].pop(true)).to eq("end_turn")
+    end
+
+    it "does not steer into a turn that was cancelled" do
+      turn = start_turn
+      wait_for_live_turn
+      bridge.cancel("s1")
+
+      note = steer_turn
+      expect(note[:thread].join(0.2)).to be_nil
+      events << done_event
+      turn.join(2)
+      events << done_event
+      expect(note[:thread].join(2)).not_to be_nil
+      expect(note[:answers].pop(true)).to eq("end_turn")
+    end
+
+    it "runs the next prompt as a turn once the live one ended" do
+      turn = start_turn
+      wait_for_live_turn
+      steer_turn[:thread].join(2)
+      events << done_event
+      turn.join(2)
+
+      events << done_event
+      expect(bridge.prompt(session_id: "s1", cwd: "/work", blocks:) { |_u| nil })
+        .to eq("end_turn")
+    end
+  end
+
   describe "consent asked of the client" do
     let(:blocks) { [{ "type" => "text", "text" => "hello" }] }
     let(:asked) { Queue.new }
