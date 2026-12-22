@@ -17,7 +17,7 @@ module Tools
         name: "file.delete",
         description: "Deletes a file from disk. " \
                      "Paths are relative to the harness working directory. " \
-                     "Deleting requires a DELETE access grant (its own mode, independent from read/write).",
+                     "Deleting requires explicit user approval.",
         parameters: {
           type: "object",
           properties: {

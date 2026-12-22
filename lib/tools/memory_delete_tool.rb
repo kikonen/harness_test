@@ -15,7 +15,7 @@ module Tools
         description: "Removes one stored memory by NAME (not a path). Use it " \
           "when a note has turned out to be wrong or is superseded by a " \
           "broader one - a stale memory is worse than none, because a later " \
-          "session reads it as fact. Takes no DELETE grant; the removal is " \
+          "session reads it as fact. No user approval is requested; the removal is " \
           "recorded in harness.log.",
         parameters: {
           type: "object",

@@ -14,8 +14,8 @@ module Tools
         name: "plan.delete",
         description: "Removes one stored plan by NAME (not a path). Use it when " \
           "a plan is done or superseded - a stale plan is worse than none, " \
-          "because a later session reads it as the agreed approach. Takes no " \
-          "DELETE grant; the removal is recorded in harness.log.",
+          "because a later session reads it as the agreed approach. No user " \
+          "approval is requested; the removal is recorded in harness.log.",
         parameters: {
           type: "object",
           properties: {

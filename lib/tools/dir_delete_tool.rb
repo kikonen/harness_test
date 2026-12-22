@@ -27,8 +27,7 @@ module Tools
                      "subdir (.git, .harness, .env*) is refused, except under " \
                      "tmp/scratch/<n>/ or tmp/keep/<n>/ (a disposable scratch clone) " \
                      "or in .harness/skills (the project's own skill files). Deleting " \
-                     "requires a DELETE access grant " \
-                     "(its own mode, independent from read/write). " \
+                     "requires explicit user approval. " \
                      "A path that is itself a symlink is refused - unlink it with " \
                      "file.delete. Every deleted path is recorded in harness.log.",
         parameters: {
@@ -138,9 +137,11 @@ module Tools
       uncovered = entries.find { |e| !@file_list.deletable?(e) }
       return nil unless uncovered
 
-      status(:fail, "#{shown} (grant does not cover the tree)")
-      "error: the delete grant on '#{shown}' does not cover its contents " \
-        "(#{uncovered_entry(uncovered)}) - choose the recursive grant to delete a tree"
+      status(:fail, "#{shown} (approval does not cover the tree)")
+      "error: deleting '#{shown}' needs approval for its whole tree, but the " \
+        "current approval does not cover its contents " \
+        "(#{uncovered_entry(uncovered)}) - retry, and the user can allow the " \
+        "whole tree (recursive)"
     end
 
     def uncovered_entry(path)
