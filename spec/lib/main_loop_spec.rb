@@ -171,6 +171,37 @@ RSpec.describe MainLoop do
     end
   end
 
+  # issue #784: the loop's renderer carries the reasoning posture, so a capped
+  # run draws a capped plan: entry on the console - and a cap of 0 prints
+  # nothing at all (the entry is still stored in the job's buffer).
+  describe 'the loop renders with the live reasoning posture (issue #784)' do
+    def render_plan(settings)
+      ui = UI::Console.new(stdout: StringIO.new, stdin: StringIO.new)
+      loop_ = spec_loop(ui: ui, settings: settings)
+      event = { type: :plan, origin: :task, job: 0,
+                content: (1..12).map { |i| "thinking line #{i}" }.join("\n") }
+      loop_.registry.record(event)
+      loop_.render_event(event)
+      ui.stdout.string
+    end
+
+    it 'caps the entry at the configured count' do
+      out = render_plan(SystemSettings.from_options({ reasoning_lines: 4 }))
+
+      expect(out.lines.size).to eq(4)
+      expect(out).to include('reasoning lines omitted')
+      expect(out).not_to include('thinking line 7')
+    end
+
+    it 'prints nothing at a cap of 0' do
+      expect(render_plan(SystemSettings.from_options({ reasoning_lines: 0 }))).to eq('')
+    end
+
+    it 'draws the entry in full with no cap (the default)' do
+      expect(render_plan(SystemSettings.from_options({})).lines.size).to eq(12)
+    end
+  end
+
   # issue #224 follow-up: the spinner badge ALWAYS shows the command
   # consent mode (live, re-read every frame) when the harness exposes it.
   describe 'MainLoop#ensure_spinner_running mode badge (issue #224 follow-up)' do

@@ -243,6 +243,11 @@ class CLIOptions
     opts[:markdown_max_width] =
       config.markdown_max_width if opts[:markdown_max_width].nil?
 
+    # The reasoning display cap (issue #784): config 'reasoning_lines' > nil (no cap).
+    # No CLI flag: /reasoning sets it at runtime and the session save keeps it.
+    opts[:reasoning_lines] =
+      config.reasoning_lines if opts[:reasoning_lines].nil?
+
     # issue #48: external MCP servers. Config-only (no CLI flag - a server is a
     # declared, persistent setup, not a one-run toggle). An empty list means the
     # MCP code path never runs (the gem is not even loaded).

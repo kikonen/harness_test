@@ -132,6 +132,11 @@ class HarnessConfig
     # own can lay out from.
     @markdown_max_width = width_or_nil(data[:markdown_max_width])
 
+    # How many wrapped lines ONE reasoning (plan:) entry may take in the console and
+    # in a replay (issue #784). nil = no cap (the default), 0 = none drawn. The
+    # /reasoning command sets it at runtime; this is the startup seed.
+    @reasoning_lines = ConfigScalar.int_or_nil(data[:reasoning_lines])
+
     # External MCP servers. Opt-in: an empty list means no MCP code path runs at all. Each
     # entry is normalized to { name:, command:, args:, env: }.
     @mcp_servers = normalize_mcp_servers(Array(data[:mcp_servers]))
@@ -383,6 +388,12 @@ class HarnessConfig
   # is returned as the raw "N%" string, never as a resolved number.
   def markdown_max_width
     @markdown_max_width
+  end
+
+  # The reasoning display cap (issue #784): nil = no cap, 0 = none drawn, an Integer
+  # = the ceiling on one entry's wrapped lines.
+  def reasoning_lines
+    @reasoning_lines
   end
 
   def mcp_servers

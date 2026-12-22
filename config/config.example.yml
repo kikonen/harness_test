@@ -240,6 +240,13 @@ auto_save: true
 # whatever this says. The flag --markdown-width N overrides it.
 # markdown_max_width: 120
 
+# How much reasoning the console shows (issue #784): the ceiling on the wrapped
+# lines ONE plan: entry may take, in the console and in a replay alike. Omit the
+# key and reasoning is drawn in full; 0 draws none. The entries stay in the record
+# either way, so nothing is lost by capping - and /reasoning on|off|<lines> sets
+# the same posture at runtime, saved with the session.
+# reasoning_lines: 20
+
 # Tool-result images (issue #449, producers extended by #451). The key name
 # predates #451 and was kept for config compatibility; it governs EVERY tool-
 # result image - from an MCP server (a Blender screenshot), from file.image (an

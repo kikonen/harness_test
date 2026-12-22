@@ -210,6 +210,55 @@ RSpec.describe SystemSettings do
     end
   end
 
+  # issue #784: the reasoning display posture - a COUNT, not a switch. nil is
+  # no cap (the default), 0 shows none, an Integer is the ceiling on one entry.
+  describe '#reasoning_lines (issue #784)' do
+    it 'defaults to nil - no cap, reasoning drawn in full' do
+      expect(build.reasoning_lines).to be_nil
+    end
+
+    it 'reads a configured count from the options' do
+      expect(build(reasoning_lines: 12).reasoning_lines).to eq(12)
+    end
+
+    it 'the writer floors a count at zero and keeps nil as nil' do
+      s = build
+
+      s.reasoning_lines = 0
+      expect(s.reasoning_lines).to eq(0)
+
+      s.reasoning_lines = -3
+      expect(s.reasoning_lines).to eq(0)
+
+      s.reasoning_lines = '8'
+      expect(s.reasoning_lines).to eq(8)
+
+      s.reasoning_lines = nil
+      expect(s.reasoning_lines).to be_nil
+    end
+
+    it 'restore_persisted applies the saved cap over the config' do
+      s = build(reasoning_lines: nil)
+      s.restore_persisted({ reasoning_lines: 6 })
+
+      expect(s.reasoning_lines).to eq(6)
+    end
+
+    it 'a saved nil (reasoning ON) wins over a configured cap' do
+      s = build(reasoning_lines: 10)
+      s.restore_persisted({ reasoning_lines: nil })
+
+      expect(s.reasoning_lines).to be_nil
+    end
+
+    it 'leaves the config cap when the session carries no key' do
+      s = build(reasoning_lines: 20)
+      s.restore_persisted({})
+
+      expect(s.reasoning_lines).to eq(20)
+    end
+  end
+
   # The static model catalogue now lives here (#286): it is fixed config, but
   # read live off the shared @options so a profile switch that touches options
   # after construction is still seen (no stale snapshot).

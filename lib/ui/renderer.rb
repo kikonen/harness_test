@@ -117,6 +117,11 @@ module UI
     # messages - both stay plain.
     MARKDOWN_ROLES = %i[plan interstitial].freeze
 
+    # The line a capped reasoning entry keeps in place of what was cut (issue #784).
+    # The shape is OutputBudget's notice: it names what went, and how to see all of
+    # it. It sits INSIDE the ceiling, so a capped block never grows past the count.
+    REASONING_MARKER = "... (%d reasoning lines omitted - /reasoning on shows all)"
+
     # The word a boundary rule fuses: the role's label without its ":  " padding - a rule
     # reads like a short word, not a label.
     def self.boundary_label(type)
@@ -141,11 +146,15 @@ module UI
     #   Default false keeps every existing line byte-for-byte.
     # markdown_max_width: the table-width basis (nil = 80% of the terminal); the boundary
     #   chrome stays at the fixed RULE_WIDTH whatever this says.
+    # reasoning_lines: the ceiling on the WRAPPED lines one :plan (reasoning) entry may
+    #   take - nil no cap, 0 shows none (issue #784). A viewing posture: the stored entry
+    #   is never touched, and every surface that draws through #line obeys it.
     # ui: the SINK the lines are written to, so width is resolved from that terminal.
     def initialize(
       palette: nil,
       markdown: false,
       markdown_max_width: nil,
+      reasoning_lines: nil,
       ui: nil
     )
       @palette  = palette
@@ -154,6 +163,7 @@ module UI
       # A :table sizes from this basis even when markdown opt-in is off, so a configured
       # width constrains the table too.
       @ui = ui
+      @reasoning_lines = reasoning_lines
       # The RAW basis stays as data: a percentage is the only form a sink with no column
       # count of its own can lay out from, so the record must carry "85%" not this run's number.
       @markdown_max_width = markdown_max_width
@@ -183,6 +193,7 @@ module UI
       text = content.to_s
 
       return "" if type == GAP
+      return "" if reasoning_hidden?(type)
       return list_line(content) if type == LIST
 
       return status_line(type, text, origin) if STATUS_GLYPHS.key?(type)
@@ -513,7 +524,7 @@ module UI
       label = LABELS[type]
       return paint(type, label) if content.empty?
 
-      lines = @markdown.render(content).split("\n")
+      lines = cap_reasoning(type, @markdown.render(content).split("\n"))
       pad   = " " * label.length
       out   = [segment(type, label) + lines.first.to_s]
       lines[1..].each { |cont| out << (cont.empty? ? "" : pad + cont) }
@@ -529,11 +540,36 @@ module UI
 
       width = RULE_WIDTH - label.length
       segs  = content.split("\n").flat_map { |para| TextWrap.line(para, width) }
+      segs  = cap_reasoning(type, segs)
       segs = [""] if segs.empty?
       pad  = " " * label.length
       out  = [paint(type, label + segs.first.to_s)]
       segs[1..].each { |seg| out << (pad + paint(type, seg)) }
       out.join("\n")
+    end
+
+    # The reasoning posture (issue #784): a ceiling of 0 shows the entry as nothing at
+    # all. nil is no cap, so this is a plain equality - never a nil test.
+    def reasoning_hidden?(type)
+      type == :plan && @reasoning_lines == 0
+    end
+
+    # The cap on ONE reasoning entry: at most `n` lines, head and tail when something is
+    # cut (the same half split OutputBudget#fit makes over lines) and the marker in
+    # between. Both render paths of :plan come through here, and so does every surface
+    # that draws a recorded entry - the console, /replay and the resume redraw - so one
+    # posture governs all of them. The stored entry is never touched.
+    def cap_reasoning(type, lines)
+      return lines unless type == :plan
+
+      cap = @reasoning_lines
+      return lines if cap.nil? || lines.size <= cap
+
+      room    = cap - 1
+      tail_n  = room / 2
+      head_n  = room - tail_n
+      dropped = lines.size - room
+      lines.first(head_n) + [format(REASONING_MARKER, dropped)] + lines.last(tail_n)
     end
 
     def paint(type, text)

@@ -125,6 +125,7 @@ class SystemRecord
       yolo: posture?(:yolo?),
       stream: posture?(:stream?),
       markdown: posture?(:markdown?),
+      reasoning_lines:,
       output_palette: palette_name,
       mcp_connected: mcp_connected_summary,
       foreground_job:,
@@ -144,6 +145,13 @@ class SystemRecord
   # posture, exactly as a session saved before the key existed records nothing.
   def posture?(key)
     @registry&.settings&.public_send(key) == true
+  end
+
+  # A count, not a boolean, so it does not ride #posture?: nil (no cap) is a posture
+  # of its own, and a session saved before the key existed simply has no key.
+  def reasoning_lines
+    settings = @registry&.settings
+    settings ? settings.reasoning_lines : nil
   end
 
   def palette_name

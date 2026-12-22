@@ -172,4 +172,48 @@ RSpec.describe Commands::ReplayCommand do
     expect(out).to include('Jobs (foreground marked *)')
     expect(out).to include('| #0')
   end
+
+  # issue #784: the cap reaches the replay - the renderer draws the stored entry
+  # through the same posture the console used, so a capped run replays capped
+  # and a cap of 0 draws nothing (the entry itself stays in the record).
+  describe 'the reasoning posture (issue #784)' do
+    def plan_registry
+      registry = JobRegistry.new(logger: Logger.new(File::NULL))
+      registry.add_job(kind: :main)
+      registry.record_report_output(
+        type: :plan, origin: 'task',
+        content: (1..12).map { |i| "thinking line #{i}" }.join("\n"))
+      registry
+    end
+
+    it 'caps each reasoning entry at the saved count' do
+      settings = SystemSettings.from_options({ reasoning_lines: 4 })
+
+      out = run('', plan_registry, settings: settings)
+
+      expect(out).to include('reasoning lines omitted')
+      expect(out).to include('thinking line 1')
+      expect(out).to include('thinking line 12')
+      expect(out).not_to include('thinking line 7')
+    end
+
+    it 'draws no reasoning at a cap of 0, and keeps the block shape' do
+      settings = SystemSettings.from_options({ reasoning_lines: 0 })
+
+      out = run('', plan_registry, settings: settings)
+
+      expect(out).not_to include('plan:')
+      expect(out).not_to include('thinking line')
+      expect(out).to include('1 of 1 recorded lines')
+      expect(rule_lines(out)).to eq(2)
+    end
+
+    it 'draws the entry in full with no cap (the default)' do
+      out = run('', plan_registry)
+
+      expect(out).to include('thinking line 1')
+      expect(out).to include('thinking line 12')
+      expect(out).not_to include('reasoning lines omitted')
+    end
+  end
 end

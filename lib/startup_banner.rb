@@ -76,7 +76,8 @@ class StartupBanner
     renderer = UI::Renderer.new(
       palette: @settings.output_palette,
       markdown: @settings.markdown?,
-      markdown_max_width: @settings.markdown_max_width)
+      markdown_max_width: @settings.markdown_max_width,
+      reasoning_lines: @settings.reasoning_lines)
     # A block-width rule on each side keeps the previous exchange a distinct block,
     # separate from the run facts that follow it.
     rule = "-" * UI::Renderer::RULE_WIDTH
@@ -84,10 +85,11 @@ class StartupBanner
     @ui.puts rule
     @ui.puts "Resumed output (the last exchange of the previous session):"
     tail.each do |entry|
-      @ui.puts renderer.line(
+      line = renderer.line(
         type: entry.type,
         content: entry.content,
         origin: entry.origin)
+      @ui.puts line unless line.empty? # a posture may render an entry to nothing (#784)
     end
     @ui.puts rule
     @ui.puts

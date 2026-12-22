@@ -889,6 +889,35 @@ RSpec.describe HarnessConfig do
     end
   end
 
+  # issue #784: the reasoning display cap - a COUNT: nil = no cap (the default),
+  # 0 = none drawn, an Integer = the ceiling on one entry's wrapped lines.
+  describe '#reasoning_lines (issue #784)' do
+    it 'is nil when the config says nothing (reasoning drawn in full)' do
+      expect(described_class.new({}).reasoning_lines).to be_nil
+    end
+
+    it 'reads an explicit integer ceiling' do
+      expect(described_class.new(reasoning_lines: 20).reasoning_lines).to eq(20)
+    end
+
+    it 'reads 0 as off (a count, not a switch - only nil means the default)' do
+      expect(described_class.new(reasoning_lines: 0).reasoning_lines).to eq(0)
+    end
+
+    it 'accepts a numeric string (int_or_nil coercion)' do
+      expect(described_class.new(reasoning_lines: '16').reasoning_lines).to eq(16)
+    end
+
+    it 'raises on a non-numeric value (a cap is a count, not prose)' do
+      expect { described_class.new(reasoning_lines: 'all') }
+        .to raise_error(HarnessError, /expected an integer/)
+    end
+
+    it 'mentions the key in the default template (commented out)' do
+      expect(template).to include('reasoning_lines')
+    end
+  end
+
   # issue #48: external MCP servers. Opt-in: an empty list means the MCP code
   # path never runs. Each entry names one server reached either as a spawned
   # command ({ name:, command:, args:, env: }) or as a remote url

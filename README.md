@@ -272,7 +272,7 @@ racc -o lib/shell_parser.rb lib/shell_parser.y
 | `/ctx` | Show context usage (tokens, %, headroom, auto-compact status) |
 | `/jobs [id]` | List every job on the registry's flat list with the foreground one marked; `/jobs <id>` (or `/jobs switch <id>`) makes another retained job foreground; `/jobs add` adds a sub-agent job with its own agent and makes it foreground; `/jobs delete <id>` removes a job from the run and its saved dir (the foreground job cannot be deleted) |
 | `/replay [n] [job <id>\|all]` | Print the last recorded lines of the run (the tail a resume redraws) - n lines, one job's own tail, or every retained job's |
-| `/reasoning` | Show the reasoning text of the last response |
+| `/reasoning [on\|off\|<lines>\|status]` | Show the reasoning text of the last response, or set how many lines of reasoning the console shows (saved with the session) |
 | `/skills [name]` | List the project's skills (`.harness/skills/`), or print one skill's body |
 | `/memory [name|N]` | List the project's memories (`.harness/memories/`), or print one note's body by name or number |
 | `/plans [name\|N]` | List the project's plans (`.harness/plans/`) numbered, or print one plan's body by name or number |
