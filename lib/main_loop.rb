@@ -76,10 +76,6 @@ class MainLoop
     # A dialog being served non-blocking: its header is printed and the answer
     # is collected across ticks so other jobs can drain (issue #639).
     @active_dialog = nil
-    # An explicit /dialog asked to answer NOW: the next tick enters the editor
-    # for the dialog instead of waiting for a keypress to un-gate the peek.
-    # Set only by the command, never by an automatic escalation (#753).
-    @dialog_read_requested = false
     @next_save_beat = Process.clock_gettime(Process::CLOCK_MONOTONIC) + SAVE_HEARTBEAT_INTERVAL
   end
 
@@ -180,7 +176,11 @@ class MainLoop
     # that job left them undrained (issue #286). The tick always takes what is
     # there; foreground liveness decides only the status line and whether a
     # submit is a note or a prompt.
-    ended = drain_tick(shown_job, error)
+    # EXCEPT the tick that hands the line to a dialog (#dialog_read_requested?):
+    # draining first would print the foreground's output BETWEEN the dialog's
+    # header and the editor's prompt, and push the ask - the one thing the user
+    # came to read - off the screen.
+    ended = dialog_read_requested? ? false : drain_tick(shown_job, error)
     if ended
       report_finished_turn(shown_job, error[0])
       error.clear
@@ -843,7 +843,7 @@ class MainLoop
       render_sub_agent_context(job) if job
     end
     dialog.render_header(ui)
-    @active_dialog = { dialog:, job_id:, draft: nil }
+    @active_dialog = { dialog:, job_id:, draft: nil, read_now: false }
   end
 
   # Service the active dialog: when input is available (peek-gated like the
@@ -856,8 +856,8 @@ class MainLoop
   def service_active_dialog
     return unless dialog_input_ready?
 
-    @dialog_read_requested = false
     state = @active_dialog
+    state[:read_now] = false
     job = registry.job(state[:job_id])
     # The worker is alive but no longer awaiting: the request was answered from
     # elsewhere (abort/stop sent INTERRUPTED_ANSWER). The active dialog is stale.
@@ -897,7 +897,7 @@ class MainLoop
   # keypress is what left the user typing at a spinner while their console
   # scrolled, and the ask they came to answer sat behind it.
   def dialog_input_ready?
-    return true if @dialog_read_requested
+    return true if dialog_read_requested?
 
     !idle_read_peek_gated? || input_path.pending?
   end
@@ -960,7 +960,15 @@ class MainLoop
   # the peek gate holds the loop in spinner mode until a stray keypress lands -
   # and the foreground keeps printing over the console while they look for it.
   def request_dialog_read
-    @dialog_read_requested = !@active_dialog.nil?
+    return if @active_dialog.nil?
+
+    @active_dialog[:read_now] = true
+  end
+
+  # The request belongs to the DIALOG it was made for, so it dies with it: a
+  # dialog answered or abandoned never leaves a read waiting for a later one.
+  def dialog_read_requested?
+    !@active_dialog.nil? && @active_dialog[:read_now]
   end
 
   # The dialogs held behind the open one, each named by the job that asked AND

@@ -2494,7 +2494,7 @@ RSpec.describe MainLoop do
       expect(reads).to eq(1)
       expect(background.take_value(0)).to eq('confirmed')
       # The request is spent: the next tick is back behind the gate.
-      expect(loop_.instance_variable_get(:@dialog_read_requested)).to be false
+      expect(loop_.dialog_read_requested?).to be false
     end
 
     # Serving a HELD ask is the same gesture: it lands in the editor at once,
@@ -2517,12 +2517,32 @@ RSpec.describe MainLoop do
       expect(reads).to eq(1)
     end
 
+    # The owner's field report: the foreground printed BETWEEN the dialog's
+    # header and the editor's prompt, so the ask the user came to read was pushed
+    # off the screen by output about something else. The forcing tick hands the
+    # line straight to the dialog and drains nothing.
+    it 'the tick that hands the line to a dialog drains nothing' do
+      loop_, background = peek_gated_dialog_loop
+      stub_dialog_input(loop_)
+      loop_.handle_request(
+        { type: :__request__, kind: :dialog, job: background.id,
+          dialog: dialog_double('confirmed') }
+      )
+      loop_.shown_job.push_event(type: :text, origin: :task, content: 'foreground')
+
+      loop_.redraw_dialog
+      expect(loop_).not_to receive(:drain_tick)
+      loop_.run_tick([])
+
+      expect(loop_.shown_job.buffer.tail.map(&:content)).not_to include('foreground')
+    end
+
     it '/dialog with no dialog open asks for no read' do
       loop_, = peek_gated_dialog_loop
 
       loop_.send(:request_dialog_read)
 
-      expect(loop_.instance_variable_get(:@dialog_read_requested)).to be false
+      expect(loop_.dialog_read_requested?).to be false
     end
   end
 end
