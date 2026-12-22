@@ -68,7 +68,7 @@ Rule: at process/global level the word "session" does not appear; every use of
 | SessionLogger | context | the context's log file |
 | /session /sessions /session-clear | user surface | the saved run (context) |
 | sessions.search | user surface | saved contexts in the workdir |
-| session/new, session/prompt | ACP wire | an ACP session (protocol term) |
+| session/new, session/load, session/prompt | ACP wire | an ACP session (protocol term) |
 | "later session" (memories, plans) | prose | a future run - avoid the word |
 
 Class renames are deferred (D4): the architecture moves first; the map above
@@ -106,6 +106,28 @@ A connection is transport; each session/new gets its own context:
   workdir-level tools and see all of them. Restart/relaunch stays
   process-level and re-enters one context id.
 
+## Adjustment for PR #790 (session/load)
+
+PR #790 (open, closes #768) adds the restore path a restarted client needs:
+`session/load` answers it, `Acp::SessionStore` writes the durable mapping
+(`.harness/sessions/<run id>/acp.json`: ACP sessionId -> job id, newest match
+across runs wins), `Bridge#load_session` rebuilds the job WITH its resume
+data, and `Acp::Replay` turns the saved chain into session/update entries.
+
+Under D1 the indirection collapses rather than compounds:
+
+- The context's identity can BE the ACP sessionId: the harness mints it
+  (`SecureRandom.uuid`, agent.rb) and the saved-session id is the same shape,
+  so session/load = "restore the context this id names".
+- SessionStore's glob-every-run + newest-mtime lookup becomes a direct
+  sessions/<acp sessionId>/ read; acp.json is not needed for new sessions,
+  and the "every restart maps the id into a fresh run dir" churn disappears -
+  a restart resumes the SAME id.
+- Acp::Replay survives unchanged: it translates a saved chain, not a run
+  layout.
+- #790's limit "only the session's own job is restored" carries over as-is:
+  a context IS the session's own scope.
+
 ## Increments
 
 1. INC 0 - this document (vocabulary + split, no code).
@@ -114,7 +136,8 @@ A connection is transport; each session/new gets its own context:
 3. INC 2 - SessionContext object: the CLI's context build moves into it; the
    CLI builds/resumes exactly one; behaviour identical.
 4. INC 3 - ACP multi-context (#762 proper): a context per ACP session,
-   per-context turn handling, multi-session specs.
+   per-context turn handling, session/load restoring a context by its
+   ACP id (#790), multi-session specs.
 5. INC 4 (future, unplanned) - UI split: console ACP client, ACP-only
    frontend, harness exposes the protocol only.
 
@@ -136,3 +159,5 @@ A connection is transport; each session/new gets its own context:
 - Memory/plan stores are workdir-scoped and shared across contexts - confirm.
 - A resumed context keeps its id (today's --resume behaviour) - unchanged by
   this plan.
+- Compatibility with runs saved under #790's scheme (acp.json mapping in a
+  minted run dir): a read-only fallback on session/load, or unsupported?
