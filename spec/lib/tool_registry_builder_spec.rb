@@ -61,9 +61,9 @@ RSpec.describe ToolRegistryBuilder do
       end
     end
 
-    it 'admits time.sleep, the sub-agent kind only pause primitive' do
+    it 'admits the inert time.* pair' do
       registry_for(false, manifest: :sub_agent) do |registry|
-        expect(registry.names).to include('time.sleep')
+        expect(registry.names).to include('time.sleep', 'time.now')
       end
     end
   end
