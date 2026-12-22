@@ -115,6 +115,25 @@ waits with nothing on screen. Before asking, the loop prints a short replay of
 that sub-agent's own recent work (its buffer tail) so the ask is answerable; the
 richer contextual presentation is issue #609.
 
+## A dialog a resume rebuilds (#772)
+
+An ask exists only in memory - the `UI::Dialog` in the queue, the worker's reply
+channel, the job's `@awaiting` flags - and no save file carries any of it. A resume
+therefore rebuilds it from the CHAIN: the assistant message that asked is saved before
+its batch runs, so an unanswered `ui.dialog` call is the question's only durable copy.
+`Session#unanswered_dialog_ask` finds it, `DialogTool#build_dialog` rebuilds the dialog
+from the call's arguments, and the loop queues it like any ask.
+
+Its answer has no worker to be replied to, so it is written into the chain as that
+call's tool result, the batch's other open calls are closed with a note, and the job's
+round is posted again the way `/retry` posts it.
+
+The chain is the ONE source: nothing about a pending dialog is recorded beside it.
+Where the chain does not carry the ask there is nothing to rebuild - a save cannot
+write a busy worker's chain, so the record on disk can predate the question. That is a
+SAVE defect, not a dialog one (issue #792); a second record of it would only be a
+second source that can disagree with the chain.
+
 ## Multiple dialogs in one batch (issue #658)
 
 The model can ask several `ui.dialog` questions in a single tool batch. A later

@@ -371,6 +371,20 @@ maps `:interrupted` (and a legacy saved `:running`) back to `:pending` - the hon
 ran in that run. The interrupted record is the retriable evidence: the job's chain,
 tail and record survive, and `/jobs` on the resumed run shows a plain pending job.
 
+**A pending dialog is the one fact a save cannot infer from the chain (#772).** A job
+waiting on a `ui.dialog` answer is `:running` with an in-memory `@awaiting` flag, and
+nothing in the saved files said so - the ask, its reply channel and the flag all died
+with the process. A resume rebuilds the ask from the CHAIN rather than from a record:
+the assistant message that asked is saved before its batch runs, so an unanswered
+`ui.dialog` call is the question's only durable copy, and the resumed run puts it back
+on screen. Recording the pending dialog as a field of its own was rejected - a fact
+has one source, the chain is it, and a second source that disagrees is worse than none:
+the exit save clears `@awaiting` before it writes, so such a flag would have been false
+while the chain carried the ask. Where the chain does not carry the ask at all, a save
+could not write a busy worker's chain and the record predates the question; that gap is
+a SAVE defect, issue #792.
+Design: `doc/dialog_design.md`.
+
 ### MCP when a run has several jobs: one manager per run, shared (DECIDED)
 
 **A run owns exactly one `Mcp::Manager` and one `ToolRegistry`; every job
