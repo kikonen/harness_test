@@ -3,6 +3,8 @@
 require_relative "errors"
 require_relative "permissions"
 require_relative "elicitations"
+require_relative "session_store"
+require_relative "replay"
 require_relative "updates"
 
 module Acp
@@ -47,6 +49,10 @@ module Acp
       @sessions_lock = Mutex.new
       @sessions  = {}
       @cancelled = {}
+      # The durable half of the session map, off the run's locator: which run and
+      # job a client's sessionId belongs to, so a restart in a NEW process can
+      # find the conversation again.
+      @store = SessionStore.new(locator: harness_factory.locator, logger:)
     end
 
     # Set from the initialize request: whether the client advertised form-mode
@@ -62,6 +68,34 @@ module Acp
       @sessions_lock.synchronize do
         @sessions[session_id] ||= open_entry(session_id, cwd, mcp_servers)
       end
+    end
+
+    # session/load: hand the conversation a client's sessionId names back to it.
+    # The mapping is durable (Acp::SessionStore), so this works in the process a
+    # restart spawned, where nothing is remembered but the id. The job is built
+    # WITH its resume data and the whole conversation is replayed as
+    # session/update entries before the answer, as the spec requires.
+    def load_session(session_id, cwd, mcp_servers, &)
+      loaded = @sessions_lock.synchronize { @sessions[session_id] }
+      return loaded if loaded
+
+      saved = @store.find(session_id)
+      if saved.nil?
+        raise Error.new(RESOURCE_NOT_FOUND, "unknown session: #{session_id}")
+      end
+
+      resume = @store.resume_data_for(saved[:session_id], saved[:job_id])
+      if resume.nil?
+        raise Error.new(
+          RESOURCE_NOT_FOUND,
+          "session #{session_id} has no saved conversation to restore")
+      end
+
+      entry = open_entry(session_id, cwd, mcp_servers)
+      entry[:job] = build_job(session_id, entry, resume:)
+      @sessions_lock.synchronize { @sessions[session_id] = entry }
+      replay(entry[:job], &)
+      entry
     end
 
     # The options a session offers, as ACP config-option hashes. With no
@@ -144,13 +178,19 @@ module Acp
       { job: nil, cwd:, model: nil }
     end
 
-    def build_job(session_id, entry)
+    # A job is remembered the moment it exists, before its first turn: the
+    # mapping is the only way a later process finds this conversation again.
+    def build_job(session_id, entry, resume: nil)
       job = @factory.add_harness_job(
-        kind: :main, launch: :spawn, base_file_list: @file_list)
+        kind: :main,
+        launch: :spawn,
+        base_file_list: @file_list,
+        resume_data: resume)
       if entry[:model]
         job.harness.session_manager.switch_profile(entry[:model])
         @logger.info("acp: session #{session_id} model: #{entry[:model]}")
       end
+      @store.remember(session_id, job.id)
       @logger.info("acp: session #{session_id} -> job ##{job.id}")
       job
     end
@@ -219,6 +259,14 @@ module Acp
         else
           updates.feed(event).each { |update| emit.call(update) }
         end
+      end
+    end
+
+    # The restored chain, replayed entry by entry. A caller with no channel to
+    # replay to simply gets the session back.
+    def replay(job, &emit)
+      Acp::Replay.new(job.harness.session.messages).updates.each do |update|
+        emit.call(update)
       end
     end
 

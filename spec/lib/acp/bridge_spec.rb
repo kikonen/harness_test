@@ -1,7 +1,11 @@
 # frozen_string_literal: true
 
 require "spec_helper"
+require "fileutils"
+require "json"
+require "tmpdir"
 require "acp/bridge"
+require "session_locator"
 require "system_settings"
 require "logger"
 require "ui/dialog"
@@ -27,9 +31,14 @@ RSpec.describe Acp::Bridge do
       ],
       default_profile_id: "fast")
   end
+  # The run's own state dir: the bridge's session map is written beside it, so
+  # the load examples round-trip real files instead of a stub.
+  let(:workdir) { Dir.mktmpdir("acp-bridge") }
+  let(:locator) { SessionLocator.new(workdir, session_id: "run1") }
   let(:factory) do
     d = double("factory")
     allow(d).to receive(:settings).and_return(settings)
+    allow(d).to receive(:locator).and_return(locator)
     d
   end
   let(:file_list) { double("file_list", workdir: "/work") }
@@ -53,8 +62,12 @@ RSpec.describe Acp::Bridge do
 
   before do
     allow(factory).to receive(:add_harness_job)
-      .with(kind: :main, launch: :spawn, base_file_list: file_list)
+      .with(kind: :main, launch: :spawn, base_file_list: file_list, resume_data: nil)
       .and_return(job)
+  end
+
+  after do
+    FileUtils.remove_entry(workdir)
   end
 
   def prompt_text
@@ -472,7 +485,8 @@ RSpec.describe Acp::Bridge do
       expect(factory).to receive(:register_mcp_servers).with(servers).ordered
         .and_return(servers)
       expect(factory).to receive(:add_harness_job).ordered
-        .with(kind: :main, launch: :spawn, base_file_list: file_list)
+        .with(kind: :main, launch: :spawn, base_file_list: file_list,
+              resume_data: nil)
         .and_return(job)
       events << done_event
 
@@ -524,6 +538,7 @@ RSpec.describe Acp::Bridge do
       bare = double("factory")
       allow(bare).to receive(:settings)
         .and_return(SystemSettings.from_options({}))
+      allow(bare).to receive(:locator).and_return(locator)
       bare_bridge = described_class.new(
         registry:, harness_factory: bare, file_list:, logger:)
 
@@ -596,6 +611,99 @@ RSpec.describe Acp::Bridge do
         .to raise_error(Acp::Error) { |e| expect(e.code).to eq(Acp::INVALID_PARAMS) }
       expect { bridge.set_config_option("s1", "model", "nope") }
         .to raise_error(Acp::Error) { |e| expect(e.code).to eq(Acp::INVALID_PARAMS) }
+    end
+  end
+
+  describe "session/load" do
+    let(:chain) { [{ role: "user", content: "hello" }] }
+    let(:blocks) { [{ "type" => "text", "text" => "hello" }] }
+    let(:updates) { [] }
+
+    # The two files an ACP run leaves behind as its turns end: the job's own
+    # record and its chain. A killed run has these and no system.json.
+    def save_run(session_id, job_id, messages)
+      dir = File.join(
+        workdir, SessionLocator::SESSIONS_DIR, session_id,
+        SessionLocator::JOBS_DIR, job_id.to_s)
+      FileUtils.mkdir_p(dir)
+      File.write(
+        File.join(dir, SessionLocator::SESSION_FILE),
+        JSON.generate({ "kind" => "main" }))
+      File.write(
+        File.join(dir, SessionLocator::MESSAGES_FILE), JSON.generate(messages))
+    end
+
+    def map_path(run_id)
+      File.join(
+        workdir, SessionLocator::SESSIONS_DIR, run_id, "acp.json")
+    end
+
+    before do
+      old = SessionLocator.new(workdir, session_id: "aaaa01")
+      Acp::SessionStore.new(locator: old, logger:).remember("s1", 3)
+      save_run("aaaa01", 3, chain)
+      allow(harness).to receive(:session)
+        .and_return(double("session", messages: [{ role: "system" }, *chain]))
+    end
+
+    it "builds the job with the saved conversation and replays it" do
+      expect(factory).to receive(:add_harness_job)
+        .with(kind: :main, launch: :spawn, base_file_list: file_list,
+              resume_data: hash_including(messages: chain))
+        .and_return(job)
+
+      bridge.load_session("s1", "/work", []) { |update| updates << update }
+
+      expect(updates).to eq([{
+        sessionUpdate: "user_message_chunk",
+        content: { type: "text", text: "hello" }
+      }])
+    end
+
+    it "answers again for a session it already holds, without rebuilding" do
+      expect(factory).to receive(:add_harness_job).once
+        .with(kind: :main, launch: :spawn, base_file_list: file_list,
+              resume_data: hash_including(messages: chain))
+        .and_return(job)
+
+      bridge.load_session("s1", "/work", []) { |_u| nil }
+      bridge.load_session("s1", "/work", []) { |_u| nil }
+    end
+
+    it "maps the job it built, so the next restart finds it again" do
+      expect(factory).to receive(:add_harness_job)
+        .with(kind: :main, launch: :spawn, base_file_list: file_list,
+              resume_data: anything)
+        .and_return(job)
+
+      bridge.load_session("s1", "/work", []) { |_u| nil }
+
+      expect(JSON.parse(File.read(map_path("run1"))))
+        .to eq({ "s1" => { "job_id" => 7 } })
+    end
+
+    it "maps a new session's job as soon as it is built" do
+      events << done_event
+      bridge.prompt(session_id: "s9", cwd: "/work", blocks:) { |_u| nil }
+
+      expect(JSON.parse(File.read(map_path("run1"))))
+        .to eq({ "s9" => { "job_id" => 7 } })
+    end
+
+    it "refuses an id this harness never mapped" do
+      expect { bridge.load_session("gone", "/work", []) }
+        .to raise_error(Acp::Error) do |e|
+          expect(e.code).to eq(Acp::RESOURCE_NOT_FOUND)
+        end
+    end
+
+    it "refuses a mapped id whose saved run is gone" do
+      FileUtils.rm_rf(File.join(workdir, SessionLocator::SESSIONS_DIR, "aaaa01"))
+
+      expect { bridge.load_session("s1", "/work", []) }
+        .to raise_error(Acp::Error) do |e|
+          expect(e.code).to eq(Acp::RESOURCE_NOT_FOUND)
+        end
     end
   end
 end

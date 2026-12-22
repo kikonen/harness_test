@@ -40,6 +40,7 @@ module Acp
       case method
       when "initialize" then handle_initialize(params)
       when "session/new" then handle_session_new(params)
+      when "session/load" then handle_session_load(params)
       when "session/options" then handle_session_options(params)
       when "session/set_config_option" then handle_set_config_option(params)
       when "session/prompt" then handle_session_prompt(params)
@@ -58,7 +59,7 @@ module Acp
       {
         protocolVersion: PROTOCOL_VERSION,
         agentCapabilities: {
-          loadSession: false,
+          loadSession: true,
           promptCapabilities: { image: false, embeddedContext: false },
           # The session-level config selectors: the client may read them with
           # session/options and set them on session/new and mid-session.
@@ -110,6 +111,44 @@ module Acp
       apply_config_entries(session_id, entries)
 
       result = { sessionId: session_id }
+      options = @bridge.config_options(session_id)
+      result[:configOptions] = options unless options.empty?
+      result
+    end
+
+    # The spec: restore a session this agent served before, replay its WHOLE
+    # conversation as session/update entries, and only then answer. The answer
+    # carries no sessionId - the client named it - and may carry the options the
+    # restored session actually has. An id this agent never mapped is -32002:
+    # there is nothing to hand back.
+    def handle_session_load(params)
+      session_id = params["sessionId"]
+      unless session_id.is_a?(String) && !session_id.empty?
+        raise Error.new(INVALID_PARAMS, "sessionId is required")
+      end
+
+      cwd = resolve_cwd(params["cwd"])
+      servers, skipped = McpServers.normalize(params["mcpServers"])
+      skipped.each do |entry|
+        @logger.warn(
+          "acp: ignoring mcpServer #{entry[:name].inspect}: #{entry[:reason]}")
+      end
+
+      # Schema-checked BEFORE anything is restored, as on session/new: a
+      # malformed entry refuses the request without leaving a session behind.
+      entries = checked_config_entries(params["configOptions"])
+
+      emit = lambda do |update|
+        @notify.call("session/update", { sessionId: session_id, update: })
+      end
+      @bridge.load_session(session_id, cwd, servers, &emit)
+
+      @sessions_lock.synchronize do
+        @sessions[session_id] = { cwd:, mcp_servers: servers }
+      end
+      apply_config_entries(session_id, entries)
+
+      result = {}
       options = @bridge.config_options(session_id)
       result[:configOptions] = options unless options.empty?
       result
