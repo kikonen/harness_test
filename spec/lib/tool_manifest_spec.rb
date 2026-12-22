@@ -68,6 +68,7 @@ RSpec.describe ToolManifest do
       expect(described_class.manifests[:sub_agent])
         .not_to include('run.command', 'file.write', 'file.patch', 'file.delete',
                         'dir.create', 'dir.delete', 'git.patch')
+      expect(described_class.admits_tool?(:sub_agent, 'git.patch')).to be(false)
     end
 
     it 'names no tool that writes harness state shared with the main agent' do
@@ -96,11 +97,13 @@ RSpec.describe ToolManifest do
     end
 
     it 'is the YAML list for a kind the file lists' do
-      patterns = described_class.manifests[:sub_agent] - [described_class::MCP_TOKEN]
-      reg = registry_with(patterns)
+      with_manifest_file(temp_manifest('exact'))
+      File.write(@path, "kind:\n  - git.diff\n  - file.read\n  - file.list\n")
+      reg = registry_with('file.read', 'file.list', 'git.diff')
 
-      # The admitted set, in the registry's canonical (sorted) order.
-      expect(described_class.names_for(:sub_agent, reg)).to eq(patterns.sort)
+      # An exact-name list passes through: the admitted set IS the YAML list.
+      admitted = described_class.names_for(:kind, reg)
+      expect(admitted).to eq(%w[file.list file.read git.diff])
     end
 
     it 'raises on a kind the file does not name' do

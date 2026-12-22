@@ -59,11 +59,17 @@ timed: full
 # ui.dialog IS granted - a peer can still ask a question - but the identity block
 # warns it runs in the background and to prefer a stated assumption, since a
 # background dialog surfaces to the user mid-run and blocks that job.
-# time.sleep IS granted even though it is not a read: it is inert (no
-# workspace access, no consent path) and this kind's list has no run.command,
-# so without it a sub-agent has no pause primitive at all (#750). The
-# wait-for-parent rule lives in the tool's own description, which reaches
-# every kind.
+# The time.* namespace IS granted even though neither tool is a read: both
+# are inert (no workspace access, no consent path) and this kind's list has
+# no run.command, so without it a sub-agent has no pause primitive (#750)
+# and no clock. The wait-for-parent rule lives in time.sleep's own
+# description, which reaches every kind.
+#
+# Read-only namespaces are granted whole where every tool in them qualifies
+# (tools.*, skills.*, sessions.*, time.*); git.* carries one negation -
+# git.patch writes the tree. file.*, memory.* and plan.* stay enumerated:
+# their write tools (file.write, memory.add, plan.add, ...) must not ride
+# along, and negations would cost more lines than the reads.
 #
 # The manifest is the ONE source of enabled tools: tools.list / tools.search
 # report the admitted set, never the pre-filter registry (issue #750).
@@ -74,22 +80,17 @@ sub_agent:
   - file.search
   - file.info
   - file.image
-  - git.diff
-  - git.show
-  - git.status
-  - git.log
-  - git.grep
-  - tools.list
-  - tools.search
-  - skills.list
-  - skills.read
+  - git.*
+  - "!git.patch"
+  - tools.*
+  - skills.*
   - memory.list
   - memory.read
   - plan.list
   - plan.read
   - plan.search
-  - sessions.search
-  - time.sleep
+  - sessions.*
+  - time.*
   - ui.dialog
   - agent.*
   - "mcp:*"

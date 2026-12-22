@@ -8,9 +8,10 @@ both for a plain `sleep` through `run.command`.
 
 - `lib/tools/sleep_tool.rb`, registered by ToolRegistryBuilder for every kind
   the manifest admits (`main`/`command`/`timed` are `full`). Granted to
-  `sub_agent` too: the tool is inert (no workspace access, no consent path)
-  and that kind's manifest has no `run.command`, so without it a sub-agent
-  has no pause primitive at all. The wait-for-parent rule lives in the tool
+  `sub_agent` as the `time.*` namespace - sleep and the clock are both inert
+  (no workspace access, no consent path), and that kind's manifest has no
+  `run.command`, so without them a sub-agent has no pause primitive at all
+  (#750) and no clock. The wait-for-parent rule lives in the tool
   description, which reaches every kind.
 - Cap `MAX_SECONDS = 300` ("low minutes"): a wrong value stays a pause, not a
   stall. An over-cap request is CLAMPED and the return says so, rather than
