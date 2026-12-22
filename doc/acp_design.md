@@ -12,11 +12,13 @@ as a custom provider: JSON-RPC 2.0, one message per line (NDJSON), protocol **v1
   mutex, joins in-flight handlers at EOF. Errors map to JSON-RPC codes
   (`lib/acp/errors.rb`, standard codes plus `-32002` Resource not found).
 - `lib/acp/agent.rb` - the v1 method surface: `initialize` (negotiates v1,
-  advertises `loadSession: false`, `sessionCapabilities: {options: {}}`, no
+  advertises `loadSession: true`, `sessionCapabilities: {options: {}}`, no
   auth methods), `session/new` (validates `cwd`, returns a session id;
   normalizes the client's `mcpServers` and hands them to the bridge; applies
-  initial `configOptions`), `session/options` (what a session would start
-  with - creates and changes nothing, touches no MCP server),
+  initial `configOptions`), `session/load` (restores a session this agent
+  served before, replays its conversation, answers - see below),
+  `session/options` (what a session would start with - creates and changes
+  nothing, touches no MCP server),
   `session/set_config_option` (applies one option, answers the COMPLETE list),
   `session/prompt` (runs the bridge, answers with `stopReason`),
   `session/cancel`. It owns the session map and never touches the harness.
@@ -26,9 +28,13 @@ as a custom provider: JSON-RPC 2.0, one message per line (NDJSON), protocol **v1
   malformed entry is skipped with a reason (never fatal - one bad client entry
   must not fail the session); values stay literal (no `${ENV}` expansion, a
   config-file rule). `initialize` advertises `mcpCapabilities: {http, sse}`.
+- `lib/acp/session_store.rb` - the durable half of the session map: which
+  harness run and job a client's sessionId belongs to (see below).
 - `lib/acp/updates.rb` - the run's event stream translated into
   `session/update` payloads: the tool boundary, each round's text and
   reasoning, and the turn's end.
+- `lib/acp/replay.rb` - a SAVED chain translated into the same payloads, for
+  the replay a `session/load` owes the client.
 - `lib/acp/permissions.rb` - one `UI::Dialog` translated to one
   `session/request_permission` and the client's outcome back to that option's
   own value; a dialog a single choice cannot carry is refused here, not mangled.
@@ -38,6 +44,7 @@ as a custom provider: JSON-RPC 2.0, one message per line (NDJSON), protocol **v1
   `open_session(session_id, cwd, mcp_servers)` (called at session/new: the
   session's entry exists, its job is still unbuilt), `config_options(session_id
   = nil)`, `set_config_option(session_id, config_id, value)`,
+  `load_session(session_id, cwd, mcp_servers, &emit)`,
   `prompt(session_id:, cwd:, blocks:, mcp_servers:, &emit)` and
   `cancel(session_id:)`. Opening registers the session's MCP servers with the
   factory (settings dedupe by name; config wins), BEFORE the job is built -
@@ -109,6 +116,42 @@ line already uses.
   client's probe) costs an entry, not a harness.
 - `session/cancel` posts the stop the loop already has (`/stop`-style), so a
   cancelled turn answers `stopReason: "cancelled"`.
+
+## Loading a session (issue #768)
+
+A client that restarts its agent does not open a fresh session: it kills the
+process and calls `session/load` with the sessionId it was handed before, and a
+client with no fallback hard-fails when the agent does not advertise the
+capability. That is the self-improvement loop - restart so the agent picks up
+new code, keep the conversation - so the capability is advertised and answered.
+
+The spec (`session-setup`, v1): restore the context, connect the MCP servers,
+**replay the whole conversation as `session/update` notifications**, and only
+then answer. The answer carries no sessionId (the client named it) and may
+carry `configOptions`. A session the agent does not know gets `-32002`.
+
+The mapping problem is what makes it hard: after a restart the bridge's
+in-memory session map is gone, and the new process knows nothing about the id.
+So `Acp::SessionStore` writes it down the moment a job exists:
+
+    .harness/sessions/<run id>/acp.json   {"<acp sessionId>": {"job_id": 0}}
+
+One file per RUN, beside the session it describes, written BEFORE the first
+turn so a kill mid-turn still leaves it. A load globs every run's map and takes
+the newest match - each restart maps the same id into a fresh run's dir, so the
+last write is the conversation that is live now.
+
+The job is then built WITH its resume data: the saved run's system half merged
+with the job's own record, the shape a `--resume` hands a job. The system half
+is optional - an ACP run writes each job's own files as its turns end and the
+system half only on the way out, so a killed run usually has the chain and no
+index, and the job's record still reads. The restored job is saved under the
+NEW run's session dir, so the next restart reads it back.
+
+`Acp::Replay` translates that chain into the same payloads the live turn uses:
+user text, the assistant's reasoning then its text, and each tool call opened
+and closed. Tool input and output are NOT replayed, for the reason the live
+stream does not forward them either.
 
 ## Stdout discipline (the protocol's lifeline)
 
@@ -186,9 +229,11 @@ Unmapped: the multi-select prefix offers and the client fs/terminal methods.
    gate, which ACP mode does not have.
 5. MOSTLY DONE: consent over `session/request_permission` (a single-choice
    dialog) and a typed-answer `ui.dialog` over `elicitation/create` form mode.
-   Remaining: multi-select offers, `session/load` via the harness's session
-   store, the client fs/terminal methods.
+   Remaining: multi-select offers, the client fs/terminal methods.
 6. `acp-tck` compliance pass + end-to-end test against a real client.
+
+   DONE (issue #768): `session/load` - the capability, the durable session map
+   and the replay. Evidence: `analysis/768/acp_load_probe.rb`.
 
 Known limits after increment 5: one turn at a time across sessions; a session's
 `cwd` runs in the process workdir (warned when it differs); a dialog needing a
@@ -197,7 +242,12 @@ declined (logged) instead of surfaced; a form drops the typed-answer escape
 hatch; a v1 PermissionOption carries no description, so an option's scope note
 stays in the run's log.
 
+Limits of `session/load`: only the ACP session's OWN job is restored - a saved
+run's sub-agent peers are not; a run whose job dir is gone answers `-32002`
+rather than an empty session; the replay carries no tool input or output.
+
 Specs: `spec/lib/acp/connection_spec.rb`, `spec/lib/acp/agent_spec.rb`,
 `spec/lib/acp/bridge_spec.rb`, `spec/lib/acp/updates_spec.rb`,
 `spec/lib/acp/permissions_spec.rb`, `spec/lib/acp/elicitations_spec.rb`,
-`spec/lib/acp/mcp_servers_spec.rb`.
+`spec/lib/acp/mcp_servers_spec.rb`, `spec/lib/acp/replay_spec.rb`,
+`spec/lib/acp/session_store_spec.rb`.
