@@ -51,21 +51,23 @@ senses: the whole system; the `Harness` class (ONE per job - the turn engine
 and its conversation, doc/harness_job_design.md); the `.harness/` state dir;
 `harness.log`; derived names (HarnessError, HarnessFactory, add_harness_job).
 
-In discussion "the Harness class" and "the harness" must be told apart. The
-class rename is worth doing but NOT inside this work (D6): the shape is still
-moving (#286 moved postures and the run record out, #582 moved the per-turn
-tool loop to TurnRunner, SessionContext comes next), a rename touches every
-file, and it would collide with in-flight work. The later slice names the
-class from what is left - the leading candidate is the design doc's own
-phrase, "turn engine" - and settles what TurnRunner becomes at the same
-time. Until it lands the rule: say "the Harness class" for lib/harness.rb.
+In discussion "the Harness class" and "the harness" must be told apart;
+until the rename lands the rule: say "the Harness class" for lib/harness.rb.
+
+The rename is decided (owner): it lands as its own isolated slice of this
+wave, tracked in #791 - a big mechanical diff that must not run concurrently
+with other code PRs (merge-mess risk), so its window is after the open PRs
+merge and before the later increments build on renamed code. `harness.log`
+is part of it: the per-run log is a SESSION (context) log, not a log of the
+harness. bin/harness and .harness/ stay out: they belong to #7 (name for
+harness).
 
 ## What a session context owns
 
 | piece | today | under contexts |
 |---|---|---|
 | identity | SessionLocator.resolve_id, one per process | one per context |
-| log | .harness/logs/<id>-harness.log | unchanged, per context |
+| log | .harness/logs/<id>-harness.log | per context; #791 drops "-harness" |
 | JobRegistry | one per process | one per context |
 | FileList (grants) | one per process | one per context |
 | Mcp::Manager | one per run (#687) | one per context (D2) |
@@ -101,7 +103,8 @@ survives per context and the decision is amended:
   supervision, config resolution. The name carries no "session" (D3), e.g.
   .harness/logs/process.log.
 - **context log**: SessionLogger as today, one file per context id
-  (.harness/logs/<id>-harness.log), one Logger object per path (#548).
+  (.harness/logs/<id>-harness.log, renamed by #791: a session log), one
+  Logger object per path (#548).
 - Once a process runs more than one context, a line that names a job also
   names its context (stamp rule).
 
@@ -150,7 +153,8 @@ Under D1 the indirection collapses rather than compounds:
 
 1. INC 0 - this document (vocabulary + split, no code).
 2. INC 1 - process log vs context log: the global logger, the ACP lifecycle
-   lines move onto it, the #548 log section is amended.
+   lines move onto it, the #548 log section is amended; the per-context log
+   file naming is #791's (a session log, not "harness.log").
 3. INC 2 - SessionContext object: the CLI's context build moves into it; the
    CLI builds/resumes exactly one; behaviour identical.
 4. INC 3 - ACP multi-context (#762 proper): a context per ACP session,
@@ -171,6 +175,9 @@ Under D1 the indirection collapses rather than compounds:
   them until a rename slice lands.
 - D5: this plan subsumes #762 (closed as superseded on the owner's word);
   #776 is the umbrella.
+- D6 (decided): the "harness" rename (Harness class, derived names, log file
+  naming) is #791 - an isolated slice of this wave; bin/harness and
+  .harness/ stay with #7 (app naming).
 
 ## Open
 
