@@ -78,6 +78,16 @@ RSpec.describe MainLoop do
     [loop_, background]
   end
 
+  # The same loop on a host that can PEEK its stdin (a raw-held tty): the dialog
+  # mode then waits for a keypress before entering the editor, which is the state
+  # an explicit /dialog has to break out of (#753's follow-up).
+  def peek_gated_dialog_loop
+    loop_, background = dialog_loop
+    allow(loop_).to receive(:idle_read_peek_gated?).and_return(true)
+    allow(loop_.input_path).to receive(:pending?).and_return(false)
+    [loop_, background]
+  end
+
   # A dialog whose console I/O is canned, so the spec never reads a real stdin.
   def dialog_double(answer)
     d = Object.new
@@ -2456,6 +2466,63 @@ RSpec.describe MainLoop do
       loop_.redraw_dialog
 
       expect(loop_.ui.stdout.string).to include('[job 1 command] Which file?')
+    end
+
+    # The peek gate holds the loop in SPINNER mode while a dialog waits: nothing
+    # is read until a keypress lands, so the foreground keeps printing while the
+    # user looks for the ask. An explicit /dialog forces the edit mode instead -
+    # the dialog becomes the line they type into, and the console stops.
+    it '/dialog enters the editor instead of waiting for a keypress' do
+      loop_, background = peek_gated_dialog_loop
+      reads = 0
+      allow(loop_.input_path).to receive(:read) do
+        reads += 1
+        UI::Editor::EDITOR_RESULT.new('1', :submitted)
+      end
+      loop_.handle_request(
+        { type: :__request__, kind: :dialog, job: background.id,
+          dialog: dialog_double('confirmed') }
+      )
+
+      # An automatic escalation stays non-blocking (#639): the gate holds.
+      loop_.send(:service_active_dialog)
+      expect(reads).to be_zero
+
+      loop_.redraw_dialog
+      loop_.send(:service_active_dialog)
+
+      expect(reads).to eq(1)
+      expect(background.take_value(0)).to eq('confirmed')
+      # The request is spent: the next tick is back behind the gate.
+      expect(loop_.instance_variable_get(:@dialog_read_requested)).to be false
+    end
+
+    # Serving a HELD ask is the same gesture: it lands in the editor at once,
+    # not behind another keypress.
+    it '/dialog <n> enters the editor for the dialog it served' do
+      loop_, = peek_gated_dialog_loop
+      reads = 0
+      allow(loop_.input_path).to receive(:read) do
+        reads += 1
+        UI::Editor::EDITOR_RESULT.new('1', :cancelled)
+      end
+      loop_.instance_variable_set(
+        :@deferred_dialogs,
+        [{ job: loop_.shown_job.id, dialog: dialog_double('held') }]
+      )
+
+      loop_.serve_dialog(1)
+      loop_.send(:service_active_dialog)
+
+      expect(reads).to eq(1)
+    end
+
+    it '/dialog with no dialog open asks for no read' do
+      loop_, = peek_gated_dialog_loop
+
+      loop_.send(:request_dialog_read)
+
+      expect(loop_.instance_variable_get(:@dialog_read_requested)).to be false
     end
   end
 end

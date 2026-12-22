@@ -76,6 +76,10 @@ class MainLoop
     # A dialog being served non-blocking: its header is printed and the answer
     # is collected across ticks so other jobs can drain (issue #639).
     @active_dialog = nil
+    # An explicit /dialog asked to answer NOW: the next tick enters the editor
+    # for the dialog instead of waiting for a keypress to un-gate the peek.
+    # Set only by the command, never by an automatic escalation (#753).
+    @dialog_read_requested = false
     @next_save_beat = Process.clock_gettime(Process::CLOCK_MONOTONIC) + SAVE_HEARTBEAT_INTERVAL
   end
 
@@ -852,6 +856,7 @@ class MainLoop
   def service_active_dialog
     return unless dialog_input_ready?
 
+    @dialog_read_requested = false
     state = @active_dialog
     job = registry.job(state[:job_id])
     # The worker is alive but no longer awaiting: the request was answered from
@@ -887,8 +892,13 @@ class MainLoop
 
   # The peek gate for the active dialog: on hosts where stdin can be peeked
   # (raw mode), wait for a keypress before entering the editor read. Elsewhere
-  # (tests, Windows) read immediately — same as the idle read on those hosts.
+  # (tests, Windows) read immediately - same as the idle read on those hosts.
+  # An explicit /dialog BYPASSES the gate (#request_dialog_read): waiting for a
+  # keypress is what left the user typing at a spinner while their console
+  # scrolled, and the ask they came to answer sat behind it.
   def dialog_input_ready?
+    return true if @dialog_read_requested
+
     !idle_read_peek_gated? || input_path.pending?
   end
 
@@ -924,6 +934,7 @@ class MainLoop
     else
       drain_deferred_dialogs
     end
+    request_dialog_read
   end
 
   # /dialog <n>: serve the n-th WAITING dialog (1-based, the order
@@ -940,7 +951,16 @@ class MainLoop
     @deferred_dialogs.delete_at(index)
     start_dialog(pending[:job], pending[:dialog], context: true)
     list_deferred_dialogs
+    request_dialog_read
     pending
+  end
+
+  # The user asked to answer, so the next tick reads: the dialog stops being a
+  # frame the loop draws and becomes the line the user types into. Without it
+  # the peek gate holds the loop in spinner mode until a stray keypress lands -
+  # and the foreground keeps printing over the console while they look for it.
+  def request_dialog_read
+    @dialog_read_requested = !@active_dialog.nil?
   end
 
   # The dialogs held behind the open one, each named by the job that asked AND

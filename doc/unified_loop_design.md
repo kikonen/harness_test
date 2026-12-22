@@ -566,6 +566,17 @@ a busy foreground cannot scroll away, so a hint printed by a command is worth
 nothing next to it. Printed lines and the status line are different media - the
 marker is the one that is guaranteed to be on screen.
 
+**`/dialog` takes the line (#753's follow-up).** A dialog is drawn, not typed
+into: on a host that can peek its stdin, `dialog_input_ready?` waits for a
+keypress before `service_active_dialog` enters the editor, so the loop stays in
+spinner mode and the foreground keeps printing while the user looks for the ask.
+An explicit `/dialog` therefore sets `@dialog_read_requested`, which
+`dialog_input_ready?` honours once: the next tick enters the editor, the console
+stops, and the dialog is the line the user types into. An AUTOMATIC escalation
+does not set it - #639's non-blocking dialog stays as it was. ESC is already the
+way out: an `InputPath::ROUND_TRIP` keeps the draft, `service_active_dialog`
+carries it, and the ask is still there for the next `/dialog`.
+
 ## Remaining work (issue #286)
 
 - Mid-turn `/retry` conversion; `/jobs add` last (it builds an agent).
