@@ -566,7 +566,7 @@ class MainLoop
   end
 
   def dialog_spinner_message
-    title = @active_dialog[:dialog].title.to_s.split("\n").first.to_s.strip
+    title = dialog_title(@active_dialog[:dialog])
     title.empty? ? "dialog" : "dialog: #{title}"
   end
 
@@ -603,7 +603,8 @@ class MainLoop
     count = outstanding_dialog_count
     return nil if count.zero?
 
-    text = count == 1 ? "! 1 dialog needs input" : "! #{count} dialogs need input"
+    text = count == 1 ? "! 1 dialog needs input (/dialog)" :
+                        "! #{count} dialogs need input (/dialog)"
     palette = UI::Renderer.palette_for(ui:, settings: @settings)
     palette ? palette.paint(:dialog_alert, text) : text
   end
@@ -795,29 +796,37 @@ class MainLoop
     # sub-agent's both on screen they share the "[dialog]" head otherwise, and the
     # user cannot tell which editor they are typing into (issue #633).
     dialog.source = "job #{target.id} #{target.kind}" if dialog.respond_to?(:source=)
-    if registry.foreground?(target.id)
-      # The shown job's own dialog: its worker is blocked on this very reply, so
-      # deferring the ANSWER would deadlock the turn that asked - but we still
-      # serve it non-blocking (the drain continues while the user reads it).
-      if @active_dialog
-        @deferred_dialogs << { job: target.id, dialog: }
-      else
-        start_dialog(target.id, dialog)
-      end
-      return
-    end
 
-    # A background job's ui.dialog is a request for a HUMAN to confirm: a
-    # sub-agent that needs its PARENT asks it with agent.send, so a dialog
-    # reaching here is precisely the "only a person can answer" case. Escalate it
-    # to the user instead of cancelling in silence - but never over a live
-    # foreground turn or over a dialog already being served: hold it (the status
-    # line flags it) and serve it once both are clear.
-    if turn_busy? || @active_dialog
-      @deferred_dialogs << { job: target.id, dialog: }
+    # ONE dialog is ever on screen, and that is the whole rule (owner): the shown
+    # job's own ask and a background job's take the input path the same way, and
+    # whatever arrives while one is open is HELD behind it. A live turn is NOT a
+    # reason to hold - a background job's ui.dialog is a request for a HUMAN to
+    # confirm, and holding it behind a turn is what left a sub-agent parked with
+    # nothing on the status line while its parent looked perfectly normal
+    # (#753's field report).
+    if @active_dialog
+      hold_dialog(target, dialog)
+    elsif registry.foreground?(target.id)
+      # The shown job's own dialog: its worker is blocked on this very reply, so
+      # the answer must not wait behind another dialog - and it does not, because
+      # only ONE dialog is served at a time and this one is the first to arrive.
+      start_dialog(target.id, dialog)
     else
       start_dialog(target.id, dialog, context: true)
     end
+  end
+
+  # Queue a dialog behind the one being served AND SAY SO. The queue is loop
+  # state the user cannot see, and a held ask that surfaces later - the moment
+  # the dialog in front of it closes - reads as a different dialog entirely.
+  def hold_dialog(job, dialog)
+    @deferred_dialogs << { job: job.id, dialog: }
+    print_line(
+      renderer.line(
+        type: :note,
+        origin: "dialog",
+        content: "job ##{job.id} (#{job.kind}) is waiting for your answer - " \
+          "held behind the open dialog; /dialog reaches it"))
   end
 
   # Begin a dialog non-blocking: print its header (with context replay for a
@@ -898,22 +907,59 @@ class MainLoop
     !@active_dialog.nil? || !@deferred_dialogs.empty?
   end
 
-  # /dialog: re-print the open dialog's header - the dialog's state is LOOP
-  # state, so output scrolling the header away never loses the ask - and list
-  # the dialogs held behind it. Answers nothing: the answer is still typed
-  # into the one input path.
+  # /dialog: BRING THE ASK TO THE USER. With a dialog open it re-prints that
+  # dialog's header (the dialog's state is LOOP state, so output scrolling the
+  # header away never loses the ask) and lists the ones held behind it; with
+  # nothing open it SERVES the oldest held one. That is the route from the
+  # status line's action-needed marker to an answer: the marker said a dialog
+  # waited and there was no way to reach it (#753's follow-up).
   def redraw_dialog
     state = @active_dialog
     return if state.nil? && @deferred_dialogs.empty?
 
     clear_spinner
-    state[:dialog].render_header(ui) if state
+    if state
+      state[:dialog].render_header(ui)
+      list_deferred_dialogs
+    else
+      drain_deferred_dialogs
+    end
+  end
+
+  # /dialog <n>: serve the n-th WAITING dialog (1-based, the order
+  # #list_deferred_dialogs prints) instead of the oldest. The dialog being
+  # served owns the input path and cannot be jumped. Answers whether one was
+  # served, so the command can say so when nothing waits by that number.
+  def serve_dialog(number)
+    return nil if @active_dialog
+
+    index = number.to_i - 1
+    pending = @deferred_dialogs[index]
+    return nil if pending.nil?
+
+    @deferred_dialogs.delete_at(index)
+    start_dialog(pending[:job], pending[:dialog], context: true)
+    list_deferred_dialogs
+    pending
+  end
+
+  # The dialogs held behind the open one, each named by the job that asked AND
+  # by what it asked: a bare job tag does not tell the user whether they can
+  # answer it.
+  def list_deferred_dialogs
     @deferred_dialogs.each do |pending|
       job = registry.job(pending[:job])
       next if job.nil?
 
-      ui.puts("             (waiting: #{self.class.job_tag(job)})")
+      tag = self.class.job_tag(job)
+      ui.puts("             (waiting: #{tag} #{dialog_title(pending[:dialog])})")
     end
+  end
+
+  # A dialog's title trimmed to its first line - the same trim the dialog frame
+  # uses, so the frame and the list name an ask the same way.
+  def dialog_title(dialog)
+    dialog.title.to_s.split("\n").first.to_s.strip
   end
 
   # Serve a background job's dialog (blocking path for callers that need it):
@@ -946,8 +992,9 @@ class MainLoop
     end
   end
 
-  # The idle half of escalation: a dialog held over a busy foreground turn is
-  # started as soon as the shown job is idle, so it never interrupts a live turn.
+  # The queue's own promotion: a dialog held behind the open one is started as
+  # soon as that one closes (#finish_dialog), and an idle tick picks up whatever
+  # the loop was never asked about.
   def drain_deferred_dialogs
     return if @deferred_dialogs.empty?
     return if @active_dialog

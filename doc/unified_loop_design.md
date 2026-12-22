@@ -544,6 +544,28 @@ Three rules hold it together:
   and the idle message's "N job(s) want input" clause are gone, so the number is
   stated once - in the palette's dialog-alert hue, loudly.
 
+**The rule behind it (owner, after the field test): ONE dialog is on screen at a
+time and everything else waits.** A background job's ask used to be held over a
+live foreground turn as well as over an open dialog, which is how a sub-agent
+ended up parked behind a turn that looked perfectly normal - the marker saw it,
+but the user had no way to reach it, and `/dialog` printed a bare job tag. So
+`handle_request` defers ONLY behind the dialog being served: a live turn is not
+a reason to hold.
+
+That leaves the marker pointing at a queue, so the queue got a route:
+
+- a held ask is ANNOUNCED when it is held, naming the job and `/dialog`;
+- `/dialog` with nothing open SERVES the oldest held ask (context replay +
+  header) instead of printing a job tag, and `/dialog <n>` serves the n-th, in
+  the order the list prints them;
+- the list names each held ask by job AND by title - a bare job tag does not say
+  whether the user can answer it.
+
+The marker stays in the SPINNER (owner rule): the status line is the only surface
+a busy foreground cannot scroll away, so a hint printed by a command is worth
+nothing next to it. Printed lines and the status line are different media - the
+marker is the one that is guaranteed to be on screen.
+
 ## Remaining work (issue #286)
 
 - Mid-turn `/retry` conversion; `/jobs add` last (it builds an agent).
