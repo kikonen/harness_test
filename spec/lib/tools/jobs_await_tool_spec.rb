@@ -316,6 +316,104 @@ RSpec.describe Tools::JobsAwaitTool do
     end
   end
 
+  # A FINISHED job is a history trail: its result posted at finish, so a
+  # finished job either still holds its delivery (claimed here at once) or
+  # has already delivered it - and then there is nothing left to wait for,
+  # never a redundant timeout. finish is terminal: no round runs on a
+  # finished job again.
+  describe 'a finished job' do
+    it 'claims the still-held delivery of a finished job' do
+      peer.finish('the answer')
+
+      expect(tool.execute('job_id' => peer.id, 'timeout' => 1))
+        .to eq("job ##{peer.id} delivered: the answer")
+    end
+
+    it 'refuses to wait for a finished job whose answer was already claimed' do
+      peer.finish('the answer')
+      main_job.take_held_notes
+
+      expect(tool.execute('job_id' => peer.id, 'timeout' => 1)).to eq(
+        "error: job ##{peer.id} already finished and delivered - nothing is " \
+        'left to wait for'
+      )
+    end
+
+    it 'waits for the live job when one of the set already finished' do
+      other_peer.finish('the answer')
+      main_job.take_held_notes
+      Thread.new do
+        sleep 0.2
+        peer.deliver_to_requester('late answer')
+      end
+
+      out = tool.execute('job_id' => [other_peer.id, peer.id], 'timeout' => 3)
+
+      expect(out).to include("job ##{peer.id} delivered after")
+      expect(out).to include('late answer')
+    end
+
+    it 'names a finished job in an all-wait instead of timing out' do
+      other_peer.finish('the answer')
+      main_job.take_held_notes
+
+      out = tool.execute(
+        'job_id' => [peer.id, other_peer.id], 'all' => true, 'timeout' => 1)
+
+      expect(out).to eq(
+        "error: job ##{other_peer.id} already finished and delivered " \
+        "(0 of 2 delivered):\n" \
+        "a late delivery still arrives as a peer message"
+      )
+    end
+
+    it 'keeps a held delivery when the all-wait names a finished job' do
+      other_peer.finish('the answer')
+      main_job.take_held_notes
+      peer.deliver_to_requester('first answer')
+
+      out = tool.execute(
+        'job_id' => [peer.id, other_peer.id], 'all' => true, 'timeout' => 1)
+
+      expect(out).to eq(
+        "error: job ##{other_peer.id} already finished and delivered " \
+        "(1 of 2 delivered):\n" \
+        "##{peer.id}: first answer\n" \
+        "a late delivery still arrives as a peer message"
+      )
+    end
+
+    it 'says the set already finished when every job is a history trail' do
+      peer.finish('the answer')
+      other_peer.finish('the answer')
+      main_job.take_held_notes
+
+      out = tool.execute('job_id' => [peer.id, other_peer.id], 'timeout' => 1)
+
+      expect(out).to eq(
+        "error: none of jobs ##{peer.id}, ##{other_peer.id} delivered: the " \
+        'jobs already finished and delivered - nothing is left to wait for'
+      )
+    end
+
+    it 'names the mix when a set is gone and finished together' do
+      other_peer.finish('the answer')
+      main_job.take_held_notes
+      Thread.new do
+        sleep 0.1
+        registry.remove_job(peer)
+      end
+
+      out = tool.execute('job_id' => [peer.id, other_peer.id], 'timeout' => 2)
+
+      expect(out).to eq(
+        "error: none of jobs ##{peer.id}, ##{other_peer.id} delivered: the " \
+        'jobs are gone from the run or already finished - nothing is left ' \
+        'to wait for'
+      )
+    end
+  end
+
   describe 'refusals' do
     it 'refuses a job id that is neither an integer nor a list' do
       expect(tool.execute('job_id' => '5'))

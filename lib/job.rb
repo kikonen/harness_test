@@ -365,11 +365,11 @@ class Job
   # admit is BOUNDED to DEFAULT_POLL_TIMEOUT, the worker's idle cadence (a
   # bounded pop is what lets an abort's StopSignal raise land between
   # iterations), so the deadline is rechecked every tick.
-  # A job the registry has DROPPED (removed or trimmed) and left no delivery
-  # behind is gone: it can never deliver, so the wait does not sit out the
-  # deadline for it. Returns {deliveries: {job_id => claimed event}, gone:
-  # [job ids]} - a payload may legitimately be nil; the jobs that never
-  # delivered are simply absent from :deliveries.
+  # A member that can NEVER deliver is not waited for to the deadline: gone
+  # from the run, or finished (finish is terminal for deliveries). Returns
+  # {deliveries: {job_id => claimed event}, gone: [ids], finished: [ids]} -
+  # a payload may legitimately be nil; the dead lists are filled only on a
+  # dead exit, so a timeout carries empty ones.
   def await_deliveries(job_ids, all:, timeout:)
     deadline = Process.clock_gettime(Process::CLOCK_MONOTONIC) + timeout
     loop do
@@ -377,20 +377,20 @@ class Job
       found = staged_deliveries_from(job_ids)
       if all ? found.size == job_ids.size : !found.empty?
         claimed = all ? found : found.take(1).to_h
-        return { deliveries: claim_deliveries(claimed), gone: [] }
+        return { deliveries: claim_deliveries(claimed), gone: [], finished: [] }
       end
 
       missing = job_ids - found.keys
-      gone = missing.select { |id| @registry.job(id).nil? }
-      hopeless = gone.size == missing.size
+      gone, finished = dead_split(missing)
+      dead = gone.size + finished.size
 
-      if all ? gone.any? : hopeless
-        return { deliveries: claim_deliveries(found), gone: }
+      if all ? dead.positive? : dead == missing.size
+        return { deliveries: claim_deliveries(found), gone:, finished: }
       end
 
       left = deadline - Process.clock_gettime(Process::CLOCK_MONOTONIC)
       if left <= 0
-        return { deliveries: claim_deliveries(found), gone: }
+        return { deliveries: claim_deliveries(found), gone: [], finished: [] }
       end
 
       event_queue.admit_next(timeout: [left, DEFAULT_POLL_TIMEOUT].min)
@@ -572,6 +572,28 @@ class Job
       found[event.from] ||= event
     end
     found
+  end
+
+  # The missing jobs that can NEVER deliver, split into gone (the registry no
+  # longer knows them) and finished (finish is terminal for deliveries: the
+  # result posted with it, and no round runs on a finished job again). An
+  # event still in the inbox is not admitted yet, so a death in that instant
+  # is not final either: the next tick admits it and a delivery wins over
+  # the verdict.
+  def dead_split(missing)
+    return [[], []] unless event_queue.inbox_empty?
+
+    gone = []
+    finished = []
+    missing.each do |id|
+      target = @registry.job(id)
+      if target.nil?
+        gone << id
+      elsif target.finished?
+        finished << id
+      end
+    end
+    [gone, finished]
   end
 
   # Take the claimed events out of the window and out of the count - the pair
