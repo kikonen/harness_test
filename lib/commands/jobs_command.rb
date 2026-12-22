@@ -30,7 +30,7 @@ module Commands
         "jobs history" => "list finished jobs: those still retained on the live " \
           "list plus those trimmed past the cap (the oldest roll off past it)"
       },
-      see_also: %w[help session])
+      see_also: %w[help session replay])
 
     # The width of the `now` cell: the first line of a job's latest status,
     # head-cut with "..." beyond it, so the roster stays one row per job
@@ -78,6 +78,11 @@ module Commands
         columns: %i[mark job kind parent status now mission model reason ctx depth],
         items: registry.jobs.reject(&:finished?).map { |job| job_row(registry, job) },
         origin: "jobs")
+
+      # The table names the ids; this names the command that reaches a job's own
+      # recorded lines, so the id and the syntax arrive together instead of from
+      # memory (#752).
+      emit_role(:note, "each job's own recorded lines: /replay job <id>")
 
       # Live roster stays lean: finished jobs are only a count here; `/jobs history`
       # lists them. (issue #618)

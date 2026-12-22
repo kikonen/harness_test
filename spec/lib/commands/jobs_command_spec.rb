@@ -72,6 +72,19 @@ RSpec.describe Commands::JobsCommand do
       expect(rows.map(&:last)).to eq(%w[0 1 2])
     end
 
+    # issue #752: the table names the ids; the note under it names the command
+    # that reaches a job's own recorded lines. It prints with NOTHING finished
+    # too, so the pointer is there on every roster, not only a long one.
+    it "names the command that reaches a job's own recorded lines" do
+      registry = JobRegistry.new(logger: Logger.new(File::NULL))
+      registry.add_job(kind: :main)
+
+      out = run('', registry)
+
+      expect(out).to include("each job's own recorded lines: /replay job <id>")
+      expect(out).not_to include('in history')
+    end
+
     # Finished jobs stay retained (switch/delete/save still find them) but render
     # as a compact History section, never as live roster rows (issue #618).
     it 'shows only a history count on /jobs; /jobs history lists the finished jobs' do
