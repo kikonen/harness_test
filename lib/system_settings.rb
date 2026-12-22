@@ -337,6 +337,21 @@ class SystemSettings
     markdown? ? "MARKDOWN ON" : "MARKDOWN OFF"
   end
 
+  # -- Reasoning display posture -------------------------------------------
+
+  # How many wrapped console lines ONE reasoning (`plan:`) entry may take, in the
+  # console and in a replay alike (issue #784). nil is no cap - the default, and
+  # what `/reasoning on` sets - 0 shows none, and an Integer is the ceiling. The
+  # record keeps the whole entry either way: this decides what is SHOWN.
+  def reasoning_lines
+    @options[:reasoning_lines]
+  end
+
+  # A count, not a switch: nil stays nil (no cap) and any number is floored at 0.
+  def reasoning_lines=(val)
+    @options[:reasoning_lines] = val.nil? ? nil : [val.to_i, 0].max
+  end
+
   # The config seed for Harness' per-conversation planning posture: read once
   # when the Harness is built, never mutated here (settings carries no mutable
   # plan state - doc/system_settings_design.md).
@@ -380,6 +395,7 @@ class SystemSettings
     self.yolo    = data[:yolo] == true if data.key?(:yolo)
     self.stream  = data[:stream] == true if data.key?(:stream)
     self.markdown = data[:markdown] == true if data.key?(:markdown)
+    self.reasoning_lines = data[:reasoning_lines] if data.key?(:reasoning_lines)
     # A stored palette name only has to be usable (a session saved by another
     # build may name a palette this one lacks) -> fall back to default.
     return unless data.key?(:output_palette)

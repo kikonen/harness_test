@@ -287,6 +287,43 @@ RSpec.describe SystemRecord do
     end
   end
 
+  # issue #784: the reasoning cap is saved with the session. It is a COUNT, not
+  # a boolean posture, so it is written straight (nil = no cap), never through
+  # the posture? reader - and a session saved before the key existed simply has
+  # no key, which restore_persisted reads as "keep the config value".
+  it 'saves the reasoning cap from the registry settings (issue #784)' do
+    Dir.mktmpdir do |dir|
+      id       = 'aaaaaaaa-0000-0000-0000-000000000000'
+      locator  = SessionLocator.new(dir, session_id: id)
+      settings = SystemSettings.from_options({ reasoning_lines: 8 })
+      registry = JobRegistry.new(settings: settings, logger: Logger.new(File::NULL))
+      registry.add_job(kind: :main)
+
+      described_class.new(registry).write_system_files(
+        locator, session_h(id, dir))
+
+      run = JSON.parse(File.read(locator.system_file_path), symbolize_names: true)
+      expect(run[:reasoning_lines]).to eq(8)
+    end
+  end
+
+  it 'saves no cap as an explicit null (issue #784)' do
+    Dir.mktmpdir do |dir|
+      id       = 'bbbbbbbb-0000-0000-0000-000000000000'
+      locator  = SessionLocator.new(dir, session_id: id)
+      settings = SystemSettings.from_options({})
+      registry = JobRegistry.new(settings: settings, logger: Logger.new(File::NULL))
+      registry.add_job(kind: :main)
+
+      described_class.new(registry).write_system_files(
+        locator, session_h(id, dir))
+
+      run = JSON.parse(File.read(locator.system_file_path), symbolize_names: true)
+      expect(run).to have_key(:reasoning_lines)
+      expect(run[:reasoning_lines]).to be_nil
+    end
+  end
+
   # issue #548 increment 1 (per-job record): every retained job gets its own
   # jobs/<id>/job.json - the detail system.json's jobs[] index points at.
   it 'writes a job.json for every retained job (the per-job record)' do

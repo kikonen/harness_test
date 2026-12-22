@@ -48,6 +48,40 @@ RSpec.describe StartupBanner do
       expect(lines).to include(a_string_matching(/do the thing/))
       expect(header).to be > rule
     end
+
+    # issue #784: the resume redraw draws through the SAME posture as the
+    # console, so a capped run resumes capped.
+    it 'honours the reasoning cap in the resumed tail' do
+      entry  = OutputBuffer::Entry.new(
+        type: :plan, origin: :task,
+        content: (1..12).map { |i| "thinking line #{i}" }.join("\n"))
+      buffer   = double('buffer', replay_tail: [entry])
+      registry = double('registry', foreground_buffer: buffer)
+      settings = SystemSettings.from_options({ reasoning_lines: 4 })
+      lines    = []
+      allow(ui).to receive(:puts) { |line = nil| lines << line }
+      banner(settings: settings, registry: registry).send(:print_resume_replay)
+
+      expect(lines.join("\n")).to include('reasoning lines omitted')
+      expect(lines.join("\n")).to include('thinking line 12')
+      expect(lines.join("\n")).not_to include('thinking line 7')
+    end
+
+    it 'draws no reasoning at a cap of 0, and keeps the header' do
+      entry  = OutputBuffer::Entry.new(
+        type: :plan, origin: :task,
+        content: (1..12).map { |i| "thinking line #{i}" }.join("\n"))
+      buffer   = double('buffer', replay_tail: [entry])
+      registry = double('registry', foreground_buffer: buffer)
+      settings = SystemSettings.from_options({ reasoning_lines: 0 })
+      lines    = []
+      allow(ui).to receive(:puts) { |line = nil| lines << line }
+      banner(settings: settings, registry: registry).send(:print_resume_replay)
+
+      expect(lines.join("\n")).not_to include('thinking line')
+      expect(lines.join("\n")).not_to include('plan:')
+      expect(lines).to include(a_string_matching(/Resumed output/))
+    end
   end
 
   describe '#print ordering (issue #553)' do

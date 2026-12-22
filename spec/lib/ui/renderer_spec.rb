@@ -878,6 +878,69 @@ RSpec.describe UI::Renderer do
     end
   end
 
+  # issue #784: the reasoning display posture - the ceiling on the WRAPPED lines
+  # ONE plan: entry may take (nil = all, the default; 0 = none). The cap lives in
+  # the renderer, so the console, /replay and the resume redraw - which all draw
+  # through #line - obey one posture, and the stored entry stays whole.
+  describe '#line (reasoning display posture, issue #784)' do
+    # 12 short lines: each is its own wrapped line at RULE_WIDTH, no width games.
+    let(:long_plan) { (1..12).map { |i| "thinking line #{i}" }.join("\n") }
+    let(:marker) { format(described_class::REASONING_MARKER, 9) }
+
+    def capped(count) = described_class.new(reasoning_lines: count)
+
+    it 'caps the entry at n lines, head and tail, the marker inside the ceiling' do
+      lines = capped(4).line(type: :plan, content: long_plan).lines.map(&:chomp)
+
+      expect(lines).to eq(
+        [
+          'plan:  thinking line 1',
+          (' ' * 'plan:  '.length) + 'thinking line 2',
+          (' ' * 'plan:  '.length) + marker,
+          (' ' * 'plan:  '.length) + 'thinking line 12'
+        ]
+      )
+    end
+
+    it 'draws nothing at a cap of 0 (the entry stays recorded)' do
+      expect(capped(0).line(type: :plan, content: long_plan)).to eq('')
+      expect(capped(0).line(type: 'plan', content: 'x')).to eq('')
+    end
+
+    it 'draws the entry in full when there is no cap (the default)' do
+      lines = renderer.line(type: :plan, content: long_plan).lines.map(&:chomp)
+
+      expect(lines.size).to eq(12)
+      expect(lines.join("\n")).not_to include('reasoning lines omitted')
+    end
+
+    it 'leaves an entry that fits under the cap untouched' do
+      content = (1..4).map { |i| "thinking line #{i}" }.join("\n")
+
+      expect(capped(4).line(type: :plan, content: content))
+        .to eq(renderer.line(type: :plan, content: content))
+    end
+
+    it 'caps the markdown path too, never past the ceiling' do
+      content  = (1..12).map { |i| "thinking line #{i}" }.join("\n\n")
+      md       = described_class.new(palette: UI::Palette.fetch('default'),
+                                     markdown: true, reasoning_lines: 4)
+      uncapped = described_class.new(palette: UI::Palette.fetch('default'), markdown: true)
+      out      = md.line(type: :plan, content: content)
+
+      expect(uncapped.line(type: :plan, content: content).lines.size).to be > 4
+      expect(out.lines.size).to be <= 4
+      expect(out).to include('reasoning lines omitted')
+      expect(out).not_to include('thinking line 7')
+    end
+
+    it 'leaves every other role uncapped' do
+      out = capped(4).line(type: :interstitial, content: long_plan)
+
+      expect(out.lines.size).to eq(12)
+    end
+  end
+
   describe '#labeled?' do
     it 'is true for a role the renderer patterns' do
       expect(renderer.labeled?(:plan)).to eq(true)

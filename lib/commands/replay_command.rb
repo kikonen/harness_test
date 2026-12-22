@@ -111,6 +111,7 @@ module Commands
         palette: UI::Renderer.palette_for(ui:, settings:),
         markdown: settings&.markdown?,
         markdown_max_width: settings&.markdown_max_width,
+        reasoning_lines: settings&.reasoning_lines,
         ui:)
       rule = "-" * UI::Renderer::RULE_WIDTH
 
@@ -122,7 +123,8 @@ module Commands
           type: entry[:type],
           content: entry[:content],
           origin: entry[:origin])
-        ui.puts line
+        # An entry the reasoning posture renders to nothing prints nothing (#784).
+        ui.puts line unless line.empty?
       end
       ui.puts rule
       ui.flush if ui.respond_to?(:flush)

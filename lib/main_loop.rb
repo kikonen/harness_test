@@ -1070,7 +1070,9 @@ class MainLoop
       print_line(renderer.line(type:, content: msg[:content], origin: msg[:origin]))
     else
       line = renderer.line(type:, content: msg[:content], origin: msg[:origin])
-      print_line(line) unless msg[:content].nil?
+      # An entry the posture renders to nothing prints nothing (issue #784: a capped
+      # reasoning entry at 0), so the test is on the rendered line, not the payload.
+      print_line(line) unless line.empty?
     end
   end
 
@@ -1107,6 +1109,7 @@ class MainLoop
       palette: UI::Renderer.palette_for(ui:, settings: @settings),
       ui:,
       markdown: @settings&.markdown?,
-      markdown_max_width: @settings&.markdown_max_width)
+      markdown_max_width: @settings&.markdown_max_width,
+      reasoning_lines: @settings&.reasoning_lines)
   end
 end
