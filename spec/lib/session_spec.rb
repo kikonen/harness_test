@@ -529,6 +529,56 @@ RSpec.describe Session do
     end
   end
 
+  # issue #772: a dialog the model asked and never got an answer to is the one
+  # piece of a killed turn a resume can still act on - the call's arguments are
+  # the only durable copy of the question.
+  describe '#unanswered_dialog_ask (issue #772)' do
+    def dialog_call(id)
+      { id:, function: { name: 'ui.dialog',
+                         arguments: '{"title":"Which one?","options":[]}' } }
+    end
+
+    def ask_with(*calls)
+      session.add_user('do the thing')
+      session.add_assistant_message(
+        { role: 'assistant', content: nil, tool_calls: calls }
+      )
+    end
+
+    it 'is nil for a bare system prompt' do
+      expect(session.unanswered_dialog_ask).to be_nil
+    end
+
+    it 'is nil when no dialog was asked' do
+      ask_with({ id: 't1', function: { name: 'file.read', arguments: '{}' } })
+      expect(session.unanswered_dialog_ask).to be_nil
+    end
+
+    it 'is the call when the chain ends on an unanswered dialog' do
+      call = dialog_call('t1')
+      ask_with(call)
+      expect(session.unanswered_dialog_ask).to eq(call)
+    end
+
+    it 'is nil once the dialog answer arrived' do
+      ask_with(dialog_call('t1'))
+      session.messages << { role: 'tool', tool_call_id: 't1', content: 'selected: a' }
+      expect(session.unanswered_dialog_ask).to be_nil
+    end
+
+    it 'names the first unanswered call of a batch' do
+      first = dialog_call('t1')
+      ask_with(first, dialog_call('t2'))
+      expect(session.unanswered_dialog_ask).to eq(first)
+    end
+
+    it 'passes an answered call and names the one after it' do
+      ask_with(dialog_call('t1'), dialog_call('t2'))
+      session.messages << { role: 'tool', tool_call_id: 't1', content: 'selected: a' }
+      expect(session.unanswered_dialog_ask[:id]).to eq('t2')
+    end
+  end
+
   # issue #251: /session reports the server-side performance of the last
   # request when the server measured it, and says nothing when it did not.
   # #474: #summary returns structured {field:, value:} rows (read by /session as

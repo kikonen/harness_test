@@ -48,6 +48,24 @@ class Session
     end
   end
 
+  # The ui.dialog call the chain is still waiting on: the model asked and no tool
+  # result ever arrived for it. A resumed run reads this to tell an ask it can put
+  # back on screen from a round that merely ended - the call's arguments are the
+  # only durable copy of the question (#772).
+  def unanswered_dialog_ask
+    @messages.each do |msg|
+      next unless msg[:role] == "assistant"
+
+      Array(msg[:tool_calls]).each do |call|
+        next unless call.dig(:function, :name) == "ui.dialog"
+        next if tool_result_for?(call[:id])
+
+        return call
+      end
+    end
+    nil
+  end
+
   def add_user(content)
     @messages << { role: "user", content: }
     @user_prompts += 1
@@ -371,5 +389,9 @@ class Session
 
   def system_message
     { role: "system", content: @system_prompt }
+  end
+
+  def tool_result_for?(call_id)
+    @messages.find { |m| m[:role] == "tool" && m[:tool_call_id] == call_id }
   end
 end
