@@ -98,8 +98,10 @@ A connection is transport; each session/new gets its own context:
   shared one; the job stays lazy until the first prompt.
 - `@turn_lock` goes away: each context's inbox serves its own turn, so
   sessions no longer serialize behind one lock.
-- Job ids are context-scoped; user- and log-facing lines that name a job name
-  its context too.
+- Job ids are context-scoped: each context's JobRegistry numbers
+  independently from 0, and job #0 is always that context's primary job -
+  ids never cross contexts. Lines that name a job (logs, user-facing) also
+  name its context.
 - The ACP-named cwd is honored per context (its own FileList + grants); the
   current warn-and-run-in-workdir limit goes away.
 - Each context saves under its own sessions/<id>; /sessions and --resume are
@@ -116,9 +118,9 @@ data, and `Acp::Replay` turns the saved chain into session/update entries.
 
 Under D1 the indirection collapses rather than compounds:
 
-- The context's identity can BE the ACP sessionId: the harness mints it
-  (`SecureRandom.uuid`, agent.rb) and the saved-session id is the same shape,
-  so session/load = "restore the context this id names".
+- The context's identity can BE the ACP sessionId: `Acp::Agent` mints it at
+  session/new (`SecureRandom.uuid` in lib/acp/agent.rb) and the saved-session
+  id is the same shape, so session/load = "restore the context this id names".
 - SessionStore's glob-every-run + newest-mtime lookup becomes a direct
   sessions/<acp sessionId>/ read; acp.json is not needed for new sessions,
   and the "every restart maps the id into a fresh run dir" churn disappears -
