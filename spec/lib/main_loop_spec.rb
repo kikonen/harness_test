@@ -106,6 +106,17 @@ RSpec.describe MainLoop do
     allow(loop_.input_path).to receive(:read) { results.shift }
   end
 
+  # The loop's dialog state is ONE priority queue whose head is the dialog being
+  # served (#778). The specs read it through these two, so nothing can pin a
+  # second "active" variable that might disagree with the queue.
+  def dialog_queue(loop_)
+    loop_.instance_variable_get(:@dialogs)
+  end
+
+  def served_dialog(loop_)
+    dialog_queue(loop_).first
+  end
+
   describe 'spinner head memory (issue #286)' do
     # The order is the point (issue #286): the data lands in the HEAD first,
     # and the spinner content is built FROM the head cell - not from the raw
@@ -1077,7 +1088,9 @@ RSpec.describe MainLoop do
       loop_.send(:service_active_dialog)
 
       expect(background.take_value(0)).to eq('confirmed')
-      expect(loop_.instance_variable_get(:@deferred_dialogs)).to be_empty
+      # Served rather than held behind anything: once it is answered the queue
+      # holds nothing.
+      expect(dialog_queue(loop_)).to be_empty
     end
 
     # A held ask is ANNOUNCED when it is held: the queue is loop state the user
@@ -1144,7 +1157,7 @@ RSpec.describe MainLoop do
       )
 
       # The dialog is active but NOT answered yet - the drain is free.
-      expect(loop_.instance_variable_get(:@active_dialog)).not_to be_nil
+      expect(served_dialog(loop_)).not_to be_nil
       expect(background.take_value(0)).to be_nil
 
       # Another job posts events while the dialog waits for input: the drain
@@ -1178,18 +1191,18 @@ RSpec.describe MainLoop do
         { type: :__request__, kind: :dialog, job: background.id, dialog: d2 }
       )
 
-      # Second dialog deferred, first active.
-      expect(loop_.instance_variable_get(:@active_dialog)).not_to be_nil
-      expect(loop_.instance_variable_get(:@deferred_dialogs).size).to eq(1)
+      # The second ask waits BEHIND the head, in the same queue.
+      expect(dialog_queue(loop_).size).to eq(2)
 
-      # Finish the first, second starts.
+      # Finish the first: the second takes the head.
       loop_.send(:service_active_dialog)
       expect(background.take_value(0)).to eq('first')
-      expect(loop_.instance_variable_get(:@active_dialog)).not_to be_nil
+      expect(dialog_queue(loop_).size).to eq(1)
 
       # Finish the second.
       loop_.send(:service_active_dialog)
       expect(background.take_value(0)).to eq('second')
+      expect(dialog_queue(loop_)).to be_empty
     end
 
     # The steering-note case that silently lost a line: while the turn waits on
@@ -1246,7 +1259,7 @@ RSpec.describe MainLoop do
 
       expect(seen).to eq(['/stream'])
       expect(background.take_value(0)).to be_nil
-      expect(loop_.instance_variable_get(:@active_dialog)).not_to be_nil
+      expect(served_dialog(loop_)).not_to be_nil
 
       loop_.send(:service_active_dialog) # the bare line is the answer
       expect(background.take_value(0)).to eq('confirmed')
@@ -1264,7 +1277,7 @@ RSpec.describe MainLoop do
 
       # The asking job learns the user declined; the run keeps looping.
       expect(background.take_value(0)).to eq(UI::Dialog::CANCEL_VALUE)
-      expect(loop_.instance_variable_get(:@active_dialog)).to be_nil
+      expect(dialog_queue(loop_)).to be_empty
     end
 
     it 'keeps an editor round-trip as the draft and prefills the next read' do
@@ -1284,7 +1297,7 @@ RSpec.describe MainLoop do
       loop_.send(:service_active_dialog) # round-trip: kept, not answered
 
       expect(background.take_value(0)).to be_nil
-      expect(loop_.instance_variable_get(:@active_dialog)[:draft]).to eq('draft from vim')
+      expect(served_dialog(loop_)[:draft]).to eq('draft from vim')
 
       loop_.send(:service_active_dialog) # the next read carries the draft
       expect(reads.last).to eq(['draft from vim', UI::Editor::DIALOG_PROMPT])
@@ -2396,26 +2409,23 @@ RSpec.describe MainLoop do
       expect(loop_.outstanding_dialog_count).to be_zero
     end
 
-    # The ROUTE the marker points at. With nothing open the status line is not
-    # the dialog's, so a held ask is reachable from nowhere else: /dialog serves
-    # the oldest one (context replay + header) instead of printing a job tag and
-    # leaving the user nothing to type into.
-    it '/dialog serves the oldest held dialog when none is open' do
+    # Under ONE queue there is no "asks waiting, nothing presented" state left
+    # to serve from: the head is always the ask on screen, so an interrupt that
+    # drops it hands the screen to the next ask AT ONCE (#778).
+    it 'an interrupted dialog hands the screen to the next ask at once' do
       loop_, background = dialog_loop
       loop_.handle_request(
-        { type: :__request__, kind: :dialog, job: background.id,
+        { type: :__request__, kind: :dialog, job: loop_.shown_job.id,
           dialog: dialog_double('first') }
       )
       loop_.handle_request(
         { type: :__request__, kind: :dialog, job: background.id,
           dialog: dialog_double('second') }
       )
-      # What an interrupt leaves behind: the open dialog gone, the queue intact.
-      loop_.instance_variable_set(:@active_dialog, nil)
 
-      loop_.redraw_dialog
+      loop_.abort_turn(loop_.shown_job)
 
-      expect(loop_.instance_variable_get(:@active_dialog)[:job_id]).to eq(background.id)
+      expect(served_dialog(loop_)[:job_id]).to eq(background.id)
       expect(loop_.ui.stdout.string).to include('needs your input')
     end
 
@@ -2437,10 +2447,35 @@ RSpec.describe MainLoop do
         { type: :__request__, kind: :dialog, job: other.id,
           dialog: dialog_double('third') }
       )
-      loop_.instance_variable_set(:@active_dialog, nil)
 
       expect(loop_.serve_dialog(2)).not_to be_nil
-      expect(loop_.instance_variable_get(:@active_dialog)[:job_id]).to eq(other.id)
+      expect(served_dialog(loop_)[:job_id]).to eq(other.id)
+    end
+
+    # The queue ROTATES instead of refusing (#778): /dialog <n> works while a
+    # dialog is open, and the one it displaces keeps its place - and its draft.
+    it '/dialog <n> rotates a waiting ask in, draft and all' do
+      loop_, background = dialog_loop
+      other = loop_.registry.add_job(kind: :sub_agent, requested_by: loop_.shown_job)
+      allow(loop_.input_path).to receive(:read) do
+        UI::Editor::EDITOR_RESULT.new('half typed', :edited, 'edited with vim')
+      end
+      loop_.handle_request(
+        { type: :__request__, kind: :dialog, job: background.id,
+          dialog: dialog_double('first') }
+      )
+      loop_.handle_request(
+        { type: :__request__, kind: :dialog, job: other.id,
+          dialog: dialog_double('second') }
+      )
+      loop_.send(:service_active_dialog) # the round-trip leaves the draft
+      expect(served_dialog(loop_)[:draft]).to eq('half typed')
+
+      loop_.serve_dialog(1)
+
+      expect(served_dialog(loop_)[:job_id]).to eq(other.id)
+      expect(dialog_queue(loop_).last[:draft]).to eq('half typed')
+      expect(loop_.dialog_spinner_badge).to eq('[1 dialog(s) waiting]')
     end
 
     it '/dialog <n> serves nothing when no dialog waits by that number' do
@@ -2500,15 +2535,20 @@ RSpec.describe MainLoop do
     # Serving a HELD ask is the same gesture: it lands in the editor at once,
     # not behind another keypress.
     it '/dialog <n> enters the editor for the dialog it served' do
-      loop_, = peek_gated_dialog_loop
+      loop_, background = peek_gated_dialog_loop
+      other = loop_.registry.add_job(kind: :sub_agent, requested_by: loop_.shown_job)
       reads = 0
       allow(loop_.input_path).to receive(:read) do
         reads += 1
         UI::Editor::EDITOR_RESULT.new('1', :cancelled)
       end
-      loop_.instance_variable_set(
-        :@deferred_dialogs,
-        [{ job: loop_.shown_job.id, dialog: dialog_double('held') }]
+      loop_.handle_request(
+        { type: :__request__, kind: :dialog, job: background.id,
+          dialog: dialog_double('open') }
+      )
+      loop_.handle_request(
+        { type: :__request__, kind: :dialog, job: other.id,
+          dialog: dialog_double('held') }
       )
 
       loop_.serve_dialog(1)

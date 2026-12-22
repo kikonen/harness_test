@@ -507,14 +507,15 @@ queue.
 ## SHIPPED: the dialog is the third mode (#740)
 
 A dialog the loop serves is a MODE of the tick like the turn and the idle
-line: `@active_dialog` is loop state, the status line is the dialog's own
-frame (fixed glyph, the ask's title, the SHOWN job's tag, a count of the dialogs
-held behind it), and each tick peeks for a keypress and then reads through the
-ONE input path (`InputPath#read`). A `/command` or `!cmd` line typed in the
-mode runs through `CommandHandler#dispatch` and the dialog stays open; bare
-text is the answer; Ctrl+D cancels the dialog (never the run); `/dialog`
-re-prints the header. The request/reply axis 4d left alone is untouched - the
-worker still blocks in its reply queue, only the main thread's serving changed.
+line: the dialog queue `@dialogs` is loop state and its HEAD is the dialog
+being served (#778), the status line is the dialog's own frame (fixed glyph,
+the ask's title, the SHOWN job's tag, a count of the dialogs waiting behind
+it), and each tick peeks for a keypress and then reads through the ONE input
+path (`InputPath#read`). A `/command` or `!cmd` line typed in the mode runs
+through `CommandHandler#dispatch` and the dialog stays open; bare text is the
+answer; Ctrl+D cancels the dialog (never the run); `/dialog` re-prints the
+header. The request/reply axis 4d left alone is untouched - the worker still
+blocks in its reply queue, only the main thread's serving changed.
 
 ## SHIPPED: the action-needed marker (#753)
 
@@ -578,10 +579,10 @@ already the way out: an `InputPath::ROUND_TRIP` keeps the draft,
 `service_active_dialog` carries it, and the ask is still there for the next
 `/dialog`.
 
-The request is the DIALOG's, not the loop's: it lives in `@active_dialog`
-(`:read_now`) and is read through `#dialog_read_requested?`, so it dies with the
-dialog it was made for - an answered or abandoned dialog never leaves a read
-waiting for a later one. That tick also does NOT drain
+The request is the DIALOG's, not the loop's: it lives in the dialog's own
+queue entry (`:read_now`) and is read through `#dialog_read_requested?`, so it
+dies with the dialog it was made for - an answered or abandoned dialog never
+leaves a read waiting for a later one. That tick also does NOT drain
 (`run_tick`: `dialog_read_requested? ? false : drain_tick(...)`): draining first
 printed the foreground's output BETWEEN the dialog's header and the editor's
 prompt, pushing the ask - the one thing the user came to read - off the screen.
