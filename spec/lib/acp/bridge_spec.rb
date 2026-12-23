@@ -111,11 +111,12 @@ RSpec.describe Acp::Bridge do
   it "answers the pending prompt cancelled at once, and leaves the worker alone" do
     # The client waits for THIS answer before it sends the note (#764): an
     # answer held until the turn ends keeps that note from ever arriving.
+    updates = []
     result = nil
     turn = Thread.new do
       result = bridge.prompt(
         session_id: "s1", cwd: "/work",
-        blocks: [{ "type" => "text", "text" => "hello" }]) { |_update| nil }
+        blocks: [{ "type" => "text", "text" => "hello" }]) { |u| updates << u }
     end
     sleep 0.05
     bridge.cancel("s1")
@@ -125,6 +126,9 @@ RSpec.describe Acp::Bridge do
     expect(worker).not_to have_received(:abort)
     events << done_event
     sleep 0.2 # the drain a cancel started ends on that :done
+    # The round runs on after its prompt was answered, and what it says next
+    # is the client's to see.
+    expect(updates.map { |u| u[:sessionUpdate] }).to eq(["agent_message_chunk"])
   end
 
   it "keeps serving a settled round's request after its prompt was answered" do
@@ -292,13 +296,35 @@ RSpec.describe Acp::Bridge do
       bridge.cancel("s1")
 
       note = steer_turn
+      # The round it redirects was already answered at the cancel, so THIS
+      # prompt is the session's pending one: it waits the round's end.
+      expect(note[:thread].join(0.2)).to be_nil
+      events << done_event
       expect(note[:thread].join(2)).not_to be_nil
+
       expect(note[:answers].pop(true)).to eq("end_turn")
       expect(factory).to have_received(:add_harness_job).once
       expect(routed.pop).to eq([7, "do Y instead"])
       expect(worker).not_to have_received(:abort)
+      # The redirected round's answer rides the note's own prompt.
+      expect(note[:updates].map { |u| u[:sessionUpdate] })
+        .to eq(%w[user_message_chunk agent_message_chunk])
+      turn.join(2)
+    end
 
+    it "answers a waiting note cancelled when a second STOP aborts the round" do
+      turn = start_turn
+      wait_for_live_turn
+      bridge.cancel("s1")
+
+      note = steer_turn
+      expect(note[:thread].join(0.2)).to be_nil # it waits for the round's end
+      expect(worker).to receive(:abort)
+      bridge.cancel("s1") # a STOP over a waiting note is a real one
       events << done_event
+
+      expect(note[:thread].join(2)).not_to be_nil
+      expect(note[:answers].pop(true)).to eq("cancelled")
       turn.join(2)
     end
 

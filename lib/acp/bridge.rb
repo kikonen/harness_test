@@ -33,8 +33,9 @@ module Acp
   # a steering note for that turn (#steer), so it never waits on the lock.
   #
   # A cancel over a live turn SETTLES it (#cancel): the pending prompt is
-  # answered at once and the worker runs on, its events still drained for it
-  # until the round ends or the next turn takes the inbox back.
+  # answered at once and the worker runs on, its events still drained for it -
+  # output included, on the session's own channel - until the round ends or
+  # the next turn takes the inbox back.
   class Bridge
     # The one config option this bridge publishes: the run's model profiles,
     # as the ACP `model` category select.
@@ -159,7 +160,8 @@ module Acp
       return steer(session_id, live[:job], text, live[:gap], &emit) if live
 
       @turn_lock.synchronize do
-        job = session_for(session_id, cwd, mcp_servers)[:job]
+        entry = session_for(session_id, cwd, mcp_servers, emit)
+        job = entry[:job]
         mark_turn_live(session_id, true)
         settled = false
         begin
@@ -204,7 +206,9 @@ module Acp
         entry = @sessions[session_id]
         @cancelled[session_id] = true
         job = entry && entry[:job]
-        if job && entry[:turn_live]
+        # A note already waiting for this round (#steer) turns a second STOP
+        # into a real one: it aborts, and the round's end answers the note.
+        if job && entry[:turn_live] && entry[:note_wait].nil?
           entry[:settled] = true
           hold = { at: monotonic, job: }
           entry[:cancel_hold] = hold
@@ -292,9 +296,10 @@ module Acp
 
     # The settled turn's worker still runs and still owns the inbox: a request
     # it raises blocks on its OWN reply, and its events are the run's record.
-    # So the inbox goes on being drained for it - requests answered, output
-    # recorded but NOT sent, since the turn that would carry it is already
-    # answered - until the round ends or the next turn takes the inbox back.
+    #
+    # The output goes out too: the prompt that carried the round is answered,
+    # but the round runs on and what it says next is the client's to see. The
+    # note that follows is the prompt waiting for it (#steer).
     def drain_orphan(session_id, job)
       @drain_lock.synchronize do
         updates = Updates.new
@@ -314,17 +319,51 @@ module Acp
           next if event[:job] != job.id
 
           if event[:type] == :done
-            # The round ended: the flag that makes a prompt a note for it goes
-            # down with it, and a held cancel then owes nothing.
-            mark_turn_live(session_id, false)
+            hand_round_end(session_id, job, event, updates)
             break
           end
-          updates.feed(event)
+          updates.feed(event).each { |update| emit_update(session_id, update) }
         end
       ensure
         # Whatever ended this drain, a round nobody expects owes no flag.
         mark_turn_live(session_id, false) unless round_expected?(session_id)
+        # A note still waiting for this round is answered by the drain's own
+        # end: whoever served the round, the note never waits on a dead one.
+        hand_over(session_id, stop_reason(session_id))
       end
+    end
+
+    # The settled round's own end: what the mapper owes goes out on the
+    # session's channel, the flag comes down so the next prompt is a turn
+    # again, and the reason goes to the note that answers this round.
+    def hand_round_end(session_id, job, event, updates)
+      mark_turn_live(session_id, false)
+      emit = ->(update) { emit_update(session_id, update) }
+      hand_over(session_id, finish(session_id, job, event[:result], emit, updates))
+    end
+
+    # One update on the session's channel. A client that went away mid-round
+    # loses the rest of the round, never the run.
+    def emit_update(session_id, update)
+      @sessions_lock.synchronize { @sessions.dig(session_id, :emit) }&.call(update)
+    rescue StandardError => e
+      @logger.warn("acp: session #{session_id} update dropped: #{e.class}")
+    end
+
+    # The round's end, for the note that answers it. A round nobody waits on
+    # owes its reason to nobody: its prompt was answered at the cancel.
+    def hand_over(session_id, stop)
+      # The waiter is cleared as it is handed the reason, so a second hand-over
+      # - the drain's own exit, say - owes nothing.
+      wait = @sessions_lock.synchronize do
+        entry = @sessions[session_id]
+        next nil unless entry
+
+        queue = entry[:note_wait]
+        entry[:note_wait] = nil
+        queue
+      end
+      wait&.push(stop)
     end
 
     # Whether a round is still owed service for this session: one running, or a
@@ -336,31 +375,88 @@ module Acp
       end
     end
 
-    # The note joins the live turn's queue and the prompt is answered AT ONCE.
-    # v1's stopReason describes how a TURN ended and a note ends none, so
+    # A BARE note joins the live turn's queue and its prompt is answered AT
+    # ONCE: v1's stopReason describes how a TURN ended and a note ends none, so
     # "end_turn" is the value that reads as accepted without claiming a turn;
-    # holding the response until the turn ends would leave the client asking
-    # with no way to learn the note landed. v2's messageId acknowledgment is
-    # the real answer to that and is out of reach here.
+    # holding it would leave the client asking with no way to learn the note
+    # landed. v2's messageId acknowledgment is the real answer to that and is
+    # out of reach here.
     #
     # +gap+ is how long the cancel this note answered had been held, logged so
     # the window can be tuned against the gaps that actually arrive.
+    #
+    # A note that answered a HELD cancel is the exception: the prompt that
+    # carried the round is already answered, so THIS is the session's only
+    # pending prompt and the round it steers runs on. It waits for that round's
+    # end, so the model's answer reaches the client through a prompt it is
+    # waiting on rather than as updates nobody asked for.
     def steer(session_id, job, text, gap, &emit)
+      wait = wait_for_round(session_id, gap, &emit)
       @registry.record_user_prompt(text, job:)
       @registry.route_input(job.id, text)
       emit.call(sessionUpdate: "user_message_chunk", content: { type: "text", text: })
       note = gap ? " (#{gap}ms after a held cancel)" : ""
       @logger.info("acp: session #{session_id} steered job ##{job.id} mid-turn#{note}")
-      "end_turn"
+      return "end_turn" if wait.nil?
+
+      wait.pop
+    ensure
+      release_note(session_id) if wait
     end
 
-    def session_for(session_id, cwd, mcp_servers)
+    # The queue this note waits the round's end on, or nil when there is
+    # nothing to wait for: a bare note answers at once, and a round that ended
+    # before the note arrived already answered itself.
+    def wait_for_round(session_id, gap, &)
+      return nil if gap.nil?
+
+      queue = Queue.new
+      queue if claim_round(session_id, queue, &)
+    end
+
+    # The note becomes the round's answer-bearer: the cancelled mark is spent,
+    # the round's output goes on the note's own channel from here on, and its
+    # end comes to +queue+. The settled flag STAYS up: it is what answers the
+    # prompt this round carried, and clearing it would send that prompt back to
+    # wait for an end the note now owns.
+    def claim_round(session_id, queue, &emit)
+      @sessions_lock.synchronize do
+        entry = @sessions[session_id]
+        next false unless entry && entry[:turn_live] && entry[:note_wait].nil?
+
+        entry[:note_wait] = queue
+        entry[:emit] = emit if emit
+        @cancelled[session_id] = false
+        true
+      end
+    end
+
+    # A note that stopped waiting owes nothing: the flag goes down with it once
+    # the round it served is over.
+    def release_note(session_id)
+      @sessions_lock.synchronize do
+        entry = @sessions[session_id]
+        entry[:note_wait] = nil if entry
+      end
+      mark_turn_live(session_id, false) unless round_expected?(session_id)
+    end
+
+    # Why a round's end reads the way it does: a cancel that settled it, or a
+    # turn that ran to its end.
+    def stop_reason(session_id)
+      @cancelled[session_id] ? "cancelled" : "end_turn"
+    end
+
+    def session_for(session_id, cwd, mcp_servers, emit = nil)
       @sessions_lock.synchronize do
         @cancelled[session_id] = false
         entry = @sessions[session_id] ||= open_entry(session_id, cwd, mcp_servers)
         entry[:job] ||= build_job(session_id, entry)
         # A settled turn's answer is spent: the prompt after it is a turn again.
         entry[:settled] = false
+        # The session's channel, kept for the drain a settle starts: the round
+        # outlives the prompt that carried it.
+        entry[:emit] = emit if emit
         entry
       end
     end
@@ -384,7 +480,9 @@ module Acp
         model: nil,
         turn_live: false,
         cancel_hold: nil,
-        settled: false
+        settled: false,
+        emit: nil,
+        note_wait: nil
       }
     end
 
@@ -595,7 +693,7 @@ module Acp
     # no round sent text) goes out first, then the stop reason.
     def finish(session_id, job, result, emit, updates)
       updates.finish(result).each { |update| emit.call(update) }
-      stop = @cancelled[session_id] ? "cancelled" : "end_turn"
+      stop = stop_reason(session_id)
       @logger.info("acp: job ##{job.id} turn done (#{stop})")
       stop
     end
