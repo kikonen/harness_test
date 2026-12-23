@@ -710,9 +710,11 @@ class SessionManager
   # #766). Comparing with DISK (not an in-memory digest) also repairs a file
   # deleted or edited behind the run's back. The return value says whether THIS
   # file was written, so the callers can log a save only when one happened.
+  # The comparison is BYTE-wise (.b): binread is ASCII-8BIT, and == against a
+  # UTF-8 string is false for non-ASCII content even when the bytes match.
   def write_json_if_changed(path, data)
     payload = JSON.generate(data)
-    return false if File.file?(path) && File.binread(path) == payload
+    return false if File.file?(path) && File.binread(path) == payload.b
 
     File.write(path, payload)
     true
