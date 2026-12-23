@@ -2164,6 +2164,27 @@ RSpec.describe MainLoop do
       loop_&.stop_all_workers
     end
 
+    # issue #766: the beat is periodic, so its per-job ask is a DEBUG line -
+    # an info line per job per interval is the noise the issue names. (The
+    # system half keeps its info line, but only when it actually wrote, #725.)
+    context 'with a capturing logger' do
+      let(:log_io) { StringIO.new }
+      let(:logger) { Logger.new(log_io) }
+
+      it 'logs the per-job ask at debug, never at info' do
+        loop_, main, = beat_loop
+        main.worker = registry_worker(loop_, main)
+        loop_.instance_variable_set(:@next_save_beat, 0)
+
+        loop_.post_save_beat
+
+        expect(log_io.string).to match(/DEBUG.*save requested \(heartbeat\)/)
+        expect(log_io.string).not_to match(/INFO.*save requested/)
+      ensure
+        loop_&.stop_all_workers
+      end
+    end
+
     # The beat's OTHER half (#725): the system record (system.json, each job.json,
     # each replay.json) is main's alone to write - no job can persist it for
     # itself - and until now only the exit save or an explicit /save wrote it. A

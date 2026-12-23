@@ -1087,6 +1087,44 @@ RSpec.describe Worker do
       end
     end
 
+    # issue #766: the info line belongs to a save that actually WROTE. The
+    # heartbeat asks every interval, and a job whose files are already on disk
+    # writes nothing: the skip is a debug line, the console stays quiet.
+    describe 'the save log follows the write (issue #766)' do
+      def dispatch_one_save(log_io, returned)
+        registry = JobRegistry.new(logger: Logger.new(File::NULL))
+        job      = registry.add_job(kind: :main)
+        job.attach_harness(Object.new)
+        job.request_save
+        manager = Object.new
+        manager.define_singleton_method(:save_job_session) { returned }
+        harness = Object.new
+        harness.define_singleton_method(:session_manager) { manager }
+        harness.define_singleton_method(:logger) { Logger.new(File::NULL) }
+        task = Worker.new(registry:, job:,
+                          logger: Logger.new(log_io)).prepare(harness: harness)
+
+        task.dispatch(job.event_queue.admit_next(timeout: 0))
+      end
+
+      it 'a save that wrote logs the info line' do
+        log_io = StringIO.new
+
+        dispatch_one_save(log_io, true)
+
+        expect(log_io.string).to include('job 0 saved on request')
+      end
+
+      it 'a save that changed nothing logs no info line, a debug skip instead' do
+        log_io = StringIO.new
+
+        dispatch_one_save(log_io, false)
+
+        expect(log_io.string).not_to include('saved on request')
+        expect(log_io.string).to include('save skipped: nothing changed on disk')
+      end
+    end
+
     # A control signal carries no block, so the round's safe point must leave it
     # in the window: only #dispatch may consume one, because it applies the
     # discard rule the signal carries (issue #716).

@@ -250,6 +250,30 @@ RSpec.describe SystemSaver do
       end
     end
 
+    # issue #766: the per-job line follows the WRITE. A second save_run finds
+    # every file already on disk, writes nothing, and logs no per-job line -
+    # but the system line still names every job the save covered.
+    it 'logs no per-job line when a second save_run changed nothing' do
+      Dir.mktmpdir do |dir|
+        locator  = SessionLocator.new(dir, session_id: JOB_RUN_ID)
+        registry = JobRegistry.new(logger: Logger.new(File::NULL))
+        main     = registry.add_job(kind: :main)
+        main.attach_harness(job_agent(dir, 'main chain'))
+        log   = StringIO.new
+        saver = SystemSaver.new(locator, registry, logger: Logger.new(log))
+
+        saver.save_run
+        expect(log.string).to include('job 0 saved (run save)')
+        log.truncate(0)
+        log.rewind
+
+        saver.save_run
+
+        expect(log.string).not_to include('job 0 saved (run save)')
+        expect(log.string).to include('system saved: 1 job(s)')
+      end
+    end
+
     # A mid-run /save must NOT read a chain another thread is mutating: the job
     # whose worker has a round running is ASKED (a :save event on its own queue)
     # and main writes the rest - a parked worker mutates nothing.

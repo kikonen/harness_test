@@ -667,8 +667,12 @@ class SessionManager
   # Saves only this job's own conversation file. system.json and the per-job
   # job.json/replay.json are the run owner's (SystemSaver#save_run): a per-job
   # writer would overwrite the foreground's grants and digests with its own.
+  # Returns whether ANY file was written - a save whose files are already on
+  # disk writes nothing (issue #766), and the callers log only a real save.
   def save_job_session
-    write_own_job_session(@harness.session.to_h(@file_list))
+    session_h = @harness.session.to_h(@file_list)
+
+    write_own_job_session(session_h)
   end
 
   alias_method :save_session, :save_job_session
@@ -684,18 +688,34 @@ class SessionManager
 
   private
 
-  def write_json(path, data)
-    File.write(path, JSON.generate(data))
-  end
-
   # Two files, one save (#650): the chain in messages.json, the metadata in
   # session.json. The chain is written FIRST - a save interrupted between the two
   # leaves the newer chain on disk with metadata no older than it, which is the
   # recoverable direction; the reverse would resume a stale chain.
   def write_own_job_session(session_h)
     FileUtils.mkdir_p(@locator.job_dir(job_id))
-    write_json(@locator.job_messages_file_path(job_id), Array(session_h[:messages]))
-    write_json(@locator.job_session_file_path(job_id), job_session_json(session_h))
+    wrote_chain = write_json_if_changed(
+      @locator.job_messages_file_path(job_id),
+      Array(session_h[:messages]))
+    wrote_meta = write_json_if_changed(
+      @locator.job_session_file_path(job_id),
+      job_session_json(session_h))
+
+    wrote_chain || wrote_meta
+  end
+
+  # Each file is compared with what is ALREADY on disk and only a difference is
+  # written: the heartbeat asks every interval, and a job whose chain did not
+  # change would otherwise be rewritten with identical bytes every time (issue
+  # #766). Comparing with DISK (not an in-memory digest) also repairs a file
+  # deleted or edited behind the run's back. The return value says whether THIS
+  # file was written, so the callers can log a save only when one happened.
+  def write_json_if_changed(path, data)
+    payload = JSON.generate(data)
+    return false if File.file?(path) && File.binread(path) == payload
+
+    File.write(path, payload)
+    true
   end
 
   # Carries NO session_id: a job is named by its directory plus the id

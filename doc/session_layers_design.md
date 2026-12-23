@@ -659,6 +659,19 @@ What this does NOT fix: the beat still reads the system-wide `access` list and d
 off a `FileList` a worker may be mutating - the shared-state issue (#300, #626), not a
 #725 one.
 
+### A job save writes only what changed (issue #766)
+
+The heartbeat asks every job every interval, and most of those asks find a chain
+unchanged since the last save - so the chain half now carries the rule the system
+half already had (#725): `SessionManager#write_json_if_changed` compares each
+payload with the bytes already on disk and writes only a difference, and
+`save_job_session` answers whether either file was written. The log lines follow
+the write: the heartbeat's per-job ask drops to debug, `Worker#perform_save` logs
+"saved on request" only when a file was written (a debug "save skipped"
+otherwise), and `SystemSaver#save_run` logs a job's "run save" line only when
+that job was written. Comparing with DISK rather than an in-memory digest also
+repairs a file deleted or edited behind the run's back.
+
 ### Adding an agent to a run: `/jobs add` (issue #548 G)
 
 The seam this whole layout exists for: a SECOND agent joins the run through the
