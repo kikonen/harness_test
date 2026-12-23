@@ -73,6 +73,18 @@ RSpec.describe SafetyCheck do
       expect(described_class.truncate_for_check(chain)).to eq(chain)
     end
 
+    # The chain the check is handed in production is Chain#to_a, which is FROZEN
+    # (#802) - and Array#dup keeps the frozen state, so a fork shaped by popping
+    # raises FrozenError. Both callers rescue StandardError, so that would not be
+    # a crash: the check would quietly stop running.
+    it 'truncates a frozen chain, as Chain hands it out' do
+      chain = Chain.new(system_prompt: 'sys')
+      chain.replace_with(mid_loop_chain)
+
+      expect(described_class.truncate_for_check(chain.to_a).map { |m| m[:role] })
+        .to eq(%w[system user assistant tool])
+    end
+
     it 'does not mutate the caller array when the fork is extended' do
       chain  = mid_loop_chain.dup
       forked = described_class.truncate_for_check(chain)

@@ -2,12 +2,12 @@
 
 # The working chain: the message list a conversation IS, and the only place it is
 # written. Every append the harness makes is a named appender here, so no caller
-# reaches into the array and mutates it (issue #801).
+# reaches into the array and mutates it (#801), and every entry is FROZEN on the way
+# in, so a reader cannot corrupt the chain through the array it is handed (#802).
 #
-# The entries stay plain role/content hashes: naming their shape is #803, and freezing
-# them so a reader cannot corrupt the chain is #802. Until then #to_a hands out the live
-# array, and the consumers that need an array-shaped chain - the LLM request, the
-# compactor, the safety check, the ACP replay - use it.
+# The entries stay plain role/content hashes: naming their shape is #803. The
+# consumers that need the chain array-shaped - the LLM request, the compactor, the
+# safety check, the ACP replay - take #to_a, which is frozen.
 class Chain
   include Enumerable
 
@@ -16,17 +16,15 @@ class Chain
 
   def initialize(system_prompt:, messages: nil)
     @system_prompt = system_prompt
-    @messages      = messages || [system_message]
+    @messages      = freeze_all(messages || [system_message])
   end
 
-  # A frozen COPY: the same entries in the same order, in an array of its own. The
-  # array is copied but the entries are SHARED, so this costs one pointer per message
-  # and nothing more. A read-only caller - the ACP replay, the safety check, the
-  # compactor - can be handed one and cannot reach the conversation even by accident:
-  # appending raises rather than damaging the chain. Freezing the ENTRIES themselves
-  # is #802; until then a shared entry is still editable.
+  # A frozen view of this chain: the same entries in the same order. The array is
+  # immutable already, so this SHARES it rather than copying - a read-only caller
+  # (the ACP replay, the safety check, the compactor) can be handed one and cannot
+  # reach the conversation even by accident: writing to it raises.
   def snapshot
-    Chain.new(system_prompt: @system_prompt, messages: @messages.dup.freeze).freeze
+    Chain.new(system_prompt: @system_prompt, messages: @messages).freeze
   end
 
   def each(&)
@@ -49,8 +47,8 @@ class Chain
     @messages.last
   end
 
-  # THE array, for the consumers that need the chain array-shaped. Read-only by
-  # convention - making a reader unable to corrupt it is #802.
+  # THE array, for the consumers that need the chain array-shaped. FROZEN: a reader
+  # that appends or edits raises instead of silently damaging the conversation.
   def to_a
     @messages
   end
@@ -100,26 +98,32 @@ class Chain
     append({ role: "system", content: "Note: #{text}" })
   end
 
-  # -- rewrites: the chain is replaced whole, never edited in place ----------
+  # -- rewrites: an entry is REPLACED, never edited --------------------------
 
-  # Compaction, restore and clear all land here: the caller builds the new chain and
-  # the array is REPLACED in place, so an object holding this Chain never goes stale.
+  # Compaction, restore and clear all land here. The entries arrive from OUTSIDE -
+  # parsed JSON on restore, a rebuilt window from Session#compact - so they are
+  # frozen on the way in, and the array is swapped for a frozen one: an object
+  # holding this Chain never goes stale, and one holding the old array keeps a view
+  # that cannot drift underneath it.
   def replace_with(messages)
-    @messages.replace(messages)
+    @messages = freeze_all(messages)
     self
   end
 
   # A committed chain is text state: no base64 belongs in it or in a session file.
+  # The model has seen the images by now, so the payload goes - by REPLACING the
+  # entry, since an entry is frozen.
   def strip_images
-    @messages.each { |m| m.delete(:images) }
-    self
+    stripped = @messages.map do |m|
+      m.key?(:images) ? m.reject { |key, _| key == :images } : m
+    end
+    replace_with(stripped)
   end
 
   # harness.md is re-read live; the first chain message must follow it.
   def update_system_prompt(text)
     @system_prompt = text
-    @messages[0][:content] = text
-    self
+    replace_with([system_message] + @messages[1..])
   end
 
   # -- the chain's own queries ----------------------------------------------
@@ -157,10 +161,12 @@ class Chain
     open = unanswered_tool_calls
     return 0 if open.empty?
 
+    entries = @messages[0..]
     open.each do |call|
       result = { role: "tool", tool_call_id: call[:id], content: note }
-      @messages.insert(result_slot(call[:id]), result)
+      entries.insert(result_slot(entries, call[:id]), result)
     end
+    replace_with(entries)
     open.size
   end
 
@@ -172,25 +178,50 @@ class Chain
 
   private
 
-  # THE one place an entry enters the chain.
+  # THE one place an entry enters the chain. Only the new entry is frozen and the
+  # array is rebuilt: the entries already in it are frozen, so walking them again on
+  # every append would be O(n) per append for nothing.
   def append(message)
-    @messages << message
+    @messages = (@messages + [freeze_entry(message)]).freeze
     self
+  end
+
+  # Freeze a whole chain: every entry, then the array.
+  def freeze_all(messages)
+    messages.each { |m| freeze_entry(m) }
+    messages.freeze
+  end
+
+  # An entry is frozen all the way DOWN: a mutable :tool_calls array inside a frozen
+  # message would still be a way for a reader to edit the conversation.
+  def freeze_entry(message)
+    message.each_value { |value| freeze_deep(value) }
+    message.freeze
+  end
+
+  def freeze_deep(value)
+    case value
+    when Hash then value.each_value { |v| freeze_deep(v) }.freeze
+    when Array then value.each { |v| freeze_deep(v) }.freeze
+    when String then value.freeze
+    else value
+    end
   end
 
   # Where the result of +call_id+ belongs: just after the tool messages that already
   # answer the batch that asked it, so results stay in call order. The LAST batch
-  # asking that id, since an earlier one may have used the same id.
-  def result_slot(call_id)
-    asked = @messages.rindex do |msg|
+  # asking that id, since an earlier one may have used the same id. +messages+ is the
+  # array being built, so a result placed for one call is seen when the next is.
+  def result_slot(messages, call_id)
+    asked = messages.rindex do |msg|
       next false unless msg[:role] == "assistant"
 
       Array(msg[:tool_calls]).any? { |call| call[:id] == call_id }
     end
-    return @messages.size if asked.nil?
+    return messages.size if asked.nil?
 
     slot = asked + 1
-    slot += 1 while @messages[slot] && @messages[slot][:role] == "tool"
+    slot += 1 while messages[slot] && messages[slot][:role] == "tool"
     slot
   end
 end
