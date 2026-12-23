@@ -50,9 +50,9 @@ call sites, not one per entry point:
   (a conversation snapshot, including the just-written summary of any prior
   compaction), then archives it. The saved path rides back in the result hash as
   `trace_path:`.
-- `SessionManager#check_inloop_compaction` - captures `messages[1..]` BEFORE
-  `@harness.session.messages.replace(new_chain)` (the whole mid-turn work trail),
-  then archives it.
+- `SessionManager#check_inloop_compaction` - captures `chain.to_a[1..]` BEFORE
+  `@harness.session.chain.replace_with(new_chain)` (the whole mid-turn work
+  trail), then archives it.
 
 The archive lives on the Harness as `Harness#compact_archive` (memoized, per-job),
 built with `keep: settings.compact_traces_keep || CompactArchive::DEFAULT_KEEP` -

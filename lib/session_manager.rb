@@ -303,12 +303,15 @@ class SessionManager
     }
   end
 
-  # Summarizes the full local working chain (mid-turn tool trail included) into
-  # one hand-off, with NO verbatim tail. The chain is synced back into the
-  # session in place and persisted immediately, so a crash mid-loop resumes with
-  # the complete summarized history. Returns true when compaction ran (the
-  # caller must then drop loop state such as loop_warning_injected).
-  def check_inloop_compaction(chain, last_prompt_tokens)
+  # Summarizes the session's full working chain (mid-turn tool trail included)
+  # into one hand-off, with NO verbatim tail. The chain is not a parameter: the
+  # session owns it and this method is its writer, so a caller cannot hand over
+  # one chain and compact another. The compacted form is persisted immediately,
+  # so a crash mid-loop resumes with the complete summarized history. Returns
+  # true when compaction ran (the caller must then drop loop state such as
+  # loop_warning_injected).
+  def check_inloop_compaction(last_prompt_tokens)
+    chain   = @harness.session.chain
     window  = @harness.model_config.num_ctx || LLMClient::NUM_CTX
     trigger = compact_trigger_tokens
 
