@@ -480,7 +480,8 @@ class CommandRunner
 
   # Always returns: on timeout the whole tree is killed and :timeout returned, so
   # a hung command can never block the caller (Open3+Timeout would abandon the
-  # child and leave its streams open).
+  # child and leave its streams open). A caller that unwinds (an abort, say)
+  # takes no child with it either: the ensure kills whatever is still running.
   def read_child_in_group(command, dir, timeout)
     out_r, out_w = IO.pipe
     pid = spawn_in_group("sh", ["-c", command], dir, out_w)
@@ -500,16 +501,24 @@ class CommandRunner
     waiter = Process.detach(pid)
     deadline = Time.now + timeout
     timed_out = false
-    until waiter.join(0.1)
-      if Time.now >= deadline
-        timed_out = true
-        kill_process_tree(pid)
-        waiter.join(KILL_GRACE_SECONDS) # the tree is gone, or nearly
-        break
+    begin
+      until waiter.join(0.1)
+        if Time.now >= deadline
+          timed_out = true
+          kill_process_tree(pid)
+          waiter.join(KILL_GRACE_SECONDS) # the tree is gone, or nearly
+          break
+        end
       end
+    ensure
+      # An abort unwinds here (StopSignal lands in the join): a child left
+      # running completes the work the user thought they cancelled. The
+      # join(0) guard spares a child that already exited - its pid can be
+      # reused, and killing -pid would then reach an innocent group.
+      kill_process_tree(pid) if waiter.join(0).nil?
+      out_r.close # unblocks the reader if a grandchild kept the pipe open
     end
 
-    out_r.close # unblocks the reader if a grandchild kept the pipe open
     reader.join
     # Read boundary: everything downstream sees valid UTF-8 from here on.
     [TextNormalizer.normalize(output), timed_out ? :timeout : waiter.value]
