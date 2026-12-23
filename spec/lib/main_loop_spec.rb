@@ -66,11 +66,11 @@ RSpec.describe MainLoop do
   # and escalates at once. The commands stand-in answers dispatch like the real
   # dispatcher does for a bare line: the loop routes a "/command" or "!cmd"
   # typed in the dialog mode through it.
-  def dialog_loop
+  def dialog_loop(ui: nil)
     registry = JobRegistry.new(logger:)
     main = registry.add_job(kind: :main)
     background = registry.add_job(kind: :command, requested_by: main)
-    ui = UI::Console.new(stdout: StringIO.new, stdin: StringIO.new)
+    ui ||= UI::Console.new(stdout: StringIO.new, stdin: StringIO.new)
     commands = Object.new
     def commands.dispatch(_text, **) = :text
     loop_ = MainLoop.new(system_saver: LoopBeatSaver.new, registry:, ui:, commands:,
@@ -2412,6 +2412,21 @@ RSpec.describe MainLoop do
 
       expect(frame).to include('[1 dialog(s) waiting]')
       expect(frame).not_to include('need input')
+    end
+
+    # The waiting count is the part NOT on screen: it carries the marker's hue,
+    # so the queue behind the head is not plain text (#785).
+    it 'paints the waiting count on the dialog frame' do
+      palette = UI::Palette.fetch('default')
+      ui = UI::Console.new(stdout: StringIO.new, stdin: StringIO.new, palette:)
+      loop_, background = dialog_loop(ui:)
+      loop_.handle_request({ type: :__request__, kind: :dialog, job: background.id,
+                             dialog: dialog_double('first') })
+      loop_.handle_request({ type: :__request__, kind: :dialog, job: background.id,
+                             dialog: dialog_double('second') })
+
+      expect(loop_.dialog_spinner_badge)
+        .to eq(palette.paint(:dialog_alert, '[1 dialog(s) waiting]'))
     end
 
     it 'paints the marker with the palette dialog-alert role' do

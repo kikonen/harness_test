@@ -574,9 +574,12 @@ class MainLoop
   end
 
   def dialog_spinner_badge
-    # The head is on screen; the badge counts what waits BEHIND it (#778).
+    # The head is on screen; the badge counts what waits BEHIND it (#778). The
+    # count is the part NOT on screen, so it carries the alert hue (#785).
     count = @dialogs.size - 1
-    count.positive? ? "[#{count} dialog(s) waiting]" : nil
+    return nil unless count.positive?
+
+    paint_dialog_alert("[#{count} dialog(s) waiting]")
   end
 
   # How many OTHER live agents the run has (issue #680): every registry job
@@ -609,6 +612,12 @@ class MainLoop
 
     text = count == 1 ? "! 1 dialog needs input (/dialog)" :
                         "! #{count} dialogs need input (/dialog)"
+    paint_dialog_alert(text)
+  end
+
+  # The dialog-alert hue on one text, resolved per call like every other line
+  # so a /palette switch reaches the next frame; a palette-less sink carries it as-is.
+  def paint_dialog_alert(text)
     palette = UI::Renderer.palette_for(ui:, settings: @settings)
     palette ? palette.paint(:dialog_alert, text) : text
   end
