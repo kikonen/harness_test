@@ -38,7 +38,7 @@ RSpec.describe Harness, 'emit and tool-execution display (issues #131, #40, #138
       # issue #208: the note committed into the SESSION directly (it is in
       # the chain now), and a second turn sends that chain - nothing is
       # replayed or double-appended.
-      expect(harness.session.messages.map { |m| m[:content].to_s })
+      expect(harness.session.chain.map { |m| m[:content].to_s })
         .to include('User note (mid-turn): steer left')
       expect(harness.session.pending?).to be(false)
       harness.session.add_user('next prompt')

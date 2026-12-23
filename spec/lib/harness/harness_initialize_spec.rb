@@ -109,7 +109,7 @@ RSpec.describe Harness, 'startup and construction (issue #276)' do
       harness = build_harness(session_id: id, resume_data: saved_data(id))
 
       expect(harness.locator.session_id).to eq(id)
-      expect(harness.session.messages.map { |m| m[:content] }).to include('earlier')
+      expect(harness.session.chain.map { |m| m[:content] }).to include('earlier')
       # The posture the session was saved with wins over the config initial
       # posture (#221 rule), and it is applied DURING construction - not by a
       # later resume call that would then need a logger rebind.
@@ -144,7 +144,7 @@ RSpec.describe Harness, 'startup and construction (issue #276)' do
 
       expect(harness.session.system_prompt).to include('rule added after the save')
       expect(harness.session.system_prompt).not_to include('saved prompt')
-      expect(harness.session.messages.first[:content]).to include('rule added after the save')
+      expect(harness.session.chain.first[:content]).to include('rule added after the save')
     end
 
     # A saved session naming a model this run's config no longer has is a stale
@@ -262,7 +262,7 @@ RSpec.describe Harness, 'startup and construction (issue #276)' do
       expect(harness.settings.stream?).to be(true)
       expect(harness.settings.markdown?).to be(true)
       expect(harness.settings.output_palette.name).to eq('basic16')
-      expect(harness.session.messages.map { |m| m[:role] }).to eq(['system'])
+      expect(harness.session.chain.map { |m| m[:role] }).to eq(['system'])
     end
   end
 

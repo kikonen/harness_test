@@ -66,7 +66,7 @@ class SubAgent
         # it passes are the only sub-agent-specific parts of the turn: its own
         # iteration bound. The stream posture is NOT its call - a turn streams
         # only for the run's foreground job (Harness#stream?), which this is not.
-        @messages = harness.session.messages
+        @chain = harness.session.chain
         clamp(
           harness.session_manager.run_prompt(
             @instruction, max_tool_iterations: @max_iterations))
@@ -114,10 +114,10 @@ class SubAgent
   # named as partial; a round that died before any work has nothing to say.
   def findings_or_error(error)
     label = ErrorText.label(error)
-    learned = @messages&.any? { |m| m[:role] == "tool" }
+    learned = @chain&.any? { |m| m[:role] == "tool" }
     return "error: #{label}" unless learned
 
-    results = @messages.select { |m| m[:role] == "tool" }
+    results = @chain.select { |m| m[:role] == "tool" }
     trail   = results.map { |m| m[:content].to_s }.join("\n")
     clamp("#{label} - partial findings from #{results.length} tool result(s):\n#{trail}")
   rescue StandardError

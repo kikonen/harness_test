@@ -265,7 +265,7 @@ module Acp
     # The restored chain, replayed entry by entry. A caller with no channel to
     # replay to simply gets the session back.
     def replay(job, &emit)
-      Acp::Replay.new(job.harness.session.messages).updates.each do |update|
+      Acp::Replay.new(job.harness.session.chain.to_a).updates.each do |update|
         emit.call(update)
       end
     end

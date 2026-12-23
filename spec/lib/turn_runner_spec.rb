@@ -47,7 +47,7 @@ RSpec.describe TurnRunner do
       harness.call_llm
 
       expect(harness.session.unanswered_tool_calls).to be_empty
-      expect(harness.session.messages.map { |m| m[:tool_call_id] }).to include('c1', 'c2')
+      expect(harness.session.chain.map { |m| m[:tool_call_id] }).to include('c1', 'c2')
     end
   end
 
@@ -63,12 +63,12 @@ RSpec.describe TurnRunner do
 
       expect { harness.call_llm }.to raise_error(LLMError, /connection lost/)
 
-      messages = harness.session.messages
-      expect(messages.map { |m| m[:role] }).to eq(%w[system user assistant tool])
+      chain = harness.session.chain
+      expect(chain.map { |m| m[:role] }).to eq(%w[system user assistant tool])
       # The assistant message carries the exact tool_calls the model made.
-      expect(messages[-2][:tool_calls].map { |tc| tc[:function][:name] }).to eq(['test.echo'])
+      expect(chain[-2][:tool_calls].map { |tc| tc[:function][:name] }).to eq(['test.echo'])
       # The tool actually ran and its result committed too.
-      expect(messages.last).to eq(role: 'tool', tool_call_id: 'call_1', content: 'hi')
+      expect(chain.last).to eq(role: 'tool', tool_call_id: 'call_1', content: 'hi')
 
       # The chain is now RESENDABLE from this point.
       expect(harness.session.pending?).to be(true)
@@ -102,7 +102,7 @@ RSpec.describe TurnRunner do
 
       h.call_llm
 
-      assistant = h.session.messages.find { |m| m[:role] == 'assistant' && m[:tool_calls] }
+      assistant = h.session.chain.find { |m| m[:role] == 'assistant' && m[:tool_calls] }
       expect(assistant[:reasoning]).to eq('I should echo.')
     end
   end
@@ -114,7 +114,7 @@ RSpec.describe TurnRunner do
       expect { harness.call_llm }.to raise_error(LLMError)
 
       # Only the pending prompt remains - /retry re-sends it (old behavior).
-      expect(harness.session.messages.map { |m| m[:role] }).to eq(%w[system user])
+      expect(harness.session.chain.map { |m| m[:role] }).to eq(%w[system user])
       expect(harness.session.pending?).to be(true)
     end
 
@@ -127,7 +127,7 @@ RSpec.describe TurnRunner do
 
       expect { harness.call_llm }.to raise_error(LLMError)
 
-      contents = harness.session.messages.map { |m| m[:content].to_s }
+      contents = harness.session.chain.map { |m| m[:content].to_s }
       expect(contents).to include('User note (mid-turn): fix the naming first')
       expect(harness.session.pending?).to be(true)
     end
@@ -364,7 +364,7 @@ RSpec.describe TurnRunner do
                                           tool_calls: [{ id: "p#{i}", function: { name: 'test.echo', arguments: '{}' } }] })
         h.session.add_assistant({ role: 'tool', content: big })
       end
-      h.session.record_prompt_tokens(950, h.session.messages.size)
+      h.session.record_prompt_tokens(950, h.session.chain.size)
       h.instance_variable_set(:@client, PromptCountingClient.new(responses))
       h
     end
@@ -693,7 +693,7 @@ RSpec.describe TurnRunner do
 
       h.call_llm
 
-      chain = h.session.messages
+      chain = h.session.chain
       expect(chain.find { |m| m[:role] == 'tool' }[:content]).to eq('x')
       told = chain.select do |m|
         m[:role] == 'user' && m[:content].to_s.include?('cut off by the token budget')
@@ -712,7 +712,7 @@ RSpec.describe TurnRunner do
 
       h.call_llm
 
-      result = h.session.messages.find { |m| m[:role] == 'tool' }[:content]
+      result = h.session.chain.find { |m| m[:role] == 'tool' }[:content]
       expect(result).to include('cut off by the token budget')
       expect(result).to include('NOT executed')
       expect(result).not_to include('not valid JSON')
@@ -729,7 +729,7 @@ RSpec.describe TurnRunner do
 
       h.call_llm
 
-      expect(h.session.messages.find { |m| m[:role] == 'tool' }[:content])
+      expect(h.session.chain.find { |m| m[:role] == 'tool' }[:content])
         .to include('arguments are not valid JSON')
     end
   end
@@ -792,7 +792,7 @@ RSpec.describe TurnRunner do
 
       h.call_llm
 
-      ids = h.session.messages.filter_map { |m| m[:tool_calls]&.map { |tc| tc[:id] } }.flatten
+      ids = h.session.chain.filter_map { |m| m[:tool_calls]&.map { |tc| tc[:id] } }.flatten
       expect(ids).to eq(%w[text_call_1 text_call_2])
     end
 
@@ -805,7 +805,7 @@ RSpec.describe TurnRunner do
       task = with_task { h.call_llm }
 
       # The tool actually ran: its result committed into the session chain.
-      expect(h.session.messages.find { |m| m[:role] == 'tool' }[:content]).to eq('recovered')
+      expect(h.session.chain.find { |m| m[:role] == 'tool' }[:content]).to eq('recovered')
       line = drained_status(task).find { |m| m[:origin] == 'text_call' }
       expect(line).not_to be_nil
       expect(line[:content]).to include('arrived as text/XML, not JSON')
@@ -822,7 +822,7 @@ RSpec.describe TurnRunner do
       task = with_task { h.call_llm }
 
       # Nothing was executed - no tool message entered the chain.
-      expect(h.session.messages.map { |m| m[:role] }).not_to include('tool')
+      expect(h.session.chain.map { |m| m[:role] }).not_to include('tool')
       # issue #487: the FIRST occurrence is fed back to the model, not dumped
       # at the user. The model is asked to re-issue it and, here, answers with
       # the real one - the turn ends normally, no user-facing warn.
@@ -848,7 +848,7 @@ RSpec.describe TurnRunner do
 
       task = with_task { h.call_llm }
 
-      expect(h.session.messages.map { |m| m[:role] }).not_to include('tool')
+      expect(h.session.chain.map { |m| m[:role] }).not_to include('tool')
       # First occurrence: fed back. Second: the bounded retry falls through to
       # the warn + commit (the third scripted response is never reached).
       expect(h.client.calls.size).to eq(2)

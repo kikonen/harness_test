@@ -70,7 +70,7 @@ RSpec.describe Harness, 'system prompt and async job self-save (issues #223, #34
 
       # JSON.generate is both the request body and the session save: this is
       # where the unnormalized read used to raise (JSON::GeneratorError).
-      expect { JSON.generate(harness.session.messages) }.not_to raise_error
+      expect { JSON.generate(harness.session.chain.to_a) }.not_to raise_error
     end
 
     it 'reads the configured system_file when it exists' do
