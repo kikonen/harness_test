@@ -312,7 +312,33 @@ RSpec.describe Acp::Bridge do
       turn.join(2)
     end
 
-    it "answers a waiting note cancelled when a second STOP aborts the round" do
+    it "settles again over a waiting note and lets the prompt after it steer" do
+      # T3 pairs cancel with the next prompt for EVERY mid-turn message, so a
+      # cancel with a note waiting is a redirect too: the note is the pending
+      # prompt, answered cancelled at once, and the prompt that follows claims
+      # the round that runs on.
+      turn = start_turn
+      wait_for_live_turn
+      bridge.cancel("s1")
+
+      note = steer_turn
+      expect(note[:thread].join(0.2)).to be_nil # it waits for the round's end
+      bridge.cancel("s1")
+      note2 = steer_turn(text: "do Z instead")
+
+      expect(note[:thread].join(2)).not_to be_nil
+      expect(note[:answers].pop(true)).to eq("cancelled")
+      expect(note2[:thread].join(0.2)).to be_nil # the round runs on under it
+      expect(worker).not_to have_received(:abort)
+      events << done_event
+      expect(note2[:thread].join(2)).not_to be_nil
+      expect(note2[:answers].pop(true)).to eq("end_turn")
+      expect(routed.pop(true)).to eq([7, "do Y instead"])
+      expect(routed.pop(true)).to eq([7, "do Z instead"])
+      turn.join(2)
+    end
+
+    it "aborts after the window when a second cancel gets no prompt" do
       turn = start_turn
       wait_for_live_turn
       bridge.cancel("s1")
@@ -320,8 +346,7 @@ RSpec.describe Acp::Bridge do
       note = steer_turn
       expect(note[:thread].join(0.2)).to be_nil # it waits for the round's end
       expect(worker).to receive(:abort)
-      bridge.cancel("s1") # a STOP over a waiting note is a real one
-      events << done_event
+      bridge.cancel("s1") # a real STOP: no prompt follows the cancel
 
       expect(note[:thread].join(2)).not_to be_nil
       expect(note[:answers].pop(true)).to eq("cancelled")
