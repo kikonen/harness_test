@@ -339,13 +339,13 @@ class SessionManager
     # a run ever holds, so it is the one most likely to reject its own summary call.
     summary_text = compactor.summarize(chain.to_a, Compactor::INLOOP_INSTRUCTION)
     new_chain = [
-      Chain::Message::System.new(content: @harness.session.system_prompt),
-      Chain::Message::User.new(
+      Chain::System.new(content: @harness.session.system_prompt),
+      Chain::User.new(
         content: "This is a summary of our previous conversation:\n\n#{summary_text}"),
-      Chain::Message::Assistant.new(
+      Chain::Assistant.new(
         content: "Understood. I have the context from our previous conversation. " \
           "How can I help you continue?"),
-      Chain::Message::User.new(
+      Chain::User.new(
         content: "Continuing the in-progress task from the summary above. " \
           "Do not repeat steps that are already completed - " \
           "pick up where it left off.")
@@ -491,7 +491,7 @@ class SessionManager
   # The system prompt is identical every compaction, so it is skipped; content
   # is logged in full because the summary is exactly what is being inspected.
   def log_retained_window(messages)
-    lines = messages.reject { |m| m.is_a?(Chain::Message::System) }.map do |m|
+    lines = messages.reject { |m| m.is_a?(Chain::System) }.map do |m|
       %(#{m.role}:\n#{m.content.to_s})
     end
     logger.info "retained after compaction:\n" + lines.join("\n")

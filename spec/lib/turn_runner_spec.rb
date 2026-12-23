@@ -102,7 +102,7 @@ RSpec.describe TurnRunner do
 
       h.call_llm
 
-      assistant = h.session.chain.find { |m| m.is_a?(Chain::Message::ToolCall) }
+      assistant = h.session.chain.find { |m| m.is_a?(Chain::ToolCall) }
       expect(assistant.reasoning).to eq('I should echo.')
     end
   end
@@ -694,9 +694,9 @@ RSpec.describe TurnRunner do
       h.call_llm
 
       chain = h.session.chain
-      expect(chain.find { |m| m.is_a?(Chain::Message::ToolResult) }.content).to eq('x')
+      expect(chain.find { |m| m.is_a?(Chain::ToolResult) }.content).to eq('x')
       told = chain.select do |m|
-        m.is_a?(Chain::Message::User) && m.content.to_s.include?('cut off by the token budget')
+        m.is_a?(Chain::User) && m.content.to_s.include?('cut off by the token budget')
       end
       expect(told.size).to eq(1)
       expect(told.first.content).to include('Do NOT re-send the same call')
@@ -712,7 +712,7 @@ RSpec.describe TurnRunner do
 
       h.call_llm
 
-      result = h.session.chain.find { |m| m.is_a?(Chain::Message::ToolResult) }.content
+      result = h.session.chain.find { |m| m.is_a?(Chain::ToolResult) }.content
       expect(result).to include('cut off by the token budget')
       expect(result).to include('NOT executed')
       expect(result).not_to include('not valid JSON')
@@ -729,7 +729,7 @@ RSpec.describe TurnRunner do
 
       h.call_llm
 
-      expect(h.session.chain.find { |m| m.is_a?(Chain::Message::ToolResult) }.content)
+      expect(h.session.chain.find { |m| m.is_a?(Chain::ToolResult) }.content)
         .to include('arguments are not valid JSON')
     end
   end
@@ -805,7 +805,7 @@ RSpec.describe TurnRunner do
       task = with_task { h.call_llm }
 
       # The tool actually ran: its result committed into the session chain.
-      expect(h.session.chain.find { |m| m.is_a?(Chain::Message::ToolResult) }.content).to eq('recovered')
+      expect(h.session.chain.find { |m| m.is_a?(Chain::ToolResult) }.content).to eq('recovered')
       line = drained_status(task).find { |m| m[:origin] == 'text_call' }
       expect(line).not_to be_nil
       expect(line[:content]).to include('arrived as text/XML, not JSON')

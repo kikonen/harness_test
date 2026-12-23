@@ -164,7 +164,7 @@ class TurnRunner
         # beside it reads as a discontinuity to a reasoning server and the model
         # answers the follow-up lazily. Only this turn carries it - a final answer
         # has no turn after it to confuse.
-        turn = Chain::Message::ToolCall.new(content: message[:content],
+        turn = Chain::ToolCall.new(content: message[:content],
                                             tool_calls: message[:tool_calls],
                                             reasoning: message[:reasoning])
         chain.assistant_turn(turn)

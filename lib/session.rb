@@ -6,11 +6,11 @@ require_relative "chain"
 require_relative "session_file_cache"
 require_relative "llm/usage_stats"
 
-# The session is the conversation's state: the CHAIN it talks over (owned by Chain,
-# which is the only writer of it) plus everything around it - the prompt count, the
-# last stats, the token anchor, the file cache. A failed turn keeps its rounds so
-# /retry resumes from that point, and the file list travels with it (#to_h /
-# #restore).
+# The session is the conversation's state: the CHAIN it talks over (a
+# Chain::Messages - the only writer of it) plus everything around it - the prompt
+# count, the last stats, the token anchor, the file cache. A failed turn keeps its
+# rounds so /retry resumes from that point, and the file list travels with it
+# (#to_h / #restore).
 class Session
   UUID_RE = /\A[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\z/i
   FILE_CACHE_KEY = "file_cache"
@@ -23,7 +23,7 @@ class Session
   # A conversation has no identity: the run's owner names it by the session
   # directory its files live under (SessionLocator), never by a value it carries.
   def initialize(system_prompt, file_cache:)
-    @chain         = Chain.new(system_prompt:)
+    @chain         = Chain::Messages.new(system_prompt:)
     @created_at    = Time.now
     @user_prompts  = 0
     @last_stats    = nil
@@ -147,14 +147,14 @@ class Session
     recent = nil
     if recent_count > 0 && conversation.size > recent_count
       recent = conversation.last(recent_count)
-      recent = recent.drop_while { |m| m.is_a?(Chain::Message::ToolResult) }
+      recent = recent.drop_while { |m| m.is_a?(Chain::ToolResult) }
     end
 
     new_chain = [
       @chain.system_message,
-      Chain::Message::User.new(
+      Chain::User.new(
         content: "This is a summary of our previous conversation:\n\n#{summary_text}"),
-      Chain::Message::Assistant.new(
+      Chain::Assistant.new(
         content: "Understood. I have the context from our previous conversation. " \
           "How can I help you continue?")
     ]
@@ -342,7 +342,7 @@ class Session
     # A legacy file stored the prompt twice (a system_prompt key AND a leading
     # system message); drop that stored message so the built prompt wins.
     conversation   = conversation.drop(1) if data.key?(:system_prompt) &&
-                                             conversation.first.is_a?(Chain::Message::System)
+                                             conversation.first.is_a?(Chain::System)
     @chain.replace_with([@chain.system_message] + conversation)
     @notes = [] # saved notes are already in the chain
     @file_cache.restore(data[FILE_CACHE_KEY] || data[:FILE_CACHE_KEY] || {})

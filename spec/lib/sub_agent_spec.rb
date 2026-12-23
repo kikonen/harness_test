@@ -429,7 +429,7 @@ RSpec.describe SubAgent do
       expect(prompt).to include('does NOT mean you are the top-level agent')
       # A depth-1 peer sits under the cap, so it may still start its own peers.
       expect(prompt).to include('may start your own sub-agent peers')
-      # Chain shape is unchanged: identity rides the one system message.
+      # The chain shape is unchanged: identity rides the one system message.
       expect(child.harness.session.chain.first.role).to eq('system')
     end
 

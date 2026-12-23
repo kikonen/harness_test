@@ -112,7 +112,7 @@ class ToolCallRunner
       log_image_decision(tool_call[:function][:name], decisions)
     end
 
-    Chain::Message::ToolResult.new(tool_call_id: tool_call[:id], content:, images:)
+    Chain::ToolResult.new(tool_call_id: tool_call[:id], content:, images:)
   end
 
   # Buffered so it survives the transient tool result and reaches the chain on commit.

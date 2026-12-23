@@ -37,7 +37,7 @@ module SafetyCheck
     # loop) is dropped, because backends reject tool_calls without their
     # results. Ends on a tool/user/plain-assistant message, or on the
     # unchanged chain when it is already valid. The original array is never
-    # mutated - and cannot be: a chain from Chain is frozen (#802), so the
+    # mutated - and cannot be: a chain from Chain::Messages is frozen (#802), so the
     # fork is BUILT by slicing, not popped into shape.
     def truncate_for_check(chain)
       chain = chain.map { |m| Chain::Message.coerce(m) }
@@ -49,7 +49,7 @@ module SafetyCheck
     # The shape this fork drops: an assistant message carrying tool_calls whose
     # results are not beside it yet.
     def tool_turn?(message)
-      message.is_a?(Chain::Message::ToolCall)
+      message.is_a?(Chain::ToolCall)
     end
 
     # One check call for ALL commands (one verdict line each). Returns
@@ -74,11 +74,11 @@ module SafetyCheck
       # Degenerate chain (empty, or nothing but the system prompt): there
       # is no conversation to reuse (no cached prefix, nothing to ground the
       # verdict in) - no verdict, no call.
-      return results if base.reject { |m| m.is_a?(Chain::Message::System) }.empty?
+      return results if base.reject { |m| m.is_a?(Chain::System) }.empty?
 
       listed = commands.each_with_index.map { |c, i| "#{i + 1}. #{c}" }.join("\n")
       question = format(CHECK_PROMPT, listed)
-      fork     = base + [Chain::Message::User.new(content: question)]
+      fork     = base + [Chain::User.new(content: question)]
 
       # The request body is HASHES: the fork's entries are serialized at the
       # boundary, so the backends keep seeing the shape they always did.

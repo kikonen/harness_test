@@ -42,7 +42,7 @@ RSpec.describe SafetyCheck do
 
   # A chain mid-tool-loop: the LAST message is an assistant tool_calls with
   # no matching tool result yet (the confirmation dialog fires here). The
-  # entries are Chain::Message, the shape Chain#to_a hands a reader (#803).
+  # entries are Chain::Message, what Chain::Messages#to_a hands a reader (#803).
   def mid_loop_chain
     [
       { role: 'system', content: 'sys' },
@@ -69,17 +69,17 @@ RSpec.describe SafetyCheck do
     end
 
     it 'keeps a chain that ends on a plain assistant reply' do
-      chain = mid_loop_chain[0..3] + [Chain::Message::Assistant.new(content: 'done')]
+      chain = mid_loop_chain[0..3] + [Chain::Assistant.new(content: 'done')]
 
       expect(described_class.truncate_for_check(chain)).to eq(chain)
     end
 
-    # The chain the check is handed in production is Chain#to_a, which is FROZEN
+    # The chain the check is handed in production is Chain::Messages#to_a, FROZEN
     # (#802) - and Array#dup keeps the frozen state, so a fork shaped by popping
     # raises FrozenError. Both callers rescue StandardError, so that would not be
     # a crash: the check would quietly stop running.
-    it 'truncates a frozen chain, as Chain hands it out' do
-      chain = Chain.new(system_prompt: 'sys')
+    it 'truncates a frozen chain, as the chain hands it out' do
+      chain = Chain::Messages.new(system_prompt: 'sys')
       chain.replace_with(mid_loop_chain)
 
       expect(described_class.truncate_for_check(chain.to_a).map(&:role))
@@ -89,7 +89,7 @@ RSpec.describe SafetyCheck do
     it 'does not mutate the caller array when the fork is extended' do
       chain  = mid_loop_chain.dup
       forked = described_class.truncate_for_check(chain)
-      forked << Chain::Message::User.new(content: 'question')
+      forked << Chain::User.new(content: 'question')
 
       expect(chain.size).to eq(5)
     end

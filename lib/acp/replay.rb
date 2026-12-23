@@ -9,8 +9,8 @@ module Acp
   # this is the same translation the live turn uses, read off the chain instead
   # of off the event stream.
   #
-  # The chain is Chain#to_a: Chain::Message entries with the leading system
-  # message first. A user message becomes user_message_chunk, an assistant
+  # The chain is Chain::Messages#to_a: Chain::Message entries with the leading
+  # system message first. A user message becomes user_message_chunk, an assistant
   # message its reasoning then its text, and the tool calls it asked for open as
   # in_progress; the tool message that follows closes the call it answers.
   #
@@ -39,12 +39,12 @@ module Acp
       return unless message.is_a?(Chain::Message)
 
       case message
-      when Chain::Message::User then push(out, "user_message_chunk", message.content)
+      when Chain::User then push(out, "user_message_chunk", message.content)
       # A tool-call turn IS an assistant turn that also opens calls, and the two
       # are sibling shapes rather than a hierarchy, so both are named here.
-      when Chain::Message::Assistant, Chain::Message::ToolCall
+      when Chain::Assistant, Chain::ToolCall
         assistant(message, out)
-      when Chain::Message::ToolResult then close_call(message.tool_call_id, out)
+      when Chain::ToolResult then close_call(message.tool_call_id, out)
       end
     end
 
