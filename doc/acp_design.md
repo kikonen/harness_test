@@ -165,14 +165,15 @@ console's held submit rides - and injects it as a
 `"User note (mid-turn): ..."` user message. The turn continues and the
 in-flight tool's work is never unwound.
 
-Three decisions carry it:
+Four decisions carry it:
 
-- **The answer is immediate.** v1's `stopReason` describes how a TURN ended and
-  a note ends none, so an accepted note answers `end_turn`: it reads as
-  accepted without claiming a turn. Holding the response until the turn ends
-  (the v2 RFD's "a held prompt's response stays pending until insertion") was
-  the alternative - it leaves the client's request pending with no way to learn
-  the note landed, and v2's `messageId` acknowledgment is the real answer.
+- **A bare note is answered immediately.** v1's `stopReason` describes how a
+  TURN ended and a note ends none, so an accepted note answers `end_turn`: it
+  reads as accepted without claiming a turn. Holding the response until the
+  turn ends (the v2 RFD's "a held prompt's response stays pending until
+  insertion") was the alternative - it leaves the client's request pending
+  with no way to learn the note landed, and v2's `messageId` acknowledgment
+  is the real answer.
 - **The note is echoed.** It goes back to the client as one
   `user_message_chunk` `session/update`, the payload a `session/load` replay
   uses for a user message, so the client sees the note enter the chain.
@@ -181,6 +182,15 @@ Three decisions carry it:
   fast is not a courtesy: the client waits for that answer before it sends the
   message that follows, so a cancel that leaves the prompt open keeps the note
   from ever arriving.
+- **A note that answered a held cancel waits for the round.** The cancel
+  already answered the prompt that carried the round, so this note is the
+  session's only pending prompt and the round it redirects runs on under it.
+  Answering it at once would leave the model's answer landing as updates for a
+  turn the client believes is over - which is how a real run lost one. It
+  waits for that round's `:done` instead, so the answer arrives under a prompt
+  the client is waiting on, and the drain's own exit releases it when nobody
+  else can. A second STOP over a waiting note aborts the round rather than
+  settling it again.
 
 The worker left running is held for `CANCEL_WINDOW` (2 s) before it is aborted:
 a prompt inside the window is the note this cancel was carrying, and one that
@@ -195,8 +205,10 @@ can be tuned against the gaps that actually arrive.
 
 The settled round still owns the registry inbox - ONE queue, and a worker that
 raises a request blocks on its own reply - so a drain thread of its own keeps
-serving it: requests answered and events recorded, but NOT sent, since the turn
-that would carry them is already answered. It ends on the round's `:done`.
+serving it: requests answered, events recorded AND sent on the session's own
+channel. A round outlives the prompt that carried it, so what it says next is
+the client's to see, and the prompt waiting for it above carries the round's
+end. The drain ends on the round's `:done`.
 
 T3 sends the pair at all because it does not steer a generic agent: a mid-turn
 message reaches it as `session/cancel` then `session/prompt` (20 such cancels
@@ -313,8 +325,9 @@ hatch; a v1 PermissionOption carries no description, so an option's scope note
 stays in the run's log.
 
 A cancel answers at once and holds its worker for a 2 s window, so a note that
-arrives later than the window finds the turn aborted; and the rest of a settled
-round's output is recorded but never sent, that turn already being answered.
+arrives later than the window finds the turn aborted. A note that answered a
+held cancel waits for that round's end, so a client that sends one and stops
+reading keeps a prompt pending until the round does.
 
 Limits of `session/load`: only the ACP session's OWN job is restored - a saved
 run's sub-agent peers are not; a run whose job dir is gone answers `-32002`
