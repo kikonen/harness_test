@@ -788,6 +788,19 @@ RSpec.describe SessionManager do
       end
     end
 
+    # A chain with non-ASCII content (accents, arrows, emoji - routine in tool
+    # output and model answers) is what the byte comparison must not get wrong:
+    # binread is ASCII-8BIT and == against a UTF-8 string is false for
+    # non-ASCII content even when the bytes on disk are identical.
+    it 'dedupes non-ASCII content (byte comparison, not cross-encoding)' do
+      tmp_job_manager do |mgr, _dir|
+        session.add_user('résumé → ready ✓')
+
+        expect(mgr.save_job_session).to be(true)
+        expect(mgr.save_job_session).to be(false)
+      end
+    end
+
     it 'rewrites a file deleted behind the run (disk, not an in-memory digest)' do
       tmp_job_manager do |mgr, dir|
         session.add_user('hello')
