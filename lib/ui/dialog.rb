@@ -13,6 +13,12 @@ module UI
     # Returned when the user picks Cancel or dismisses the dialog with EOF.
     CANCEL_VALUE = :cancelled
 
+    # Returned when the FRONT END could not represent the dialog at all, so the
+    # user was never asked. Distinct from CANCEL_VALUE, which is a decision the
+    # user made: a consumer must still read this as "not allowed", but must not
+    # report it to the model as something the user chose.
+    UNASKED = :unasked
+
     # Marker for the free-text answer: returned as [FREE_TEXT, text], so callers
     # can tell it apart from a plain option value or a cancel one-line reason.
     FREE_TEXT = :free_text

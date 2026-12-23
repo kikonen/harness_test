@@ -144,6 +144,20 @@ RSpec.describe CommandRunner do
     end
   end
 
+  # #804: a front end that could not represent the dialog answers UNASKED. It
+  # must deny exactly as a cancel does - the old fall-through RAN the command.
+  it 'denies when the front end could not ask at all' do
+    Dir.mktmpdir do |dir|
+      allow_any_instance_of(UI::Dialog).to receive(:show)
+        .and_return(UI::Dialog::UNASKED)
+
+      out = make_tool_runner(dir).run('echo hi')
+
+      expect(out).to start_with('error: the front end could not ask')
+      expect(out).not_to include('user denied')
+    end
+  end
+
   it 'forwards a denial note in the returned error string' do
     Dir.mktmpdir do |dir|
       drive_dialog(['4 too risky, just read the file instead'])

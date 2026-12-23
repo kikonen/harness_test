@@ -44,6 +44,10 @@ possible return shapes are: the bare value, an array of values, `[FREE_TEXT,
 text]`, `[value, [FREE_TEXT, text]]`, `[:cancelled, 'reason']`, or
 `[:cancelled, [FREE_TEXT, 'reason']]`.
 
+A front end that cannot represent the dialog at all answers `UNASKED` without
+the user ever being shown it (#804): a denial that must not be read as a user
+cancel, because no user was asked.
+
 ## The dialog is a mode of the main loop (#740)
 
 A dialog the LOOP serves (a worker's `:dialog` request - a grant prompt or a

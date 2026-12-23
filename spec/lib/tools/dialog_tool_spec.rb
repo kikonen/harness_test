@@ -213,6 +213,15 @@ RSpec.describe Tools::DialogTool do
       expect(out).to include('cancelled')
     end
 
+    # #804: a front end that could not represent the dialog never reached the
+    # user, so the model must not be told the user dismissed anything.
+    it 'formats a dialog the front end could not represent' do
+      out, = run_tool(base_args, UI::Dialog::UNASKED)
+      expect(out).to include('not asked')
+      expect(out).to include('never saw it')
+      expect(out).not_to include('cancelled')
+    end
+
     it 'formats cancel with a one-line reason' do
       out, = run_tool(base_args, [UI::Dialog::CANCEL_VALUE, 'no, and because X'])
       expect(out).to eq("cancelled (user's note: \"no, and because X\")")

@@ -306,6 +306,22 @@ RSpec.describe Tools::WebFetchTool do
       end
     end
 
+    # #804: a consent dialog the front end could not represent answers UNASKED.
+    # It must deny - the old fall-through fetched the URL anyway.
+    it 'does not fetch when the front end could not ask at all' do
+      Dir.mktmpdir do |dir|
+        tool = tool_in(dir)
+        fake = with_fetcher(tool, result)
+        allow_any_instance_of(UI::Dialog).to receive(:show)
+          .and_return(UI::Dialog::UNASKED)
+
+        out = tool.execute('url' => 'https://example.com/')
+
+        expect(out).to start_with('error: the front end could not ask')
+        expect(fake.fetched).to eq([])
+      end
+    end
+
     it 'forwards the denial note so the model can see why' do
       Dir.mktmpdir do |dir|
         tool = tool_in(dir)

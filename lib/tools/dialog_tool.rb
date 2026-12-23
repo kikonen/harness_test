@@ -47,7 +47,9 @@ module Tools
                      'typing their numbers in one line (e.g. "1 3"). ' \
                      "Use this for questions where any combination of options is valid. " \
                      "The VALUE of the selected option (or the typed free-text answer) is returned to you; " \
-                     'if the user cancels, you get ":cancelled". Use this to ask the user for a decision, ' \
+                     'if the user cancels, you get ":cancelled"; if the front end could not show ' \
+                     'the dialog at all you get ":unasked", which means the user was NEVER ASKED ' \
+                     "and is not a cancel. Use this to ask the user for a decision, " \
                      "a preference, or clarification when you cannot decide on your own.",
         parameters: {
           type: "object",
@@ -252,7 +254,11 @@ module Tools
       ft = UI::Dialog::FREE_TEXT
       cv = UI::Dialog::CANCEL_VALUE
 
-      if choice == cv
+      if choice == UI::Dialog::UNASKED
+        "not asked - the front end could not represent this dialog, so the user " \
+          "never saw it. This is NOT a user decision and must not be reported as " \
+          "one: re-ask in a shape this front end can carry, or answer without it."
+      elsif choice == cv
         "cancelled (the user dismissed the dialog without choosing an option)"
       elsif choice.is_a?(Array) && choice.size == 2 &&
             choice[0] == cv && choice[1].is_a?(String)

@@ -320,9 +320,16 @@ and stay declined.
 Anything still unrepresentable is declined with its reason logged, as is any
 dialog when no client channel exists; a client that cannot answer (no
 implementation, an error, a dead connection) is a decline too, so one bad client
-never fails a turn. Every decline answers Cancel, never nil: a caller reads a
-nil answer as "not denied", which would run the very command the decline was
-meant to refuse. The logic BEFORE the dialog is untouched: the posture, the
+never fails a turn. Every decline answers `UNASKED`, never nil and never Cancel:
+a nil answer reads as "not denied" and would run the very command the decline
+was meant to refuse, while Cancel reads as a decision the USER made, so the
+model invents an intent nobody expressed. `UNASKED` denies wherever a consent is
+read, and `ui.dialog` reports it as "the user was never asked". The logged
+reason names what actually blocked the dialog, in the order the gates check it:
+no channel, then several picks, then a typed answer no form-mode elicitation
+can carry. The client's form-mode capability is logged when it is advertised,
+so the log can answer whether a typed-answer dialog could be surfaced at all.
+The logic BEFORE the dialog is untouched: the posture, the
 allowlist and the denylist still decide WHETHER to ask, and a denylisted command
 still gets no "Always allow" option. Only the surface that asks changes.
 

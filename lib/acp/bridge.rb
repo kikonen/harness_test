@@ -78,8 +78,12 @@ module Acp
 
     # Set from the initialize request: whether the client advertised form-mode
     # elicitation, which decides if a typed-answer dialog may reach it as a form.
+    # Logged: it is the one fact a decline log has to be able to answer.
     def elicitation_form_supported=(value)
       @elicitation_form = value ? true : false
+      @logger.info(
+        "acp: client form-mode elicitation: " \
+          "#{@elicitation_form ? 'advertised' : 'NOT advertised'}")
     end
 
     # Called at session/new: the session's state exists from here on (the job
@@ -645,7 +649,11 @@ module Acp
       params = Permissions.params_for(session_id, dialog, open_call: updates.open_call)
       log_offer(job, dialog)
       result = ask_client("session/request_permission", params)
-      answer(job, Permissions.value_for(dialog, result))
+      if result.nil?
+        answer(job, UI::Dialog::UNASKED) # the client never reached the user
+      else
+        answer(job, Permissions.value_for(dialog, result))
+      end
     end
 
     def ask_via_elicitation(session_id, job, dialog, updates)
@@ -654,7 +662,11 @@ module Acp
       log_offer(job, dialog)
       log_dropped_hatch(job, dialog)
       result = ask_client("elicitation/create", params)
-      answer(job, Elicitations.value_for(dialog, result))
+      if result.nil?
+        answer(job, UI::Dialog::UNASKED) # the client never reached the user
+      else
+        answer(job, Elicitations.value_for(dialog, result))
+      end
     end
 
     def answer(job, value)
@@ -711,16 +723,20 @@ module Acp
       @logger.warn(
         "acp: job ##{job.id} request #{event[:kind]} declined " \
           "(#{decline_reason(dialog)})")
-      # Cancel, never nil: downstream reads a nil answer as "not denied".
-      job.worker.respond(UI::Dialog::CANCEL_VALUE) if job.awaiting?
+      # UNASKED, never nil and never CANCEL_VALUE: downstream reads a nil answer
+      # as "not denied", and a cancel as a decision the user made (#804).
+      job.worker.respond(UI::Dialog::UNASKED) if job.awaiting?
     end
 
+    # The reason mirrors the two *_askable? gates, in the order they gate.
     def decline_reason(dialog)
       return "not a dialog" unless dialog.is_a?(UI::Dialog)
-      return "takes a typed answer" if dialog.free_text
+      return "no client channel" if @request.nil?
       return "takes several picks" if dialog.multi_select
+      return "takes a typed answer, which needs form-mode elicitation the " \
+        "client did not advertise" if dialog.free_text
 
-      "no client channel"
+      "unrepresentable"
     end
 
     # The turn's end: what the mapper owes (the calls left open, the answer when

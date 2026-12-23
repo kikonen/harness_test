@@ -41,6 +41,9 @@ class CommandRunner
 
   # Fallback when no tailored note names the specific unsafe construct.
   UNSAFETY_NOTE = "UNSAFE: contains shell constructs that cannot be auto-approved."
+  # A decline the FRONT END made is not a decision the user made (#804).
+  UNASKED_MESSAGE = "the front end could not ask - the user was never shown the " \
+                    "dialog, so the command was not run"
 
   attr_reader :logger
 
@@ -241,6 +244,10 @@ class CommandRunner
   # Returns :denied/:denial on cancel, or :saved (prefixes to persist). A bare
   # :allow, even mixed into a multi-select line, runs without saving.
   def handle_choice(choice)
+    # Checked first: an answer saying the user was never asked arrives bare or
+    # noted, and neither may fall through to a run.
+    return denial(UNASKED_MESSAGE, unasked: true) if unasked?(choice)
+
     # A [:cancelled, 'reason'] pair is a cancel with a one-line reason.
     if choice.is_a?(Array) && choice.size == 2 && choice[1].is_a?(String)
       return denial("user denied executing the command", note: choice[1]) \
@@ -260,6 +267,12 @@ class CommandRunner
     saved = values.select { |v| v.is_a?(Hash) && v[:always_allow] }
                 .map { |v| v[:always_allow] }
     { saved: }
+  end
+
+  # The front end could not represent the dialog, in either answer shape.
+  def unasked?(choice)
+    values = choice.is_a?(Array) ? choice : [choice]
+    values.include?(UI::Dialog::UNASKED)
   end
 
   # Prefer a batch pre-check verdict cached on settings, else check this command
@@ -365,14 +378,19 @@ class CommandRunner
     auto_approve_safe?(verdict) ? "safe" : "alert"
   end
 
-  def denial(message, note: nil)
-    if note
-      status(:fail, "denied by user (note: \"#{note}\")")
-    else
-      status(:fail, "denied by user")
-    end
+  def denial(message, note: nil, unasked: false)
+    status(:fail, denial_status(note:, unasked:))
     { denied: true,
       denial: Tool.denial_error("error: #{message}", note ? { note: } : nil) }
+  end
+
+  # "Denied by user" is a claim about the user; a decline the FRONT END made is
+  # not one, and the console must not attribute it either.
+  def denial_status(note:, unasked:)
+    return "not asked - the front end could not represent the dialog" if unasked
+    return "denied by user (note: \"#{note}\")" if note
+
+    "denied by user"
   end
 
   # A run whose command was already printed earlier names it by handle; a plain
