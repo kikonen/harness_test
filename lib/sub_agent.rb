@@ -115,10 +115,10 @@ class SubAgent
   # named as partial; a round that died before any work has nothing to say.
   def findings_or_error(error)
     label = ErrorText.label(error)
-    learned = @chain&.any? { |m| m.is_a?(Chain::Message::ToolResult) }
+    learned = @chain&.any? { |m| m.is_a?(Chain::ToolResult) }
     return "error: #{label}" unless learned
 
-    results = @chain.select { |m| m.is_a?(Chain::Message::ToolResult) }
+    results = @chain.select { |m| m.is_a?(Chain::ToolResult) }
     trail   = results.map { |m| m.content.to_s }.join("\n")
     clamp("#{label} - partial findings from #{results.length} tool result(s):\n#{trail}")
   rescue StandardError

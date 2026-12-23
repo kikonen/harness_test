@@ -138,7 +138,7 @@ class Compactor
     return chain if tail.size <= 1
 
     cut = [DROP_ROUND, tail.size - 1].min
-    cut += 1 while tail[cut] && tail[cut].is_a?(Chain::Message::ToolResult)
+    cut += 1 while tail[cut] && tail[cut].is_a?(Chain::ToolResult)
     cut = tail.size - 1 if cut >= tail.size
     head + tail[cut..]
   end

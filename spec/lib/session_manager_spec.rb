@@ -1177,7 +1177,7 @@ RSpec.describe SessionManager, 'in-loop compaction (issue #108)' do
 
     expect(manager.check_inloop_compaction(1000)).to be(true)
 
-    # The replace lands IN the session's Chain object, never a new one: a caller
+    # The replace lands IN the session's chain object, never a new one: a caller
     # holding the chain across the compaction (TurnRunner does) must not be left
     # holding a stale object.
     expect(session.chain).to be(chain)

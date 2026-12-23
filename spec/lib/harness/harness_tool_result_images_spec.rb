@@ -74,7 +74,7 @@ RSpec.describe ToolCallRunner, 'tool-result images (issue #449)' do
     expect(msg.content).to include('reach it with the shell')
   end
 
-  # The strip is Chain's now (#801): the chain owns its entries, so purging the
+  # The strip is the chain's now (#801): it owns its entries, so purging the
   # base64 before a commit is a chain operation, not a tool-runner one.
   it 'the chain strips the inline payload but keeps the text' do
     h = build_harness_vision

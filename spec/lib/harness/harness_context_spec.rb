@@ -60,7 +60,7 @@ RSpec.describe Harness do
       # seed_usage records stats only (no anchor), and this explicit chain
       # is not an extension of the session chain, so this is a plain raw
       # estimate - always marked '~' regardless of last_stats.
-      chain = [Chain::Message::User.new(content: 'a' * 400)]
+      chain = [Chain::User.new(content: 'a' * 400)]
 
       expect(harness.context_indicator_live(chain)).to include('~')
     end
@@ -76,7 +76,7 @@ RSpec.describe Harness do
       # The session chain (system + user + assistant 'done') is anchored at
       # 10. Extend it with a mid-turn tool result and re-estimate.
       extended = harness.session.chain.to_a +
-               [Chain::Message::ToolResult.new(tool_call_id: 't1', content: 'x' * 2000)]
+               [Chain::ToolResult.new(tool_call_id: 't1', content: 'x' * 2000)]
 
       line = harness.context_indicator_live(extended)
       expect(line).to include('~')

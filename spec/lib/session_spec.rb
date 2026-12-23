@@ -69,8 +69,8 @@ RSpec.describe Session do
   # the compact trigger never fires for a megabyte data URI.
   describe '#estimate_tokens counts inlined images (issue #449)' do
     it 'counts image base64 beside the text content' do
-      text_only  = [Chain::Message::ToolResult.new(tool_call_id: 'c1', content: 'shot')]
-      with_image = [Chain::Message::ToolResult.new(
+      text_only  = [Chain::ToolResult.new(tool_call_id: 'c1', content: 'shot')]
+      with_image = [Chain::ToolResult.new(
         tool_call_id: 'c1', content: 'shot',
         images: [{ mime_type: 'image/png', base64: 'x' * 400 }]
       )]
@@ -80,9 +80,9 @@ RSpec.describe Session do
     end
 
     it 'counts every image of a message' do
-      one = [Chain::Message::ToolResult.new(tool_call_id: 'c1', content: 's',
+      one = [Chain::ToolResult.new(tool_call_id: 'c1', content: 's',
                                             images: [{ base64: 'x' * 400 }])]
-      two = [Chain::Message::ToolResult.new(tool_call_id: 'c1', content: 's',
+      two = [Chain::ToolResult.new(tool_call_id: 'c1', content: 's',
                                             images: [{ base64: 'x' * 400 },
                                                      { base64: 'x' * 400 }])]
 
@@ -554,7 +554,7 @@ RSpec.describe Session do
 
     def shape
       session.chain.map do |m|
-        m.is_a?(Chain::Message::ToolResult) ? "tool:#{m.tool_call_id}" : m.role
+        m.is_a?(Chain::ToolResult) ? "tool:#{m.tool_call_id}" : m.role
       end
     end
 
