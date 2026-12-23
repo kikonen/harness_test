@@ -17,6 +17,9 @@ RSpec.describe CommandRunner do
   # 100 - 16 = 64, the content width these assertions were written against.
   before { allow(Tins::Terminal).to receive(:columns).and_return(100) }
 
+  # Every dialog a test drove, so a test can assert the shape it was built with.
+  before { @shown_dialogs = [] }
+
   # -- helpers ---------------------------------------------------------------
   def seed_allowlist(dir, *prefixes)
     FileUtils.mkdir_p(File.join(dir, '.harness'))
@@ -32,6 +35,7 @@ RSpec.describe CommandRunner do
     stdin  = StringIO.new(lines.join("\n"))
     stdout = StringIO.new
     allow_any_instance_of(UI::Dialog).to receive(:show) do |dialog|
+      @shown_dialogs << dialog
       dialog.perform_direct(ui: UI::Console.new(stdout: stdout, stdin: stdin,
                                                palette:))
     end
@@ -179,6 +183,28 @@ RSpec.describe CommandRunner do
       # A new runner instance (fresh allowlist load) auto-approves now.
       out2 = make_tool_runner(dir).run('echo something else')
       expect(out2).to start_with('exit code:')
+    end
+  end
+
+  # A front end that cannot take several picks is offered the single-choice
+  # shape it can show, instead of a dialog another surface declines unseen.
+  it 'offers one pick when the front end cannot take several' do
+    Dir.mktmpdir do |dir|
+      UI::Dialog.capability = UI::Dialog::Capability.new(
+        free_text: true, multi_select: false
+      )
+
+      drive_dialog(['1']) # Allow(1), 'echo'(2), Cancel(3)
+      expect(make_tool_runner(dir).run('echo hi')).to start_with('exit code:')
+      expect(@shown_dialogs.last.multi_select).to be(false)
+    end
+  end
+
+  it 'keeps several picks when the front end carries them (the console default)' do
+    Dir.mktmpdir do |dir|
+      drive_dialog(['1'])
+      expect(make_tool_runner(dir).run('echo hi')).to start_with('exit code:')
+      expect(@shown_dialogs.last.multi_select).to be(true)
     end
   end
 

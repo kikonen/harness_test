@@ -99,6 +99,23 @@ RSpec.describe UI::Dialog do
     end
   end
 
+  describe 'the front end capability' do
+    # A producer asks BEFORE building, so a front end that cannot carry an
+    # affordance is offered a shape it can show instead of a declined dialog.
+    it 'defaults to carrying a typed answer and several picks (the console)' do
+      expect(described_class.capability.free_text).to be(true)
+      expect(described_class.capability.multi_select).to be(true)
+    end
+
+    it 'is settable, so a front end can declare less (spec_helper restores it)' do
+      described_class.capability = described_class::Capability.new(
+        free_text: false, multi_select: false
+      )
+      expect(described_class.capability.free_text).to be(false)
+      expect(described_class.capability.multi_select).to be(false)
+    end
+  end
+
   describe 'construction' do
     it 'appends the standard Cancel option automatically' do
       dialog = described_class.new(logger:, title: 't', options: options)

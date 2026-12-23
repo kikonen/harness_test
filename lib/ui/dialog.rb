@@ -20,6 +20,21 @@ module UI
     # Default label of the explicit "Additional details" option.
     FREE_TEXT_OPTION = "Additional details"
 
+    # What THIS front end can carry in a dialog: a typed answer, and several picks
+    # at once. A producer asks BEFORE building, so a front end that cannot carry
+    # one is offered a shape it can show instead of a dialog some other surface
+    # later declines. The console carries both; a front end that carries less
+    # declares so once, at start-up.
+    Capability = Struct.new(:free_text, :multi_select, keyword_init: true)
+
+    def self.capability
+      @capability ||= Capability.new(free_text: true, multi_select: true)
+    end
+
+    def self.capability=(value)
+      @capability = value
+    end
+
     # WHAT a note line IS (roles/hues: doc/dialog_colors_design.md). The emitter
     # states the kind, never a colour; Console#paint maps kind to a palette role.
     #   context - neutral (a purpose or explanation line).

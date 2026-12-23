@@ -88,6 +88,14 @@ RSpec.describe Acp::Bridge do
       cancel_window: window)
   end
 
+  # The front end declares what a dialog may carry: ACP carries neither a typed
+  # answer nor several picks, so producers build the shape it can show.
+  it "declares the dialog shapes this front end can show" do
+    bridge
+    expect(UI::Dialog.capability.free_text).to be(false)
+    expect(UI::Dialog.capability.multi_select).to be(false)
+  end
+
   it "records the prompt on its job and routes it, then answers end_turn" do
     expect(registry).to receive(:record_user_prompt)
       .with("hello", job:)

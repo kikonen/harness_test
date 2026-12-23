@@ -44,6 +44,19 @@ possible return shapes are: the bare value, an array of values, `[FREE_TEXT,
 text]`, `[value, [FREE_TEXT, text]]`, `[:cancelled, 'reason']`, or
 `[:cancelled, [FREE_TEXT, 'reason']]`.
 
+## What the front end can carry
+
+A typed answer and several picks at once are affordances a front end may not be
+able to deliver. `UI::Dialog.capability` says which ones THIS front end carries:
+the console carries both, and a front end that carries less declares so once at
+start-up (`Acp::Bridge` declares neither).
+
+Producers ask BEFORE building - `DialogTool` and `CommandRunner` do - and leave
+out an affordance the front end cannot carry, so the question still reaches the
+user as a shape that surface can show. Asking for one it cannot carry is not a
+reason to show nothing: a dialog declined unseen answers the question with a
+denial nobody made.
+
 ## The dialog is a mode of the main loop (#740)
 
 A dialog the LOOP serves (a worker's `:dialog` request - a grant prompt or a

@@ -63,6 +63,11 @@ module Acp
       @request = request
       @cancel_window = cancel_window
       @elicitation_form = false
+      # This front end carries neither a typed answer nor several picks in a
+      # dialog, so producers build the single-choice shape the permission surface
+      # shows, instead of a dialog that would be declined unseen.
+      UI::Dialog.capability = UI::Dialog::Capability.new(
+        free_text: false, multi_select: false)
       @turn_lock     = Mutex.new
       # One drain at a time: a settled turn's worker keeps the inbox (#cancel),
       # and the next turn takes it back.

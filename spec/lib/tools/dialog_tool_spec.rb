@@ -29,6 +29,15 @@ RSpec.describe Tools::DialogTool do
     [out, captured]
   end
 
+  # UI::Dialog.capability is process-wide: set it for one example, then restore.
+  def with_capability(free_text:, multi_select:)
+    previous = UI::Dialog.capability
+    UI::Dialog.capability = UI::Dialog::Capability.new(free_text:, multi_select:)
+    yield
+  ensure
+    UI::Dialog.capability = previous
+  end
+
   context 'argument validation' do
     it 'requires a non-empty array of options' do
       expect(tool.execute(base_args.merge('options' => []))).to include('options')
@@ -145,9 +154,16 @@ RSpec.describe Tools::DialogTool do
       expect(kwargs[:options][0].value).to eq(:a)
     end
 
-    it 'always enables free text (issue #72: every model dialog gets "Additional details")' do
+    it 'enables free text when the front end carries a typed answer (issue #72)' do
       _out, kwargs = run_tool(base_args, :a)
       expect(kwargs[:free_text]).to be(true)
+    end
+
+    it 'leaves free text out when the front end cannot carry a typed answer' do
+      with_capability(free_text: false, multi_select: true) do
+        _out, kwargs = run_tool(base_args, :a)
+        expect(kwargs[:free_text]).to be(false)
+      end
     end
 
     it 'defaults multi_select to false' do
@@ -158,6 +174,15 @@ RSpec.describe Tools::DialogTool do
     it 'passes multi_select: true through when requested (issue #72)' do
       _out, kwargs = run_tool(base_args.merge('multi_select' => true), :a)
       expect(kwargs[:multi_select]).to be(true)
+    end
+
+    it 'shows a multi-select question as one pick when the front end takes only one' do
+      with_capability(free_text: true, multi_select: false) do
+        out, kwargs = run_tool(base_args.merge('multi_select' => true), :a)
+        one_pick = '(shown as one pick - this front end cannot take several)'
+        expect(kwargs[:multi_select]).to be(false)
+        expect(out).to eq("#{one_pick} selected: :a")
+      end
     end
 
     it 'passes free_text_prompt through as the "Additional details" label hint' do
