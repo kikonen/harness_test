@@ -36,16 +36,28 @@ module Acp
     # as the ACP `model` category select.
     MODEL_OPTION_ID = "model"
 
+    # How long a cancel waits before it aborts a live turn. The client that
+    # redirects sends the cancel and the prompt back to back, so a prompt inside
+    # the window is that redirection and takes the steer path; a human pressing
+    # STOP takes longer to type than the window, so a real cancel still aborts.
+    # T3 waits 10s for an interrupted turn to end, which is the ceiling this
+    # has to stay well under.
+    CANCEL_WINDOW = 2.0
+
     # +request+ asks the CLIENT a question and blocks for its answer
     # (->(method, params) -> result hash); nil means there is no client to ask,
     # so every request is declined. The CLI builds it over the connection, the
     # same way the emit block reaches #prompt.
-    def initialize(registry:, harness_factory:, file_list:, logger:, request: nil)
+    def initialize(
+      registry:, harness_factory:, file_list:, logger:, request: nil,
+      cancel_window: CANCEL_WINDOW
+    )
       @registry = registry
       @factory  = harness_factory
       @file_list = file_list
       @logger = logger
       @request = request
+      @cancel_window = cancel_window
       @elicitation_form = false
       @turn_lock     = Mutex.new
       @sessions_lock = Mutex.new
@@ -138,8 +150,8 @@ module Acp
     # it would serialize the note behind the very turn it redirects.
     def prompt(session_id:, cwd:, blocks:, mcp_servers: nil, &emit)
       text = blocks.filter_map { |b| b["text"] if b["type"] == "text" }.join("\n")
-      job = live_job(session_id)
-      return steer(session_id, job, text, &emit) if job
+      live = live_turn(session_id)
+      return steer(session_id, live[:job], text, live[:gap], &emit) if live
 
       @turn_lock.synchronize do
         job = session_for(session_id, cwd, mcp_servers)[:job]
@@ -155,35 +167,81 @@ module Acp
     end
 
     # Never takes the turn lock: the cancel arrives WHILE the turn it cancels
-    # holds it, and the abort must reach the worker immediately.
+    # holds it, so waiting on that lock would serialize the abort behind the
+    # very turn it stops.
+    #
+    # Over a LIVE turn the cancel is HELD for +cancel_window+ before it aborts:
+    # the pair it arrives in is a redirect, and the prompt that follows inside
+    # the window is that redirect's payload (#steer). One that arrives after the
+    # window is a turn of its own, serialized behind the aborted one as before.
     def cancel(session_id)
+      hold = nil
       job = nil
       @sessions_lock.synchronize do
-        @cancelled[session_id] = true
         entry = @sessions[session_id]
-        # The turn is unwinding, so a prompt that follows is a new turn and
-        # never a note for a turn already dying: one would be discarded by it.
-        entry[:turn_live] = false if entry
         job = entry && entry[:job]
+        if job && entry[:turn_live]
+          hold = { at: monotonic, job: }
+          entry[:cancel_hold] = hold
+          Thread.new { abandon_cancel(session_id, hold) }
+        else
+          @cancelled[session_id] = true
+          entry[:turn_live] = false if entry
+        end
       end
-      job.worker.abort if job
+      job.worker.abort if job && hold.nil?
     end
 
     private
 
-    # The job of the turn live for THIS session right now, else nil. Read
-    # without the turn lock: a note must never wait for the turn it steers.
-    def live_job(session_id)
+    # The held cancel whose window expired with no prompt arriving: the turn is
+    # aborted exactly as an immediate cancel would have.
+    def abandon_cancel(session_id, hold)
+      sleep @cancel_window
+      job = nil
       @sessions_lock.synchronize do
         entry = @sessions[session_id]
-        entry && entry[:turn_live] ? entry[:job] : nil
+        if entry && entry[:cancel_hold].equal?(hold)
+          entry.delete(:cancel_hold)
+          entry[:turn_live] = false
+          @cancelled[session_id] = true
+          job = entry[:job]
+        end
       end
+      return if job.nil?
+
+      @logger.info("acp: session #{session_id} cancel window expired, aborting")
+      job.worker.abort
+    end
+
+    # The live turn of THIS session right now, else nil: its job, and how long
+    # the held cancel has been waiting when there is one. Read without the turn
+    # lock: a note must never wait for the turn it steers.
+    def live_turn(session_id)
+      @sessions_lock.synchronize do
+        entry = @sessions[session_id]
+        next nil unless entry && entry[:turn_live]
+
+        hold = entry.delete(:cancel_hold)
+        {
+          job: entry[:job],
+          gap: hold ? ((monotonic - hold[:at]) * 1000).round : nil
+        }
+      end
+    end
+
+    def monotonic
+      Process.clock_gettime(Process::CLOCK_MONOTONIC)
     end
 
     def mark_turn_live(session_id, live)
       @sessions_lock.synchronize do
         entry = @sessions[session_id]
-        entry[:turn_live] = live if entry
+        next unless entry
+
+        entry[:turn_live] = live
+        # A turn that ended on its own owes a held cancel nothing.
+        entry.delete(:cancel_hold) unless live
       end
     end
 
@@ -193,11 +251,15 @@ module Acp
     # holding the response until the turn ends would leave the client asking
     # with no way to learn the note landed. v2's messageId acknowledgment is
     # the real answer to that and is out of reach here.
-    def steer(session_id, job, text, &emit)
+    #
+    # +gap+ is how long the cancel this note answered had been held, logged so
+    # the window can be tuned against the gaps that actually arrive.
+    def steer(session_id, job, text, gap, &emit)
       @registry.record_user_prompt(text, job:)
       @registry.route_input(job.id, text)
       emit.call(sessionUpdate: "user_message_chunk", content: { type: "text", text: })
-      @logger.info("acp: session #{session_id} steered job ##{job.id} mid-turn")
+      note = gap ? " (#{gap}ms after a held cancel)" : ""
+      @logger.info("acp: session #{session_id} steered job ##{job.id} mid-turn#{note}")
       "end_turn"
     end
 
@@ -223,7 +285,7 @@ module Acp
             "workdir #{@file_list.workdir}; running in the latter")
       end
       register_mcp_servers(session_id, mcp_servers)
-      { job: nil, cwd:, model: nil, turn_live: false }
+      { job: nil, cwd:, model: nil, turn_live: false, cancel_hold: nil }
     end
 
     # A job is remembered the moment it exists, before its first turn: the

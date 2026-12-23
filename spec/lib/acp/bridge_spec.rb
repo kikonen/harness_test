@@ -79,6 +79,15 @@ RSpec.describe Acp::Bridge do
     { job: 7, type: :done, result: "hi there", round: :submit }
   end
 
+  # A cancel over a live turn is HELD for the bridge's window before it aborts,
+  # so an example that needs the abort to have landed builds its own bridge with
+  # a window short enough to outlast, then waits it out.
+  def held_cancel_bridge(window = 0.01)
+    described_class.new(
+      registry:, harness_factory: factory, file_list:, logger:,
+      cancel_window: window)
+  end
+
   it "records the prompt on its job and routes it, then answers end_turn" do
     expect(registry).to receive(:record_user_prompt)
       .with("hello", job:)
@@ -100,7 +109,7 @@ RSpec.describe Acp::Bridge do
   end
 
   it "answers cancelled when the session was cancelled mid-turn" do
-
+    bridge = held_cancel_bridge
     result = nil
     turn = Thread.new do
       result = bridge.prompt(
@@ -109,6 +118,7 @@ RSpec.describe Acp::Bridge do
     end
     sleep 0.05
     bridge.cancel("s1")
+    sleep 0.05 # the held window expired, so the turn was aborted
     events << done_event
     turn.join
 
@@ -119,6 +129,7 @@ RSpec.describe Acp::Bridge do
     # A cancel that took the turn lock would deadlock here: the prompt thread
     # holds it and waits for the done event this thread pushes AFTER cancel.
     expect(worker).to receive(:abort)
+    bridge = held_cancel_bridge
 
     turn = Thread.new do
       bridge.prompt(session_id: "s1", cwd: "/work",
@@ -126,6 +137,7 @@ RSpec.describe Acp::Bridge do
     end
     sleep 0.05
     bridge.cancel("s1")
+    sleep 0.05 # the held window expired, so the abort reached the worker
     events << done_event
     turn.join
   end
@@ -164,6 +176,9 @@ RSpec.describe Acp::Bridge do
   end
 
   describe "mid-turn steering" do
+    # The window is a constructor knob, so this group runs on one short enough
+    # for an example to watch it expire without sleeping seconds.
+    subject(:bridge) { held_cancel_bridge(0.05) }
     let(:blocks) { [{ "type" => "text", "text" => "hello" }] }
     let(:routed) { Queue.new }
     let(:threads) { [] }
@@ -248,10 +263,28 @@ RSpec.describe Acp::Bridge do
       expect(note[:answers].pop(true)).to eq("end_turn")
     end
 
-    it "does not steer into a turn that was cancelled" do
+    it "steers a prompt that lands inside the cancel window" do
       turn = start_turn
       wait_for_live_turn
       bridge.cancel("s1")
+
+      note = steer_turn
+      expect(note[:thread].join(2)).not_to be_nil
+      expect(note[:answers].pop(true)).to eq("end_turn")
+      expect(factory).to have_received(:add_harness_job).once
+      expect(routed.pop).to eq([7, "do Y instead"])
+      expect(worker).not_to have_received(:abort)
+
+      events << done_event
+      turn.join(2)
+    end
+
+    it "runs the prompt after the cancel window as a turn of its own" do
+      turn = start_turn
+      wait_for_live_turn
+      expect(worker).to receive(:abort)
+      bridge.cancel("s1")
+      sleep 0.2 # the window expired: the turn was aborted and is no longer live
 
       note = steer_turn
       expect(note[:thread].join(0.2)).to be_nil
