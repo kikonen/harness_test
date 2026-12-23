@@ -195,7 +195,10 @@ module Acp
     # "cancelled" at once and the worker is left running. Answering fast is not
     # a courtesy: the client waits for this answer before it sends the message
     # that follows, so a cancel that leaves the prompt open keeps that note
-    # from ever arriving and the window below would never be used.
+    # from ever arriving and the window below would never be used. The pending
+    # prompt is the turn's own or - once a note claimed the round - the note
+    # waiting for it (#steer): T3 pairs the cancel with the prompt that follows
+    # for EVERY mid-turn message, so either answers and the window opens.
     #
     # The worker left running is held for +cancel_window+ before it is aborted:
     # a prompt inside the window is the note this cancel was carrying (#steer),
@@ -203,16 +206,26 @@ module Acp
     def cancel(session_id)
       job = nil
       hold = nil
+      dropped = nil
+      drain = false
       @sessions_lock.synchronize do
         entry = @sessions[session_id]
         @cancelled[session_id] = true
         job = entry && entry[:job]
-        # A note already waiting for this round (#steer) turns a second STOP
-        # into a real one: it aborts, and the round's end answers the note.
-        if job && entry[:turn_live] && entry[:note_wait].nil?
+        if job && entry[:turn_live]
+          # The waiting note is the pending prompt: answered at once, so the
+          # prompt that follows claims the round afresh instead of stranding
+          # a note nobody answers.
+          dropped = entry[:note_wait]
+          entry[:note_wait] = nil
           entry[:settled] = true
           hold = { at: monotonic, job: }
           entry[:cancel_hold] = hold
+          # One drain serves the round: a cancel over a round another drain
+          # serves only opens its window, for a second drain would spin on
+          # the inbox the first one still owns.
+          drain = !entry[:draining]
+          entry[:draining] = true if drain
         end
       end
       return if job.nil?
@@ -223,16 +236,20 @@ module Acp
         return
       end
 
+      answered = dropped ? ", answered the waiting note" : ""
       @logger.info(
-        "acp: session #{session_id} cancel settled the turn; " \
+        "acp: session #{session_id} cancel settled the turn#{answered}; " \
           "job ##{job.id} runs on")
+      dropped&.push("cancelled")
       # Both threads serve THIS session's settled round, so both are named for
       # it: the stamp is the only attribution their lines carry.
-      Thread.new do
-        Thread.current.name = ThreadName.build(session_id, role: "drain")
-        drain_orphan(session_id, job)
-      rescue StandardError => e
-        @logger.error("acp: settled drain failed: #{e.class}: #{e.message}")
+      if drain
+        Thread.new do
+          Thread.current.name = ThreadName.build(session_id, role: "drain")
+          drain_orphan(session_id, job)
+        rescue StandardError => e
+          @logger.error("acp: settled drain failed: #{e.class}: #{e.message}")
+        end
       end
       Thread.new do
         Thread.current.name = ThreadName.build(session_id, role: "window")
@@ -332,6 +349,12 @@ module Acp
           updates.feed(event).each { |update| emit_update(session_id, update) }
         end
       ensure
+        # The flag goes down first: a cancel landing right here may start a
+        # drain of its own, and it must not see this one still marked.
+        @sessions_lock.synchronize do
+          entry = @sessions[session_id]
+          entry[:draining] = false if entry
+        end
         # Whatever ended this drain, a round nobody expects owes no flag.
         mark_turn_live(session_id, false) unless round_expected?(session_id)
         # A note still waiting for this round is answered by the drain's own
@@ -408,7 +431,7 @@ module Acp
 
       wait.pop
     ensure
-      release_note(session_id) if wait
+      release_note(session_id, wait) if wait
     end
 
     # The queue this note waits the round's end on, or nil when there is
@@ -440,10 +463,13 @@ module Acp
 
     # A note that stopped waiting owes nothing: the flag goes down with it once
     # the round it served is over.
-    def release_note(session_id)
+    # The queue is named because a cancel that settled again may drop this note
+    # while a NEW one claims the round in the gap - clearing whatever waits
+    # then would strand the new note's prompt.
+    def release_note(session_id, queue)
       @sessions_lock.synchronize do
         entry = @sessions[session_id]
-        entry[:note_wait] = nil if entry
+        entry[:note_wait] = nil if entry && entry[:note_wait].equal?(queue)
       end
       mark_turn_live(session_id, false) unless round_expected?(session_id)
     end
@@ -486,6 +512,7 @@ module Acp
         cwd:,
         model: nil,
         turn_live: false,
+        draining: false,
         cancel_hold: nil,
         settled: false,
         emit: nil,

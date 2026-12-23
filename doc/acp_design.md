@@ -178,10 +178,11 @@ Four decisions carry it:
   `user_message_chunk` `session/update`, the payload a `session/load` replay
   uses for a user message, so the client sees the note enter the chain.
 - **A cancel SETTLES the turn.** `session/cancel` over a LIVE turn answers the
-  pending prompt `cancelled` at once and leaves the worker running. Answering
-  fast is not a courtesy: the client waits for that answer before it sends the
-  message that follows, so a cancel that leaves the prompt open keeps the note
-  from ever arriving.
+  pending prompt `cancelled` at once and leaves the worker running - the
+  pending prompt is the turn's own or, once a note claimed the round, the note
+  waiting for it. Answering fast is not a courtesy: the client waits for that
+  answer before it sends the message that follows, so a cancel that leaves the
+  prompt open keeps the note from ever arriving.
 - **A note that answered a held cancel waits for the round.** The cancel
   already answered the prompt that carried the round, so this note is the
   session's only pending prompt and the round it redirects runs on under it.
@@ -189,8 +190,10 @@ Four decisions carry it:
   turn the client believes is over - which is how a real run lost one. It
   waits for that round's `:done` instead, so the answer arrives under a prompt
   the client is waiting on, and the drain's own exit releases it when nobody
-  else can. A second STOP over a waiting note aborts the round rather than
-  settling it again.
+  else can. A cancel over a WAITING note settles again: the note is the
+  pending prompt and is answered `cancelled` at once, and the prompt that
+  follows claims the round - T3 pairs the cancel with the next prompt for
+  every mid-turn message, so a cancel with a note waiting is a redirect too.
 
 The worker left running is held for `CANCEL_WINDOW` (2 s) before it is aborted:
 a prompt inside the window is the note this cancel was carrying, and one that
@@ -208,7 +211,10 @@ raises a request blocks on its own reply - so a drain thread of its own keeps
 serving it: requests answered, events recorded AND sent on the session's own
 channel. A round outlives the prompt that carried it, so what it says next is
 the client's to see, and the prompt waiting for it above carries the round's
-end. The drain ends on the round's `:done`.
+end. The drain ends on the round's `:done`. One drain serves a round: a
+cancel over a round a drain already serves opens its window without starting
+another, for a second drain would spin on the inbox the first one still owns -
+a per-session flag marks the drain as running and the drain clears it on its way out.
 
 T3 sends the pair at all because it does not steer a generic agent: a mid-turn
 message reaches it as `session/cancel` then `session/prompt` (20 such cancels
