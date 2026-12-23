@@ -216,6 +216,12 @@ class SystemSettings
     @options[:restart_tool] == true
   end
 
+  # Served over ACP (#794): CLI#run returns at run_acp, so no relaunch
+  # handshake runs and no launcher loops. Gates the harness.restart tool.
+  def acp?
+    @options[:acp] == true
+  end
+
   # The relaunch request itself: run-wide mutable state, set by the
   # harness.restart tool; CommandHandler#exiting? reads it so the run ends
   # like an /exit, and CLI#run turns it into the EXIT_RELAUNCH status. It is
