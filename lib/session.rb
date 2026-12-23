@@ -291,17 +291,18 @@ class Session
     @messages.size - 1
   end
 
-  # process_id and session_id are RUN facts the caller supplies: Session is the
-  # per-LLM conversation and knows neither the OS process nor the session
-  # directory the run owns, so both are passed in and only displayed here; nil
-  # (the default) shows no row.
-  def summary(process_id: nil, session_id: nil, tag: nil)
+  # session_id, tag and log_file are facts of the RUN the caller supplies: the
+  # session is the per-LLM conversation and knows neither its id nor the
+  # directory its record lives in, so they are passed in and only displayed
+  # here; nil (the default) shows no row.
+  def summary(session_id: nil, tag: nil, log_file: nil)
     counts = Hash.new(0)
     @messages.each { |m| counts[m[:role]] += 1 }
 
     items = []
     items << { field: "Session id", value: session_id.to_s } if session_id
     items << { field: "Tag", value: tag } if tag
+    items << { field: "Log file", value: log_file } if log_file
     items << { field: "Session started", value: created_at.strftime("%Y-%m-%d %H:%M:%S") }
     items << { field: "Messages", value: "#{@messages.size} total" }
     counts.each { |role, n| items << { field: role, value: n.to_s } }
@@ -310,7 +311,6 @@ class Session
       field: "Pending prompt",
       value: pending? ? "yes (last request failed - use /retry)" : "no"
     }
-    items << { field: "Process id", value: process_id.to_s } if process_id
     if @last_stats
       usage = @last_stats[:usage]
       parts = ["#{@last_stats[:elapsed_seconds]}s, #{@last_stats[:iterations]} iteration(s)"]

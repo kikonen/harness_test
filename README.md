@@ -257,7 +257,7 @@ racc -o lib/shell_parser.rb lib/shell_parser.y
 | `/grant` | Show all current grants (file/dir access + both command allowlists + web.fetch hosts) |
 | `/clear [access\|commands\|shell\|hosts\|all]` | Revoke grants: bare = file/dir access; commands / shell / hosts clear the command and host allowlists; all clears every list |
 | `/retry` | Re-send every job's pending chain after a failed request; tool work already done is kept, so each turn resumes from there |
-| `/session` | Show a summary of the current session (id, counts, prompts, pending prompt, last stats, process id + kill hint) |
+| `/session` | Show this session's own facts (id, tag, log file, message counts, prompts, pending prompt, last stats) |
 | `/session-clear` | Drop all conversation messages |
 | `/compact` | Summarize the conversation to free context |
 | `/save` | Save the session (conversation + access list) now |
@@ -282,7 +282,7 @@ racc -o lib/shell_parser.rb lib/shell_parser.y
 | `/stream [on|off|status]` | Toggle streamed LLM responses - show each part as it arrives (saved with the session) |
 | `/markdown [on\|off\|status]` | Toggle markdown rendering of the assistant's answer - headings, bold/italic, code and tables get ANSI styling (saved with the session) |
 | `/help` | Show command help |
-| `/about` | Show the run's facts the startup banner no longer prints: model and endpoint, image posture, consent postures, palette, streaming, MCP servers and the input tips |
+| `/about` | Show the run's global facts: model and endpoint, image posture, consent postures, palette, streaming, working directory, process id, MCP servers and the input tips |
 | `/exit` | Quit (auto-saves the session) |
 
 ## Tools

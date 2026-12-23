@@ -6,26 +6,32 @@ require 'job_registry'
 require 'commands/session_command'
 
 RSpec.describe Commands::SessionCommand do
-  # A locator double: /session reads the session id and tag off it, so the default
-  # run supplies one (the command dereferences it without a safe-nav now).
-  def stub_locator(session_id:, tag: nil)
+  # A locator double: /session reads the session id, tag and log file off it
+  # (issue #786), so the default run supplies all three.
+  def stub_locator(session_id:, tag: nil,
+                   log_file: '.harness/logs/sess-default-harness.log')
     Object.new.tap do |l|
       l.define_singleton_method(:session_id) { session_id }
       l.define_singleton_method(:tag) { tag }
+      l.define_singleton_method(:session_log_path) { log_file }
+      l.define_singleton_method(:relative_path) { |path| path }
     end
   end
 
+  # The summary stub takes ONLY the arguments the command is allowed to pass
+  # (session facts the run supplies): a leftover process_id argument would
+  # raise, which is the pin that /session no longer carries the pid (#786).
   def run_command(summary, locator: stub_locator(session_id: 'sess-default', tag: 'tag-default'))
     session = Object.new
-    session.define_singleton_method(:summary) do |process_id: nil, session_id: nil, tag: nil|
-      @process_id = process_id
+    session.define_singleton_method(:summary) do |session_id: nil, tag: nil, log_file: nil|
       @session_id = session_id
       @tag        = tag
+      @log_file   = log_file
       summary
     end
-    session.define_singleton_method(:process_id_seen) { @process_id }
     session.define_singleton_method(:session_id_seen) { @session_id }
     session.define_singleton_method(:tag_seen) { @tag }
+    session.define_singleton_method(:log_file_seen) { @log_file }
     harness = Object.new
     harness.define_singleton_method(:session) { session }
     harness.define_singleton_method(:markdown_max_width) { nil }
@@ -61,21 +67,19 @@ RSpec.describe Commands::SessionCommand do
     expect(data_rows).to eq([%w[x y]])
   end
 
-  # issue #527: the pid is a run fact the command supplies, because Session is the
-  # per-LLM conversation and must not know the OS process.
-  it 'supplies the process id with a kill hint (issue #527)' do
+  # issue #786: the log file is a session fact - named by the session id, so it
+  # is read off the run's locator (relative to the workdir) and handed to the
+  # summary beside the id and tag it belongs to.
+  it 'supplies the session log file to the summary' do
     _, session = run_command([{ field: 'x', value: 'y' }])
-    hint = Gem.win_platform? ? "taskkill /PID #{Process.pid} /T /F" : "kill #{Process.pid}"
 
-    expect(session.process_id_seen).to eq("#{Process.pid} (#{hint})")
+    expect(session.log_file_seen).to eq('.harness/logs/sess-default-harness.log')
   end
 
   # The session id is a run fact from the locator (the session carries none), so
   # the command supplies it - without it /session shows no id, as it did before.
   it 'supplies the run session id to the summary' do
-    locator = Object.new
-    locator.define_singleton_method(:session_id) { 'sess-9be7' }
-    locator.define_singleton_method(:tag) { nil }
+    locator = stub_locator(session_id: 'sess-9be7')
     _, session = run_command([{ field: 'x', value: 'y' }], locator:)
 
     expect(session.session_id_seen).to eq('sess-9be7')
@@ -84,9 +88,7 @@ RSpec.describe Commands::SessionCommand do
   # issue #670: the tag is a run fact from the locator too, so /session can show
   # it beside the id.
   it 'supplies the run tag to the summary' do
-    locator = Object.new
-    locator.define_singleton_method(:session_id) { 'sess-9be7' }
-    locator.define_singleton_method(:tag) { 'auth-refactor' }
+    locator = stub_locator(session_id: 'sess-9be7', tag: 'auth-refactor')
     _, session = run_command([{ field: 'x', value: 'y' }], locator:)
 
     expect(session.tag_seen).to eq('auth-refactor')
@@ -97,6 +99,6 @@ RSpec.describe Commands::SessionCommand do
 
     expect(help.usage).to eq('session')
     expect(help.group).to eq(:session)
-    expect(help.see_also).to include('session-clear', 'ctx')
+    expect(help.see_also).to include('session-clear', 'ctx', 'about')
   end
 end

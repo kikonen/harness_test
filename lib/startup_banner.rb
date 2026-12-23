@@ -46,8 +46,8 @@ class StartupBanner
     @ui.puts "Session: #{session_display} (log: #{session_log_path_display})"
 
     # The pid is here because the case it serves is a run that must be killed from
-    # outside - a hung run no longer responds to its own prompt loop. /session
-    # repeats it when the banner has already scrolled away.
+    # outside - a hung run no longer responds to its own prompt loop. /about
+    # repeats it (with the kill hint) when the banner has already scrolled away.
     @ui.puts "Process: #{Process.pid}"
 
     # A rules file that is not valid UTF-8 now LOADS (bad bytes replaced) instead of

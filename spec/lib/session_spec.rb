@@ -635,18 +635,19 @@ RSpec.describe Session do
       rows.find { |row| row[:field] == field }&.dig(:value)
     end
 
-    # The pid is a run fact the CALLER passes in (#527) - Session is the per-LLM
-    # conversation and owns no process knowledge, so with no argument there is no row.
-    it 'shows no process row unless the caller supplies an id' do
+    # The log file is a fact of the run's locator (issue #786): Session owns no
+    # path knowledge, so with no argument there is no row.
+    it 'shows no log-file row unless the caller supplies one' do
       session.add_user('go')
 
-      expect(value_for(session.summary, 'Process id')).to be_nil
+      expect(value_for(session.summary, 'Log file')).to be_nil
     end
 
-    it 'shows the process id the caller supplied' do
+    it 'shows the log file the caller supplied' do
       session.add_user('go')
 
-      expect(value_for(session.summary(process_id: 4242), 'Process id')).to eq('4242')
+      expect(value_for(session.summary(log_file: '.harness/logs/x-harness.log'), 'Log file'))
+        .to eq('.harness/logs/x-harness.log')
     end
 
     # The session id is a run fact the CALLER passes in - Session owns no id, so

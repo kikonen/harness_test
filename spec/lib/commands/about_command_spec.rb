@@ -6,9 +6,9 @@ require 'job_registry'
 require 'system_settings'
 require 'commands/about_command'
 
-# /about (issue #607): the run facts the startup banner no longer prints. The
-# banner is a one-liner; the model / image posture / consent / palette /
-# streaming / MCP / tips bulk lives here so it is reachable mid-session.
+# /about (issue #607, split by #786): the run's GLOBAL facts - one field/value
+# table plus a "Tips:" bullet list. The session's own facts (id, tag, log file)
+# belong to /session, so this spec also pins their ABSENCE here.
 RSpec.describe Commands::AboutCommand do
   # A harness double light enough for /about: it answers the read-only facts the
   # command prints and nothing else.
@@ -24,31 +24,28 @@ RSpec.describe Commands::AboutCommand do
     end
   end
 
-  # A locator double: /about reads the session id and tag off it, so the default
-  # run supplies one (the command dereferences it without a safe-nav now). It also
-  # answers #workdir, which /about now reads off the locator (#627).
-  def stub_locator(session_id:, tag: nil, workdir: Dir.pwd)
+  # A locator double: /about reads the working directory off it - and NOTHING
+  # else. A locator that answers only #workdir is the proof no session fact is
+  # read here (#786): session_id or tag would raise NoMethodError.
+  def stub_locator(workdir: Dir.pwd)
     Object.new.tap do |l|
-      l.define_singleton_method(:session_id) { session_id }
-      l.define_singleton_method(:tag) { tag }
       l.define_singleton_method(:workdir) { workdir }
     end
   end
 
-  def run(settings:, harness:, workdir: Dir.pwd,
-          locator: stub_locator(session_id: 'sess-default', tag: 'tag-default',
-                                workdir: Dir.pwd))
+  def run(settings:, harness:, locator: stub_locator)
     io = StringIO.new
     registry = JobRegistry.new(logger: Logger.new(File::NULL))
     registry.add_job(kind: :main, harness:)
     described_class.new(
-      registry:, file_list: FileList.new([], workdir:, logger: Logger.new(File::NULL)),
+      registry:, file_list: FileList.new([], workdir: locator.workdir,
+                                              logger: Logger.new(File::NULL)),
       settings:, locator:, ui: UI::Console.new(stdout: io)
     ).handle('')
-    # The compact facts render as a field/value table and the long prose lines are
-    # word-wrapped, so a phrase can split across a line; assert on content, not
-    # layout.
-    io.string.gsub(/\s+/, ' ')
+    # The palette paints the cells and a long cell wraps inside its column, so
+    # a phrase can split across lines WITH color runs between the pieces; strip
+    # the colors and collapse the whitespace, then assert on content only.
+    io.string.gsub(/\e\[[0-9;]*m/, '').gsub(/\s+/, ' ')
   end
 
   it 'prints the model with its endpoint and base url' do
@@ -58,63 +55,69 @@ RSpec.describe Commands::AboutCommand do
     expect(out).to include('m (openai @ http://x)')
   end
 
-  # The session id lives on the run's locator (the session carries none); /about
-  # must print it, as the startup banner always did.
-  it 'shows the session id from the run locator' do
-    locator = stub_locator(session_id: 'sess-9be7')
-    out = run(settings: SystemSettings.from_options({}), harness: harness, locator:)
-
-    expect(out).to include('Session id')
-    expect(out).to include('sess-9be7')
-  end
-
-  # issue #670: the tag names the session beside its id, when one is set.
-  it 'shows the session tag from the run locator' do
-    locator = stub_locator(session_id: 'sess-9be7', tag: 'auth-refactor')
-    out = run(settings: SystemSettings.from_options({}), harness: harness, locator:)
-
-    expect(out).to include('Tag')
-    expect(out).to include('auth-refactor')
-  end
-
-  it 'omits the session id row when the run has no session id' do
-    locator = stub_locator(session_id: nil)
-    out = run(settings: SystemSettings.from_options({}), harness: harness, locator:)
+  # issue #786: the session's own facts live in /session. The locator double
+  # answers ONLY #workdir, so a read of the session id or the tag would raise -
+  # and the rendered output names neither.
+  it 'shows no session fact: the id, tag and log file are /session\'s' do
+    out = run(settings: SystemSettings.from_options({}), harness: harness)
 
     expect(out).not_to include('Session id')
+    expect(out).not_to include('Tag')
+    expect(out).not_to include('Log file')
+  end
+
+  it 'names the working directory as a table row' do
+    out = run(settings: SystemSettings.from_options({}), harness: harness,
+              locator: stub_locator(workdir: 'C:/work/project'))
+
+    expect(out).to include('Working directory')
+    expect(out).to include('C:/work/project')
+  end
+
+  # issue #527: the pid is a run fact (/about owns it since #786), and the kill
+  # hint is only useful beside the number.
+  it 'shows the process id with the kill hint' do
+    out = run(settings: SystemSettings.from_options({}), harness: harness)
+    hint = Gem.win_platform? ? "taskkill /PID #{Process.pid} /T /F" : "kill #{Process.pid}"
+
+    expect(out).to include('Process id')
+    expect(out).to include("#{Process.pid} (#{hint})")
   end
 
   it 'names the standing file grant and what still asks' do
     out = run(settings: SystemSettings.from_options({}), harness: harness)
 
-    expect(out).to include('File consent: standing grant on')
+    expect(out).to include('File consent')
+    expect(out).to include('standing grant on')
     expect(out).to include('read, write and delete inside')
   end
 
   it 'names per-path consent when grant_workdir is off' do
     out = run(settings: SystemSettings.from_options(grant_workdir: false), harness: harness)
 
-    expect(out).to include('File consent: per-path consent - every file and directory asks')
+    expect(out).to include('per-path consent - every file and directory asks')
   end
 
   # The command consent posture moved from the banner to /about (issue #607).
   it 'names the MANUAL posture when nothing is armed' do
     out = run(settings: SystemSettings.from_options(command_safety_check: true), harness: harness)
 
-    expect(out).to include('Command consent: MANUAL - unapproved commands ask')
+    expect(out).to include('Command consent')
+    expect(out).to include('MANUAL - unapproved commands ask')
   end
 
   it 'names YOLO with the disaster floor still asking' do
     out = run(settings: SystemSettings.from_options(yolo: true), harness: harness)
 
-    expect(out).to include('Command consent: YOLO - unapproved commands run without asking; ' \
-                           'disaster commands still ask')
+    expect(out).to include('YOLO - unapproved commands run without asking')
+    expect(out).to include('disaster commands still ask')
   end
 
   it 'appends the denylist relaxation only when that floor is relaxed' do
-    out = run(settings: SystemSettings.from_options(command_safety_denylist_safe_approve: true), harness: harness)
+    out = run(settings: SystemSettings.from_options(command_safety_denylist_safe_approve: true),
+              harness: harness)
 
-    expect(out).to include('Command consent: MANUAL')
+    expect(out).to include('MANUAL')
     expect(out).to include('denylist + "safe:" also runs')
     expect(out).to include('command_safety_auto_approve: denylist')
   end
@@ -151,19 +154,24 @@ RSpec.describe Commands::AboutCommand do
     expect(inlined).to include('inlined to the model')
   end
 
-  it 'lists each MCP status note' do
+  it 'lists each MCP status note as its own row' do
     out = run(
       settings: SystemSettings.from_options({}),
       harness: harness(mcp_notes: ["MCP server 'fs' failed to start (boom)"]))
 
-    expect(out).to include("MCP: MCP server 'fs' failed to start (boom)")
+    expect(out).to include('MCP')
+    expect(out).to include("MCP server 'fs' failed to start (boom)")
   end
 
-  it 'carries the input tips the banner used to print' do
+  # The tips the banner used to print: a "Tips:" header and bullet points, the
+  # header naming the block so no bullet repeats "Tip:".
+  it 'shows the input tips as a header and bullet points' do
     out = run(settings: SystemSettings.from_options({}), harness: harness)
 
-    expect(out).to include('type a plain message (no /)')
+    expect(out).to include('Tips:')
+    expect(out).to include('- type a plain message (no /)')
     expect(out).to include('runs a shell command locally')
     expect(out).to include('steer it mid-turn')
+    expect(out).not_to include('Tip: ')
   end
 end
