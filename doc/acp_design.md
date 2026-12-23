@@ -176,41 +176,45 @@ Three decisions carry it:
 - **The note is echoed.** It goes back to the client as one
   `user_message_chunk` `session/update`, the payload a `session/load` replay
   uses for a user message, so the client sees the note enter the chain.
-- **A cancelled session is never steered.** `session/cancel` unwinds the turn
-  it cancels, and a note routed into a dying turn is discarded by the next
-  `run_prompt` (`Harness#report_discarded_note`) instead of injected. So
-  `cancel` clears the session's live-turn flag, and the prompt that follows
-  runs as a turn of its own, serialized behind the dead one as before.
+- **A cancel is held, not answered.** Over a LIVE turn `session/cancel` does
+  not abort at once: it is held for `CANCEL_WINDOW` (2 s) while the turn runs
+  on, and a `session/prompt` inside the window is that cancel's payload - the
+  note above. With no prompt the window expires and the turn is aborted exactly
+  as an immediate cancel would have, its live-turn flag going with it, so the
+  next prompt is a turn of its own.
 
-The abort is not an ACP invention: `Bridge#cancel` calls the same `Worker#abort`
-the console's Ctrl+C rides (`MainLoop#abort_turn`), so what a cancelled round
-leaves behind - the in-progress tool's result uncommitted, the assistant's
-`tool_calls` unanswered - is the run's own behaviour, not something the bridge
-adds. Repairing those calls is #792's work and would serve both paths.
+The window is a bet on timing, because nothing on the wire separates T3's
+redirect from a user pressing STOP: `session/cancel` is a notification carrying
+no reason, and T3 never fills the `_meta` slot it could carry one in. A
+redirect arrives back to back; a human takes longer than 2 s to type. The bet
+is one-sided on purpose - a slow redirect falls through to the abort and loses
+nothing the abort would not have lost, while a fast STOP-plus-message is read
+as a redirect and the turn continues carrying the note. Each steered note logs
+the gap it answered, so the window can be tuned against real gaps.
 
-Steering therefore needs the client to send the prompt WITHOUT cancelling
-first. T3 Code does not: a mid-turn message reaches it as `session/cancel`
-followed by `session/prompt` (20 such cancels across the run logs, each
-followed by a prompt 0-16 s later), so over T3 a note still aborts the live
-turn. That is the spec's own reading - cancel means cancel - but it is not the
-redirection the user meant, and no agent-side rule fixes it without redefining
-what `session/cancel` owes the chain.
-
-Why T3 cannot be made to send the prompt alone, read out of its own bundle:
-`AcpAdapterV2.steerTurn` steers only when its flavor's
+T3 sends the pair at all because it does not steer a generic agent: a mid-turn
+message reaches it as `session/cancel` then `session/prompt` (20 such cancels
+across the run logs). Why it cannot be made to send the prompt alone, read out
+of its own bundle: `AcpAdapterV2.steerTurn` steers only when its flavor's
 `steersWithPrompt(initializeResult)` is true or the flavor supplies a native
 `steering` hook, and `makeAcpAdapterV2` has exactly three flavors - Antigravity
 (`agentInfo.version >= 1.5.0`), fx and Kiro. This harness is the `acpRegistry`
 driver, which defines neither, so the gate lives on T3's driver table and no
 `agentInfo` the agent advertises turns it on.
 
-Holding the cancel is not an answer either: `interruptTurn` fires the runtime's
+The window fits inside T3's own patience: `interruptTurn` fires the runtime's
 cancel and then waits on the ADAPTER's turn `completed` deferred for 10 s, and
 that deferred settles when the in-flight `session/prompt` returns - which the
-abort already does. (The runtime's own cancel timeout belongs to
-`cancelBehavior: 'wait-for-prompt'`, set by Antigravity and fx alone; a generic
-agent is built with `interruptPromptOnCancel: false`, a cancel T3 never waits
-for.)
+hold only delays by the window's length. (The runtime's own cancel timeout
+belongs to `cancelBehavior: 'wait-for-prompt'`, set by Antigravity and fx
+alone; a generic agent is built with `interruptPromptOnCancel: false`, a cancel
+T3 never waits for.)
+
+The abort is not an ACP invention: `Bridge#cancel` calls the same `Worker#abort`
+the console's Ctrl+C rides (`MainLoop#abort_turn`), so what a cancelled round
+leaves behind - the in-progress tool's result uncommitted, the assistant's
+`tool_calls` unanswered - is the run's own behaviour, not something the bridge
+adds. Repairing those calls is #792's work and would serve both paths.
 
 ## Stdout discipline (the protocol's lifeline)
 
@@ -301,8 +305,8 @@ declined (logged) instead of surfaced; a form drops the typed-answer escape
 hatch; a v1 PermissionOption carries no description, so an option's scope note
 stays in the run's log.
 
-A mid-turn note steers only a client that prompts WITHOUT cancelling first, so
-a client that cancels-then-prompts (T3) still aborts the live turn.
+A cancel is held for a 2 s window, so a redirect slower than the window still
+aborts the live turn.
 
 Limits of `session/load`: only the ACP session's OWN job is restored - a saved
 run's sub-agent peers are not; a run whose job dir is gone answers `-32002`
