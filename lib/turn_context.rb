@@ -23,6 +23,11 @@ class TurnContext
     "was executed. Re-issue it as a structured tool call using the exact name of a " \
     "registered tool, or answer directly in plain text if you do not need a tool."
 
+  # What a call an interrupted round never let run is answered with: the chain is
+  # closed before it is sent, so the model learns the call did not happen instead
+  # of reading a conversation that ends mid-call (#792).
+  OPEN_CALL_SKIPPED = "not run - the round was interrupted before this call ran"
+
   attr_reader :session,
     :session_manager,
     :logger,
@@ -78,10 +83,20 @@ class TurnContext
     LLM::UsageStats.performance_snapshot(usage)
   end
 
-  def request_chain(messages)
+  # The ONE chain of a request: the repair below and what leaves the door read the
+  # same array, so neither can repair a copy nobody sends.
+  def request_chain
+    # EVERY request passes here, so this is where a chain an interrupted round
+    # left open is closed: calls with no result beside them take a note, written
+    # into the session's chain so the next save carries it too (#792).
+    closed = @session.close_unanswered_calls(note: OPEN_CALL_SKIPPED)
+    if closed.positive?
+      @logger.info "closed #{closed} tool call(s) an interrupted round left open"
+    end
+
     # A SOURCE, not a value: the posture is read once per REQUEST, so a /stream
     # toggle or a /jobs switch mid-turn reaches the next request of the same turn
     # (doc/streaming_design.md, "The posture is read PER REQUEST").
-    @request_log.chat(messages, stream: @stream_source.call)
+    @request_log.chat(@session.messages, stream: @stream_source.call)
   end
 end

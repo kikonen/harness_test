@@ -8,6 +8,49 @@ require_relative 'harness/harness_spec_support'
 RSpec.describe TurnRunner do
   include HarnessSpecSupport
 
+  # issue #792: a round appends its tool results as the batch runs, so a round
+  # that unwound mid-batch leaves calls with no result beside them - and the chain
+  # handed to the server has to answer every call it asks about. Closing them at
+  # the request is the one place every way in passes: an abort, a hard kill, and a
+  # chain restored from a save.
+  describe 'the chain a request is sent with (issue #792)' do
+    def interrupted_harness
+      harness = build_harness_with_responses([{ content: 'done' }])
+      calls = %w[c1 c2].map do |id|
+        { id:, function: { name: 'test.echo', arguments: '{"text":"hi"}' } }
+      end
+      harness.session.add_user('do the thing')
+      harness.session.add_assistant_message(
+        { role: 'assistant', content: nil, tool_calls: calls }
+      )
+      harness
+    end
+
+    def sent_chain(harness)
+      harness.instance_variable_get(:@client).calls.first
+    end
+
+    it 'answers the calls an interrupted round left open before sending' do
+      harness = interrupted_harness
+
+      harness.call_llm
+
+      chain = sent_chain(harness)
+      expect(chain.map { |m| m[:role] }).to eq(%w[system user assistant tool tool])
+      expect(chain.map { |m| m[:tool_call_id] }).to eq([nil, nil, nil, 'c1', 'c2'])
+      expect(chain.last[:content]).to eq(TurnContext::OPEN_CALL_SKIPPED)
+    end
+
+    it 'writes the repair into the session chain, so a save carries it' do
+      harness = interrupted_harness
+
+      harness.call_llm
+
+      expect(harness.session.unanswered_tool_calls).to be_empty
+      expect(harness.session.messages.map { |m| m[:tool_call_id] }).to include('c1', 'c2')
+    end
+  end
+
   describe '#call_llm mid-loop failure keeps the tool trail (issue #208)' do
     def echo_tool_round
       { content: nil,

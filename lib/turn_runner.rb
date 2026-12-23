@@ -92,7 +92,7 @@ class TurnRunner
 
       # Before the request leaves: an aborted turn needs to know which one died.
       ctx.open_stats(iteration:, answered:, usage: total_usage)
-      data    = ctx.request_chain(messages)
+      data    = ctx.request_chain
       message = data[:choices][0][:message]
 
       # The model has seen them; keeping them would re-send the same bytes in
