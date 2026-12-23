@@ -1020,8 +1020,8 @@ RSpec.describe SessionManager, 'in-loop compaction (issue #108)' do
   end
   let(:manager) { described_class.new(harness, file_list, logger: Logger.new(File::NULL)) }
 
-  # issue #208: with the session as the working chain, this IS the session's
-  # own message array (there is no separate local copy to sync back).
+  # A fixture of the mid-turn working chain. issue #208: the session IS the
+  # working chain, so #inloop_chain seeds this into the session's own chain.
   def inloop_messages
     [
       { role: 'system', content: 'system prompt' },
@@ -1039,27 +1039,29 @@ RSpec.describe SessionManager, 'in-loop compaction (issue #108)' do
     allow(client).to receive(:chat) { { choices: [{ message: { content: text } }] } }
   end
 
+  # issue #801: the working chain IS the session's chain and in-loop compaction
+  # rewrites it through the Chain object, so a spec builds the chain THERE and
+  # hands that same object to the manager.
+  def inloop_chain
+    session.chain.replace_with(inloop_messages)
+  end
+
   it 'does nothing when the last prompt_tokens are below the threshold' do
-    messages = inloop_messages
-    expect(manager.check_inloop_compaction(messages, 400)).to be(false)
+    chain = inloop_chain
+    expect(manager.check_inloop_compaction(chain, 400)).to be(false)
     expect(client).not_to have_received(:chat)
-    expect(session.messages.size).to eq(1)
-    expect(messages.size).to eq(6)
+    expect(chain.size).to eq(6)
   end
 
   it 'does nothing when there is no real work to summarize yet' do
-    small = [
-      { role: 'system', content: 'system prompt' },
-      { role: 'user', content: 'hello' },
-      { role: 'assistant', content: 'hi' }
-    ]
-    expect(manager.check_inloop_compaction(small, 1000)).to be(false)
+    session.chain.user('hello').assistant('hi')
+    expect(manager.check_inloop_compaction(session.chain, 1000)).to be(false)
     expect(client).not_to have_received(:chat)
   end
 
   it 'summarizes the FULL chain, drops the verbatim tail, and syncs the session' do
     allow_summary_response
-    messages = inloop_messages
+    chain = inloop_chain
 
     captured = nil
     allow(client).to receive(:chat) do |msgs|
@@ -1067,7 +1069,7 @@ RSpec.describe SessionManager, 'in-loop compaction (issue #108)' do
       { choices: [{ message: { content: 'HANDOFF' } }] }
     end
 
-    result = manager.check_inloop_compaction(messages, 1000)
+    result = manager.check_inloop_compaction(chain, 1000)
     expect(result).to be(true)
 
     # The summarization call sees the ENTIRE working chain AS IS - the system
@@ -1083,23 +1085,24 @@ RSpec.describe SessionManager, 'in-loop compaction (issue #108)' do
     # (last N messages) is deliberately NOT retained, because retaining it
     # here would drop the rest of the work trail from both the live chain
     # and the persisted session (issue #107).
-    expect(messages.map { |m| m[:role] }).to eq(%w[system user assistant user])
+    expect(chain.map { |m| m[:role] }).to eq(%w[system user assistant user])
   end
 
-  it 'replaces the local working chain with [system, summary, ack, continue]' do
+  it 'replaces the working chain with [system, summary, ack, continue]' do
     allow_summary_response('HANDOFF TEXT')
-    messages = inloop_messages
+    chain = inloop_chain
 
     # Record the pre-compaction stats so we can verify reset_stats was called.
     session.record_stats(prompt_tokens: 1000, usage: {})
 
-    expect(manager.check_inloop_compaction(messages, 1000)).to be(true)
+    expect(manager.check_inloop_compaction(chain, 1000)).to be(true)
 
-    expect(messages.map { |m| m[:role] }).to eq(%w[system user assistant user])
-    expect(messages[1][:content]).to include('HANDOFF TEXT')
-    expect(messages.last[:content]).to match(/do not repeat/i)
-    # The session IS the working chain - the replace lands in place.
-    expect(session.messages).to eq(messages)
+    # The session IS the working chain: the replace lands in the session's own
+    # Chain - the very object the manager was handed, never a copy of it.
+    expect(session.chain).to be(chain)
+    expect(chain.map { |m| m[:role] }).to eq(%w[system user assistant user])
+    expect(chain[1][:content]).to include('HANDOFF TEXT')
+    expect(chain.last[:content]).to match(/do not repeat/i)
     # Stale pre-compaction stats must be cleared, otherwise auto_compact_due?
     # would immediately trip again on the very tokens that caused compaction.
     expect(session.instance_variable_get(:@last_stats)).to be_nil
@@ -1108,8 +1111,8 @@ RSpec.describe SessionManager, 'in-loop compaction (issue #108)' do
   # working chain (= the session's, since the session IS that chain), so the
   # summarization call must see it - no separate carry-over step anymore.
   it 'summarizes a mid-turn steering note that sits in the chain' do
-    messages = inloop_messages
-    messages << { role: 'user', content: 'User note (mid-turn): fix the naming first' }
+    chain = inloop_chain
+    chain.user('User note (mid-turn): fix the naming first')
 
     captured = nil
     allow(client).to receive(:chat) do |msgs|
@@ -1117,7 +1120,7 @@ RSpec.describe SessionManager, 'in-loop compaction (issue #108)' do
       { choices: [{ message: { content: 'HANDOFF TEXT' } }] }
     end
 
-    expect(manager.check_inloop_compaction(messages, 1000)).to be(true)
+    expect(manager.check_inloop_compaction(chain, 1000)).to be(true)
     expect(captured.map { |m| m[:content].to_s })
       .to include('User note (mid-turn): fix the naming first')
   end
@@ -1131,7 +1134,7 @@ RSpec.describe SessionManager, 'in-loop compaction (issue #108)' do
       { choices: [{ message: { content: 'HANDOFF' } }] }
     end
 
-    expect(manager.check_inloop_compaction(inloop_messages, 1000)).to be(true)
+    expect(manager.check_inloop_compaction(inloop_chain, 1000)).to be(true)
     expect(captured_tools).to eq(harness.tools_payload)
   end
 
@@ -1139,17 +1142,18 @@ RSpec.describe SessionManager, 'in-loop compaction (issue #108)' do
   # compaction, and a failed in-loop compaction must leave a healthy turn alone
   # (the chain keeps its full work trail; the next request simply runs).
   it 'returns false and keeps the chain when the summary call answers with a tool call' do
-    messages = inloop_messages
+    chain = inloop_chain
     allow(client).to receive(:chat).and_return({
       choices: [{ message: { content: nil,
                             tool_calls: [{ id: 'x1',
                                           function: { name: 'file.read', arguments: '{}' } }] } }]
     })
 
-    expect(manager.check_inloop_compaction(messages, 1000)).to be(false)
-    expect(messages.map { |m| m[:role] }).to eq(%w[system user assistant tool assistant tool])
-    expect(messages.first).to eq(inloop_messages.first)
-    expect(session.messages.size).to eq(1) # untouched: nothing was compacted
+    expect(manager.check_inloop_compaction(chain, 1000)).to be(false)
+    expect(chain.map { |m| m[:role] }).to eq(%w[system user assistant tool assistant tool])
+    expect(chain.first).to eq(inloop_messages.first)
+    # Untouched: the session's own chain is still the full trail.
+    expect(session.chain).to be(chain)
   end
 
   # issue #116: in-loop compaction runs from INSIDE Harness#call_llm, so the
@@ -1171,7 +1175,7 @@ RSpec.describe SessionManager, 'in-loop compaction (issue #108)' do
 
     it 'emits a single spinner_detail (message + live suffix), no start/stop pair' do
       allow_summary_response
-      messages = inloop_messages
+      chain = inloop_chain
 
       # A worker instance (not started) provides the outbox for event capture.
       task = emit_task
@@ -1179,7 +1183,7 @@ RSpec.describe SessionManager, 'in-loop compaction (issue #108)' do
       Thread.current[:harness_worker] = task
 
       begin
-        result = manager.check_inloop_compaction(messages, 1000)
+        result = manager.check_inloop_compaction(chain, 1000)
         types = drain_outbox(task).map { |m| m[:type] }
 
         expect(result).to be(true)
@@ -1194,13 +1198,13 @@ RSpec.describe SessionManager, 'in-loop compaction (issue #108)' do
 
     it 'emits the same spinner_detail event even without an active wait context' do
       allow_summary_response
-      messages = inloop_messages
+      chain = inloop_chain
 
       task = emit_task
       old_current = Thread.current[:harness_worker]
       Thread.current[:harness_worker] = task
       begin
-        result = manager.check_inloop_compaction(messages, 1000)
+        result = manager.check_inloop_compaction(chain, 1000)
         types = drain_outbox(task).map { |m| m[:type] }
 
         expect(result).to be(true)
@@ -1290,16 +1294,16 @@ RSpec.describe SessionManager, 'retained-window logging (issue #139)' do
     let(:manager) { described_class.new(harness, FileList.new([], workdir: Dir.pwd, logger: Logger.new(File::NULL)), logger: logger) }
 
     it 'logs the fresh post-compaction chain to harness.log' do
-      messages = [
+      session.chain.replace_with([
         { role: 'system', content: 'system prompt' },
         { role: 'user', content: 'implement X' },
         { role: 'assistant', content: nil,
           tool_calls: [{ id: 't1', function: { name: 'x', id: 'x' } }] },
         { role: 'tool', tool_call_id: 't1', content: 'r1' },
         { role: 'assistant', content: 'done' }
-      ]
+      ])
 
-      expect(manager.check_inloop_compaction(messages, 1000)).to be(true)
+      expect(manager.check_inloop_compaction(session.chain, 1000)).to be(true)
 
       # issue #178: the system prompt is identical every compaction - it
       # must NOT be part of the dump.
@@ -1602,16 +1606,16 @@ RSpec.describe SessionManager, 'spill-window pruning (issue #595)' do
 
   it 'prunes on in-loop compaction too' do
     with_spills(keep: 2, count: 5) do |manager, _spill, dir|
-      messages = [
+      session.chain.replace_with([
         { role: 'system', content: 'system prompt' },
         { role: 'user', content: 'implement X' },
         { role: 'assistant', content: nil,
           tool_calls: [{ id: 't1', function: { name: 'x', id: 'x' } }] },
         { role: 'tool', tool_call_id: 't1', content: 'r1' },
         { role: 'assistant', content: 'done' }
-      ]
+      ])
 
-      expect(manager.check_inloop_compaction(messages, 1000)).to be(true)
+      expect(manager.check_inloop_compaction(session.chain, 1000)).to be(true)
       expect(spill_names(dir)).to eq(%w[run.command-4.txt run.command-5.txt])
     end
   end
@@ -1728,16 +1732,16 @@ RSpec.describe SessionManager, 'compaction-trace archiving (issue #611)' do
 
   it 'archives the work trail on in-loop compaction too' do
     with_traces(keep: 10, count: 0) do |manager, _archive, dir|
-      messages = [
+      session.chain.replace_with([
         { role: 'system', content: 'system prompt' },
         { role: 'user', content: 'implement X' },
         { role: 'assistant', content: nil,
           tool_calls: [{ id: 't1', function: { name: 'x', arguments: '{}' } }] },
         { role: 'tool', tool_call_id: 't1', content: 'r1' },
         { role: 'assistant', content: 'done' }
-      ]
+      ])
 
-      expect(manager.check_inloop_compaction(messages, 1000)).to be(true)
+      expect(manager.check_inloop_compaction(session.chain, 1000)).to be(true)
 
       expect(trace_names(dir)).to eq(['compact-1.json'])
       data = JSON.parse(File.read(File.join(trace_dir(dir), 'compact-1.json')),

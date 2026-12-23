@@ -22,7 +22,7 @@ class TurnRunner
     logger = ctx.logger
     tool_calls = ctx.tool_calls
     ports = ctx.ports
-    messages = session.messages
+    chain = ctx.session.chain
 
     iteration = 0
     consecutive_tool_calls = 0
@@ -57,7 +57,7 @@ class TurnRunner
       # Compact on the last call's real size rather than letting the next
       # request fail server-side; iteration 1 has nothing to summarize.
       if iteration > 1 && last_prompt_tokens > 0 && iteration != compacted_iteration&.+(1) &&
-         session_manager.check_inloop_compaction(messages, last_prompt_tokens)
+         session_manager.check_inloop_compaction(chain, last_prompt_tokens)
         compacted_iteration = iteration
         consecutive_tool_calls = 0
         loop_warning_injected = false
@@ -81,7 +81,7 @@ class TurnRunner
         notes << text
         header = kind == :peer ? "Message from another agent (mid-turn)" : "User note (mid-turn)"
         logger.info "#{kind} mid-turn injection: #{text}"
-        messages << { role: "user", content: "#{header}: #{text}" }
+        chain.user("#{header}: #{text}")
         Tool.push_status(
           label: kind == :peer ? "agent" : "note",
           verdict: :info,
@@ -97,12 +97,12 @@ class TurnRunner
 
       # The model has seen them; keeping them would re-send the same bytes in
       # every later request. The text naming the stored file survives.
-      tool_calls.strip_image_payloads(messages)
+      chain.strip_images
 
       # A text-shaped call is parsed leniently so the turn does not silently
       # break; an unresolvable name stays prose and ends as an answer.
       if !message[:tool_calls] && ports.text_tool_call_parser.text_call?(message[:content])
-        committed = messages.filter_map { |m| m[:tool_calls] }.flatten
+        committed = chain.filter_map { |m| m[:tool_calls] }.flatten
         recovered = ports.text_tool_call_parser.parse(message[:content], committed:)
         if recovered.any?
           message[:tool_calls] = recovered
@@ -133,7 +133,7 @@ class TurnRunner
       # earlier ones - measurements of different requests cannot be summed.
       last_performance = ctx.performance_snapshot(data[:usage])
 
-      session.record_prompt_tokens(last_prompt_tokens, messages.size)
+      session.record_prompt_tokens(last_prompt_tokens, chain.size)
 
       if message[:tool_calls]
         # -- Tool-loop detection --
@@ -166,7 +166,7 @@ class TurnRunner
         # the model answers the follow-up lazily. Only the tool-call turn (a
         # final answer has no turn after it to confuse).
         assistant_msg[:reasoning] = message[:reasoning] if message[:reasoning]
-        session.add_assistant_message(assistant_msg)
+        chain.assistant_turn(assistant_msg)
 
         # Single run.command calls check themselves inside CommandRunner.
         tool_calls.precheck_batch_safety(message[:tool_calls], ports)
@@ -189,37 +189,28 @@ class TurnRunner
           raw = tool_calls.execute(tc, ports, truncated:, options:)
           tool_msg = tool_calls.result_message(tc, raw, delivery, ports)
           tool_calls.capture_note(tc, tool_msg[:content], ports)
-          messages << tool_msg
+          chain.tool_result(tool_msg)
         end
 
         # The model cannot see the harness' budget, so the cut is named once per
         # round - otherwise it retried the same oversized call forever.
         if truncated
-          messages << {
-            role: "user",
-            content: "Your previous response was cut off by the token budget " \
+          chain.user("Your previous response was cut off by the token budget " \
                      "(#{tool_calls.budget_note(data, ports)}). Any tool call in it may be incomplete. " \
                      "Do NOT re-send the same call: split it into smaller calls or " \
-                     "shorten its content."
-          }
+                     "shorten its content.")
         end
 
         if loop_hard_break
-          messages << {
-            role: "user",
-            content: "STOP. You are stuck in a tool loop. Do NOT call any more tools. " \
+          chain.user("STOP. You are stuck in a tool loop. Do NOT call any more tools. " \
                      "Respond NOW with your final answer. If you were editing files, use the file.write tool to save them. " \
-                     "If this was a query, answer it directly in plain text."
-          }
+                     "If this was a query, answer it directly in plain text.")
           next
         end
 
         if loop_warning_injected && consecutive_tool_calls == TurnContext::TOOL_LOOP_WARN_THRESHOLD
-          messages << {
-            role: "user",
-            content: "Reminder: You have called the same tool multiple times in a row. " \
-                     "If you have enough information, stop calling the same tool and provide your final answer now."
-          }
+          chain.user("Reminder: You have called the same tool multiple times in a row. " \
+                     "If you have enough information, stop calling the same tool and provide your final answer now.")
         end
 
         next
@@ -232,8 +223,8 @@ class TurnRunner
         tool_calls.warn_unresolved_text_tool_call?(message[:content], ports)
       elsif tool_calls.log_unresolved_text_tool_call?(message[:content], ports)
         text_call_retried = true
-        session.add_assistant_message({ role: "assistant", content: message[:content] })
-        messages << { role: "user", content: TurnContext::UNSOLVED_TEXT_CALL_FEEDBACK }
+        chain.assistant_turn({ role: "assistant", content: message[:content] })
+        chain.user(TurnContext::UNSOLVED_TEXT_CALL_FEEDBACK)
         Tool.push_status(
           label: "text_call",
           verdict: :warn,
@@ -252,7 +243,7 @@ class TurnRunner
       session.record_reasoning(message[:reasoning])
 
       # A committed chain is text state: no base64 belongs in it or a session file.
-      tool_calls.strip_image_payloads(messages)
+      chain.strip_images
 
       return {
         reasoning: message[:reasoning],

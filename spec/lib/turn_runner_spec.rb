@@ -377,8 +377,8 @@ RSpec.describe TurnRunner do
       sm = h.session_manager
       orig = sm.method(:check_inloop_compaction)
       hits = 0
-      sm.define_singleton_method(:check_inloop_compaction) do |messages, lpt|
-        r = orig.call(messages, lpt)
+      sm.define_singleton_method(:check_inloop_compaction) do |chain, lpt|
+        r = orig.call(chain, lpt)
         hits += 1 if r
         r
       end

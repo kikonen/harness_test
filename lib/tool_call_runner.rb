@@ -128,11 +128,6 @@ class ToolCallRunner
     # A malformed note must never break the turn.
   end
 
-  # Text naming the stored file stays; only base64 is dropped.
-  def strip_image_payloads(messages)
-    messages.each { |m| m.delete(:images) }
-  end
-
   def emit_step(message, ports, iteration: nil, max_iteration: nil)
     return if step_display_disabled?(ports)
 

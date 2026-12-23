@@ -72,32 +72,32 @@ class Chain
   end
 
   # -- appends: one per thing the harness adds ------------------------------
+  # Every one funnels through the single private #append, so an entry enters the
+  # chain exactly one way.
 
   def user(content)
-    @messages << { role: "user", content: }
-    self
+    append({ role: "user", content: })
   end
 
   def assistant(content)
-    @messages << { role: "assistant", content: }
-    self
+    append({ role: "assistant", content: })
   end
 
   # A tool-call turn. tool_calls stay verbatim so a killed mid-turn run keeps the
   # round it made.
   def assistant_turn(message)
-    @messages << message
-    self
+    append(message)
   end
 
-  def tool_result(call_id, content)
-    @messages << { role: "tool", tool_call_id: call_id, content: }
-    self
+  # A tool result. ToolCallRunner builds the entry and its content may carry inline
+  # images, so this appends what it is given rather than rebuilding it and risking a
+  # dropped key.
+  def tool_result(message)
+    append(message)
   end
 
   def system_note(text)
-    @messages << { role: "system", content: "Note: #{text}" }
-    self
+    append({ role: "system", content: "Note: #{text}" })
   end
 
   # -- rewrites: the chain is replaced whole, never edited in place ----------
@@ -106,6 +106,12 @@ class Chain
   # the array is REPLACED in place, so an object holding this Chain never goes stale.
   def replace_with(messages)
     @messages.replace(messages)
+    self
+  end
+
+  # A committed chain is text state: no base64 belongs in it or in a session file.
+  def strip_images
+    @messages.each { |m| m.delete(:images) }
     self
   end
 
@@ -165,6 +171,12 @@ class Chain
   end
 
   private
+
+  # THE one place an entry enters the chain.
+  def append(message)
+    @messages << message
+    self
+  end
 
   # Where the result of +call_id+ belongs: just after the tool messages that already
   # answer the batch that asked it, so results stay in call order. The LAST batch

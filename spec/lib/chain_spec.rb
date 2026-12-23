@@ -17,7 +17,7 @@ RSpec.describe Chain do
       chain.user('do the thing')
       chain.assistant_turn({ role: 'assistant', content: nil,
                              tool_calls: [{ id: 'c1', function: { name: 'x' } }] })
-      chain.tool_result('c1', 'done')
+      chain.tool_result({ role: 'tool', tool_call_id: 'c1', content: 'done' })
       chain.assistant('all done')
       chain.system_note('a fact')
 
@@ -73,11 +73,22 @@ RSpec.describe Chain do
                              tool_calls: [{ id: 'c1', function: { name: 'x' } }] })
       expect(chain).to be_pending
 
-      chain.tool_result('c1', 'done')
+      chain.tool_result({ role: 'tool', tool_call_id: 'c1', content: 'done' })
       expect(chain).to be_pending
 
       chain.assistant('done')
       expect(chain).not_to be_pending
+    end
+  end
+
+  describe '#strip_images' do
+    it 'drops the base64 but keeps the text' do
+      chain.tool_result({ role: 'tool', tool_call_id: 'c1', content: 'shot',
+                          images: [{ mime_type: 'image/png', base64: 'AAA' }] })
+
+      chain.strip_images
+
+      expect(chain.to_a.last).to eq(role: 'tool', tool_call_id: 'c1', content: 'shot')
     end
   end
 
