@@ -6,6 +6,7 @@ require_relative "elicitations"
 require_relative "session_store"
 require_relative "replay"
 require_relative "updates"
+require_relative "thread_name"
 
 module Acp
   # The harness-side adapter between the protocol layer and the run. Each ACP
@@ -225,12 +226,18 @@ module Acp
       @logger.info(
         "acp: session #{session_id} cancel settled the turn; " \
           "job ##{job.id} runs on")
+      # Both threads serve THIS session's settled round, so both are named for
+      # it: the stamp is the only attribution their lines carry.
       Thread.new do
+        Thread.current.name = ThreadName.build(session_id, role: "drain")
         drain_orphan(session_id, job)
       rescue StandardError => e
         @logger.error("acp: settled drain failed: #{e.class}: #{e.message}")
       end
-      Thread.new { abandon_cancel(session_id, hold) }
+      Thread.new do
+        Thread.current.name = ThreadName.build(session_id, role: "window")
+        abandon_cancel(session_id, hold)
+      end
     end
 
     private

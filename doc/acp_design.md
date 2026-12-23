@@ -253,6 +253,31 @@ uses, one file per process, named after a session id that is MINTED FRESH per
 spawn unless the run resumes - which is why the startup line names the log's own
 full path.
 
+## Thread names (log attribution)
+
+`SessionLogger` stamps a line with the CALLING thread's name and stamps NOTHING
+for a thread that set none, so an unnamed thread's lines carry no attribution at
+all - which matters once two sessions run at once. Every thread the ACP layers
+spawns is therefore named after the SESSION it serves (`Acp::ThreadName`):
+
+| thread | name |
+| - | - |
+| `Connection#track`, one per inbound request | `acp-<sessionId>` |
+| the drain a cancel starts for a settled round | `acp-<sessionId>-drain` |
+| the window a cancel holds the worker for | `acp-<sessionId>-window` |
+
+Session-first, and a role only where there is one: the thread `track` spawns runs
+every session-scoped method, not just prompts, so a `-turn` suffix would mislead.
+A request that names no session (`initialize`, `session/new`) gets the bare
+`acp`, which still stamps its lines.
+
+The id is the SESSION's, not the job's - a worker thread is already `job-<id>`
+(`Worker#start`) - so do not "harmonise" these onto `job-`. A `sessionId` arrives
+off the wire before anything validates it and a thread name lands inside ONE log
+line, so `ThreadName` collapses whitespace to `_` and bounds the id, long enough
+to keep any id this agent mints whole. The drain's own failure line needs no
+session id in its message: the stamp names it.
+
 ## Consent
 
 A worker asking for consent blocks on `Worker#request`; in ACP mode the bridge

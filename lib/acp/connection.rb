@@ -3,6 +3,7 @@
 require "json"
 
 require_relative "errors"
+require_relative "thread_name"
 
 module Acp
   # The NDJSON transport: one JSON-RPC 2.0 message per line over a pair of IOs
@@ -110,10 +111,13 @@ module Acp
       @logger.info("acp: <- #{method} (id #{message["id"].inspect})")
 
       # A notification (no id) gets no response; its errors are logged only.
+      # Either way the thread carries the request's session id, so the lines
+      # its handler logs say which session wrote them.
+      session_id = params["sessionId"]
       if message.key?("id") && !message["id"].nil?
-        track { respond(message["id"], method, params) }
+        track(session_id) { respond(message["id"], method, params) }
       else
-        track { silent(method, params) }
+        track(session_id) { silent(method, params) }
       end
     end
 
@@ -156,9 +160,16 @@ module Acp
       @pending_lock.synchronize { @pending.delete(id) }
     end
 
-    def track(&)
+    # One thread per inbound request, named for the session it serves so the
+    # handler's lines are attributable when several sessions run at once. A
+    # request that names no session (initialize, session/new) gets the bare
+    # prefix, which still stamps its lines.
+    def track(session_id)
       @threads.reject! { |t| !t.alive? }
-      @threads << Thread.new(&)
+      @threads << Thread.new do
+        Thread.current.name = ThreadName.build(session_id)
+        yield
+      end
     end
 
     def respond(id, method, params)

@@ -21,9 +21,10 @@ class SessionLogger
   @loggers_mutex  = Mutex.new
 
   # The stamp is the calling thread's name (issue #548). Every thread sets its
-  # own name to the job it services (the task thread to its job id, the main
-  # thread to the foreground job id), so one line is attributed to the job that
-  # produced it. A thread that set no name gets no stamp.
+  # own name to what it services - a worker to its job id, the main thread to
+  # the foreground job id, an ACP thread to the session it serves
+  # (Acp::ThreadName) - so one line is attributed to the work that produced it.
+  # A thread that set no name gets no stamp.
   def self.build(log_path)
     @loggers_mutex.synchronize do
       @loggers[log_path] ||= begin
