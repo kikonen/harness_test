@@ -105,8 +105,9 @@ class SystemSaver
       next if ask_busy_worker?(job)
 
       harness.session_manager.job_id = job.id
-      harness.session_manager.save_job_session
-      log_job_save(job, "run save")
+      # A job whose files are already on disk writes nothing (#766), and its
+      # line follows the write - the system line below still names every job.
+      log_job_save(job, "run save") if harness.session_manager.save_job_session
     end
 
     # The system half describes the system through its foreground job: the

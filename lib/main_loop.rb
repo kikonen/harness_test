@@ -243,7 +243,9 @@ class MainLoop
       next if job.finished? || job.harness.nil? || !job.worker&.alive?
 
       job.request_save
-      logger.info("job #{job.id} save requested (heartbeat)")
+      # debug, not info: the beat is periodic, and an info line per job per
+      # interval is the noise issue #766 is about.
+      logger.debug("job #{job.id} save requested (heartbeat)")
     end
     write_system_half
   end

@@ -333,11 +333,18 @@ class Worker
   end
 
   # Write THIS job's own session, on the worker thread that owns its chain.
-  # A failed save is reported, never fatal: the run keeps working and the exit
-  # save still writes the job.
+  # A save whose files are already on disk writes nothing and says so at debug
+  # (issue #766): the heartbeat asks every interval, and the info line belongs
+  # to a save that actually wrote. A failed save is reported, never fatal: the
+  # run keeps working and the exit save still writes the job.
   def perform_save
-    harness&.session_manager&.save_job_session
-    logger.info("job #{@job.id} saved on request")
+    saved = harness&.session_manager&.save_job_session
+
+    if saved
+      logger.info("job #{@job.id} saved on request")
+    else
+      logger.debug("job #{@job.id} save skipped: nothing changed on disk")
+    end
   rescue StandardError => e
     push_event(type: :error_ctrl, content: ErrorText.label(e))
     record_worker_error(e, "job #{@job.id} save failed")

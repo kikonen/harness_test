@@ -733,6 +733,73 @@ RSpec.describe SessionManager do
     end
   end
 
+  # issue #766: the heartbeat asks every interval, so a save that finds the files
+  # already on disk must WRITE NOTHING and answer false - the callers log a save
+  # only on a real write. The comparison is with DISK bytes, so a file deleted or
+  # edited behind the run's back is rewritten by the next save.
+  describe 'an unchanged save writes nothing (issue #766)' do
+    # An isolated locator per example: the save must never touch the real
+    # project state, and job 77 is nobody else's id.
+    def tmp_job_manager
+      Dir.mktmpdir do |dir|
+        harness.locator = SessionLocator.new(dir, session_id: SESSION_ID)
+        file_list = FileList.new([], workdir: dir, logger: Logger.new(File::NULL))
+        mgr = described_class.new(harness, file_list, logger: Logger.new(File::NULL))
+        mgr.job_id = 77
+        yield mgr, dir
+      end
+    end
+
+    def job_files(dir)
+      locator = SessionLocator.new(dir, session_id: SESSION_ID)
+      [locator.job_messages_file_path(77), locator.job_session_file_path(77)]
+    end
+
+    it 'a first save writes both files and answers true' do
+      tmp_job_manager do |mgr, dir|
+        session.add_user('hello')
+
+        expect(mgr.save_job_session).to be(true)
+        job_files(dir).each { |path| expect(File.file?(path)).to be(true) }
+      end
+    end
+
+    it 'a second identical save answers false and rewrites nothing' do
+      tmp_job_manager do |mgr, dir|
+        session.add_user('hello')
+        mgr.save_job_session
+        before = job_files(dir).to_h { |path| [path, File.binread(path)] }
+
+        expect(mgr.save_job_session).to be(false)
+        job_files(dir).each { |path| expect(File.binread(path)).to eq(before[path]) }
+      end
+    end
+
+    it 'a save after the chain changed answers true and writes the new chain' do
+      tmp_job_manager do |mgr, dir|
+        session.add_user('hello')
+        mgr.save_job_session
+
+        session.add_user('more work')
+
+        expect(mgr.save_job_session).to be(true)
+        chain = JSON.parse(File.read(job_files(dir).first), symbolize_names: true)
+        expect(chain.map { |m| m[:content] }).to include('more work')
+      end
+    end
+
+    it 'rewrites a file deleted behind the run (disk, not an in-memory digest)' do
+      tmp_job_manager do |mgr, dir|
+        session.add_user('hello')
+        mgr.save_job_session
+        FileUtils.rm_f(job_files(dir).first)
+
+        expect(mgr.save_job_session).to be(true)
+        expect(File.file?(job_files(dir).first)).to be(true)
+      end
+    end
+  end
+
   # issue #286: the foreground job travels with the session as an ID (harness
   # state, like the postures). The save side is guarded by respond_to? so a
   # harness double with no injected registry still saves; the RESUME side is
