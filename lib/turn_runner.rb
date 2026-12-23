@@ -57,7 +57,7 @@ class TurnRunner
       # Compact on the last call's real size rather than letting the next
       # request fail server-side; iteration 1 has nothing to summarize.
       if iteration > 1 && last_prompt_tokens > 0 && iteration != compacted_iteration&.+(1) &&
-         session_manager.check_inloop_compaction(chain, last_prompt_tokens)
+         session_manager.check_inloop_compaction(last_prompt_tokens)
         compacted_iteration = iteration
         consecutive_tool_calls = 0
         loop_warning_injected = false
