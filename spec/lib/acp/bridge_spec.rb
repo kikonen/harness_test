@@ -357,6 +357,93 @@ RSpec.describe Acp::Bridge do
     end
   end
 
+  # The threads a cancel starts carry the session's name, and so does the thread
+  # a request runs on: SessionLogger stamps a line with the calling thread's
+  # name and stamps NOTHING for a thread that set none, so the stamp is the only
+  # attribution those lines have. A name is observable, so the examples assert
+  # it rather than the text a thread happens to write.
+  describe "the threads named for a session" do
+    subject(:bridge) { held_cancel_bridge(0.05) }
+    let(:blocks) { [{ "type" => "text", "text" => "hello" }] }
+    let(:routed) { Queue.new }
+    let(:threads) { [] }
+
+    before do
+      allow(registry).to receive(:route_input) { |id, text| routed << [id, text] }
+    end
+
+    # A turn thread outlives a FAILED example and would spin on the registry
+    # double for the rest of the run.
+    after do
+      threads.each { |t| t.kill if t.alive? }
+      sleep 0.1
+    end
+
+    def start_turn(session_id = "s1")
+      track(Thread.new do
+        bridge.prompt(session_id:, cwd: "/work", blocks:) { |_u| nil }
+      end)
+    end
+
+    def track(thread)
+      threads << thread
+      thread
+    end
+
+    def wait_for_live_turn
+      200.times do
+        begin
+          routed.pop(true)
+          return
+        rescue ThreadError
+          sleep 0.01
+        end
+      end
+      raise "the turn never reached its first request"
+    end
+
+    # Polls rather than sleeping a fixed span: the thread under test is another
+    # thread, and an example must not race it.
+    def await(queue)
+      500.times do
+        return queue.pop(true) unless queue.empty?
+
+        sleep 0.01
+      end
+      raise "timed out waiting for the thread name"
+    end
+
+    it "names the drain thread after the session it serves" do
+      seen = Queue.new
+      turn = track(Thread.new do
+        bridge.prompt(session_id: "s1", cwd: "/work", blocks:) do |_update|
+          seen << Thread.current.name
+        end
+      end)
+      wait_for_live_turn
+      bridge.cancel("s1")
+      events << done_event
+
+      expect(await(seen)).to eq("acp-s1-drain")
+      turn.join(2)
+    end
+
+    it "names the window threads after the sessions they serve" do
+      seen = Queue.new
+      allow(worker).to receive(:abort) { seen << Thread.current.name }
+      # No done event here: the round ends on the abort, which is what is
+      # watched, and a drain left without its :done would outlive the example.
+      %w[s1 s2].each do |session_id|
+        turn = start_turn(session_id)
+        wait_for_live_turn
+        bridge.cancel(session_id)
+
+        expect(await(seen)).to eq("acp-#{session_id}-window")
+        turn.join(2)
+      end
+    end
+  end
+
   describe "consent asked of the client" do
     let(:blocks) { [{ "type" => "text", "text" => "hello" }] }
     let(:asked) { Queue.new }

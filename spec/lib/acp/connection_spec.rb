@@ -160,6 +160,48 @@ RSpec.describe Acp::Connection do
     expect(messages.map { |m| m["id"] }).to contain_exactly(1, 2)
   end
 
+  # SessionLogger stamps a line with the CALLING thread's name, so the name a
+  # request's thread carries is what attributes its lines when several sessions
+  # run at once. #run joins every handler before it returns, so the names are
+  # all there once it does.
+  describe "the thread a request runs on" do
+    let(:names) { Queue.new }
+    let(:spying) do
+      d = double("agent")
+      allow(d).to receive(:call) do |_method, _params|
+        names << Thread.current.name
+        { protocolVersion: 1 }
+      end
+      d
+    end
+    let(:conn) { described_class.new(input:, output:, agent: spying, logger:) }
+
+    def collected(queue)
+      seen = []
+      seen << queue.pop until queue.empty?
+      seen
+    end
+
+    it "names it after the session the request carries" do
+      send_lines(
+        { jsonrpc: "2.0", id: 1, method: "session/prompt",
+          params: { "sessionId" => "s1" } },
+        { jsonrpc: "2.0", method: "session/cancel",
+          params: { "sessionId" => "s2" } }
+      )
+      conn.run
+
+      expect(collected(names)).to contain_exactly("acp-s1", "acp-s2")
+    end
+
+    it "falls back to the bare prefix when the request names no session" do
+      send_lines(jsonrpc: "2.0", id: 1, method: "initialize", params: {})
+      conn.run
+
+      expect(collected(names)).to eq(["acp"])
+    end
+  end
+
   # The agent asking the CLIENT: a real pipe, because our request can only be
   # answered once it is on the wire, and a StringIO is read to EOF at once.
   describe "the agent's own requests" do
