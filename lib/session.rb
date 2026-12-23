@@ -48,6 +48,46 @@ class Session
     end
   end
 
+  # The tool_calls no tool result ever answered. A round appends its results as
+  # the batch runs, so a round that unwound mid-batch stops with calls beside no
+  # result - and a chain asking about a call with no result is one the server
+  # rejects (#792).
+  #
+  # ONE batch is open at a time, on the LAST assistant message carrying calls: a
+  # later round cannot begin without this one closed first. A result can only
+  # FOLLOW its call, so only what comes after the batch can answer it - reading
+  # the whole chain would let an earlier batch's result stand in for a later call
+  # that reuses its id. The batch is not the chain's END either: a prompt saved
+  # before its own request went out leaves it mid-chain.
+  def unanswered_tool_calls
+    index = @messages.rindex do |msg|
+      msg[:role] == "assistant" && Array(msg[:tool_calls]).any?
+    end
+    return [] if index.nil?
+
+    answered = @messages[(index + 1)..].each_with_object({}) do |msg, ids|
+      ids[msg[:tool_call_id]] = true if msg[:role] == "tool"
+    end
+    Array(@messages[index][:tool_calls]).reject { |call| answered.key?(call[:id]) }
+  end
+
+  # Close the calls an interrupted round left open, so the chain that is sent
+  # carries a result for every call it asks about. A result is inserted BESIDE
+  # its own call, not appended: a chain the user has already moved on from (a
+  # prompt after an abort) would otherwise carry a tool message after a user
+  # message, the shape the server rejects anyway. +note+ is what the model is
+  # told about a call that never ran. Returns how many calls were closed.
+  def close_unanswered_calls(note:)
+    open = unanswered_tool_calls
+    return 0 if open.empty?
+
+    open.each do |call|
+      result = { role: "tool", tool_call_id: call[:id], content: note }
+      @messages.insert(result_slot(call[:id]), result)
+    end
+    open.size
+  end
+
   def add_user(content)
     @messages << { role: "user", content: }
     @user_prompts += 1
@@ -367,6 +407,22 @@ class Session
   # or one of the flat lists an older file used.
   def describes_access?(data)
     data.key?("access") || %i[access files dirs trees].any? { |k| data.key?(k) }
+  end
+
+  # Where the result of +call_id+ belongs: just after the tool messages that
+  # already answer the batch that asked it, so results stay in call order. The
+  # LAST batch asking that id, since an earlier one may have used the same id.
+  def result_slot(call_id)
+    asked = @messages.rindex do |msg|
+      next false unless msg[:role] == "assistant"
+
+      Array(msg[:tool_calls]).any? { |call| call[:id] == call_id }
+    end
+    return @messages.size if asked.nil?
+
+    slot = asked + 1
+    slot += 1 while @messages[slot] && @messages[slot][:role] == "tool"
+    slot
   end
 
   def system_message

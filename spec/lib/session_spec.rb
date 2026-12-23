@@ -529,6 +529,102 @@ RSpec.describe Session do
     end
   end
 
+  # issue #792: a round appends its tool results as the batch runs, so a round
+  # that unwound mid-batch leaves calls with no result beside them. The chain that
+  # is sent has to answer every call it asks about, and a chain the user has moved
+  # on from has to be answered IN PLACE - a tool message after a user message is
+  # the shape the server rejects anyway.
+  describe '#unanswered_tool_calls / #close_unanswered_calls (issue #792)' do
+    def assistant_batch(ids)
+      calls = ids.map { |id| { id:, function: { name: 'file.read', arguments: '{}' } } }
+      session.add_user('do the thing')
+      session.add_assistant_message(
+        { role: 'assistant', content: nil, tool_calls: calls }
+      )
+    end
+
+    def result_for(id)
+      session.messages << { role: 'tool', tool_call_id: id, content: 'sha256: abc' }
+    end
+
+    def shape
+      session.messages.map do |m|
+        m[:role] == 'tool' ? "tool:#{m[:tool_call_id]}" : m[:role].to_s
+      end
+    end
+
+    it 'names the calls of a batch that stopped mid-way' do
+      assistant_batch(%w[t1 t2])
+      result_for('t1')
+
+      expect(session.unanswered_tool_calls.map { |c| c[:id] }).to eq(%w[t2])
+    end
+
+    it 'names nothing when every call has its result' do
+      assistant_batch(%w[t1 t2])
+      result_for('t1')
+      result_for('t2')
+
+      expect(session.unanswered_tool_calls).to be_empty
+    end
+
+    it 'closes a batch that stopped mid-way, in call order' do
+      assistant_batch(%w[t1 t2 t3])
+      result_for('t1')
+
+      expect(session.close_unanswered_calls(note: 'SKIP')).to eq(2)
+      expect(shape).to eq(%w[system user assistant tool:t1 tool:t2 tool:t3])
+    end
+
+    it 'inserts the result beside its own call when the chain moved on' do
+      assistant_batch(%w[t1 t2])
+      result_for('t1')
+      session.add_user('never mind')
+
+      expect(session.close_unanswered_calls(note: 'SKIP')).to eq(1)
+      expect(shape).to eq(%w[system user assistant tool:t1 tool:t2 user])
+    end
+
+    it 'closes an older interrupted round and the newest one in one pass' do
+      assistant_batch(%w[t1])
+      result_for('t1')
+      assistant_batch(%w[t2 t3])
+
+      expect(session.close_unanswered_calls(note: 'SKIP')).to eq(2)
+      expect(shape).to eq(%w[system user assistant tool:t1 user assistant tool:t2 tool:t3])
+    end
+
+    # A result can only FOLLOW its call, so the answered ids are read from after
+    # the batch: an earlier batch's result must not stand in for a later call that
+    # reuses its id, and the result belongs beside the batch that asked it.
+    it 'does not let an earlier batch answer a later call reusing its id' do
+      assistant_batch(%w[call_0])
+      result_for('call_0')
+      assistant_batch(%w[call_0])
+
+      expect(session.close_unanswered_calls(note: 'SKIP')).to eq(1)
+      expect(shape).to eq(%w[system user assistant tool:call_0 user assistant tool:call_0])
+    end
+
+    it 'closes nothing on a chain that is already answered' do
+      assistant_batch(%w[t1])
+      result_for('t1')
+
+      expect(session.close_unanswered_calls(note: 'SKIP')).to eq(0)
+      expect(session.messages.size).to eq(4)
+    end
+
+    it 'answers a closed call with the note the caller names' do
+      assistant_batch(%w[t1])
+
+      session.close_unanswered_calls(note: 'not run')
+
+      expect(session.messages.last).to eq(
+        role: 'tool', tool_call_id: 't1', content: 'not run'
+      )
+    end
+  end
+
   # issue #251: /session reports the server-side performance of the last
   # request when the server measured it, and says nothing when it did not.
   # #474: #summary returns structured {field:, value:} rows (read by /session as
