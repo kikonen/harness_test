@@ -853,6 +853,33 @@ RSpec.describe CommandRunner do
     end
   end
 
+  # An abort unwinds the wait out of the method (#800): StopSignal lands in
+  # the join and, without the ensure, the child completes the work the user
+  # thought they cancelled.
+  it 'kills the process tree when the wait unwinds, so the child cannot orphan' do
+    Dir.mktmpdir do |dir|
+      runner = make_tool_runner(dir)
+      waiter = double('waiter')
+      allow(Process).to receive(:detach).and_return(waiter)
+      allow(waiter).to receive(:join) do |timeout = nil|
+        # The blocking poll is where the abort lands live; the ensure's
+        # non-blocking join(0) answers "still running".
+        raise Worker::StopSignal if timeout&.positive?
+
+        nil
+      end
+
+      expect do
+        runner.send(:read_child_in_group, "sleep 2; touch #{dir}/finished", dir, 60)
+      end.to raise_error(Worker::StopSignal)
+
+      # The tree is killed, not merely quiet: a child left running touches
+      # 'finished' at 2 s, well inside this window.
+      sleep 2.5
+      expect(File).not_to exist(File.join(dir, 'finished'))
+    end
+  end
+
   # If the running Ruby rejects the process-group spawn flag (older
   # versions on POSIX), the runner falls back to a plain spawn and the
   # command still runs.
