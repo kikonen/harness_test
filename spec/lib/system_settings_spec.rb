@@ -373,6 +373,13 @@ RSpec.describe SystemSettings do
       expect(build(restart_tool: true).restart_tool?).to be true
     end
 
+    # issue #794: the run's transport, read off the same CLI options.
+    it 'acp? is true only for an explicit true' do
+      expect(build.acp?).to be false
+      expect(build(acp: 'yes').acp?).to be false
+      expect(build(acp: true).acp?).to be true
+    end
+
     it 'the flag starts clear, a request names its reason and note, clear ends it' do
       settings = build
       expect(settings.relaunch_requested?).to be false

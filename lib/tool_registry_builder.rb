@@ -193,7 +193,10 @@ class ToolRegistryBuilder
     # Restricted kinds never see it - their manifests (tool_manifests.yml) name
     # no 'harness.*' - and it only records a request: the run ends like /exit
     # and the bin/harness launcher re-enters the saved session on fresh code.
-    if @settings.restart_tool?
+    #
+    # Never under ACP (#794): the handshake sits behind run_acp's return, so a
+    # request would be recorded and dropped.
+    if @settings.restart_tool? && !@settings.acp?
       registry.register(Tools::HarnessRestartTool.new(@settings, logger:))
     end
 

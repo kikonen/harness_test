@@ -12,13 +12,13 @@ require 'system_settings'
 # a run whose config opted in. WHICH kind sees it is the manifest's business
 # (tool_manifests.yml); this pins only registration.
 RSpec.describe ToolRegistryBuilder do
-  def registry_for(restart_tool, manifest: ToolManifest::FULL)
+  def registry_for(restart_tool, manifest: ToolManifest::FULL, acp: false)
     Dir.mktmpdir do |dir|
       logger = Logger.new(File::NULL)
       yield ToolRegistryBuilder.new(
         file_list: FileList.new([], workdir: dir, logger:),
         file_cache: SessionFileCache.new,
-        settings: SystemSettings.from_options({ restart_tool: }),
+        settings: SystemSettings.from_options({ restart_tool:, acp: }),
         mcp: Mcp::Manager.new(logger:),
         logger:,
         locator: SessionLocator.new(dir),
@@ -35,6 +35,14 @@ RSpec.describe ToolRegistryBuilder do
 
   it 'does not register it by default' do
     registry_for(false) do |registry|
+      expect(registry.names).not_to include('harness.restart')
+    end
+  end
+
+  # issue #794: under ACP the relaunch handshake is unreachable, so the tool is
+  # not offered at all rather than offered and then refused.
+  it 'does not register it under ACP even when the config gate is on' do
+    registry_for(true, acp: true) do |registry|
       expect(registry.names).not_to include('harness.restart')
     end
   end
