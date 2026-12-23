@@ -21,7 +21,9 @@ RSpec.describe Tools::GitStatusTool do
   def setup_repo(dir, file: 'hello.txt', content: "line1\nline2\n")
     target = File.join(dir, file)
     File.write(target, content)
-    system(STATUS_GIT_ENV, 'git', 'init', '-q', chdir: dir, exception: true)
+    # Pin the branch: init.defaultBranch is machine config; the header lines name master.
+    system(STATUS_GIT_ENV, 'git', 'init', '-q', '-b', 'master',
+           chdir: dir, exception: true)
     system(STATUS_GIT_ENV, 'git', 'add', file, chdir: dir, exception: true)
     system(STATUS_GIT_ENV, 'git', 'commit', '-q', '-m', 'init', chdir: dir, exception: true)
     target
