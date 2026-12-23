@@ -351,7 +351,7 @@ class CommandRunner
   end
 
   def session_chain
-    @harness&.session&.messages
+    @harness&.session&.chain&.to_a
   end
 
   def verdict_note(verdict)

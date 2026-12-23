@@ -21,7 +21,7 @@ source of the tool definitions, and the three advisory callers now send it:
 
 | request | chain | tools |
 | --- | --- | --- |
-| live turn (`Harness#call_llm`) | `session.messages` | `tools_payload` |
+| live turn (`Harness#call_llm`) | `session.chain` | `tools_payload` |
 | `Compactor#request_summary` (both compact paths) | the chain AS IS | `tools_payload` |
 | `SafetyCheck.run` (both callers) | `truncate_for_check(chain)` | caller's `tools:` |
 

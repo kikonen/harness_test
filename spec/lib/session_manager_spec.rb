@@ -113,7 +113,7 @@ RSpec.describe SessionManager do
       # The kwargs mirror Harness#call_llm's per-turn overrides (a sub-agent's
       # iteration bound and stream posture); these specs never set them.
       def call_llm(**)
-        data = @client.chat(@session.messages)
+        data = @client.chat(@session.chain.to_a)
         { reasoning: nil, content: 'ok', stats: {} }
       end
 
@@ -352,11 +352,11 @@ RSpec.describe SessionManager do
 
       # The peer message is its own faithful user entry (no instruction spliced
       # into it); the framing is a separate entry that trails it.
-      relay = session.messages[-2][:content]
+      relay = session.chain[-2][:content]
       expect(relay).to eq("#{Job::PEER_MESSAGE_PREFIX} (job #7): 4 * 8 = 32")
       # The trailing entry carries only the directive (the header already says
       # who the message is from), so it re-labels nothing.
-      expect(session.messages.last[:content]).to include("Reply in full to")
+      expect(session.chain.last[:content]).to include("Reply in full to")
       expect(client).to have_received(:chat)
       expect(held.pending_peer_deliveries).to eq(0)
     end
@@ -374,9 +374,9 @@ RSpec.describe SessionManager do
 
       manager.run_peer_messages
 
-      expect(session.messages[-2][:content])
+      expect(session.chain[-2][:content])
         .to eq("#{Job::PEER_MESSAGE_PREFIX} (job #7): the finding")
-      framing = session.messages.last[:content]
+      framing = session.chain.last[:content]
       expect(framing).to include("Reply in full to the agent message just above")
       expect(framing).to include("Do not answer with a fragment")
     end
@@ -393,12 +393,12 @@ RSpec.describe SessionManager do
 
       manager.run_peer_messages
 
-      contents = session.messages.map { |m| m[:content] }
+      contents = session.chain.map { |m| m[:content] }
       expect(contents).to include(
         "#{Job::PEER_MESSAGE_PREFIX} (job #7): finding one",
         "#{Job::PEER_MESSAGE_PREFIX} (job #8): finding two")
       # One directive for the whole batch, phrased for the plural.
-      framing = session.messages.last[:content]
+      framing = session.chain.last[:content]
       expect(framing).to include("Reply in full to the agent messages just above")
       # Framing appears exactly once, not once per message.
       expect(contents.count { |c| c.include?("Do not answer with a fragment") }).to eq(1)
@@ -1358,7 +1358,7 @@ RSpec.describe SessionManager, '#retry (issue #208)' do
       end
 
       def call_llm(**)
-        @sent << @session.messages.dup
+        @sent << @session.chain.to_a.dup
         { reasoning: nil, content: 'ok', stats: {} }
       end
 
@@ -1384,7 +1384,7 @@ RSpec.describe SessionManager, '#retry (issue #208)' do
       { role: 'assistant', content: nil,
         tool_calls: [{ id: 'call_1', function: { name: 'file.read', arguments: '{}' } }] }
     )
-    session.messages << { role: 'tool', tool_call_id: 'call_1', content: 'line 1' }
+    session.chain.tool_result({ role: 'tool', tool_call_id: 'call_1', content: 'line 1' })
   end
 
   it 'still retries an unanswered user prompt' do
@@ -1641,7 +1641,7 @@ RSpec.describe SessionManager, 'spill-window pruning (issue #595)' do
     4.times { |i| session.add_user("msg #{i}") }
 
     expect { manager.compact_session }.not_to raise_error
-    expect(session.messages.size).to be < 9
+    expect(session.chain.size).to be < 9
   end
 
   it 'a failed prune does not fail the compaction' do
@@ -1776,7 +1776,7 @@ RSpec.describe SessionManager, 'compaction-trace archiving (issue #611)' do
       4.times { |i| session.add_user("msg #{i}"); session.add_assistant("reply #{i}") }
 
       expect { manager.compact_session }.not_to raise_error
-      expect(session.messages.size).to be < 9
+      expect(session.chain.size).to be < 9
     end
   end
 
@@ -1791,6 +1791,6 @@ RSpec.describe SessionManager, 'compaction-trace archiving (issue #611)' do
     4.times { |i| session.add_user("msg #{i}") }
 
     expect { manager.compact_session }.not_to raise_error
-    expect(session.messages.size).to be < 9
+    expect(session.chain.size).to be < 9
   end
 end

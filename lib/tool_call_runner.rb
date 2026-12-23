@@ -234,7 +234,7 @@ class ToolCallRunner
 
     ports.settings.safety_verdicts = SafetyCheck.run(
       ports.client.call,
-      ports.session.messages,
+      ports.session.chain.to_a,
       unapproved,
       tools: ports.tool_registry.to_openai,
       logger:)

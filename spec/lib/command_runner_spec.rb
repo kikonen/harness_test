@@ -492,7 +492,7 @@ RSpec.describe CommandRunner do
 
   def harness_with(client, chain)
     harness_double(client: client, logger: nil,
-           session: double('session', messages: chain),
+           session: double('session', chain: chain),
            tools_payload: [{ type: 'function', function: { name: 'test.echo', id: 'test.echo' } }])
   end
 
@@ -566,7 +566,7 @@ RSpec.describe CommandRunner do
       Dir.mktmpdir do |dir|
         client = fake_client('safe: harmless read')
         h = harness_double(client: client, logger: nil,
-                   session: double('session', messages: chain_mid_tool_loop))
+                   session: double('session', chain: chain_mid_tool_loop))
         runner = make_tool_runner(dir, { command_safety_check: true }, harness: h)
         out = drive_dialog(['1'])
         expect(runner.run('echo hi')).to start_with('exit code: 0')
@@ -709,7 +709,7 @@ RSpec.describe CommandRunner do
     # harness only supplies the client and the chain the fork reads.
     def auto_approve_harness(client, chain)
       harness_double(client: client, logger: nil,
-                     session: double('session', messages: chain))
+                     session: double('session', chain: chain))
     end
 
     it 'skips the dialog for a "safe:" verdict (no user input consumed)' do
@@ -786,7 +786,7 @@ RSpec.describe CommandRunner do
         allow(logger).to receive(:warn) { |m| logged << m }
         client = fake_client('Here are my verdicts:', 'safe: harmless read')
         h = harness_double(client: client, logger: logger,
-                   session: double('session', messages: chain_mid_tool_loop))
+                   session: double('session', chain: chain_mid_tool_loop))
         runner = make_tool_runner(dir, { command_safety_check: true,
                                          command_safety_auto_approve: true }, harness: h)
         drive_dialog(['2'])
@@ -1147,7 +1147,7 @@ RSpec.describe CommandRunner do
       Dir.mktmpdir do |dir|
         client = fake_client('safe: should never be asked')
         h = harness_double(logger: nil, client: client,
-                   session: double('session', messages: []))
+                   session: double('session', chain: []))
         runner = make_tool_runner(dir, { command_safety_check: true }.merge(YOLO_OPTIONS), harness: h)
         drive_dialog([])
         expect(runner.run('echo hi')).to start_with('exit code: 0')
@@ -1163,7 +1163,7 @@ RSpec.describe CommandRunner do
       Dir.mktmpdir do |dir|
         client = fake_client('1: dangerous: recursive force delete')
         h = harness_double(logger: nil, client: client,
-                   session: double('session', messages: chain_mid_tool_loop))
+                   session: double('session', chain: chain_mid_tool_loop))
         runner = make_tool_runner(dir, { command_safety_check: true }.merge(YOLO_OPTIONS), harness: h)
         out = drive_dialog(['2']) # Allow(1), Cancel(2): no grants offered
         result = runner.run('rm -rf /somewhere')
@@ -1219,7 +1219,7 @@ RSpec.describe CommandRunner do
       Dir.mktmpdir do |dir|
         client = fake_client('safe: definitely fine')
         h = harness_double(logger: nil, client: client,
-                   session: double('session', messages: chain_mid_tool_loop))
+                   session: double('session', chain: chain_mid_tool_loop))
         runner = make_tool_runner(dir, { command_safety_check: true,
                                          command_safety_auto_approve: true }, harness: h)
         out = drive_dialog(['2']) # Cancel (Allow=1, Cancel=2: no grants offered)
@@ -1235,7 +1235,7 @@ RSpec.describe CommandRunner do
       Dir.mktmpdir do |dir|
         client = fake_client('1: dangerous: escalates privileges')
         h = harness_double(logger: nil, client: client,
-                   session: double('session', messages: chain_mid_tool_loop))
+                   session: double('session', chain: chain_mid_tool_loop))
         runner = make_tool_runner(dir, { command_safety_check: true,
                                          command_safety_auto_approve: true }, harness: h)
         out = drive_dialog(['2']) # Cancel (Allow=1, Cancel=2: no grants offered)

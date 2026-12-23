@@ -45,7 +45,7 @@ compaction fork's retry), #548 (the dir-per-job layout the trace dir sits in).
 Every compaction path already funnels through two methods, so archiving is two
 call sites, not one per entry point:
 
-- `SessionManager#compact_session` - captures `@harness.session.messages[1..]`
+- `SessionManager#compact_session` - captures `@harness.session.chain.to_a[1..]`
   AFTER the summary is requested and BEFORE `Session#compact` mutates the chain
   (a conversation snapshot, including the just-written summary of any prior
   compaction), then archives it. The saved path rides back in the result hash as

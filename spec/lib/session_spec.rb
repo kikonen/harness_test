@@ -92,8 +92,8 @@ RSpec.describe Session do
   describe '#anchored_estimate (issue #216)' do
     it 'falls back to the raw estimate when no anchor is recorded' do
       session.add_user('a' * 160)
-      expect(session.anchored_estimate(session.messages))
-        .to eq(session.estimate_tokens(session.messages))
+      expect(session.anchored_estimate(session.chain.to_a))
+        .to eq(session.estimate_tokens(session.chain.to_a))
     end
 
     it 'grows live from the server-reported count (anchor + new messages)' do
@@ -101,37 +101,37 @@ RSpec.describe Session do
       session.add_assistant('hi')
       # Server saw these 3 messages (system + user + assistant) and reported
       # 127446 tokens for them (the issue's scenario).
-      session.record_prompt_tokens(127_446, session.messages.size)
+      session.record_prompt_tokens(127_446, session.chain.size)
 
-      before = session.anchored_estimate(session.messages)
+      before = session.anchored_estimate(session.chain.to_a)
       expect(before).to eq(127_446)
 
       # A mid-turn tool result (800 chars -> 200 tokens at 4 chars/token) is
       # appended: the estimate grows from the TRUE 127446, not a from-scratch
       # re-estimate (~33000) of the whole chain.
-      session.messages << { role: 'tool', tool_call_id: 't1', content: 'x' * 800 }
-      expect(session.anchored_estimate(session.messages)).to eq(127_446 + 200)
+      session.chain.tool_result({ role: 'tool', tool_call_id: 't1', content: 'x' * 800 })
+      expect(session.anchored_estimate(session.chain.to_a)).to eq(127_446 + 200)
     end
 
     it 'ignores a non-positive count (no anchor set)' do
       session.add_user('hello')
-      session.record_prompt_tokens(0, session.messages.size)
+      session.record_prompt_tokens(0, session.chain.size)
 
       expect(session.instance_variable_get(:@token_anchor)).to be_nil
     end
 
     it 'degrades to the raw estimate when the chain no longer starts with the anchored prefix' do
       session.add_user('original')
-      session.record_prompt_tokens(50_000, session.messages.size)
+      session.record_prompt_tokens(50_000, session.chain.size)
 
       # Simulate in-loop compaction: the chain is replaced with a shorter,
       # different chain. The anchor prefix no longer matches, so the raw
       # estimate applies (anchoring to 50000 would be absurdly wrong).
-      session.messages.replace([{ role: 'system', content: 'system prompt' },
+      session.chain.replace_with([{ role: 'system', content: 'system prompt' },
                                 { role: 'user', content: 'short' }])
 
-      expect(session.anchored_estimate(session.messages))
-        .to eq(session.estimate_tokens(session.messages))
+      expect(session.anchored_estimate(session.chain.to_a))
+        .to eq(session.estimate_tokens(session.chain.to_a))
     end
   end
 
@@ -144,7 +144,7 @@ RSpec.describe Session do
       session.add_user('hello')
       session.add_assistant('hi')
       session.record_stats(prompt_tokens: 12_000)
-      session.record_prompt_tokens(12_000, session.messages.size)
+      session.record_prompt_tokens(12_000, session.chain.size)
 
       expect(session.context_current).to eq(tokens: 12_000, estimated: false)
     end
@@ -153,8 +153,8 @@ RSpec.describe Session do
       session.add_user('hello')
       session.add_assistant('hi')
       session.record_stats(prompt_tokens: 12_000)
-      session.record_prompt_tokens(12_000, session.messages.size)
-      session.messages << { role: 'tool', tool_call_id: 't1', content: 'x' * 800 }
+      session.record_prompt_tokens(12_000, session.chain.size)
+      session.chain.tool_result({ role: 'tool', tool_call_id: 't1', content: 'x' * 800 })
 
       current = session.context_current
       expect(current[:tokens]).to eq(12_200)
@@ -298,12 +298,12 @@ RSpec.describe Session do
     end
 
     it 'buffers notes without touching the chain until flush' do
-      size_before = session.messages.size
+      size_before = session.chain.size
 
       session.add_note('granted read on lib/')
 
       expect(pending_notes(session)).to eq(['granted read on lib/'])
-      expect(session.messages.size).to eq(size_before)
+      expect(session.chain.size).to eq(size_before)
     end
 
     it 'flushes pending notes as system messages and clears the buffer' do
@@ -313,14 +313,14 @@ RSpec.describe Session do
       session.flush_notes
 
       expect(pending_notes(session)).to be_empty
-      expect(session.messages.last(2)).to eq(
+      expect(session.chain.to_a.last(2)).to eq(
         [{ role: 'system', content: 'Note: fact one' },
          { role: 'system', content: 'Note: fact two' }]
       )
     end
 
     it 'is a no-op when nothing is pending' do
-      expect { session.flush_notes }.not_to change { session.messages.size }
+      expect { session.flush_notes }.not_to change { session.chain.size }
     end
 
     it 'strips whitespace and ignores empty notes' do
@@ -345,7 +345,7 @@ RSpec.describe Session do
       session.compact('a summary', recent_count: 6)
 
       expect(pending_notes(session)).to be_empty
-      expect(session.messages.last)
+      expect(session.chain.last)
         .to eq({ role: 'system', content: 'Note: granted write on tmp/' })
     end
   end
@@ -359,15 +359,15 @@ RSpec.describe Session do
     it 'drops a leading tool message orphaned by the summary boundary' do
       session.add_user('one')
       session.add_assistant('two')
-      session.messages << { role: 'assistant', content: nil,
-                            tool_calls: [{ id: 't1', function: { name: 'x', id: 'x' } }] }
-      session.messages << { role: 'tool', tool_call_id: 't1', content: 'r1' }
+      session.chain.assistant_turn({ role: 'assistant', content: nil,
+                                     tool_calls: [{ id: 't1', function: { name: 'x', id: 'x' } }] })
+      session.chain.tool_result({ role: 'tool', tool_call_id: 't1', content: 'r1' })
       session.add_assistant('three')
 
       session.compact('summary', recent_count: 2)
 
       # The leading (orphaned) tool is trimmed; only the final reply is kept.
-      expect(session.messages.map { |m| m[:content] }).to eq(
+      expect(session.chain.map { |m| m[:content] }).to eq(
         ['system prompt',
          "This is a summary of our previous conversation:\n\nsummary",
          'Understood. I have the context from our previous conversation. How can I help you continue?',
@@ -378,12 +378,12 @@ RSpec.describe Session do
     it 'skips an entirely orphaned window (the summary stands on its own)' do
       session.add_user('one')
       session.add_assistant('two')
-      session.messages << { role: 'tool', tool_call_id: 't1', content: 'r1' }
-      session.messages << { role: 'tool', tool_call_id: 't2', content: 'r2' }
+      session.chain.tool_result({ role: 'tool', tool_call_id: 't1', content: 'r1' })
+      session.chain.tool_result({ role: 'tool', tool_call_id: 't2', content: 'r2' })
 
       session.compact('summary', recent_count: 2)
 
-      expect(session.messages.size).to eq(3)
+      expect(session.chain.size).to eq(3)
     end
   end
 
@@ -433,8 +433,8 @@ RSpec.describe Session do
       _saved, restored = round_trip(session, 'rebuilt prompt')
 
       expect(restored.system_prompt).to eq('rebuilt prompt')
-      expect(restored.messages.first).to eq({ role: 'system', content: 'rebuilt prompt' })
-      expect(restored.messages.map { |m| m[:role] }).to eq(%w[system user assistant])
+      expect(restored.chain.first).to eq({ role: 'system', content: 'rebuilt prompt' })
+      expect(restored.chain.map { |m| m[:role] }).to eq(%w[system user assistant])
     end
 
     it 'ignores a legacy stored prompt (a pre-#464 file carrying system_prompt)' do
@@ -445,7 +445,7 @@ RSpec.describe Session do
                                 .restore(legacy, FileList.new([], workdir: '.', logger: Logger.new(File::NULL)))
 
       expect(restored.system_prompt).to eq('rebuilt prompt')
-      expect(restored.messages.map { |m| m[:content] }).to eq(['rebuilt prompt', 'a'])
+      expect(restored.chain.map { |m| m[:content] }).to eq(['rebuilt prompt', 'a'])
     end
   end
 
@@ -509,7 +509,7 @@ RSpec.describe Session do
         { role: 'assistant', content: nil,
           tool_calls: [{ id: 't1', function: { name: 'file.read', arguments: '{}' } }] }
       )
-      session.messages << { role: 'tool', tool_call_id: 't1', content: 'sha256: abc' }
+      session.chain.tool_result({ role: 'tool', tool_call_id: 't1', content: 'sha256: abc' })
       expect(session.pending?).to be(true)
     end
 
@@ -524,7 +524,7 @@ RSpec.describe Session do
 
     it 'is false for an assistant message with NO tool_calls' do
       session.add_user('do the thing')
-      session.messages << { role: 'assistant', content: nil }
+      session.chain.assistant(nil)
       expect(session.pending?).to be(false)
     end
   end
@@ -544,11 +544,11 @@ RSpec.describe Session do
     end
 
     def result_for(id)
-      session.messages << { role: 'tool', tool_call_id: id, content: 'sha256: abc' }
+      session.chain.tool_result({ role: 'tool', tool_call_id: id, content: 'sha256: abc' })
     end
 
     def shape
-      session.messages.map do |m|
+      session.chain.map do |m|
         m[:role] == 'tool' ? "tool:#{m[:tool_call_id]}" : m[:role].to_s
       end
     end
@@ -611,7 +611,7 @@ RSpec.describe Session do
       result_for('t1')
 
       expect(session.close_unanswered_calls(note: 'SKIP')).to eq(0)
-      expect(session.messages.size).to eq(4)
+      expect(session.chain.size).to eq(4)
     end
 
     it 'answers a closed call with the note the caller names' do
@@ -619,7 +619,7 @@ RSpec.describe Session do
 
       session.close_unanswered_calls(note: 'not run')
 
-      expect(session.messages.last).to eq(
+      expect(session.chain.last).to eq(
         role: 'tool', tool_call_id: 't1', content: 'not run'
       )
     end

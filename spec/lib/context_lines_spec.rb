@@ -17,8 +17,8 @@ RSpec.describe ContextLines do
   def measured_then_grown
     session.add_user('hello')
     session.record_stats(prompt_tokens: 500)
-    session.record_prompt_tokens(500, session.messages.size)
-    session.messages << { role: 'tool', tool_call_id: 't1', content: 'x' * 200 }
+    session.record_prompt_tokens(500, session.chain.size)
+    session.chain.tool_result({ role: 'tool', tool_call_id: 't1', content: 'x' * 200 })
   end
 
   describe '#indicator' do
@@ -29,7 +29,7 @@ RSpec.describe ContextLines do
     it 'shows the measured chain with no estimate mark when nothing grew' do
       session.add_user('hello')
       session.record_stats(prompt_tokens: 500)
-      session.record_prompt_tokens(500, session.messages.size)
+      session.record_prompt_tokens(500, session.chain.size)
 
       expect(lines.indicator).to eq('🧠 ctx 500/1000 (50%)')
     end
@@ -56,7 +56,7 @@ RSpec.describe ContextLines do
       expect(lines.usage(600)[:tokens]).to eq(550)
       expect(lines.usage(600)[:due]).to be false
 
-      session.messages << { role: 'tool', tool_call_id: 't2', content: 'y' * 400 }
+      session.chain.tool_result({ role: 'tool', tool_call_id: 't2', content: 'y' * 400 })
       expect(lines.usage(600)[:due]).to be true
     end
   end

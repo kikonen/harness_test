@@ -35,7 +35,7 @@ room to answer in the context (256000); requests are never truncated
 ```
 
 `SessionManager#send_session` catches it as a context-exceeded error and calls
-`compact_session`, which summarizes `@harness.session.messages` - the chain that
+`compact_session`, which summarizes `@harness.session.chain` - the chain that
 still holds the giant tool result - so it fails with the identical 400, and a
 manual `/compact` fails the same way. `Session#compact` retains
 `conversation.last(recent_count)`, so an oversized message inside the retained

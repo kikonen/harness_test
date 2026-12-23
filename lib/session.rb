@@ -36,12 +36,6 @@ class Session
     @chain.system_prompt
   end
 
-  # The chain as an array. A READ escape for the consumers that need the chain
-  # array-shaped; slice 3 of #801 deletes it and they go through #chain.
-  def messages
-    @chain.to_a
-  end
-
   def empty?
     @chain.empty?
   end

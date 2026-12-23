@@ -191,7 +191,7 @@ class SessionManager
       end
     end
 
-    logger.info "--- retry: re-sending session chain (#{@harness.session.messages.size} messages) ---"
+    logger.info "--- retry: re-sending session chain (#{@harness.session.chain.size} messages) ---"
     send_session
   end
 
@@ -253,7 +253,7 @@ class SessionManager
   end
 
   def compact_session
-    before = @harness.session.messages.size
+    before = @harness.session.chain.size
     # Message count alone understates the token reduction.
     context_before = @harness.context_indicator
 
@@ -263,7 +263,7 @@ class SessionManager
     end
 
     # The FULL chain keeps the summary call a prefix of the live prompt.
-    chain = @harness.session.messages
+    chain = @harness.session.chain
 
     # A callable suffix re-evaluates the CURRENT chain every frame.
     Worker.emit(
@@ -274,16 +274,16 @@ class SessionManager
         suffix: -> { @harness.context_indicator_live }
       })
 
-    summary_text = compactor.summarize(chain, Compactor::END_INSTRUCTION)
+    summary_text = compactor.summarize(chain.to_a, Compactor::END_INSTRUCTION)
     # Park the conversation about to be replaced in the job's trace dir BEFORE
     # compact() mutates the chain (issue #611).
-    trace_path = archive_compacted(@harness.session.messages[1..])
+    trace_path = archive_compacted(@harness.session.chain.to_a[1..])
     @harness.session.compact(summary_text, recent_count: @harness.settings.compact_recent_messages)
-    after = @harness.session.messages.size
+    after = @harness.session.chain.size
     retained = [after - 3, 0].max
 
     # Dump the whole post-compaction chain so the summary itself is inspectable.
-    log_retained_window(@harness.session.messages)
+    log_retained_window(@harness.session.chain.to_a)
 
     # The previews that cited the oldest spills just left the chain.
     prune_spills
