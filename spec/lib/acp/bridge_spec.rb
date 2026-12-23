@@ -108,8 +108,9 @@ RSpec.describe Acp::Bridge do
     }])
   end
 
-  it "answers cancelled when the session was cancelled mid-turn" do
-    bridge = held_cancel_bridge
+  it "answers the pending prompt cancelled at once, and leaves the worker alone" do
+    # The client waits for THIS answer before it sends the note (#764): an
+    # answer held until the turn ends keeps that note from ever arriving.
     result = nil
     turn = Thread.new do
       result = bridge.prompt(
@@ -118,11 +119,29 @@ RSpec.describe Acp::Bridge do
     end
     sleep 0.05
     bridge.cancel("s1")
-    sleep 0.05 # the held window expired, so the turn was aborted
-    events << done_event
-    turn.join
+    turn.join(2)
 
     expect(result).to eq("cancelled")
+    expect(worker).not_to have_received(:abort)
+    events << done_event
+    sleep 0.2 # the drain a cancel started ends on that :done
+  end
+
+  it "keeps serving a settled round's request after its prompt was answered" do
+    # The worker runs on and can still raise one, and a request nobody answers
+    # blocks it for the rest of the run.
+    expect(worker).to receive(:respond).with(UI::Dialog::CANCEL_VALUE)
+    turn = Thread.new do
+      bridge.prompt(
+        session_id: "s1", cwd: "/work",
+        blocks: [{ "type" => "text", "text" => "hello" }]) { |_update| nil }
+    end
+    sleep 0.05
+    bridge.cancel("s1")
+    events << { job: 7, type: :__request__, kind: :dialog }
+    events << done_event
+    sleep 0.2
+    turn.join
   end
 
   it "cancels through the job's worker without waiting for the turn lock" do
@@ -139,6 +158,7 @@ RSpec.describe Acp::Bridge do
     bridge.cancel("s1")
     sleep 0.05 # the held window expired, so the abort reached the worker
     events << done_event
+    sleep 0.1
     turn.join
   end
 
@@ -192,6 +212,9 @@ RSpec.describe Acp::Bridge do
     # killed on the way out.
     after do
       threads.each { |t| t.kill if t.alive? }
+      # A cancel starts a drain thread of its own, and it ends on the round's
+      # :done: give it that event before this example's doubles go away.
+      sleep 0.1
     end
 
     def track(thread)

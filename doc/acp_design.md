@@ -176,21 +176,27 @@ Three decisions carry it:
 - **The note is echoed.** It goes back to the client as one
   `user_message_chunk` `session/update`, the payload a `session/load` replay
   uses for a user message, so the client sees the note enter the chain.
-- **A cancel is held, not answered.** Over a LIVE turn `session/cancel` does
-  not abort at once: it is held for `CANCEL_WINDOW` (2 s) while the turn runs
-  on, and a `session/prompt` inside the window is that cancel's payload - the
-  note above. With no prompt the window expires and the turn is aborted exactly
-  as an immediate cancel would have, its live-turn flag going with it, so the
-  next prompt is a turn of its own.
+- **A cancel SETTLES the turn.** `session/cancel` over a LIVE turn answers the
+  pending prompt `cancelled` at once and leaves the worker running. Answering
+  fast is not a courtesy: the client waits for that answer before it sends the
+  message that follows, so a cancel that leaves the prompt open keeps the note
+  from ever arriving.
 
-The window is a bet on timing, because nothing on the wire separates T3's
-redirect from a user pressing STOP: `session/cancel` is a notification carrying
-no reason, and T3 never fills the `_meta` slot it could carry one in. A
-redirect arrives back to back; a human takes longer than 2 s to type. The bet
-is one-sided on purpose - a slow redirect falls through to the abort and loses
-nothing the abort would not have lost, while a fast STOP-plus-message is read
-as a redirect and the turn continues carrying the note. Each steered note logs
-the gap it answered, so the window can be tuned against real gaps.
+The worker left running is held for `CANCEL_WINDOW` (2 s) before it is aborted:
+a prompt inside the window is the note this cancel was carrying, and one that
+never comes is a real STOP, which stops. The window is a bet on timing, because
+nothing on the wire separates T3's redirect from a user pressing STOP:
+`session/cancel` is a notification carrying no reason, and T3 never fills the
+`_meta` slot it could carry one in. The bet is one-sided on purpose - a note
+that arrives late falls through to the abort and loses nothing the abort would
+not have lost, while a STOP no note answers costs at most the window of work
+it no longer gets. Each steered note logs the gap it answered, so the window
+can be tuned against the gaps that actually arrive.
+
+The settled round still owns the registry inbox - ONE queue, and a worker that
+raises a request blocks on its own reply - so a drain thread of its own keeps
+serving it: requests answered and events recorded, but NOT sent, since the turn
+that would carry them is already answered. It ends on the round's `:done`.
 
 T3 sends the pair at all because it does not steer a generic agent: a mid-turn
 message reaches it as `session/cancel` then `session/prompt` (20 such cancels
@@ -202,10 +208,11 @@ of its own bundle: `AcpAdapterV2.steerTurn` steers only when its flavor's
 driver, which defines neither, so the gate lives on T3's driver table and no
 `agentInfo` the agent advertises turns it on.
 
-The window fits inside T3's own patience: `interruptTurn` fires the runtime's
-cancel and then waits on the ADAPTER's turn `completed` deferred for 10 s, and
-that deferred settles when the in-flight `session/prompt` returns - which the
-hold only delays by the window's length. (The runtime's own cancel timeout
+The answer a cancel owes is what T3 waits for: `interruptTurn` fires the
+runtime's cancel and then waits on the ADAPTER's turn `completed` deferred for
+10 s, and that deferred settles when the in-flight `session/prompt` returns.
+Settling answers it at once, so only the abort is delayed, by the window. (The
+runtime's own cancel timeout
 belongs to `cancelBehavior: 'wait-for-prompt'`, set by Antigravity and fx
 alone; a generic agent is built with `interruptPromptOnCancel: false`, a cancel
 T3 never waits for.)
@@ -305,8 +312,9 @@ declined (logged) instead of surfaced; a form drops the typed-answer escape
 hatch; a v1 PermissionOption carries no description, so an option's scope note
 stays in the run's log.
 
-A cancel is held for a 2 s window, so a redirect slower than the window still
-aborts the live turn.
+A cancel answers at once and holds its worker for a 2 s window, so a note that
+arrives later than the window finds the turn aborted; and the rest of a settled
+round's output is recorded but never sent, that turn already being answered.
 
 Limits of `session/load`: only the ACP session's OWN job is restored - a saved
 run's sub-agent peers are not; a run whose job dir is gone answers `-32002`
