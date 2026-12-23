@@ -74,14 +74,19 @@ RSpec.describe ToolCallRunner, 'tool-result images (issue #449)' do
     expect(msg[:content]).to include('reach it with the shell')
   end
 
-  it 'strip_image_payloads drops the base64 but keeps the text' do
+  # The strip is Chain's now (#801): the chain owns its entries, so purging the
+  # base64 before a commit is a chain operation, not a tool-runner one.
+  it 'the chain strips the inline payload but keeps the text' do
     h = build_harness_vision
     msg = h.tool_call_runner.result_message(tool_call, ToolResult.new(text: 'shot', images: [image]),
                                             h.image_delivery, h.tool_call_ports)
-    messages = [msg]
-    h.tool_call_runner.strip_image_payloads(messages)
+    chain = h.session.chain
+    chain.assistant_turn({ role: 'assistant', content: nil, tool_calls: [tool_call] })
+    chain.tool_result(msg)
 
-    expect(messages.first).not_to have_key(:images)
-    expect(messages.first[:content]).to include('shot')
+    chain.strip_images
+
+    expect(chain.to_a.last).not_to have_key(:images)
+    expect(chain.to_a.last[:content]).to include('shot')
   end
 end

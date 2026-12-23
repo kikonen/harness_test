@@ -308,14 +308,14 @@ class SessionManager
   # session in place and persisted immediately, so a crash mid-loop resumes with
   # the complete summarized history. Returns true when compaction ran (the
   # caller must then drop loop state such as loop_warning_injected).
-  def check_inloop_compaction(messages, last_prompt_tokens)
+  def check_inloop_compaction(chain, last_prompt_tokens)
     window  = @harness.model_config.num_ctx || LLMClient::NUM_CTX
     trigger = compact_trigger_tokens
 
     return false if trigger.nil? || last_prompt_tokens.to_i < trigger
 
     # Guard an absurdly small window against a huge system prompt.
-    return false if messages.size - 1 < 4
+    return false if chain.size - 1 < 4
 
     Worker.emit(
       :compact,
@@ -328,12 +328,12 @@ class SessionManager
       origin: :session_manager,
       content: {
         message: "Compacting session mid-task (summarizing full work trail)",
-        suffix: -> { @harness.context_indicator_live(messages) }
+        suffix: -> { @harness.context_indicator_live(chain.to_a) }
       })
 
     # The same #503 fallback applies here: the in-loop chain is the largest chain
     # a run ever holds, so it is the one most likely to reject its own summary call.
-    summary_text = compactor.summarize(messages, Compactor::INLOOP_INSTRUCTION)
+    summary_text = compactor.summarize(chain.to_a, Compactor::INLOOP_INSTRUCTION)
     new_chain = [
       { role: "system", content: @harness.session.system_prompt },
       {
@@ -350,24 +350,21 @@ class SessionManager
           "Do not repeat steps that are already completed - pick up where it left off."
       }
     ]
-    before = messages.size
+    before = chain.size
 
     # Park the full work trail leaving the chain (issue #611) BEFORE the
     # replace, which drops it from the live chain and the next save.
-    archive_compacted(messages[1..])
+    archive_compacted(chain.to_a[1..])
 
-    @harness.session.messages.replace(new_chain)
+    @harness.session.chain.replace_with(new_chain)
     @harness.session.reset_stats
-    # In production `messages` IS the session's array; this covers a caller
-    # that passed its own chain.
-    messages.replace(new_chain)
     @harness.session.flush_notes # pending notes must survive the compaction
-    log_retained_window(messages)
+    log_retained_window(chain.to_a)
 
     # The whole work trail - every spill path it named - is now only in the summary.
     prune_spills
 
-    logger.info "in-loop compaction: #{before} -> #{messages.size} messages " \
+    logger.info "in-loop compaction: #{before} -> #{chain.size} messages " \
       "(summary: #{summary_text.length} chars)"
     # The chain was just REPLACED by a summary: this is the one moment a save is
     # never redundant, so it is forced past the de-dup interval.
