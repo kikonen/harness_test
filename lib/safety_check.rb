@@ -35,14 +35,19 @@ module SafetyCheck
     # appended yet - the dialog fires exactly at that point, mid tool
     # loop) is dropped, because backends reject tool_calls without their
     # results. Ends on a tool/user/plain-assistant message, or on the
-    # unchanged chain when it is already valid. The original array is
-    # never mutated.
+    # unchanged chain when it is already valid. The original array is never
+    # mutated - and cannot be: a chain from Chain is frozen (#802), so the
+    # fork is BUILT by slicing, not popped into shape.
     def truncate_for_check(chain)
-      forked = chain.dup
-      while (last = forked.last) && last[:role] == "assistant" && last[:tool_calls]
-        forked.pop
-      end
-      forked
+      keep = chain.size
+      keep -= 1 while keep.positive? && tool_turn?(chain[keep - 1])
+      chain[0, keep]
+    end
+
+    # The shape this fork drops: an assistant message carrying tool_calls whose
+    # results are not beside it yet.
+    def tool_turn?(message)
+      !message.nil? && message[:role] == "assistant" && !message[:tool_calls].nil?
     end
 
     # One check call for ALL commands (one verdict line each). Returns
