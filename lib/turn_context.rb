@@ -97,6 +97,8 @@ class TurnContext
     # A SOURCE, not a value: the posture is read once per REQUEST, so a /stream
     # toggle or a /jobs switch mid-turn reaches the next request of the same turn
     # (doc/streaming_design.md, "The posture is read PER REQUEST").
-    @request_log.chat(@session.chain.to_a, stream: @stream_source.call)
+    # The request body is HASHES: the chain's Messages are serialized at the
+    # boundary, so the backends keep seeing the shape they always did.
+    @request_log.chat(@session.chain.to_h_array, stream: @stream_source.call)
   end
 end

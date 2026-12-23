@@ -1,6 +1,7 @@
 # frozen_string_literal: true
 
 require_relative "harness_error"
+require_relative "chain"
 
 # The three invariants of the pre-dialog command safety check (issue #224):
 # the verdict is ADVISORY, a check that cannot be trusted yields NO verdict
@@ -39,6 +40,7 @@ module SafetyCheck
     # mutated - and cannot be: a chain from Chain is frozen (#802), so the
     # fork is BUILT by slicing, not popped into shape.
     def truncate_for_check(chain)
+      chain = chain.map { |m| Chain::Message.coerce(m) }
       keep = chain.size
       keep -= 1 while keep.positive? && tool_turn?(chain[keep - 1])
       chain[0, keep]
@@ -47,7 +49,7 @@ module SafetyCheck
     # The shape this fork drops: an assistant message carrying tool_calls whose
     # results are not beside it yet.
     def tool_turn?(message)
-      !message.nil? && message[:role] == "assistant" && !message[:tool_calls].nil?
+      message.is_a?(Chain::Message::ToolCall)
     end
 
     # One check call for ALL commands (one verdict line each). Returns
@@ -70,15 +72,17 @@ module SafetyCheck
 
       base = truncate_for_check(chain)
       # Degenerate chain (empty, or nothing but the system prompt): there
-      # is no conversation to reuse (no cached prefix, nothing to ground
-      # the verdict in) - no verdict, no call.
-      return results if base.reject { |m| m[:role] == "system" }.empty?
+      # is no conversation to reuse (no cached prefix, nothing to ground the
+      # verdict in) - no verdict, no call.
+      return results if base.reject { |m| m.is_a?(Chain::Message::System) }.empty?
 
       listed = commands.each_with_index.map { |c, i| "#{i + 1}. #{c}" }.join("\n")
       question = format(CHECK_PROMPT, listed)
-      fork     = base + [{ role: "user", content: question }]
+      fork     = base + [Chain::Message::User.new(content: question)]
 
-      data = client.chat(fork, tools:, timeout:)
+      # The request body is HASHES: the fork's entries are serialized at the
+      # boundary, so the backends keep seeing the shape they always did.
+      data = client.chat(fork.map(&:to_h), tools:, timeout:)
       message = data.dig(:choices, 0, :message) || {}
       text    = message[:content].to_s
       if text.strip.empty?

@@ -1,6 +1,7 @@
 # frozen_string_literal: true
 
 require_relative "harness_error"
+require_relative "chain"
 
 # The compact fork: turn a message chain into one summary via an LLM request.
 # Extracted from SessionManager (#503) because the fork has its own failure
@@ -68,6 +69,9 @@ class Compactor
   # NOT retried by dropping - dropping does not fix it, so it re-raises.
   def summarize(chain, instruction)
     attempts = 0
+    # The chain arrives as Chain::Message entries, or as plain hashes from a
+    # caller that built its own; both become entries here, once.
+    chain = chain.map { |m| Chain::Message.coerce(m) }
     loop do
       attempts += 1
       begin
@@ -96,7 +100,9 @@ class Compactor
   # already knows the full chain cannot fit (the #503 fallback) passes a
   # truncated one; the prefix-cache rule only holds for the untruncated case.
   def request_summary(chain, instruction)
-    messages = chain + [
+    # The request body is HASHES: the chain's Messages are serialized at the
+    # boundary, so the backends keep seeing the shape they always did.
+    messages = chain.map(&:to_h) + [
       {
         role: "user",
         content: "#{instruction} " \
@@ -132,7 +138,7 @@ class Compactor
     return chain if tail.size <= 1
 
     cut = [DROP_ROUND, tail.size - 1].min
-    cut += 1 while tail[cut] && tail[cut][:role] == "tool"
+    cut += 1 while tail[cut] && tail[cut].is_a?(Chain::Message::ToolResult)
     cut = tail.size - 1 if cut >= tail.size
     head + tail[cut..]
   end

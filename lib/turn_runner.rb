@@ -1,6 +1,7 @@
 # frozen_string_literal: true
 
 require_relative "harness_error"
+require_relative "chain"
 require_relative "tool"
 require_relative "turn_context"
 
@@ -102,7 +103,7 @@ class TurnRunner
       # A text-shaped call is parsed leniently so the turn does not silently
       # break; an unresolvable name stays prose and ends as an answer.
       if !message[:tool_calls] && ports.text_tool_call_parser.text_call?(message[:content])
-        committed = chain.filter_map { |m| m[:tool_calls] }.flatten
+        committed = chain.filter_map(&:tool_calls).flatten
         recovered = ports.text_tool_call_parser.parse(message[:content], committed:)
         if recovered.any?
           message[:tool_calls] = recovered
@@ -158,15 +159,15 @@ class TurnRunner
           logger.info "  calling #{tc[:function][:name]}(#{tc[:function][:arguments]})"
         end
 
-        assistant_msg = { role: "assistant", content: message[:content] }
-        assistant_msg[:tool_calls] = message[:tool_calls]
-        # Keep the model's own thinking on the tool-call turn it produced it
-        # with, so the next request can echo it back: a tool_calls turn with no
-        # reasoning beside it reads as a discontinuity to a reasoning server and
-        # the model answers the follow-up lazily. Only the tool-call turn (a
-        # final answer has no turn after it to confuse).
-        assistant_msg[:reasoning] = message[:reasoning] if message[:reasoning]
-        chain.assistant_turn(assistant_msg)
+        # The model's own thinking rides the tool-call turn it produced it with, so
+        # the next request can echo it back: a tool_calls turn with no reasoning
+        # beside it reads as a discontinuity to a reasoning server and the model
+        # answers the follow-up lazily. Only this turn carries it - a final answer
+        # has no turn after it to confuse.
+        turn = Chain::Message::ToolCall.new(content: message[:content],
+                                            tool_calls: message[:tool_calls],
+                                            reasoning: message[:reasoning])
+        chain.assistant_turn(turn)
 
         # Single run.command calls check themselves inside CommandRunner.
         tool_calls.precheck_batch_safety(message[:tool_calls], ports)
@@ -188,7 +189,7 @@ class TurnRunner
             end
           raw = tool_calls.execute(tc, ports, truncated:, options:)
           tool_msg = tool_calls.result_message(tc, raw, delivery, ports)
-          tool_calls.capture_note(tc, tool_msg[:content], ports)
+          tool_calls.capture_note(tc, tool_msg.content, ports)
           chain.tool_result(tool_msg)
         end
 
@@ -223,7 +224,7 @@ class TurnRunner
         tool_calls.warn_unresolved_text_tool_call?(message[:content], ports)
       elsif tool_calls.log_unresolved_text_tool_call?(message[:content], ports)
         text_call_retried = true
-        chain.assistant_turn({ role: "assistant", content: message[:content] })
+        chain.assistant(message[:content])
         chain.user(TurnContext::UNSOLVED_TEXT_CALL_FEEDBACK)
         Tool.push_status(
           label: "text_call",

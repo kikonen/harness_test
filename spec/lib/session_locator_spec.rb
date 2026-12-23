@@ -432,7 +432,7 @@ RSpec.describe SessionLocator do
                          .restore(hash, FileList.new([], workdir:,
                                                           logger: Logger.new(File::NULL)))
         expect(restored.chain.size).to eq(2)
-        expect(restored.chain[1]).to include(role: 'user', content: 'job1')
+        expect(restored.chain[1].to_h).to include(role: 'user', content: 'job1')
       end
     end
 

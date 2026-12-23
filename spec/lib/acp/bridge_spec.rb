@@ -929,6 +929,7 @@ RSpec.describe Acp::Bridge do
   end
 
   describe "session/load" do
+    # The conversation as it sits on disk: hashes. A session holds ENTRIES (#803).
     let(:chain) { [{ role: "user", content: "hello" }] }
     let(:blocks) { [{ "type" => "text", "text" => "hello" }] }
     let(:updates) { [] }
@@ -957,7 +958,8 @@ RSpec.describe Acp::Bridge do
       Acp::SessionStore.new(locator: old, logger:).remember("s1", 3)
       save_run("aaaa01", 3, chain)
       allow(harness).to receive(:session)
-        .and_return(double("session", chain: [{ role: "system" }, *chain]))
+        .and_return(double("session",
+                           chain: [{ role: "system" }, *chain].map { |m| Chain::Message.from_h(m) }))
     end
 
     it "builds the job with the saved conversation and replays it" do

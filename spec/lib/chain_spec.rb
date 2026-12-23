@@ -6,11 +6,15 @@ require 'spec_helper'
 # and forwards to it; these specs cover Chain's own surface - the appenders, the reads,
 # the rewrites that replace an entry instead of editing it, the freezing that makes a
 # reader unable to corrupt the chain (#802), and the snapshot a caller can be handed.
+#
+# An entry is a Chain::Message (#803): these specs pin which class each shape becomes,
+# the HASH shape it saves as (the byte order of messages.json), and that a malformed
+# entry raises where it is built.
 RSpec.describe Chain do
   let(:chain) { described_class.new(system_prompt: 'sys') }
 
   def roles
-    chain.to_a.map { |m| m[:role] }
+    chain.to_a.map(&:role)
   end
 
   describe 'the appenders' do
@@ -22,7 +26,13 @@ RSpec.describe Chain do
       chain.assistant('all done')
       chain.system_note('a fact')
 
-      expect(chain.to_a).to eq([
+      expect(chain.to_a.map(&:class)).to eq([
+        Chain::Message::System, Chain::Message::User, Chain::Message::ToolCall,
+        Chain::Message::ToolResult, Chain::Message::Assistant, Chain::Message::System
+      ])
+      # The same entries as the shape they SAVE as: #to_h_array is the boundary the
+      # session record and the LLM request are built from.
+      expect(chain.to_h_array).to eq([
         { role: 'system', content: 'sys' },
         { role: 'user', content: 'do the thing' },
         { role: 'assistant', content: nil,
@@ -36,7 +46,8 @@ RSpec.describe Chain do
     it 'starts on nothing but its system message' do
       expect(chain).to be_empty
       expect(chain.size).to eq(1)
-      expect(chain.first).to eq(role: 'system', content: 'sys')
+      expect(chain.first).to be_a(Chain::Message::System)
+      expect(chain.first.to_h).to eq(role: 'system', content: 'sys')
     end
   end
 
@@ -58,7 +69,7 @@ RSpec.describe Chain do
 
       chain.replace_with([chain.system_message])
 
-      expect(held.map { |m| m[:content] }).to eq(%w[sys hello])
+      expect(held.map(&:content)).to eq(%w[sys hello])
       expect(chain.size).to eq(1)
     end
   end
@@ -69,7 +80,7 @@ RSpec.describe Chain do
       chain.update_system_prompt('new rules')
 
       expect(chain.system_prompt).to eq('new rules')
-      expect(chain.first).to eq(role: 'system', content: 'new rules')
+      expect(chain.first.to_h).to eq(role: 'system', content: 'new rules')
       expect(chain.size).to eq(2)
     end
   end
@@ -100,7 +111,8 @@ RSpec.describe Chain do
 
       chain.strip_images
 
-      expect(chain.to_a.last).to eq(role: 'tool', tool_call_id: 'c1', content: 'shot')
+      expect(chain.last.images).to be_nil
+      expect(chain.to_a.last.to_h).to eq(role: 'tool', tool_call_id: 'c1', content: 'shot')
     end
   end
 
@@ -118,10 +130,9 @@ RSpec.describe Chain do
 
       entry = chain.last
       expect(entry).to be_frozen
-      expect(entry[:tool_calls]).to be_frozen
-      expect(entry[:tool_calls].first).to be_frozen
-      expect { entry[:content] = 'x' }.to raise_error(FrozenError)
-      expect { entry[:tool_calls] << { id: 'c2' } }.to raise_error(FrozenError)
+      expect(entry.tool_calls).to be_frozen
+      expect(entry.tool_calls.first).to be_frozen
+      expect { entry.tool_calls << { id: 'c2' } }.to raise_error(FrozenError)
     end
 
     it 'freezes the entries replace_with is handed from outside' do
@@ -164,8 +175,56 @@ RSpec.describe Chain do
       chain.user('a')
       chain.user('b')
 
-      expect(chain.map { |m| m[:content] }).to eq(%w[sys a b])
-      expect(chain.count { |m| m[:role] == 'user' }).to eq(2)
+      expect(chain.map(&:content)).to eq(%w[sys a b])
+      expect(chain.count { |m| m.is_a?(Chain::Message::User) }).to eq(2)
+    end
+  end
+
+  # issue #803: the shape is named, so the two ends cannot disagree silently.
+  describe 'Chain::Message (#803)' do
+    it 'refuses an entry whose role names no shape' do
+      expect { Chain::Message.from_h(role: 'developer', content: 'x') }
+        .to raise_error(ArgumentError, /unknown role/)
+    end
+
+    it 'refuses an entry carrying another role\'s key' do
+      expect { Chain::Message.from_h(role: 'assistant', content: 'x', tool_call_id: 'c1') }
+        .to raise_error(ArgumentError, /carries tool_call_id/)
+      expect { Chain::Message.from_h(role: 'system', content: 'x', tool_calls: []) }
+        .to raise_error(ArgumentError, /carries tool_calls/)
+    end
+
+    it 'refuses a tool result with no call to answer' do
+      # A missing id is Ruby's own missing keyword; an empty one is the shape's rule.
+      expect { Chain::Message::ToolResult.new(content: 'x') }.to raise_error(ArgumentError)
+      expect { Chain::Message::ToolResult.new(tool_call_id: '', content: 'x') }
+        .to raise_error(ArgumentError, /id of the call/)
+    end
+
+    it 'refuses a tool-call turn with no calls' do
+      expect { Chain::Message::ToolCall.new(content: nil, tool_calls: nil) }
+        .to raise_error(ArgumentError, /needs its tool_calls/)
+    end
+
+    # A save written by an older harness may carry a key no builder writes any more.
+    # Dropping it on the next save would silently lose part of the conversation.
+    it 'keeps a key no current shape writes, so a resume cannot drop it' do
+      chain.replace_with([{ role: 'user', content: 'x', legacy_note: 'kept' }])
+
+      expect(chain.to_h_array).to eq([{ role: 'user', content: 'x', legacy_note: 'kept' }])
+    end
+
+    it 'leaves the keys a shape does write in the order it saves them' do
+      turn = Chain::Message::ToolCall.new(content: nil, tool_calls: [{ id: 'c1' }],
+                                          reasoning: 'thinking')
+
+      expect(turn.to_h.keys).to eq(%i[role content tool_calls reasoning])
+    end
+
+    it 'compares by value, so an anchored prefix still matches the chain' do
+      expect(Chain::Message::User.new(content: 'a')).to eq(Chain::Message::User.new(content: 'a'))
+      expect(Chain::Message::User.new(content: 'a'))
+        .not_to eq(Chain::Message::User.new(content: 'b'))
     end
   end
 end
