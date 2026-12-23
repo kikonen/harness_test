@@ -2,13 +2,15 @@
 
 require "time"
 
+require_relative "chain"
 require_relative "session_file_cache"
 require_relative "llm/usage_stats"
 
-# The session IS the working chain: a failed turn keeps its rounds so /retry
-# resumes from that point. The file list is part of the session state and
-# travels with it (#to_h / #restore).
-
+# The session is the conversation's state: the CHAIN it talks over (owned by Chain,
+# which is the only writer of it) plus everything around it - the prompt count, the
+# last stats, the token anchor, the file cache. A failed turn keeps its rounds so
+# /retry resumes from that point, and the file list travels with it (#to_h /
+# #restore).
 class Session
   UUID_RE = /\A[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\z/i
   FILE_CACHE_KEY = "file_cache"
@@ -16,80 +18,54 @@ class Session
   # Rough chars-per-token ratio used only for fallback context estimates.
   EST_CHARS_PER_TOKEN = 4
 
-  attr_reader :messages, :created_at, :system_prompt,
-              :last_reasoning, :file_cache
+  attr_reader :chain, :created_at, :last_reasoning, :file_cache
 
   # A conversation has no identity: the run's owner names it by the session
   # directory its files live under (SessionLocator), never by a value it carries.
   def initialize(system_prompt, file_cache:)
-    @system_prompt = system_prompt
+    @chain         = Chain.new(system_prompt:)
     @created_at    = Time.now
     @user_prompts  = 0
     @last_stats    = nil
     @last_reasoning = nil
     @file_cache    = file_cache
-    @messages      = [system_message]
     @token_anchor  = nil
   end
 
+  def system_prompt
+    @chain.system_prompt
+  end
+
+  # The chain as an array. A READ escape for the consumers that need the chain
+  # array-shaped; slice 3 of #801 deletes it and they go through #chain.
+  def messages
+    @chain.to_a
+  end
+
   def empty?
-    @messages.size == 1
+    @chain.empty?
   end
 
   # True when the chain ends on an unfinished turn: an unanswered user
   # message, a tool result with no follow-up, or an assistant with tool_calls
   # that never produced results.
   def pending?
-    last = @messages.last
-    case last[:role]
-    when "user" then true
-    when "tool" then true
-    else last[:role] == "assistant" && Array(last[:tool_calls]).any?
-    end
+    @chain.pending?
   end
 
-  # The tool_calls no tool result ever answered. A round appends its results as
-  # the batch runs, so a round that unwound mid-batch stops with calls beside no
-  # result - and a chain asking about a call with no result is one the server
-  # rejects (#792).
-  #
-  # ONE batch is open at a time, on the LAST assistant message carrying calls: a
-  # later round cannot begin without this one closed first. A result can only
-  # FOLLOW its call, so only what comes after the batch can answer it - reading
-  # the whole chain would let an earlier batch's result stand in for a later call
-  # that reuses its id. The batch is not the chain's END either: a prompt saved
-  # before its own request went out leaves it mid-chain.
+  # The tool_calls no tool result ever answered (#792). The chain owns the
+  # question; Session only forwards it.
   def unanswered_tool_calls
-    index = @messages.rindex do |msg|
-      msg[:role] == "assistant" && Array(msg[:tool_calls]).any?
-    end
-    return [] if index.nil?
-
-    answered = @messages[(index + 1)..].each_with_object({}) do |msg, ids|
-      ids[msg[:tool_call_id]] = true if msg[:role] == "tool"
-    end
-    Array(@messages[index][:tool_calls]).reject { |call| answered.key?(call[:id]) }
+    @chain.unanswered_tool_calls
   end
 
-  # Close the calls an interrupted round left open, so the chain that is sent
-  # carries a result for every call it asks about. A result is inserted BESIDE
-  # its own call, not appended: a chain the user has already moved on from (a
-  # prompt after an abort) would otherwise carry a tool message after a user
-  # message, the shape the server rejects anyway. +note+ is what the model is
-  # told about a call that never ran. Returns how many calls were closed.
+  # Close the calls an interrupted round left open. Returns how many were closed.
   def close_unanswered_calls(note:)
-    open = unanswered_tool_calls
-    return 0 if open.empty?
-
-    open.each do |call|
-      result = { role: "tool", tool_call_id: call[:id], content: note }
-      @messages.insert(result_slot(call[:id]), result)
-    end
-    open.size
+    @chain.close_unanswered_calls(note:)
   end
 
   def add_user(content)
-    @messages << { role: "user", content: }
+    @chain.user(content)
     @user_prompts += 1
     self
   end
@@ -108,18 +84,18 @@ class Session
   def flush_notes
     return unless (@notes || []).any?
 
-    @notes.each { |t| @messages << { role: "system", content: "Note: #{t}" } }
+    @notes.each { |t| @chain.system_note(t) }
     @notes = []
   end
 
   def add_assistant(content)
-    @messages << { role: "assistant", content: }
+    @chain.assistant(content)
     self
   end
 
   # tool_calls stay verbatim so a killed mid-turn run keeps the round it made.
   def add_assistant_message(message)
-    @messages << message
+    @chain.assistant_turn(message)
     self
   end
 
@@ -133,7 +109,7 @@ class Session
   def record_prompt_tokens(tokens, chain_size)
     return unless tokens.to_i.positive?
 
-    prefix = @messages[0, chain_size]
+    prefix = @chain.to_a[0, chain_size]
     @token_anchor = { tokens: tokens.to_i, size: chain_size, prefix: prefix&.freeze }
   end
 
@@ -152,7 +128,7 @@ class Session
   end
 
   def clear
-    @messages     = [system_message]
+    @chain.replace_with([@chain.system_message])
     @user_prompts = 0
     @last_stats   = nil
     @last_reasoning = nil
@@ -165,8 +141,7 @@ class Session
 
   # harness.md is re-read live; the first chain message must follow it.
   def update_system_prompt(new_prompt)
-    @system_prompt = new_prompt
-    @messages[0][:content] = new_prompt
+    @chain.update_system_prompt(new_prompt)
     self
   end
 
@@ -174,20 +149,21 @@ class Session
   # result without its assistant tool_calls would fail the API. @file_cache
   # is deliberately untouched - a compacted file is still the same file.
   def compact(summary_text, recent_count:)
-    conversation = @messages[1..]
+    conversation = @chain.to_a[1..]
     recent = nil
     if recent_count > 0 && conversation.size > recent_count
       recent = conversation.last(recent_count)
       recent = recent.drop_while { |m| m[:role] == "tool" }
     end
 
-    @messages = [
-      system_message,
+    new_chain = [
+      @chain.system_message,
       { role: "user", content: "This is a summary of our previous conversation:\n\n#{summary_text}" },
       { role: "assistant", content: "Understood. I have the context from our previous conversation. How can I help you continue?" }
     ]
-    @messages.concat(recent) if recent && !recent.empty?
-    (@notes || []).each { |t| @messages << { role: "system", content: "Note: #{t}" } }
+    new_chain.concat(recent) if recent && !recent.empty?
+    @chain.replace_with(new_chain)
+    (@notes || []).each { |t| @chain.system_note(t) }
     @notes = []
     @last_stats = nil
     @last_reasoning = nil
@@ -207,17 +183,17 @@ class Session
       end
     end
 
-    conversation = @messages[1..]
+    conversation = @chain.to_a[1..]
     return nil if conversation.nil? || conversation.empty?
 
     context_estimate
   end
 
   def context_estimate
-    conversation = @messages[1..]
+    conversation = @chain.to_a[1..]
     return nil if conversation.nil? || conversation.empty?
 
-    { tokens: anchored_estimate(@messages), estimated: true }
+    { tokens: anchored_estimate(@chain.to_a), estimated: true }
   end
 
   # The CURRENT chain's size, not just the last request's: a tool loop keeps
@@ -229,7 +205,7 @@ class Session
     measured = context_used
     return measured if @token_anchor.nil?
 
-    tokens = anchored_estimate(@messages)
+    tokens = anchored_estimate(@chain.to_a)
     return measured if tokens.nil? || tokens <= measured[:tokens].to_i
 
     { tokens:, estimated: true }
@@ -288,7 +264,7 @@ class Session
   end
 
   def conversation_size
-    @messages.size - 1
+    @chain.size - 1
   end
 
   # session_id, tag and log_file are facts of the RUN the caller supplies: the
@@ -297,14 +273,14 @@ class Session
   # here; nil (the default) shows no row.
   def summary(session_id: nil, tag: nil, log_file: nil)
     counts = Hash.new(0)
-    @messages.each { |m| counts[m[:role]] += 1 }
+    @chain.each { |m| counts[m[:role]] += 1 }
 
     items = []
     items << { field: "Session id", value: session_id.to_s } if session_id
     items << { field: "Tag", value: tag } if tag
     items << { field: "Log file", value: log_file } if log_file
     items << { field: "Session started", value: created_at.strftime("%Y-%m-%d %H:%M:%S") }
-    items << { field: "Messages", value: "#{@messages.size} total" }
+    items << { field: "Messages", value: "#{@chain.size} total" }
     counts.each { |role, n| items << { field: role, value: n.to_s } }
     items << { field: "User prompts", value: @user_prompts.to_s }
     items << {
@@ -349,7 +325,7 @@ class Session
         delete: file_list.accessible_paths[:delete]
       }
     }
-    record[:messages] = @messages[1..] if chain
+    record[:messages] = @chain.to_a[1..] if chain
     record
   end
 
@@ -368,8 +344,8 @@ class Session
     # system message); drop that stored message so the built prompt wins.
     conversation   = conversation.drop(1) if data.key?(:system_prompt) &&
                                              conversation.first&.fetch(:role, nil) == "system"
-    @messages      = [system_message] + conversation
-    @notes         = [] # saved notes are already in the chain
+    @chain.replace_with([@chain.system_message] + conversation)
+    @notes = [] # saved notes are already in the chain
     @file_cache.restore(data[FILE_CACHE_KEY] || data[:FILE_CACHE_KEY] || {})
 
     restore_access_grants(data, file_list)
@@ -407,25 +383,5 @@ class Session
   # or one of the flat lists an older file used.
   def describes_access?(data)
     data.key?("access") || %i[access files dirs trees].any? { |k| data.key?(k) }
-  end
-
-  # Where the result of +call_id+ belongs: just after the tool messages that
-  # already answer the batch that asked it, so results stay in call order. The
-  # LAST batch asking that id, since an earlier one may have used the same id.
-  def result_slot(call_id)
-    asked = @messages.rindex do |msg|
-      next false unless msg[:role] == "assistant"
-
-      Array(msg[:tool_calls]).any? { |call| call[:id] == call_id }
-    end
-    return @messages.size if asked.nil?
-
-    slot = asked + 1
-    slot += 1 while @messages[slot] && @messages[slot][:role] == "tool"
-    slot
-  end
-
-  def system_message
-    { role: "system", content: @system_prompt }
   end
 end

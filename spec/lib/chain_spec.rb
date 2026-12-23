@@ -1,0 +1,120 @@
+# frozen_string_literal: true
+
+require 'spec_helper'
+
+# Chain owns the working chain and is its only writer (issue #801). Session holds one
+# and forwards to it; these specs cover Chain's own surface - the appenders, the reads,
+# the in-place rewrite, and the snapshot a read-only caller can be handed.
+RSpec.describe Chain do
+  let(:chain) { described_class.new(system_prompt: 'sys') }
+
+  def roles
+    chain.to_a.map { |m| m[:role] }
+  end
+
+  describe 'the appenders' do
+    it 'builds one entry per thing the harness adds' do
+      chain.user('do the thing')
+      chain.assistant_turn({ role: 'assistant', content: nil,
+                             tool_calls: [{ id: 'c1', function: { name: 'x' } }] })
+      chain.tool_result('c1', 'done')
+      chain.assistant('all done')
+      chain.system_note('a fact')
+
+      expect(chain.to_a).to eq([
+        { role: 'system', content: 'sys' },
+        { role: 'user', content: 'do the thing' },
+        { role: 'assistant', content: nil,
+          tool_calls: [{ id: 'c1', function: { name: 'x' } }] },
+        { role: 'tool', tool_call_id: 'c1', content: 'done' },
+        { role: 'assistant', content: 'all done' },
+        { role: 'system', content: 'Note: a fact' }
+      ])
+    end
+
+    it 'starts on nothing but its system message' do
+      expect(chain).to be_empty
+      expect(chain.size).to eq(1)
+      expect(chain.first).to eq(role: 'system', content: 'sys')
+    end
+  end
+
+  describe '#replace_with' do
+    it 'rewrites the chain in place, so anything holding it never goes stale' do
+      chain.user('hello')
+      held = chain.to_a
+
+      chain.replace_with([chain.system_message, { role: 'user', content: 'fresh' }])
+
+      expect(held).to be(chain.to_a)
+      expect(roles).to eq(%w[system user])
+    end
+  end
+
+  describe '#update_system_prompt' do
+    it 'rewrites the first entry and keeps the rest' do
+      chain.user('hello')
+      chain.update_system_prompt('new rules')
+
+      expect(chain.system_prompt).to eq('new rules')
+      expect(chain.first).to eq(role: 'system', content: 'new rules')
+      expect(chain.size).to eq(2)
+    end
+  end
+
+  describe '#pending? / #empty?' do
+    it 'is pending on an unanswered prompt, a lone tool result, or an open batch' do
+      expect(chain).not_to be_pending
+
+      chain.user('hi')
+      expect(chain).to be_pending
+
+      chain.assistant_turn({ role: 'assistant', content: nil,
+                             tool_calls: [{ id: 'c1', function: { name: 'x' } }] })
+      expect(chain).to be_pending
+
+      chain.tool_result('c1', 'done')
+      expect(chain).to be_pending
+
+      chain.assistant('done')
+      expect(chain).not_to be_pending
+    end
+  end
+
+  describe '#snapshot' do
+    it 'copies the array so a caller cannot reach the chain' do
+      chain.user('hello')
+      copy = chain.snapshot
+
+      expect(copy.to_a).to eq(chain.to_a)
+      expect { copy.to_a << { role: 'user', content: 'x' } }.to raise_error(FrozenError)
+      expect { copy.user('x') }.to raise_error(FrozenError)
+      expect(chain.size).to eq(2)
+    end
+
+    it 'shares its entries with the snapshot - freezing them is #802' do
+      chain.user('hello')
+
+      expect(chain.snapshot.to_a.last).to be(chain.to_a.last)
+    end
+
+    it 'is a view, not a live link: later appends do not reach it' do
+      chain.user('hello')
+      copy = chain.snapshot
+      chain.user('world')
+
+      expect(copy.size).to eq(2)
+      expect(chain.size).to eq(3)
+    end
+  end
+
+  describe 'Enumerable' do
+    it 'iterates the chain' do
+      chain.user('a')
+      chain.user('b')
+
+      expect(chain.map { |m| m[:content] }).to eq(%w[sys a b])
+      expect(chain.count { |m| m[:role] == 'user' }).to eq(2)
+    end
+  end
+end
