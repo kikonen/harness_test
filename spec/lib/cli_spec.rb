@@ -327,7 +327,7 @@ end
       cli.setup
 
       expect(cli.foreground_harness.locator.session_id).to eq(saved)
-      expect(cli.foreground_harness.session.chain.map { |m| m[:content] }).to include('earlier prompt')
+      expect(cli.foreground_harness.session.chain.map(&:content)).to include('earlier prompt')
       expect(cli.history.history_file).to eq(
         File.join(workdir, '.harness', 'sessions', saved, 'harness_history')
       )
@@ -443,7 +443,7 @@ end
       resumed.setup
 
       expect(resumed.locator.session_id).to eq(id)
-      contents = resumed.foreground_harness.session.chain.map { |m| m[:content] }
+      contents = resumed.foreground_harness.session.chain.map(&:content)
       expect(contents).to include('earlier prompt')
       expect(contents).to include('earlier reply')
 
@@ -581,7 +581,7 @@ end
       expect(child).to be_a(Harness)
       expect(child).not_to be(cli.foreground_harness)
       expect(child.session_manager.job_id).to eq(1)
-      expect(child.session.chain.map { |m| m[:content] }).to include('job1 prompt')
+      expect(child.session.chain.map(&:content)).to include('job1 prompt')
     end
 
     # #548 C: the foreground job is rebuilt at its SAVED id (not always 0), with
@@ -598,7 +598,7 @@ end
       expect(cli.registry.foreground).to eq(2)
       expect(cli.registry.jobs.map(&:id)).to eq([0, 1, 2])
       expect(cli.registry.job(2).harness).to be(cli.foreground_harness)
-      contents = cli.foreground_harness.session.chain.map { |m| m[:content] }
+      contents = cli.foreground_harness.session.chain.map(&:content)
       expect(contents).to include('job2 prompt')
       tail = cli.registry.foreground_buffer.replay_tail
       expect(tail.map(&:content)).to eq(['job2 shown'])

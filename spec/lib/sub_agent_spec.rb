@@ -430,7 +430,7 @@ RSpec.describe SubAgent do
       # A depth-1 peer sits under the cap, so it may still start its own peers.
       expect(prompt).to include('may start your own sub-agent peers')
       # Chain shape is unchanged: identity rides the one system message.
-      expect(child.harness.session.chain.first[:role]).to eq('system')
+      expect(child.harness.session.chain.first.role).to eq('system')
     end
 
     # The whole point of the one-chain fix: round 1 lands on the job's own session,
@@ -444,8 +444,8 @@ RSpec.describe SubAgent do
       SubAgent.new(job: child, instruction: 'find it').run
 
       chain = child.harness.session.chain
-      expect(chain.map { |m| m[:role] }).to eq(%w[system user assistant tool assistant])
-      contents = chain.map { |m| m[:content] }
+      expect(chain.map(&:role)).to eq(%w[system user assistant tool assistant])
+      contents = chain.map(&:content)
       expect(contents).to include('find it')
       expect(contents).to include('the answer')
 
@@ -457,7 +457,8 @@ RSpec.describe SubAgent do
         reply('round 2 sees it')
       end
       child.harness.session.add_user('follow up please')
-      child.harness.client.chat(child.harness.session.chain.to_a, tools: nil, stream: false)
+      # The wire boundary: a turn sends the chain's HASHES, not its Messages.
+      child.harness.client.chat(child.harness.session.chain.to_h_array, tools: nil, stream: false)
       expect(sent.map { |m| m[:content] }).to include('the answer')
     end
   end

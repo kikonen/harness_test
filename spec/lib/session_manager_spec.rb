@@ -352,11 +352,11 @@ RSpec.describe SessionManager do
 
       # The peer message is its own faithful user entry (no instruction spliced
       # into it); the framing is a separate entry that trails it.
-      relay = session.chain[-2][:content]
+      relay = session.chain[-2].content
       expect(relay).to eq("#{Job::PEER_MESSAGE_PREFIX} (job #7): 4 * 8 = 32")
       # The trailing entry carries only the directive (the header already says
       # who the message is from), so it re-labels nothing.
-      expect(session.chain.last[:content]).to include("Reply in full to")
+      expect(session.chain.last.content).to include("Reply in full to")
       expect(client).to have_received(:chat)
       expect(held.pending_peer_deliveries).to eq(0)
     end
@@ -374,9 +374,9 @@ RSpec.describe SessionManager do
 
       manager.run_peer_messages
 
-      expect(session.chain[-2][:content])
+      expect(session.chain[-2].content)
         .to eq("#{Job::PEER_MESSAGE_PREFIX} (job #7): the finding")
-      framing = session.chain.last[:content]
+      framing = session.chain.last.content
       expect(framing).to include("Reply in full to the agent message just above")
       expect(framing).to include("Do not answer with a fragment")
     end
@@ -393,12 +393,12 @@ RSpec.describe SessionManager do
 
       manager.run_peer_messages
 
-      contents = session.chain.map { |m| m[:content] }
+      contents = session.chain.map(&:content)
       expect(contents).to include(
         "#{Job::PEER_MESSAGE_PREFIX} (job #7): finding one",
         "#{Job::PEER_MESSAGE_PREFIX} (job #8): finding two")
       # One directive for the whole batch, phrased for the plural.
-      framing = session.chain.last[:content]
+      framing = session.chain.last.content
       expect(framing).to include("Reply in full to the agent messages just above")
       # Framing appears exactly once, not once per message.
       expect(contents.count { |c| c.include?("Do not answer with a fragment") }).to eq(1)
@@ -1164,7 +1164,7 @@ RSpec.describe SessionManager, 'in-loop compaction (issue #108)' do
     # (last N messages) is deliberately NOT retained, because retaining it
     # here would drop the rest of the work trail from both the live chain
     # and the persisted session (issue #107).
-    expect(session.chain.map { |m| m[:role] }).to eq(%w[system user assistant user])
+    expect(session.chain.map(&:role)).to eq(%w[system user assistant user])
   end
 
   it 'replaces the working chain with [system, summary, ack, continue]' do
@@ -1181,9 +1181,9 @@ RSpec.describe SessionManager, 'in-loop compaction (issue #108)' do
     # holding the chain across the compaction (TurnRunner does) must not be left
     # holding a stale object.
     expect(session.chain).to be(chain)
-    expect(session.chain.map { |m| m[:role] }).to eq(%w[system user assistant user])
-    expect(session.chain[1][:content]).to include('HANDOFF TEXT')
-    expect(session.chain.last[:content]).to match(/do not repeat/i)
+    expect(session.chain.map(&:role)).to eq(%w[system user assistant user])
+    expect(session.chain[1].content).to include('HANDOFF TEXT')
+    expect(session.chain.last.content).to match(/do not repeat/i)
     # Stale pre-compaction stats must be cleared, otherwise auto_compact_due?
     # would immediately trip again on the very tokens that caused compaction.
     expect(session.instance_variable_get(:@last_stats)).to be_nil
@@ -1232,8 +1232,8 @@ RSpec.describe SessionManager, 'in-loop compaction (issue #108)' do
     })
 
     expect(manager.check_inloop_compaction(1000)).to be(false)
-    expect(session.chain.map { |m| m[:role] }).to eq(%w[system user assistant tool assistant tool])
-    expect(session.chain.first).to eq(inloop_messages.first)
+    expect(session.chain.map(&:role)).to eq(%w[system user assistant tool assistant tool])
+    expect(session.chain.first.to_h).to eq(inloop_messages.first)
   end
 
   # issue #116: in-loop compaction runs from INSIDE Harness#call_llm, so the
@@ -1438,7 +1438,8 @@ RSpec.describe SessionManager, '#retry (issue #208)' do
       end
 
       def call_llm(**)
-        @sent << @session.chain.to_a
+        # The wire boundary: a turn sends the chain's HASHES, not its Messages.
+        @sent << @session.chain.to_h_array
         { reasoning: nil, content: 'ok', stats: {} }
       end
 

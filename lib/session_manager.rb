@@ -7,6 +7,7 @@ require_relative "harness_error"
 require_relative "session_locator"
 require_relative "param_overrides"
 require_relative "error_text"
+require_relative "chain"
 require_relative "harness_config"
 require_relative "compactor"
 require_relative "compact_archive"
@@ -277,7 +278,7 @@ class SessionManager
     summary_text = compactor.summarize(chain.to_a, Compactor::END_INSTRUCTION)
     # Park the conversation about to be replaced in the job's trace dir BEFORE
     # compact() mutates the chain (issue #611).
-    trace_path = archive_compacted(@harness.session.chain.to_a[1..])
+    trace_path = archive_compacted(@harness.session.chain.to_h_array[1..])
     @harness.session.compact(summary_text, recent_count: @harness.settings.compact_recent_messages)
     after = @harness.session.chain.size
     retained = [after - 3, 0].max
@@ -338,26 +339,22 @@ class SessionManager
     # a run ever holds, so it is the one most likely to reject its own summary call.
     summary_text = compactor.summarize(chain.to_a, Compactor::INLOOP_INSTRUCTION)
     new_chain = [
-      { role: "system", content: @harness.session.system_prompt },
-      {
-        role: "user",
-        content: "This is a summary of our previous conversation:\n\n#{summary_text}"
-      },
-      {
-        role: "assistant",
-        content: "Understood. I have the context from our previous conversation. How can I help you continue?"
-      },
-      {
-        role: "user",
+      Chain::Message::System.new(content: @harness.session.system_prompt),
+      Chain::Message::User.new(
+        content: "This is a summary of our previous conversation:\n\n#{summary_text}"),
+      Chain::Message::Assistant.new(
+        content: "Understood. I have the context from our previous conversation. " \
+          "How can I help you continue?"),
+      Chain::Message::User.new(
         content: "Continuing the in-progress task from the summary above. " \
-          "Do not repeat steps that are already completed - pick up where it left off."
-      }
+          "Do not repeat steps that are already completed - " \
+          "pick up where it left off.")
     ]
     before = chain.size
 
     # Park the full work trail leaving the chain (issue #611) BEFORE the
     # replace, which drops it from the live chain and the next save.
-    archive_compacted(chain.to_a[1..])
+    archive_compacted(chain.to_h_array[1..])
 
     @harness.session.chain.replace_with(new_chain)
     @harness.session.reset_stats
@@ -494,8 +491,8 @@ class SessionManager
   # The system prompt is identical every compaction, so it is skipped; content
   # is logged in full because the summary is exactly what is being inspected.
   def log_retained_window(messages)
-    lines = messages.reject { |m| m[:role] == "system" }.map do |m|
-      %(#{m[:role]}:\n#{m[:content].to_s})
+    lines = messages.reject { |m| m.is_a?(Chain::Message::System) }.map do |m|
+      %(#{m.role}:\n#{m.content.to_s})
     end
     logger.info "retained after compaction:\n" + lines.join("\n")
   end

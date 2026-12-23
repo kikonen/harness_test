@@ -144,7 +144,7 @@ RSpec.describe HarnessFactory do
                    .add_harness_job(kind: :sub_agent,
                                     resume_data: resume)
 
-      expect(job.harness.session.chain.map { |m| m[:content] })
+      expect(job.harness.session.chain.map(&:content))
         .to include('job chain')
     end
   end

@@ -4,6 +4,7 @@ require "json"
 
 require_relative "harness_error"
 require_relative "error_text"
+require_relative "chain"
 require_relative "image_delivery"
 require_relative "llm_client"
 require_relative "output_budget"
@@ -96,20 +97,22 @@ class ToolCallRunner
   # A String passes through; a ToolResult goes to ImageDelivery, which names each
   # image's fate and returns the base64 a vision request carries.
   def result_message(tool_call, raw, delivery, _ports)
-    msg = { role: "tool", tool_call_id: tool_call[:id], content: raw.to_s }
-    return msg unless raw.is_a?(ToolResult)
-
-    decisions = delivery.plan(raw)
-    msg[:content] = append_notes(msg[:content], delivery.describe(decisions))
-    payloads = delivery.inlineable?(decisions).map do |decision|
-      {
-        mime_type: decision.image.mime_type,
-        base64: ImageDelivery.base64_of(decision)
-      }
+    content = raw.to_s
+    images  = nil
+    if raw.is_a?(ToolResult)
+      decisions = delivery.plan(raw)
+      content = append_notes(content, delivery.describe(decisions))
+      payloads = delivery.inlineable?(decisions).map do |decision|
+        {
+          mime_type: decision.image.mime_type,
+          base64: ImageDelivery.base64_of(decision)
+        }
+      end
+      images = payloads unless payloads.empty?
+      log_image_decision(tool_call[:function][:name], decisions)
     end
-    msg[:images] = payloads unless payloads.empty?
-    log_image_decision(tool_call[:function][:name], decisions)
-    msg
+
+    Chain::Message::ToolResult.new(tool_call_id: tool_call[:id], content:, images:)
   end
 
   # Buffered so it survives the transient tool result and reaches the chain on commit.

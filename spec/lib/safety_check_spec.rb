@@ -41,7 +41,8 @@ RSpec.describe SafetyCheck do
   end
 
   # A chain mid-tool-loop: the LAST message is an assistant tool_calls with
-  # no matching tool result yet (the confirmation dialog fires here).
+  # no matching tool result yet (the confirmation dialog fires here). The
+  # entries are Chain::Message, the shape Chain#to_a hands a reader (#803).
   def mid_loop_chain
     [
       { role: 'system', content: 'sys' },
@@ -51,14 +52,14 @@ RSpec.describe SafetyCheck do
       { role: 'tool', tool_call_id: 'c1', content: 'hi' },
       { role: 'assistant', content: nil,
         tool_calls: [{ id: 'c2', function: { name: 'run.command', arguments: '{}' } }] }
-    ]
+    ].map { |entry| Chain::Message.from_h(entry) }
   end
 
   describe '.truncate_for_check' do
     it 'drops the trailing unresolved assistant tool_calls message' do
       forked = described_class.truncate_for_check(mid_loop_chain)
 
-      expect(forked.map { |m| m[:role] }).to eq(%w[system user assistant tool])
+      expect(forked.map(&:role)).to eq(%w[system user assistant tool])
     end
 
     it 'keeps a chain that already ends on a tool result' do
@@ -68,7 +69,7 @@ RSpec.describe SafetyCheck do
     end
 
     it 'keeps a chain that ends on a plain assistant reply' do
-      chain = mid_loop_chain[0..3] + [{ role: 'assistant', content: 'done' }]
+      chain = mid_loop_chain[0..3] + [Chain::Message::Assistant.new(content: 'done')]
 
       expect(described_class.truncate_for_check(chain)).to eq(chain)
     end
@@ -81,14 +82,14 @@ RSpec.describe SafetyCheck do
       chain = Chain.new(system_prompt: 'sys')
       chain.replace_with(mid_loop_chain)
 
-      expect(described_class.truncate_for_check(chain.to_a).map { |m| m[:role] })
+      expect(described_class.truncate_for_check(chain.to_a).map(&:role))
         .to eq(%w[system user assistant tool])
     end
 
     it 'does not mutate the caller array when the fork is extended' do
       chain  = mid_loop_chain.dup
       forked = described_class.truncate_for_check(chain)
-      forked << { role: 'user', content: 'question' }
+      forked << Chain::Message::User.new(content: 'question')
 
       expect(chain.size).to eq(5)
     end
@@ -128,7 +129,7 @@ RSpec.describe SafetyCheck do
       described_class.run(FakeClient.new, chain, [command],
       logger: Logger.new(File::NULL))
 
-      expect(chain.map { |m| m[:role] })
+      expect(chain.map(&:role))
         .to eq(%w[system user assistant tool assistant])
     end
 

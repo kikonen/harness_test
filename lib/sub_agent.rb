@@ -1,6 +1,7 @@
 # frozen_string_literal: true
 
 require_relative "error_text"
+require_relative "chain"
 require_relative "harness_error"
 require_relative "output_budget"
 
@@ -114,11 +115,11 @@ class SubAgent
   # named as partial; a round that died before any work has nothing to say.
   def findings_or_error(error)
     label = ErrorText.label(error)
-    learned = @chain&.any? { |m| m[:role] == "tool" }
+    learned = @chain&.any? { |m| m.is_a?(Chain::Message::ToolResult) }
     return "error: #{label}" unless learned
 
-    results = @chain.select { |m| m[:role] == "tool" }
-    trail   = results.map { |m| m[:content].to_s }.join("\n")
+    results = @chain.select { |m| m.is_a?(Chain::Message::ToolResult) }
+    trail   = results.map { |m| m.content.to_s }.join("\n")
     clamp("#{label} - partial findings from #{results.length} tool result(s):\n#{trail}")
   rescue StandardError
     "error: #{label}"

@@ -69,17 +69,22 @@ RSpec.describe Session do
   # the compact trigger never fires for a megabyte data URI.
   describe '#estimate_tokens counts inlined images (issue #449)' do
     it 'counts image base64 beside the text content' do
-      text_only  = [{ role: 'tool', content: 'shot' }]
-      with_image = [{ role: 'tool', content: 'shot',
-                      images: [{ mime_type: 'image/png', base64: 'x' * 400 }] }]
+      text_only  = [Chain::Message::ToolResult.new(tool_call_id: 'c1', content: 'shot')]
+      with_image = [Chain::Message::ToolResult.new(
+        tool_call_id: 'c1', content: 'shot',
+        images: [{ mime_type: 'image/png', base64: 'x' * 400 }]
+      )]
 
       expect(session.estimate_tokens(with_image))
         .to eq(session.estimate_tokens(text_only) + 100)
     end
 
     it 'counts every image of a message' do
-      one = [{ images: [{ base64: 'x' * 400 }] }]
-      two = [{ images: [{ base64: 'x' * 400 }, { base64: 'x' * 400 }] }]
+      one = [Chain::Message::ToolResult.new(tool_call_id: 'c1', content: 's',
+                                            images: [{ base64: 'x' * 400 }])]
+      two = [Chain::Message::ToolResult.new(tool_call_id: 'c1', content: 's',
+                                            images: [{ base64: 'x' * 400 },
+                                                     { base64: 'x' * 400 }])]
 
       expect(session.estimate_tokens(two)).to eq(session.estimate_tokens(one) + 100)
     end
@@ -313,7 +318,7 @@ RSpec.describe Session do
       session.flush_notes
 
       expect(pending_notes(session)).to be_empty
-      expect(session.chain.to_a.last(2)).to eq(
+      expect(session.chain.to_h_array.last(2)).to eq(
         [{ role: 'system', content: 'Note: fact one' },
          { role: 'system', content: 'Note: fact two' }]
       )
@@ -345,7 +350,7 @@ RSpec.describe Session do
       session.compact('a summary', recent_count: 6)
 
       expect(pending_notes(session)).to be_empty
-      expect(session.chain.last)
+      expect(session.chain.last.to_h)
         .to eq({ role: 'system', content: 'Note: granted write on tmp/' })
     end
   end
@@ -367,7 +372,7 @@ RSpec.describe Session do
       session.compact('summary', recent_count: 2)
 
       # The leading (orphaned) tool is trimmed; only the final reply is kept.
-      expect(session.chain.map { |m| m[:content] }).to eq(
+      expect(session.chain.map(&:content)).to eq(
         ['system prompt',
          "This is a summary of our previous conversation:\n\nsummary",
          'Understood. I have the context from our previous conversation. How can I help you continue?',
@@ -433,8 +438,8 @@ RSpec.describe Session do
       _saved, restored = round_trip(session, 'rebuilt prompt')
 
       expect(restored.system_prompt).to eq('rebuilt prompt')
-      expect(restored.chain.first).to eq({ role: 'system', content: 'rebuilt prompt' })
-      expect(restored.chain.map { |m| m[:role] }).to eq(%w[system user assistant])
+      expect(restored.chain.first.to_h).to eq({ role: 'system', content: 'rebuilt prompt' })
+      expect(restored.chain.map(&:role)).to eq(%w[system user assistant])
     end
 
     it 'ignores a legacy stored prompt (a pre-#464 file carrying system_prompt)' do
@@ -445,7 +450,7 @@ RSpec.describe Session do
                                 .restore(legacy, FileList.new([], workdir: '.', logger: Logger.new(File::NULL)))
 
       expect(restored.system_prompt).to eq('rebuilt prompt')
-      expect(restored.chain.map { |m| m[:content] }).to eq(['rebuilt prompt', 'a'])
+      expect(restored.chain.map(&:content)).to eq(['rebuilt prompt', 'a'])
     end
   end
 
@@ -549,7 +554,7 @@ RSpec.describe Session do
 
     def shape
       session.chain.map do |m|
-        m[:role] == 'tool' ? "tool:#{m[:tool_call_id]}" : m[:role].to_s
+        m.is_a?(Chain::Message::ToolResult) ? "tool:#{m.tool_call_id}" : m.role
       end
     end
 
@@ -619,7 +624,7 @@ RSpec.describe Session do
 
       session.close_unanswered_calls(note: 'not run')
 
-      expect(session.chain.last).to eq(
+      expect(session.chain.last.to_h).to eq(
         role: 'tool', tool_call_id: 't1', content: 'not run'
       )
     end

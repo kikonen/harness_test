@@ -147,13 +147,16 @@ class Session
     recent = nil
     if recent_count > 0 && conversation.size > recent_count
       recent = conversation.last(recent_count)
-      recent = recent.drop_while { |m| m[:role] == "tool" }
+      recent = recent.drop_while { |m| m.is_a?(Chain::Message::ToolResult) }
     end
 
     new_chain = [
       @chain.system_message,
-      { role: "user", content: "This is a summary of our previous conversation:\n\n#{summary_text}" },
-      { role: "assistant", content: "Understood. I have the context from our previous conversation. How can I help you continue?" }
+      Chain::Message::User.new(
+        content: "This is a summary of our previous conversation:\n\n#{summary_text}"),
+      Chain::Message::Assistant.new(
+        content: "Understood. I have the context from our previous conversation. " \
+          "How can I help you continue?")
     ]
     new_chain.concat(recent) if recent && !recent.empty?
     @chain.replace_with(new_chain)
@@ -209,13 +212,13 @@ class Session
   # is four times a 65536-token window and would never trigger compaction.
   def estimate_tokens(messages)
     chars = messages.sum do |m|
-      m[:content].to_s.length + image_chars(m)
+      m.content.to_s.length + image_chars(m)
     end
     (chars / EST_CHARS_PER_TOKEN).ceil
   end
 
   def image_chars(message)
-    Array(message[:images]).sum do |img|
+    Array(message.images).sum do |img|
       (img[:base64] || img["base64"]).to_s.length
     end
   end
@@ -267,7 +270,7 @@ class Session
   # here; nil (the default) shows no row.
   def summary(session_id: nil, tag: nil, log_file: nil)
     counts = Hash.new(0)
-    @chain.each { |m| counts[m[:role]] += 1 }
+    @chain.each { |m| counts[m.role] += 1 }
 
     items = []
     items << { field: "Session id", value: session_id.to_s } if session_id
@@ -319,7 +322,7 @@ class Session
         delete: file_list.accessible_paths[:delete]
       }
     }
-    record[:messages] = @chain.to_a[1..] if chain
+    record[:messages] = @chain.to_h_array[1..] if chain
     record
   end
 
@@ -333,11 +336,13 @@ class Session
     @created_at = created ? Time.parse(created) : Time.now
     @user_prompts  = data[:user_prompts] || 0
     @last_stats    = data[:last_stats]
-    conversation   = data[:messages] || []
+    # Parsed JSON becomes Messages at the door, so a malformed saved entry raises
+    # HERE rather than as a nil at some reader later.
+    conversation   = (data[:messages] || []).map { |m| Chain::Message.coerce(m) }
     # A legacy file stored the prompt twice (a system_prompt key AND a leading
     # system message); drop that stored message so the built prompt wins.
     conversation   = conversation.drop(1) if data.key?(:system_prompt) &&
-                                             conversation.first&.fetch(:role, nil) == "system"
+                                             conversation.first.is_a?(Chain::Message::System)
     @chain.replace_with([@chain.system_message] + conversation)
     @notes = [] # saved notes are already in the chain
     @file_cache.restore(data[FILE_CACHE_KEY] || data[:FILE_CACHE_KEY] || {})

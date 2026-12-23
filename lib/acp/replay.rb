@@ -1,6 +1,7 @@
 # frozen_string_literal: true
 
 require_relative "updates"
+require_relative "../chain"
 
 module Acp
   # A saved conversation -> the session/update payloads that replay it. The spec
@@ -8,11 +9,10 @@ module Acp
   # this is the same translation the live turn uses, read off the chain instead
   # of off the event stream.
   #
-  # The chain is what Session#restore was handed: symbol-keyed messages with the
-  # leading system message first. A user message becomes user_message_chunk, an
-  # assistant message its reasoning then its text, and the tool calls it asked
-  # for open as in_progress; the tool message that follows closes the call it
-  # answers.
+  # The chain is Chain#to_a: Chain::Message entries with the leading system
+  # message first. A user message becomes user_message_chunk, an assistant
+  # message its reasoning then its text, and the tool calls it asked for open as
+  # in_progress; the tool message that follows closes the call it answers.
   #
   # Tool INPUT and OUTPUT are not replayed, for the reason the live stream does
   # not forward them either: an argument bag or a result can hold a whole file or
@@ -36,19 +36,22 @@ module Acp
     private
 
     def feed(message, out)
-      return unless message.is_a?(Hash)
+      return unless message.is_a?(Chain::Message)
 
-      case message[:role]
-      when "user" then push(out, "user_message_chunk", message[:content])
-      when "assistant" then assistant(message, out)
-      when "tool" then close_call(message[:tool_call_id], out)
+      case message
+      when Chain::Message::User then push(out, "user_message_chunk", message.content)
+      # A tool-call turn IS an assistant turn that also opens calls, and the two
+      # are sibling shapes rather than a hierarchy, so both are named here.
+      when Chain::Message::Assistant, Chain::Message::ToolCall
+        assistant(message, out)
+      when Chain::Message::ToolResult then close_call(message.tool_call_id, out)
       end
     end
 
     def assistant(message, out)
-      push(out, "agent_thought_chunk", message[:reasoning])
-      push(out, "agent_message_chunk", message[:content])
-      Array(message[:tool_calls]).each { |call| open_call(call, out) }
+      push(out, "agent_thought_chunk", message.reasoning)
+      push(out, "agent_message_chunk", message.content)
+      Array(message.tool_calls).each { |call| open_call(call, out) }
     end
 
     def open_call(call, out)

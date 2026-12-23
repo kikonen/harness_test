@@ -59,9 +59,9 @@ RSpec.describe ToolCallRunner, 'tool-result images (issue #449)' do
     msg = h.tool_call_runner.result_message(tool_call, ToolResult.new(text: 'shot', images: [image]),
                                             h.image_delivery, h.tool_call_ports)
 
-    expect(msg[:content]).to include('shot')
-    expect(msg[:content]).to include('attached to this result')
-    expect(msg[:images].first[:base64]).to eq(Base64.strict_encode64('x' * 100))
+    expect(msg.content).to include('shot')
+    expect(msg.content).to include('attached to this result')
+    expect(msg.images.first[:base64]).to eq(Base64.strict_encode64('x' * 100))
   end
 
   it 'a text profile gets the stored path in text and NO inline payload' do
@@ -69,9 +69,9 @@ RSpec.describe ToolCallRunner, 'tool-result images (issue #449)' do
     msg = h.tool_call_runner.result_message(tool_call, ToolResult.new(text: 'shot', images: [image]),
                                             h.image_delivery, h.tool_call_ports)
 
-    expect(msg).not_to have_key(:images)
-    expect(msg[:content]).to include("stored as .harness/content/#{h.locator.session_id}/blender_shot_1.png")
-    expect(msg[:content]).to include('reach it with the shell')
+    expect(msg.images).to be_nil
+    expect(msg.content).to include("stored as .harness/content/#{h.locator.session_id}/blender_shot_1.png")
+    expect(msg.content).to include('reach it with the shell')
   end
 
   # The strip is Chain's now (#801): the chain owns its entries, so purging the
@@ -86,7 +86,7 @@ RSpec.describe ToolCallRunner, 'tool-result images (issue #449)' do
 
     chain.strip_images
 
-    expect(chain.to_a.last).not_to have_key(:images)
-    expect(chain.to_a.last[:content]).to include('shot')
+    expect(chain.to_a.last.images).to be_nil
+    expect(chain.to_a.last.content).to include('shot')
   end
 end
