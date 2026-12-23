@@ -182,6 +182,12 @@ Three decisions carry it:
   `cancel` clears the session's live-turn flag, and the prompt that follows
   runs as a turn of its own, serialized behind the dead one as before.
 
+The abort is not an ACP invention: `Bridge#cancel` calls the same `Worker#abort`
+the console's Ctrl+C rides (`MainLoop#abort_turn`), so what a cancelled round
+leaves behind - the in-progress tool's result uncommitted, the assistant's
+`tool_calls` unanswered - is the run's own behaviour, not something the bridge
+adds. Repairing those calls is #792's work and would serve both paths.
+
 Steering therefore needs the client to send the prompt WITHOUT cancelling
 first. T3 Code does not: a mid-turn message reaches it as `session/cancel`
 followed by `session/prompt` (20 such cancels across the run logs, each
