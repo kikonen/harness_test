@@ -31,17 +31,19 @@ module Acp
   # registry inbox is ONE queue, and only one drain may serve it. A prompt
   # that lands while ITS OWN session's turn is live is not a turn at all but
   # a steering note for that turn (#steer), so it never waits on the lock.
+  #
+  # A cancel over a live turn SETTLES it (#cancel): the pending prompt is
+  # answered at once and the worker runs on, its events still drained for it
+  # until the round ends or the next turn takes the inbox back.
   class Bridge
     # The one config option this bridge publishes: the run's model profiles,
     # as the ACP `model` category select.
     MODEL_OPTION_ID = "model"
 
-    # How long a cancel waits before it aborts a live turn. The client that
-    # redirects sends the cancel and the prompt back to back, so a prompt inside
-    # the window is that redirection and takes the steer path; a human pressing
-    # STOP takes longer to type than the window, so a real cancel still aborts.
-    # T3 waits 10s for an interrupted turn to end, which is the ceiling this
-    # has to stay well under.
+    # How long a settled turn's worker runs before a cancel that no prompt
+    # answered aborts it. The client sends its note only once the cancelled
+    # prompt is answered, so the window opens with that answer: a prompt inside
+    # it is the redirect (#steer), and none means a real STOP, which stops.
     CANCEL_WINDOW = 2.0
 
     # +request+ asks the CLIENT a question and blocks for its answer
@@ -60,6 +62,9 @@ module Acp
       @cancel_window = cancel_window
       @elicitation_form = false
       @turn_lock     = Mutex.new
+      # One drain at a time: a settled turn's worker keeps the inbox (#cancel),
+      # and the next turn takes it back.
+      @drain_lock    = Mutex.new
       @sessions_lock = Mutex.new
       @sessions  = {}
       @cancelled = {}
@@ -156,43 +161,81 @@ module Acp
       @turn_lock.synchronize do
         job = session_for(session_id, cwd, mcp_servers)[:job]
         mark_turn_live(session_id, true)
+        settled = false
         begin
-          @registry.record_user_prompt(text, job:)
-          @registry.route_input(job.id, text)
-          wait_turn(session_id, job, emit)
+          # Routing rides under the drain lock: the inbox is ONE queue, and a
+          # settled turn's drain (#drain_orphan) has to be out of it before
+          # this turn's events can be told from the ones it hands back.
+          @drain_lock.synchronize do
+            @registry.record_user_prompt(text, job:)
+            @registry.route_input(job.id, text)
+            stop = wait_turn(session_id, job, emit)
+            settled = stop == :settled
+            # The answer a settle owes goes out here: the client waits for it
+            # before it sends the note (#cancel).
+            settled ? "cancelled" : stop
+          end
         ensure
-          mark_turn_live(session_id, false)
+          # A settled turn's round is STILL running, so its flag stays up and
+          # the prompt that follows is a note for it (#steer). The drain that
+          # serves the round puts the flag down when the round ends.
+          mark_turn_live(session_id, false) unless settled
         end
       end
     end
 
     # Never takes the turn lock: the cancel arrives WHILE the turn it cancels
-    # holds it, so waiting on that lock would serialize the abort behind the
-    # very turn it stops.
+    # holds it, so waiting on that lock would serialize the answer behind the
+    # very turn it settles.
     #
-    # Over a LIVE turn the cancel is HELD for +cancel_window+ before it aborts:
-    # the pair it arrives in is a redirect, and the prompt that follows inside
-    # the window is that redirect's payload (#steer). One that arrives after the
-    # window is a turn of its own, serialized behind the aborted one as before.
+    # Over a LIVE turn the cancel SETTLES it: the pending prompt is answered
+    # "cancelled" at once and the worker is left running. Answering fast is not
+    # a courtesy: the client waits for this answer before it sends the message
+    # that follows, so a cancel that leaves the prompt open keeps that note
+    # from ever arriving and the window below would never be used.
+    #
+    # The worker left running is held for +cancel_window+ before it is aborted:
+    # a prompt inside the window is the note this cancel was carrying (#steer),
+    # and one that never comes is a real STOP, which stops.
     def cancel(session_id)
-      hold = nil
       job = nil
+      hold = nil
       @sessions_lock.synchronize do
         entry = @sessions[session_id]
+        @cancelled[session_id] = true
         job = entry && entry[:job]
         if job && entry[:turn_live]
+          entry[:settled] = true
           hold = { at: monotonic, job: }
           entry[:cancel_hold] = hold
-          Thread.new { abandon_cancel(session_id, hold) }
-        else
-          @cancelled[session_id] = true
-          entry[:turn_live] = false if entry
         end
       end
-      job.worker.abort if job && hold.nil?
+      return if job.nil?
+
+      if hold.nil?
+        @logger.info("acp: session #{session_id} cancel aborting job ##{job.id}")
+        job.worker.abort
+        return
+      end
+
+      @logger.info(
+        "acp: session #{session_id} cancel settled the turn; " \
+          "job ##{job.id} runs on")
+      Thread.new do
+        drain_orphan(session_id, job)
+      rescue StandardError => e
+        @logger.error("acp: settled drain failed: #{e.class}: #{e.message}")
+      end
+      Thread.new { abandon_cancel(session_id, hold) }
     end
 
     private
+
+    # True once a cancel has settled this session's turn: #wait_turn answers
+    # the pending prompt with it instead of waiting for the worker.
+    def settled?(session_id)
+      @sessions_lock.synchronize { !!@sessions.dig(session_id, :settled) }
+    end
 
     # The held cancel whose window expired with no prompt arriving: the turn is
     # aborted exactly as an immediate cancel would have.
@@ -203,8 +246,6 @@ module Acp
         entry = @sessions[session_id]
         if entry && entry[:cancel_hold].equal?(hold)
           entry.delete(:cancel_hold)
-          entry[:turn_live] = false
-          @cancelled[session_id] = true
           job = entry[:job]
         end
       end
@@ -212,6 +253,10 @@ module Acp
 
       @logger.info("acp: session #{session_id} cancel window expired, aborting")
       job.worker.abort
+      # The flag goes down AFTER the abort: the round's :done is what the drain
+      # serving it waits for, and a flag dropped before that would let the drain
+      # leave the event in the inbox for the next turn to read as its own end.
+      mark_turn_live(session_id, false)
     end
 
     # The live turn of THIS session right now, else nil: its job, and how long
@@ -245,6 +290,52 @@ module Acp
       end
     end
 
+    # The settled turn's worker still runs and still owns the inbox: a request
+    # it raises blocks on its OWN reply, and its events are the run's record.
+    # So the inbox goes on being drained for it - requests answered, output
+    # recorded but NOT sent, since the turn that would carry it is already
+    # answered - until the round ends or the next turn takes the inbox back.
+    def drain_orphan(session_id, job)
+      @drain_lock.synchronize do
+        updates = Updates.new
+        loop do
+          event = @registry.tick
+          if event.nil?
+            # The round this drain serves is over: hand the inbox back instead
+            # of spinning on it.
+            break unless round_expected?(session_id)
+
+            next
+          end
+          if event[:type] == :__request__
+            answer_request(session_id, event, updates)
+            next
+          end
+          next if event[:job] != job.id
+
+          if event[:type] == :done
+            # The round ended: the flag that makes a prompt a note for it goes
+            # down with it, and a held cancel then owes nothing.
+            mark_turn_live(session_id, false)
+            break
+          end
+          updates.feed(event)
+        end
+      ensure
+        # Whatever ended this drain, a round nobody expects owes no flag.
+        mark_turn_live(session_id, false) unless round_expected?(session_id)
+      end
+    end
+
+    # Whether a round is still owed service for this session: one running, or a
+    # cancel still held for it. The drain serves it while either stands.
+    def round_expected?(session_id)
+      @sessions_lock.synchronize do
+        entry = @sessions[session_id]
+        !!(entry && (entry[:turn_live] || entry[:cancel_hold]))
+      end
+    end
+
     # The note joins the live turn's queue and the prompt is answered AT ONCE.
     # v1's stopReason describes how a TURN ended and a note ends none, so
     # "end_turn" is the value that reads as accepted without claiming a turn;
@@ -268,6 +359,8 @@ module Acp
         @cancelled[session_id] = false
         entry = @sessions[session_id] ||= open_entry(session_id, cwd, mcp_servers)
         entry[:job] ||= build_job(session_id, entry)
+        # A settled turn's answer is spent: the prompt after it is a turn again.
+        entry[:settled] = false
         entry
       end
     end
@@ -285,7 +378,14 @@ module Acp
             "workdir #{@file_list.workdir}; running in the latter")
       end
       register_mcp_servers(session_id, mcp_servers)
-      { job: nil, cwd:, model: nil, turn_live: false, cancel_hold: nil }
+      {
+        job: nil,
+        cwd:,
+        model: nil,
+        turn_live: false,
+        cancel_hold: nil,
+        settled: false
+      }
     end
 
     # A job is remembered the moment it exists, before its first turn: the
@@ -351,6 +451,10 @@ module Acp
     def wait_turn(session_id, job, emit)
       updates = Updates.new
       loop do
+        # A cancel that landed mid-turn answers THIS prompt and leaves the
+        # worker running; the drain it started takes over from here.
+        return :settled if settled?(session_id)
+
         event = @registry.tick
         next if event.nil?
 
