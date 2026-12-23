@@ -1358,7 +1358,7 @@ RSpec.describe SessionManager, '#retry (issue #208)' do
       end
 
       def call_llm(**)
-        @sent << @session.chain.to_a.dup
+        @sent << @session.chain.to_a
         { reasoning: nil, content: 'ok', stats: {} }
       end
 

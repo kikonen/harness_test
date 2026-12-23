@@ -75,8 +75,8 @@ RSpec.describe Harness do
 
       # The session chain (system + user + assistant 'done') is anchored at
       # 10. Extend it with a mid-turn tool result and re-estimate.
-      extended = harness.session.chain.to_a.dup
-      extended << { role: 'tool', tool_call_id: 't1', content: 'x' * 2000 }
+      extended = harness.session.chain.to_a +
+               [{ role: 'tool', tool_call_id: 't1', content: 'x' * 2000 }]
 
       line = harness.context_indicator_live(extended)
       expect(line).to include('~')

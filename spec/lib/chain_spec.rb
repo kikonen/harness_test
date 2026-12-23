@@ -4,7 +4,8 @@ require 'spec_helper'
 
 # Chain owns the working chain and is its only writer (issue #801). Session holds one
 # and forwards to it; these specs cover Chain's own surface - the appenders, the reads,
-# the in-place rewrite, and the snapshot a read-only caller can be handed.
+# the rewrites that replace an entry instead of editing it, the freezing that makes a
+# reader unable to corrupt the chain (#802), and the snapshot a caller can be handed.
 RSpec.describe Chain do
   let(:chain) { described_class.new(system_prompt: 'sys') }
 
@@ -40,14 +41,25 @@ RSpec.describe Chain do
   end
 
   describe '#replace_with' do
-    it 'rewrites the chain in place, so anything holding it never goes stale' do
+    it 'swaps the array, so anything holding the Chain never goes stale' do
       chain.user('hello')
-      held = chain.to_a
+      held = chain
 
       chain.replace_with([chain.system_message, { role: 'user', content: 'fresh' }])
 
-      expect(held).to be(chain.to_a)
+      expect(held).to be(chain)
+      expect(held.size).to eq(2)
       expect(roles).to eq(%w[system user])
+    end
+
+    it 'leaves the array a reader already holds intact' do
+      chain.user('hello')
+      held = chain.to_a
+
+      chain.replace_with([chain.system_message])
+
+      expect(held.map { |m| m[:content] }).to eq(%w[sys hello])
+      expect(chain.size).to eq(1)
     end
   end
 
@@ -92,8 +104,36 @@ RSpec.describe Chain do
     end
   end
 
+  describe 'immutability (#802)' do
+    it 'hands out a frozen array' do
+      chain.user('hello')
+
+      expect(chain.to_a).to be_frozen
+      expect { chain.to_a << { role: 'user', content: 'x' } }.to raise_error(FrozenError)
+    end
+
+    it 'freezes an entry all the way down' do
+      chain.assistant_turn({ role: 'assistant', content: nil,
+                             tool_calls: [{ id: 'c1', function: { name: 'x' } }] })
+
+      entry = chain.last
+      expect(entry).to be_frozen
+      expect(entry[:tool_calls]).to be_frozen
+      expect(entry[:tool_calls].first).to be_frozen
+      expect { entry[:content] = 'x' }.to raise_error(FrozenError)
+      expect { entry[:tool_calls] << { id: 'c2' } }.to raise_error(FrozenError)
+    end
+
+    it 'freezes the entries replace_with is handed from outside' do
+      chain.replace_with([{ role: 'user', content: 'parsed from a save' }])
+
+      expect(chain.to_a).to be_frozen
+      expect(chain.last).to be_frozen
+    end
+  end
+
   describe '#snapshot' do
-    it 'copies the array so a caller cannot reach the chain' do
+    it 'hands out a frozen view a caller cannot write to' do
       chain.user('hello')
       copy = chain.snapshot
 
@@ -103,7 +143,7 @@ RSpec.describe Chain do
       expect(chain.size).to eq(2)
     end
 
-    it 'shares its entries with the snapshot - freezing them is #802' do
+    it 'shares its entries with the snapshot: there is nothing left to copy' do
       chain.user('hello')
 
       expect(chain.snapshot.to_a.last).to be(chain.to_a.last)
