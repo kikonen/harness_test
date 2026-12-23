@@ -190,11 +190,12 @@ class CommandRunner
     # so a "safe:" line and a "dangerous:" one read differently.
     notes = [verdict_note(verdict), deterministic].compact
 
+    # A front end that cannot take several picks is offered one it can show.
     dialog = UI::Dialog.new(
       title: format(@title_fmt, command, shown, timeout),
       options:,
       note: notes,
-      multi_select: !prefixes.empty?,
+      multi_select: !prefixes.empty? && UI::Dialog.capability.multi_select,
       logger:
     )
     # In a worker thread, show(ui: nil) routes the dialog to the drain loop's main

@@ -11,14 +11,10 @@ require_relative "../ui/dialog"
 # description, and a value. The standard "Cancel" option is always present
 # (the user can dismiss the dialog without choosing).
 #
-# EVERY model-asked dialog gets the "Additional details" option (issue #72):
-# picking it (alone or alongside other options) enters a multi-line text
-# block; the typed text rides along with the selection. The user may also
-# pick Cancel plus one line of reason ("4 no, and because X").
-#
-# Optionally the dialog is a MULTI-SELECT (issue #72): the user types
-# several option numbers in one line (e.g. "1 3") to pick several
-# options at once; all selected values are returned to the model.
+# A model-asked dialog carries the "Additional details" option (issue #72) and
+# may be a MULTI-SELECT (several numbers in one line, "1 3"). BOTH depend on the
+# front end (UI::Dialog.capability): one it cannot carry is left out, so the
+# question still reaches the user instead of being declined unseen.
 
 # The VALUE of the selected option (or the typed free-text answer) is
 # returned to the model as the tool result; a cancelled dialog returns
@@ -41,10 +37,11 @@ module Tools
                      "The dialog has a title (what it is about), an optional note (extra context or warning), " \
                      "and a list of options; each option has a title, an optional description, and a value. " \
                      'A standard "Cancel" option is always available to the user. ' \
-                     'The dialog always includes an "Additional details" option so the user can type ' \
-                     "their own answer alongside or instead of picking options. " \
+                     'The dialog includes an "Additional details" option for a typed answer, when ' \
+                     "this front end can carry one. " \
                      "Optionally enables multi-select so the user can pick SEVERAL options at once by " \
-                     'typing their numbers in one line (e.g. "1 3"). ' \
+                     'typing their numbers in one line (e.g. "1 3"); a front end that cannot take ' \
+                     "several picks shows it as a single choice. " \
                      "Use this for questions where any combination of options is valid. " \
                      "The VALUE of the selected option (or the typed free-text answer) is returned to you; " \
                      'if the user cancels, you get ":cancelled". Use this to ask the user for a decision, ' \
@@ -146,20 +143,22 @@ module Tools
 
       # position is the batch slot the caller passed when ONE batch asked several
       # dialogs (#658): nil (a standalone or single-dialog batch) keeps the plain head.
+      several = args["multi_select"] == true
+      carried = UI::Dialog.capability
       choice = UI::Dialog.new(
         title:,
         options:,
         note: args["note"],
-        free_text: true,
+        free_text: carried.free_text,
         free_text_prompt: args["free_text_prompt"],
-        multi_select: args["multi_select"] == true,
+        multi_select: several && carried.multi_select,
         position:,
         logger:
         # ui: nil - the worker routes the dialog to the MAIN THREAD, which serves
         # the I/O (issue #40).
       ).show(ui: nil)
 
-      format_choice(choice)
+      format_choice(choice, degraded: several && !carried.multi_select)
     end
 
     private
@@ -248,7 +247,14 @@ module Tools
       parsed.is_a?(Hash) ? parsed : raw
     end
 
-    def format_choice(choice)
+    def format_choice(choice, degraded: false)
+      answer = format_answer(choice)
+      return answer unless degraded
+
+      "(shown as one pick - this front end cannot take several) #{answer}"
+    end
+
+    def format_answer(choice)
       ft = UI::Dialog::FREE_TEXT
       cv = UI::Dialog::CANCEL_VALUE
 

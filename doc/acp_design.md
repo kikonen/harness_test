@@ -308,9 +308,16 @@ to another job, which would hang that worker for the rest of the run.
   tool already expects. An outcome we do not understand, an option we never
   offered and a cancelled turn all read as Cancel - never as an approval.
 
+ACP declares what it can carry at start-up: `UI::Dialog.capability` with neither
+a typed answer nor several picks. Producers ask before building, so a
+`ui.dialog` and a consent with prefix offers are built as ONE pick with no
+"Additional details" - the shape `session/request_permission` shows - and reach
+the user instead of being declined unseen. The model is told when a question it
+asked for several picks was shown as one.
+
 A dialog a permission cannot carry but a form can - one that lets the user type
-an answer, the model's own `ui.dialog` - goes to `elicitation/create` in form
-mode when the client advertised it at initialize. The form is one string field
+an answer - goes to `elicitation/create` in form mode when the client advertised
+it at initialize. The form is one string field
 whose enum is the option titles, Cancel included; the picked title maps back to
 that option's own value, exactly as a permission does. A form field holds one
 value, so the typed-answer escape hatch ("Additional details") does not ride
@@ -326,7 +333,8 @@ meant to refuse. The logic BEFORE the dialog is untouched: the posture, the
 allowlist and the denylist still decide WHETHER to ask, and a denylisted command
 still gets no "Always allow" option. Only the surface that asks changes.
 
-Unmapped: the multi-select prefix offers and the client fs/terminal methods.
+Unmapped: several picks at once (shown as one), and the client fs/terminal
+methods.
 
 ## Increments
 

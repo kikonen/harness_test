@@ -41,5 +41,13 @@ RSpec.configure do |config|
   config.expect_with :rspec do |c|
     c.syntax = :expect
   end
+  # UI::Dialog.capability is process-wide - a front end declares it once, and
+  # Acp::Bridge declares it - so a spec that changes it must not leak into the
+  # next one. The console default is both affordances.
+  config.after do
+    UI::Dialog.capability = UI::Dialog::Capability.new(
+      free_text: true, multi_select: true
+    )
+  end
 end
 
