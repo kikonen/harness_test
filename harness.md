@@ -80,7 +80,7 @@ Keep this in mind:
   shell command instead. `dir.delete` takes a whole tree at once; `rm -rf`
   through `shell.run` is therefore never needed.
 - Consent code: new code must never weaken the disaster denylist
-  (`CommandAllowlist.disaster?`) - a well-known disaster keeps the consent
+  (`Shell::DisasterPatterns.disaster?`) - a well-known disaster keeps the consent
   dialog in EVERY posture with no "Always allow" option - and anything that
   auto-approves a command without a dialog must print a status line AND log
   it to harness.log.

@@ -6,7 +6,7 @@ Repro: `analysis/389/repro.rb` (exit 1 on master `5d157f8`, exit 0 with the fix)
 
 ## The complaint
 
-`CommandAllowlist.disaster?` matches the RAW command text. So a disaster word that
+`Shell::DisasterPatterns.disaster?` matches the RAW command text. So a disaster word that
 is inert data - the owner's probe carried `"mkfs.ext4"` inside a quoted array
 literal - is flagged exactly like a real `mkfs.ext4`, and the flag refuses
 auto-approval in every posture, including a stored allowlist grant and YOLO. The
@@ -34,7 +34,7 @@ is a detection hole in the floor - and `disaster?` also feeds the removal of the
 "Always allow" options and the DENYLISTED dialog note, so a stripped match would
 silently restore standing grants for a wipe. Therefore:
 
-**`CommandAllowlist.disaster?` DETECTION is never weakened by #389.** Section 1 of
+**`Shell::DisasterPatterns.disaster?` DETECTION is never weakened by #389.** Section 1 of
 the repro is identical on both trees. The word-based patterns
 (`recursive_force_rm?`, `win_recursive_force_delete?`) already skip quoted words;
 the regex patterns (`/\bsudo\b/`, `/\bmkfs(\.|\s|$)/`, the git-push `-f` lookahead)

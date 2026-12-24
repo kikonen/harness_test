@@ -49,6 +49,9 @@ literal character.
 
 ## Disaster denylist (the floor)
 
+Detection lives in `lib/shell/disaster_patterns.rb` (`Shell::DisasterPatterns`);
+this section describes its behaviour and why it is the floor.
+
 A command matching `DISASTER_PATTERNS` (or recursive-force rm, `recursive_force_rm?`)
 is refused by every auto-approval path - a stored grant, an AUTO-APPROVE verdict,
 and YOLO alike - and can only run through an explicit one-off "Allow" (never a
