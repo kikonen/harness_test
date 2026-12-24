@@ -357,35 +357,15 @@ takes the job's own `@deliveries_lock`. Only the counter is wrapped: the queue
 
 ### The two scalars left unguarded, knowingly (#615)
 
-The locks above came where the OPERATION on shared state is compound: `@jobs`
-is a replace plus an id assignment a reader could catch half-applied, and
-`@peer_deliveries` is a `+=` read-modify-write that can lose an update. Two
-`Job` scalars of the same cross-thread class were left out ON PURPOSE, and
-#615 is the explicit decision to keep them out:
-
-- `@status` - written from both sides (the worker claims with `mark_running`
-  and `reopen`; the drain finishes and repairs with `finish` and
-  `restore_status`), read by both (`retain`'s `finished?`, the status line,
-  `to_s`).
-- `@awaiting` / `@awaiting_kind` - set and cleared around a request (the
-  worker's `mark_awaiting`; `respond`'s clear can run on the drain once the
-  worker is gone), read by the drain (`live_peer?`'s `awaiting?`, the status
-  line's action-needed marker).
-
-Under MRI's GVL a single instance-variable read or write is atomic - no torn
-value - so the only failure a reader can observe is ORDER: a transition
-interleaving with a drain decision. Every consequence is a one-frame effect
-that self-corrects on the next tick or event - a status line a frame stale, a
-`retain` that misses a just-finished job by one beat, a `live_peer?` that
-flickers. The `@awaiting` pair can be seen split (the new flag with the old
-kind): the same one-frame flicker, never a wrong run state. No consumer
-depends on either scalar being current at an instant; every one re-reads.
-
-The line drawn: a single ivar access stays lock-free and documented; a
-compound operation, or a pair that must move together, gets a lock the way
-`@jobs` and `@peer_deliveries` did. This is an MRI claim - a non-GVL backend
-(where an access could in principle reorder) would revisit it. Recorded so the
-next reader knows the scalars were considered, not overlooked.
+`Job#@status` and `@awaiting`/`@awaiting_kind` are written and read by both the
+worker thread and the main drain, and PR #610 left them unguarded on purpose.
+#615 records the decision: under MRI's GVL a single ivar read or write is
+atomic, so the worst a reader sees is a one-frame stale value the next tick
+corrects - the `@awaiting` pair can split for that one frame, a marker
+flicker, never a wrong run state. The line drawn: single ivar accesses stay
+lock-free; a compound operation, or a pair that must move together, gets a
+lock the way `@jobs` and `@peer_deliveries` did. An MRI claim - a non-GVL
+backend would revisit it.
 
 
 ## Event channel: fan-in to the ONE registry inbox (owner, 2026-11-14)
