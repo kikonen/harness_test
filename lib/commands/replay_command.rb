@@ -24,8 +24,8 @@ module Commands
       forms: ["replay [n]", "replay [n] job <id>", "replay [n] all"],
       form_notes: {
         "replay [n]" => "the foreground job's tail, last n lines (default 10)",
-        "replay [n] job <id>" => "one job's own tail; the count may also come " \
-          "after the id",
+        "replay [n] job <id>" => "one job's own tail - a trimmed job replays " \
+          "the tail kept at trim; the count may also come after the id",
         "replay [n] all" => "every retained job's tail, each labelled"
       },
       see_also: %w[help session jobs sessions])
@@ -74,8 +74,23 @@ module Commands
       raw = parts[parts.index("job") + 1].to_s
       return report_no_job("usage: replay job <id>") if raw.empty?
 
-      job = registry.job(raw.delete("#").to_i)
-      job || report_no_job("job #{raw} is not retained by this run")
+      id = raw.delete("#").to_i
+      registry.job(id) || show_trimmed(id, raw)
+    end
+
+    # A trimmed job is off @jobs, but its history record carries the tail
+    # snapshotted at trim - render that instead of claiming nothing is kept
+    # (#755). An id the run never had, or one that rolled off the bounded list,
+    # stays "not retained".
+    def show_trimmed(id, raw)
+      entry = registry.history_entry(id)
+      return report_no_job("job #{raw} is not retained by this run") if entry.nil?
+
+      tag = "[job #{entry.id} #{entry.kind}]"
+      render_block(
+        "Replay #{tag} (#{entry.kind}, #{entry.status} - tail kept at trim)",
+        entry.replay_tail)
+      nil
     end
 
     def report_no_job(message)

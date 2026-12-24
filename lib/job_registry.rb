@@ -26,9 +26,11 @@ class JobRegistry
 
   # A finished job that has left @jobs (trimmed past the retention cap), kept as a
   # lightweight record so the roster can still name it instead of silently losing
-  # it (issue #618). Holds no harness/buffer - those were retired with the job - so
-  # the per-agent stats (model / reasoning / context) are read out here, at trim
+  # it (issue #618). Holds no harness - that was retired with the job - so the
+  # per-agent stats (model / reasoning / context) are read out here, at trim
   # time, while the harness is still attached, and kept for the history listing.
+  # The bounded replay window is snapshotted the same way (issue #755), so /replay
+  # can still name a trimmed job after its buffer dies with the job.
   # depth is the same nesting depth the live roster shows, captured at trim (the
   # parent may itself be trimmed later, so it cannot be recomputed after the fact).
   HistoryEntry = Struct.new(
@@ -41,8 +43,9 @@ class JobRegistry
     :model,
     :reason,
     :ctx,
-    :depth) do
-    def self.from_job(job, depth)
+    :depth,
+    :replay_tail) do
+    def self.from_job(job, depth, replay_tail = [])
       harness = job.harness
       new(
         job.id,
@@ -54,7 +57,8 @@ class JobRegistry
         AgentStats.model_of(harness),
         AgentStats.reason_of(harness),
         AgentStats.ctx_of(harness),
-        depth)
+        depth,
+        replay_tail)
     end
   end
 
@@ -362,9 +366,8 @@ class JobRegistry
   end
 
   def replay_tail_for_job(job_id)
-    return [] if @max_saved.zero?
-
-    Array(job(job_id)&.buffer&.replay_tail(@max_saved)).map(&:to_h)
+    job = job(job_id)
+    job ? tail_snapshot(job) : []
   end
 
   def restore_replay_tail(entries, job: nil)
@@ -394,6 +397,13 @@ class JobRegistry
 
   # -- Retention (tasks_kept) -------------------------------------------------
 
+  # The history record of a job the registry trimmed, nil when the id was never
+  # in this run or rolled off the bounded list. The record carries the replay
+  # tail snapshotted at trim, so /replay can still name a trimmed job (#755).
+  def history_entry(id)
+    @history.find { |h| h.id == id }
+  end
+
   def retain(job)
     return job if @tasks_kept.nil?
 
@@ -417,7 +427,9 @@ class JobRegistry
         # Replaces the old silent drop: a finished job leaving @jobs becomes a
         # lightweight history record (bounded at tasks_kept, oldest evicted), so
         # past the cap finished jobs are still named by the roster (issue #618).
-        dropped.each { |j| @history << HistoryEntry.from_job(j, depth_of(j)) }
+        dropped.each do |j|
+          @history << HistoryEntry.from_job(j, depth_of(j), tail_snapshot(j))
+        end
         @history = @history.last(@tasks_kept)
         @jobs = @jobs - dropped
       end
@@ -472,6 +484,15 @@ class JobRegistry
   end
 
   private
+
+  # The bounded replay window a save writes, read off a job's live buffer. At
+  # trim this is snapshotted into the HistoryEntry, so the record outlives the
+  # buffer that dies with the retired job (issue #755).
+  def tail_snapshot(job)
+    return [] if @max_saved.zero?
+
+    Array(job.buffer&.replay_tail(@max_saved)).map(&:to_h)
+  end
 
   def record_report(type:, origin:, content:, job: nil)
     return if @max_saved.zero?
