@@ -110,6 +110,9 @@ class Job
     @mission      = mission
     @requester_id = requested_by&.id
     @worker       = worker
+    # Cross-thread scalars, knowingly unguarded (#615): every access is ONE
+    # ivar read or write - atomic under MRI's GVL - so a reader sees at worst
+    # a one-frame stale value (doc/task_model_design.md, thread ownership).
     @status       = :pending
     @awaiting     = false
     @awaiting_kind = nil
