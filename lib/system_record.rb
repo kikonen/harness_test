@@ -217,7 +217,8 @@ class SystemRecord
   end
 
   # The status the SAVE writes: a :running job whose worker has no round live
-  # was left mid-turn - it saves as :interrupted so the record states what
+  # is a claim no round backs (#823: a round's own ensure releases the claim at
+  # the round's end), so it saves as :interrupted - the record states what
   # actually happened. A live worker round keeps :running (a mid-run save of
   # genuinely running work).
   def saved_status(job)

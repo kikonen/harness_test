@@ -303,21 +303,21 @@ factory, not the normal path. The status line gives up its row AT THE PRINT
 (`MainLoop#print_line`), never per drained event: a `:spinner_detail` is the wait's
 live view and must not erase the line it is drawing, and nothing the loop prints may
 share that line with the frame (issue #614). See `doc/worker_design.md`.
-**A stale :running claim is REPAIRED, not just gated (the e63caae8 report).**
+**The :running claim is OWNED by the round that takes it (issue #823).**
 `turn_busy?` gating saved the spinner, but a job left claiming :running with no
 live worker round still made every tick take the live input path (a prompt read
 as a phantom note) and froze the idle line at "N background job(s) working".
-Two repairs, one per side of the claim: `MainLoop#repair_stale_turn_flag` runs in
-every tick after the drain (the shown job), and `Worker#repair_stale_status` runs
-in the worker loop whenever it idles with nothing to dispatch (any job). Both
-drop a claim nobody drives back to :pending. A repair NEVER re-opens a finished
-job: the first version reopened one, which resurrected a finished one-off sub_agent
-to :pending on its next idle tick (the owner's "finished but pending" report) and
-made it untrimmable by the retention cap. `reopen` belongs to `mark_running` -
-only a round that actually starts on a job may re-open it. The claim stays honest
-while a round is live: `:done` lands in `Worker#run_round`'s ensure BEFORE
-`@turn_live` clears, so a running round is never misread as stale - a repair only
-ever lands after a round ended.
+The e63caae8 fix patched this with two pollers - `MainLoop#repair_stale_turn_flag`
+(the shown job, every tick) and `Worker#repair_stale_status` (any job, whenever
+the worker idled) - that dropped a claim nobody drove back to :pending. #823
+deletes both: the round that placed the claim with `mark_running` releases it in
+`run_round`'s ensure BEFORE it pushes `:done`, so a reader that sees a round's
+end never sees its claim standing; `Worker#stop` releases the claim of a thread
+it killed mid-round (that ensure never ran). Nothing re-opens: `reopen` belongs
+to `mark_running` alone, so a finished job stays finished - the first repair
+version re-opened one, resurrecting a finished one-off sub_agent to :pending on
+its next idle tick (the owner's "finished but pending" report) and making it
+untrimmable by the retention cap.
 
 ## One tick, always spinner mode (owner rule, 2026-12)
 

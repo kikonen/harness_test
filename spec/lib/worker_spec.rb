@@ -450,10 +450,13 @@ RSpec.describe Worker do
     end
   end
 
-  # The stuck-running repair, worker side (the e63caae8 report): a job the
-  # worker drives must not keep claiming :running once the worker is idle -
-  # the loop would drain a turn nothing can ever end.
-  describe 'an idle worker repairs a stale :running claim' do
+  # The claim's owner is the round that made it (#823): run_round claims
+  # :running at start and its ensure releases it BEFORE the round's :done is
+  # published, so a reader that sees a round's end never sees a claim the
+  # round no longer holds. The old shape was two REPAIRS (an idle-tick flip on
+  # each side of the claim): a repair is a cross-thread check-then-act, and a
+  # finish landing inside its window was clobbered back from :finished.
+  describe 'the round owns and releases its :running claim (issue #823)' do
     def idle_status_job
       registry = JobRegistry.new(logger: Logger.new(File::NULL))
       main = registry.add_job(kind: :main)
@@ -473,18 +476,24 @@ RSpec.describe Worker do
       end.new
     end
 
-    it 'repairs a claim made while the worker was idle' do
+    it 'releases the claim before the round\'s :done reaches a reader' do
       task, main = idle_status_job
-      main.mark_running
+      task.submit_block(kind: :compact, block: -> { nil })
 
-      deadline = Time.now + 5
-      sleep 0.05 while main.running? && Time.now < deadline
+      event = nil
+      100.times do
+        event = task.poll(0.1)
+        break if event && event[:type] == :done
+      end
 
+      # The release precedes the :done push: by the time the event is readable
+      # the claim is already gone.
+      expect(event[:type]).to eq(:done)
       expect(main.status).to eq(:pending)
       task.stop
     end
 
-    it 'leaves the claim alone while the worker is inside its round' do
+    it 'holds the claim while the round is live, releases it at the end' do
       task, main = idle_status_job
       task.submit_block(kind: :compact, block: -> { sleep 0.4 })
       sleep 0.2
@@ -496,11 +505,7 @@ RSpec.describe Worker do
       task.stop
     end
 
-    # The owner's follow-up report: the repair must not RESURRECT a finished
-    # one-off. A closed sub_agent with a still-live worker stays :finished on
-    # every idle tick - reopen belongs to mark_running, when a round actually
-    # starts on the job.
-    it 'never re-opens a finished job on an idle tick' do
+    it 'never re-opens a finished job while the worker idles' do
       task, main = idle_status_job
       main.finish
 
@@ -511,9 +516,9 @@ RSpec.describe Worker do
     end
 
     # The resumed-closed shape (issue #286, the e63caae8 pile-up): a resume
-    # restores a saved :finished job and its worker. The idle repair re-opens
-    # it for the next turn (like a round ending did), and a relay round on it
-    # must NOT close it as finished again - a round's :done ends the TURN,
+    # restores a saved :finished job and its worker. The relay round re-opens
+    # it (mark_running) and its ensure releases the claim again, and the round's
+    # :done must NOT close it as finished - a round's :done ends the TURN,
     # only a #finish closes the job.
     it 're-opens a resumed finished job and keeps it open across a relay round' do
       registry = JobRegistry.new(logger: Logger.new(File::NULL))
@@ -533,11 +538,42 @@ RSpec.describe Worker do
       end
       sleep 0.3
 
-      # Re-opened by the idle repair, not closed by the relay round's :done:
+      # Re-opened by the round that ran on it, not closed by its :done:
       # the job stays a live conversant its worker can drive again.
       expect(stale.finished?).to be false
       expect(stale.status).to eq(:pending)
       task.stop
+    end
+
+    # A claim no round ever ran (posted to a reader that died before admitting
+    # it) dies with the worker: #stop releases it once the thread is gone.
+    it 'a stopped worker releases a claim no round ran' do
+      task, main = idle_status_job
+      main.mark_running
+
+      task.stop
+
+      expect(main.status).to eq(:pending)
+    end
+
+    # A round killed mid-flight never runs its ensure, so the claim it made
+    # goes with the thread: #stop releases it once the thread is gone.
+    it 'releases the claim of a round killed mid-flight' do
+      task, main = idle_status_job
+      task.submit_block(kind: :compact, block: -> {
+        loop do
+          begin
+            sleep 0.05
+          rescue Interrupt
+            sleep 0.05
+          end
+        end
+      })
+      expect(wait_for { main.running? }).to be true
+
+      task.stop(0)
+
+      expect(main.status).to eq(:pending)
     end
   end
 
@@ -743,10 +779,9 @@ RSpec.describe Worker do
       expect(drain_types(task)).to eq(%i[spinner_detail error_ctrl done])
 
       round(task) { :second }
-      # The drain above never records, so the job still reads :running - the
-      # dispatch rule parks a round onto a worker whose own round is live, and
-      # this worker is idle (its round ended, its :done unread). The shape under
-      # test is that the SAME worker runs a second round.
+      # The drain above never records, and the aborted round's own ensure has
+      # released its claim: this worker is idle, so the second round simply
+      # runs. The shape under test is that the SAME worker runs it.
       expect(drain_types(task)).to eq(%i[spinner_detail done])
     end
 

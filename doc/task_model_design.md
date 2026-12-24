@@ -292,8 +292,8 @@ it is the run's live, drivable agent and must stay in `/jobs`' live roster for t
 prompt. `JobRegistry#record` checks `foreground?` before `finish`, so the foreground job
 is never finished by its own `:done`; only an explicit close ends it. Without that check
 main was dropped from the live roster the instant its turn ended, because `retain` and
-`/jobs` both read `finished?`. The `:running` the ended turn leaves is repaired back to
-`:pending` by the idle worker tick / the loop's idle branch.
+`/jobs` both read `finished?`. The `:running` an ended turn leaves is already gone:
+the round released its own claim before its `:done` was published (issue #823).
 
 **deliver is NOT close - they are separate, and conflating them dropped an answer.** A
 round's answer reaches the requester via `Job#finish`'s delivery (`requested_by&.deliver`).
@@ -367,6 +367,11 @@ flicker, never a wrong run state. The line drawn: single ivar accesses stay
 lock-free; a compound operation, or a pair that must move together, gets a
 lock the way `@jobs` and `@peer_deliveries` did. An MRI claim - a non-GVL
 backend would revisit it.
+
+One more compound landed here since: `Job#release_running` (#823). The owner
+ruled it lock-free too: the claim only ever drops :running, and the race it can
+lose (a close landing mid-release) leaves at worst a finished job reading
+:pending.
 
 
 ## Event channel: fan-in to the ONE registry inbox (owner, 2026-11-14)
