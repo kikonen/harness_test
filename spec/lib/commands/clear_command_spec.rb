@@ -86,12 +86,12 @@ RSpec.describe Commands::ClearCommand do
   # issue #104: the command and host allowlists had NO revocation path - a
   # stored entry could only be removed by hand-editing its .yml.
   describe 'the allowlist forms (issue #104)' do
-    it 'clears the run.command prefixes only' do
+    it 'clears the shell.run prefixes only' do
       Dir.mktmpdir do |dir|
         seed_lists(dir, tool: ['git status', 'ls'], shell: ['echo'],
                    hosts: ['api.example.com'])
         expect(run_command(FileList.new([], workdir: dir, logger: Logger.new(File::NULL)), 'commands'))
-          .to eq("  [clear] ✓ Cleared 2 run.command prefixes.\n")
+          .to eq("  [clear] ✓ Cleared 2 shell.run prefixes.\n")
 
         expect(read_list(dir, 'allowed_commands.yml')).to eq([])
         expect(read_list(dir, 'shell_commands.yml')).to eq(['echo'])
@@ -125,7 +125,7 @@ RSpec.describe Commands::ClearCommand do
       Dir.mktmpdir do |dir|
         out = run_command(FileList.new([], workdir: dir, logger: Logger.new(File::NULL)), 'commands')
 
-        expect(out).to eq("  [clear] No run.command prefixes to clear.\n")
+        expect(out).to eq("  [clear] No shell.run prefixes to clear.\n")
         expect(File.exist?(File.join(dir, '.harness', 'allowed_commands.yml'))).to be false
       end
     end
@@ -139,7 +139,7 @@ RSpec.describe Commands::ClearCommand do
         out = run_command(list, 'all')
 
         expect(out).to include('  [clear] ✓ Access list cleared.')
-        expect(out).to include('  [clear] ✓ Cleared 1 run.command prefix.')
+        expect(out).to include('  [clear] ✓ Cleared 1 shell.run prefix.')
         expect(out).to include('  [clear] ✓ Cleared 1 shell (!) prefix.')
         expect(out).to include('  [clear] ✓ Cleared 1 web.fetch host grant.')
         expect(list.empty?).to be true

@@ -81,8 +81,8 @@ ordinary whole-file reads; that coupling is the reason it is stated here.
 `Harness#budget_tool_result` (lib/harness.rb), called from `execute_tool_call`
 after `TextNormalizer` and before the result becomes a `role: "tool"` message.
 That seam is the last point where the size is still the harness' own decision, and
-it covers EVERY tool - `run.command`, `file.read`, `file.search`, `git.*`,
-`web.fetch`, MCP text - not only `run.command`. Each tool keeps its own line
+it covers EVERY tool - `shell.run`, `file.read`, `file.search`, `git.*`,
+`web.fetch`, MCP text - not only `shell.run`. Each tool keeps its own line
 limits and its own user-facing `limit` parameter: the byte budget is the outer
 bound, not a replacement. A `ToolResult` (MCP image blocks) is left to
 ImageDelivery - flattening it here would drop the images (issue #449).
@@ -126,7 +126,7 @@ every gate (bytes, lines, and no oversized line) and returns it unchanged, so
 
 ### A capped result is bounded INCLUDING its notice (issue #606)
 
-The reported line made no sense: `tool run.command result 165 B capped to 164 B`.
+The reported line made no sense: `tool shell.run result 165 B capped to 164 B`.
 Its 1-byte cause was #651, but measuring the same call on master found three more
 defects hiding behind that log line, all in the byte-clamp path:
 
@@ -163,7 +163,7 @@ made a capped result read as if it had been cut by a single byte.
 
 A second session pulled a spilled result into its chain with `cat
 .harness/sessions/.../results/...` after `file.read` denied it. A shell is not
-path-scoped, so no file-tool rule can refuse that; what limits it is the run.command
+path-scoped, so no file-tool rule can refuse that; what limits it is the shell.run
 consent model (a redirect makes a segment non-auto-approvable, so the recovery route
 is an explicit user Allow, not a silent read) plus the byte budget every command
 result passes through. `file.list` on a spill dir stays refused: listing harness
@@ -172,7 +172,7 @@ state would expose other sessions' and other jobs' files to one job's agent.
 ## The spill dir is bounded: the window and when it is pruned (issue #595)
 
 The spill dir was append-only and grew without bound: measured in this project's
-own session, 1267 files / 7.07 MB, 1151 of them from `run.command`
+own session, 1267 files / 7.07 MB, 1151 of them from `shell.run`
 (`sh analysis/595/measure.sh`). Two facts make a window safe:
 
 - A spill is reachable only while the conversation still NAMES its path. There is

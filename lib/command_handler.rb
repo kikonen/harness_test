@@ -241,10 +241,10 @@ class CommandHandler
   end
 
   # issue #129: `! cmd` runs a shell command locally, bypassing the model.
-  # The same safety model as the run.command tool applies (CommandRunner):
+  # The same safety model as the shell.run tool applies (CommandRunner):
   # the full command is shown and an explicit "Allow" is required unless the
   # prefix is in the local shell allowlist (shell_commands.yml - separate
-  # from the run.command list). The command and its output never enter the
+  # from the shell.run list). The command and its output never enter the
   # session. Runs on the main thread - the dialog is served in place on the
   # console, no worker involved.
   def run_bang_command(command)

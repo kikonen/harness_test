@@ -6,7 +6,7 @@ require_relative "../command_allowlist"
 module Commands
   # /yolo - toggle the YOLO shell-consent posture (issue #221).
   #
-  # What it flips (SystemSettings#yolo?): with YOLO ON the run.command tool runs
+  # What it flips (SystemSettings#yolo?): with YOLO ON the shell.run tool runs
   # EVERY command without the consent dialog and without a model safety
   # check (issue #238) - the direct answer to "tired of being an ENTER presser"
   # (#221 / #254). What it does NOT change:
@@ -30,7 +30,7 @@ module Commands
   class YoloCommand < Command
     HELP = CommandHelp.new(
       usage: "yolo [on|off|status]",
-      summary: "Toggle the YOLO consent posture: run.command without asking and " \
+      summary: "Toggle the YOLO consent posture: shell.run without asking and " \
                "file access in the workdir (saved with the session). The disaster " \
                "denylist, sensitive paths and local/ keep asking",
       group: :access,
@@ -74,7 +74,7 @@ module Commands
       emit_role(:ack, label)
       # Contiguous prose before the denylist block -> ONE note call. The
       # file-access paragraph only exists when the posture is ON.
-      paras = [on ? "Shell consent for run.command is OFF - commands " \
+      paras = [on ? "Shell consent for shell.run is OFF - commands " \
                     "run without asking." \
                   : "Shell consent is ON - unapproved commands ask as before."]
       if on

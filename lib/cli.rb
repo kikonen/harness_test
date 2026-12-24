@@ -176,7 +176,7 @@ class CLI
 
     # The relaunch handshake (issue #695): the launcher hands this run the path
     # of its per-invocation handoff file ON ARGV (#727), never the environment.
-    # Everything this run later spawns - MCP servers, every run.command child, a
+    # Everything this run later spawns - MCP servers, every shell.run child, a
     # nested harness started through bin/harness (this very repo does that) -
     # inherits ENV, and a nested run must never write into the outer launcher's
     # handoff file nor read this run's restart note. An env handoff could not

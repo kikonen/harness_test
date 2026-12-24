@@ -331,7 +331,7 @@ retry:
 #                 sits INERT inside a quoted string (e.g. "mkfs.ext4" inside a
 #                 quoted array literal) still costs a one-off Allow dialog. With
 #                 this mode a real "safe:" verdict may auto-approve such a match -
-#                 on the model-driven run.command path only, never the ! bang
+#                 on the model-driven shell.run path only, never the ! bang
 #                 path. CONFIG-ONLY: no live toggle, not saved with the session,
 #                 not a Ctrl+A posture. A "dangerous:" or missing verdict keeps
 #                 the command fully denylisted, and every override is status-lined
@@ -344,7 +344,7 @@ retry:
 
 # Shell consent postures (issue #221, the consent-fatigue fix). Three
 # levels: MANUAL (every unapproved command asks) < AUTO-APPROVE (model-
-# "safe:" commands skip the dialog) < YOLO (EVERY run.command call runs
+# "safe:" commands skip the dialog) < YOLO (EVERY shell.run call runs
 # with no dialog and no model safety check at all). YOLO is the INITIAL
 # posture only - during a session it is toggled live with /yolo and is
 # saved with the session (resume keeps it). Opt-in: default false.

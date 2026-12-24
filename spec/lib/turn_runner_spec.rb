@@ -861,7 +861,7 @@ RSpec.describe TurnRunner do
     end
   end
 
-  # issue #224: a tool batch with SEVERAL run.command calls is checked with
+  # issue #224: a tool batch with SEVERAL shell.run calls is checked with
   # ONE forked LLM call (one verdict line per command) BEFORE the first
   # consent dialog. Advisory only; errors degrade to a verdict-less flow.
 end

@@ -90,7 +90,7 @@ is visible at startup instead of surfacing later as a mid-run LoadError.
 
 A bundler failure must never crash harness startup, so any raise in `lock_seeded?`
 collapses to false. Installing a gem the box lacks stays the model's own,
-consent-gated `bundle install` through `run.command` - the harness never runs a
+consent-gated `bundle install` through `shell.run` - the harness never runs a
 network install on the model's behalf.
 
 ### What a launch actually does (measured, three launches in one workdir)
@@ -120,7 +120,7 @@ resolved escape (`.harness/sandbox/../sessions`) stay blocked. Shared rule:
 
 Before the exemption, "the model manages it" was only half true. Measured on this box
 (Ruby 4.0, `x64-mingw-ucrt`): `Bundler.with_unbundled_env` removes
-`BUNDLE_GEMFILE`/`BUNDLE_BIN_PATH`/`RUBYOPT`, but a `run.command` shell is still a child
+`BUNDLE_GEMFILE`/`BUNDLE_BIN_PATH`/`RUBYOPT`, but a `shell.run` shell is still a child
 of the harness process, so a plain `File.write(".harness/sandbox/written_by_shell.txt", ...)`
 from a model command succeeded, and every `bundle add`/`bundle install` a session has ever
 run here wrote its Gemfile and lock - while `file.write`/`file.patch` on that same file

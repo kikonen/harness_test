@@ -169,7 +169,7 @@ class TurnRunner
                                             reasoning: message[:reasoning])
         chain.assistant_turn(turn)
 
-        # Single run.command calls check themselves inside CommandRunner.
+        # Single shell.run calls check themselves inside CommandRunner.
         tool_calls.precheck_batch_safety(message[:tool_calls], ports)
         # A batch may ask several ui.dialog questions (#658): a later one changes how
         # the user reads an earlier one, so each is labelled "i of N". The total is

@@ -27,7 +27,7 @@ require_relative "../command_runner"
 #     into the LLM context window.
 module Tools
 
-  class RunCommandTool < Tool
+  class ShellRunTool < Tool
     def initialize(
       file_list,
       settings,
@@ -41,7 +41,7 @@ module Tools
         logger:)
 
       super(
-        name: "run.command",
+        name: "shell.run",
         description: "Executes a shell command in the harness working directory. " \
                      'Most commands require explicit user confirmation ("Allow") ' \
                      "before they run; previously approved command prefixes are " \

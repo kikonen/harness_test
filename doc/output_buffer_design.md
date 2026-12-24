@@ -19,7 +19,7 @@ of `{type, origin, content}` blobs:
 - `type` - what KIND of output this is (`:response`, `:stats`, `:plan`,
   `:status_ok`, `:system`, `:error`, ...), so a renderer can style it distinctly.
 - `origin` - WHERE it came from (`:session_manager`, `:harness`, ...). For a
-  STATUS entry it is the tool or caller NAME (`"file.read"`, `"run.command"`,
+  STATUS entry it is the tool or caller NAME (`"file.read"`, `"shell.run"`,
   `"access"`): the bracket label a renderer needs in order to rebuild the line.
 - `content` - the text itself. A status entry may hold a MULTI-LINE message (a
   pasted multiline command); the renderer turns that into several console lines

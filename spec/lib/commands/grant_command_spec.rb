@@ -96,7 +96,7 @@ RSpec.describe Commands::GrantCommand do
 
     out = run_command
 
-    expect(out).to include('Commands for run.command:')
+    expect(out).to include('Commands for shell.run:')
     expect(out).to include('- git log')
     expect(out).to include('Commands for shell (!):')
     expect(out).to include('- ls -la')
@@ -106,7 +106,7 @@ RSpec.describe Commands::GrantCommand do
     out = run_command
 
     expect(out).to include('Commands: (none allowed)')
-    expect(out).not_to include('Commands for run.command:')
+    expect(out).not_to include('Commands for shell.run:')
   end
 
   it 'shows only the non-empty command list' do
@@ -114,7 +114,7 @@ RSpec.describe Commands::GrantCommand do
 
     out = run_command
 
-    expect(out).to include('Commands for run.command:')
+    expect(out).to include('Commands for shell.run:')
     expect(out).to include('- git log')
     expect(out).not_to include('Commands for shell (!):')
   end

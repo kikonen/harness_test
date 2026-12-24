@@ -47,7 +47,7 @@ class CommandRunner
   def initialize(
     file_list,
     settings,
-    label: "run.command", title_fmt: TOOL_TITLE,
+    label: "shell.run", title_fmt: TOOL_TITLE,
     ui: nil,
     list: :tool,
     harness: nil,

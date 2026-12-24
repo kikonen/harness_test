@@ -69,7 +69,7 @@ RSpec.describe Acp::Updates do
     end
 
     it "names the kind from the tool, defaulting to other" do
-      expect(updates.feed(start_event(name: "run.command")).first[:kind])
+      expect(updates.feed(start_event(name: "shell.run")).first[:kind])
         .to eq("execute")
       expect(updates.feed(start_event(name: "no.such")).first[:kind])
         .to eq("other")

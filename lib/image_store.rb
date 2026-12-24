@@ -14,7 +14,7 @@ require_relative "sensitive_files"
 #
 # The MODEL writes nothing here: the harness writes it and hands the model the
 # workdir-relative path. .harness/ is a sensitive path, so the model reaches
-# these files with the shell (a consented run.command), not with the file tools
+# these files with the shell (a consented shell.run), not with the file tools
 # - doc/sensitive_paths_design.md. The result text says so, because a model
 # that blindly calls file.read on it would get a denial it cannot explain.
 #

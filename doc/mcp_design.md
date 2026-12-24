@@ -150,7 +150,7 @@ This is why availability lives in the manifest, not in code: there is no special
 under one uniform rule - the kind's pattern list admits it - and the pattern list also
 now supports wildcards (`file.*`, a `"*"` catch-all), `!negation`, and the
 `mcp:*` token, so a kind can say
-`- blender.*` to grant one server, or `full` with `- "!run.command"` to grant
+`- blender.*` to grant one server, or `full` with `- "!shell.run"` to grant
 everything-but. Granting a server by namespace also means the manager records/notes
 only the servers actually connected for that kind.
 
@@ -212,7 +212,7 @@ remote server are worth naming:
   server's tools are not reached through `web.fetch`. A url the user wrote in
   `mcp_servers:` is the authorization for that one connection.
 
-An MCP call is not a shell command, so the `run.command` disaster denylist does
+An MCP call is not a shell command, so the `shell.run` disaster denylist does
 not apply to the call itself; nothing here weakens that denylist.
 
 ## Error handling

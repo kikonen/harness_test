@@ -29,7 +29,7 @@ RSpec.describe Commands::YoloCommand do
 
     expect(settings.yolo?).to be(true)
     expect(io.string).to include('[YOLO ON]')
-    expect(io.string).to include('Shell consent for run.command is OFF')
+    expect(io.string).to include('Shell consent for shell.run is OFF')
   end
 
   it 'toggles back off with a second /yolo' do

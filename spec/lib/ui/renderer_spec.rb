@@ -396,7 +396,7 @@ RSpec.describe UI::Renderer do
              "commands require explicit user confirmation before they run; " \
              "approved prefixes auto-approve. Long prose wraps at 120 but not 176."
       payload = { kind: :table, columns: %i[tool description],
-                  items: [{ tool: 'run.command', description: desc }] }
+                  items: [{ tool: 'shell.run', description: desc }] }
 
       allow(Tins::Terminal).to receive(:columns).and_return(176)
       wide = described_class.new(palette: UI::Palette.fetch('default'))
@@ -418,7 +418,7 @@ RSpec.describe UI::Renderer do
              "commands require explicit user confirmation before they run; " \
              "approved prefixes auto-approve. Long prose wraps at 120 but not 176."
       payload = { kind: :table, columns: %i[tool description],
-                  items: [{ tool: 'run.command', description: desc }] }
+                  items: [{ tool: 'shell.run', description: desc }] }
 
       allow(Tins::Terminal).to receive(:columns).and_return(176)
       lines = described_class.new(palette: UI::Palette.fetch('default'),
@@ -651,11 +651,11 @@ RSpec.describe UI::Renderer do
     end
 
     it 'a multi-line message gets a gutter on every continuation line' do
-      out = renderer.line(type: :status_ok, origin: 'run.command',
+      out = renderer.line(type: :status_ok, origin: 'shell.run',
                           content: "cd app && ruby -e '\nputs 1\n'\n")
 
       expect(out.lines.map(&:chomp)).to eq(
-        ["  [run.command] ✓ cd app && ruby -e '",
+        ["  [shell.run] ✓ cd app && ruby -e '",
          '  | puts 1',
          "  | '",
          '  ' + ('-' * 12)]
@@ -1019,11 +1019,11 @@ RSpec.describe UI::Renderer do
     end
 
     it 'gutter and rule are recessive (gray), the message carries the hue' do
-      out = painted.line(type: :status_ok, origin: 'run.command', content: "a\nb")
+      out = painted.line(type: :status_ok, origin: 'shell.run', content: "a\nb")
 
       expect(out).to eq(
         [
-          "\e[38;5;240m  [run.command]\e[0m\e[32m ✓ a\e[0m",
+          "\e[38;5;240m  [shell.run]\e[0m\e[32m ✓ a\e[0m",
           "\e[38;5;240m  |\e[0m\e[32m b\e[0m",
           "\e[38;5;240m  #{'-' * 12}\e[0m"
         ].join("\n")

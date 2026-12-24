@@ -59,7 +59,7 @@ class SandboxGemfile
     File.join(dir, GEMFILE_NAME)
   end
 
-  # The workdir-relative path the model types (run.command runs in the workdir).
+  # The workdir-relative path the model types (shell.run runs in the workdir).
   def relative_gemfile_path
     File.join(DIR, GEMFILE_NAME)
   end

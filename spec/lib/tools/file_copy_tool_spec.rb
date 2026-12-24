@@ -9,7 +9,7 @@ require 'tools/file_copy_tool'
 RSpec.describe Tools::FileCopyTool do
   # Grant dialogs are routed through the task to the main thread in production
   # (show(ui: nil)); here they are intercepted and served on a StringIO, the way
-  # run_command_tool_spec does. Options for a file inside the workdir:
+  # shell_run_tool_spec does. Options for a file inside the workdir:
   # 1 = this file only, 2 = parent dir (dir only), 3 = parent dir (recursive),
   # 4 = Cancel.
   def drive_dialog(lines)

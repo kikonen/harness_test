@@ -13,7 +13,7 @@ module Commands
     HELP = CommandHelp.new(
       usage: "grant",
       summary: "Show every current grant: file/dir access per mode and both " \
-        "command allowlists (run.command and shell !) plus web.fetch hosts, all " \
+        "command allowlists (shell.run and shell !) plus web.fetch hosts, all " \
         "separately",
       group: :access,
       see_also: %w[clear access consent shell])
@@ -76,7 +76,7 @@ module Commands
 
       unless tool_list.empty?
         emit_list(
-          title: "Commands for run.command:",
+          title: "Commands for shell.run:",
           items: tool_list.map { |p| { value: p } },
           columns: [:value],
           footer: [{ text: "revoke with: /clear commands", indent: 1 }],

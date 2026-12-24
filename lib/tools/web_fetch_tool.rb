@@ -29,7 +29,7 @@ module Tools
   #
   # OUTPUT BUDGET: a fetched page is model-supplied-size text going straight into
   # the context window, so it is truncated to a line limit with the house notice
-  # (the same rule as run.command's output), and the byte cap in WebFetcher is
+  # (the same rule as shell.run's output), and the byte cap in WebFetcher is
   # what bounds the download itself.
   class WebFetchTool < Tool
     DEFAULT_LIMIT = 200   # output lines

@@ -13,7 +13,7 @@ require_relative "text_normalizer"
 class CommandAllowlist
   # Two SEPARATE lists: the same prefix must not auto-approve both
   # model-driven and locally typed commands.
-  TOOL_FILENAME = "allowed_commands.yml"   # run.command tool (LLM)
+  TOOL_FILENAME = "allowed_commands.yml"   # shell.run tool (LLM)
   SHELL_FILENAME = "shell_commands.yml"    # `!` bang syntax (local shell)
 
   FILENAME = TOOL_FILENAME

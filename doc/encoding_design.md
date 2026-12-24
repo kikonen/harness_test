@@ -16,7 +16,7 @@ UTF-8. Ruby then fails in two ways:
   sequence in UTF-8"): `strip`, `split`, regex match.
 - Concatenating a UTF-8 literal with a BINARY string raises
   `Encoding::CompatibilityError` ("incompatible character encodings: UTF-8 and
-  BINARY (ASCII-8BIT)") - this is what originally killed `run.command`.
+  BINARY (ASCII-8BIT)") - this is what originally killed `shell.run`.
 
 Both fire the moment the malformed text is first touched, and the failure is
 often invisible because the handler that reports it fails the same way: the

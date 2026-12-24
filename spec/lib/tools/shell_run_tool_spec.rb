@@ -4,9 +4,9 @@ require 'spec_helper'
 require 'stringio'
 require 'tmpdir'
 require 'system_settings'
-require 'tools/run_command_tool'
+require 'tools/shell_run_tool'
 
-RSpec.describe Tools::RunCommandTool do
+RSpec.describe Tools::ShellRunTool do
   # Production hands the tool a SystemSettings (the run-wide resolved config);
   # a fresh empty one is the stand-in for "every posture off".
   def settings = SystemSettings.from_options({})

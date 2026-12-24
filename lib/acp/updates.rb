@@ -51,7 +51,7 @@ module Acp
       "dir.delete" => "delete",
       "memory.delete" => "delete",
       "plan.delete" => "delete",
-      "run.command" => "execute",
+      "shell.run" => "execute",
       "harness.restart" => "execute",
       "web.fetch" => "fetch"
     }.freeze

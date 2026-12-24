@@ -61,7 +61,7 @@ timed: full
 # background dialog surfaces to the user mid-run and blocks that job.
 # The time.* namespace IS granted even though neither tool is a read: both
 # are inert (no workspace access, no consent path) and this kind's list has
-# no run.command, so without it a sub-agent has no pause primitive (#750)
+# no shell.run, so without it a sub-agent has no pause primitive (#750)
 # and no clock. The wait-for-parent rule lives in time.sleep's own
 # description, which reaches every kind.
 # jobs.await is the wait ladder's in-turn rung (#773): a peer that launched a

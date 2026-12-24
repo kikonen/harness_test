@@ -10,7 +10,7 @@ module Mcp
   #
   # CONSENT: an MCP tool runs like a built-in tool - no per-call dialog - because
   # the USER declared the server in config.yml. It is NOT a shell command, so the
-  # run.command disaster denylist does not apply to the call itself; the server is
+  # shell.run disaster denylist does not apply to the call itself; the server is
   # the trust boundary the user chose.
   #
   # CONCURRENCY (issue #548): the adapter borrows the server's connection from a
