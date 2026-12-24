@@ -54,22 +54,19 @@ class CLI
     @list_sessions  = options[:list_sessions]
     @delete_session = options[:delete_session]
     @acp            = options[:acp]
-
-    # Under ACP stdout IS the protocol's wire (#827): every terminal line this
-    # run prints - banner, spinner, goodbye, a dropped-jobs aside, a save
-    # warning - goes to stderr instead, so none of them can land ahead of a
-    # JSON-RPC frame. Input is untouched: UI::Console reads through its own
-    # stdin stream, not the one it writes to.
-    @ui = ui || UI::Console.new(
-      stdout: @acp ? $stderr : $stdout, stdin: $stdin,
-      palette: -> { @settings.output_palette })
+    @ui             = ui
 
     @locator = SessionLocator.new(@settings.workdir)
 
     # A terminal --list-sessions / --delete-session run needs only where sessions
     # live (the working directory, a settings value): it builds no logger and no
     # FileList, so it neither mints a run id nor leaves a stray log behind.
-    return if terminal_mode?
+    # It serves no wire either - #run returns from process_args before run_acp -
+    # so its console writes to stdout like any terminal's.
+    if terminal_mode?
+      @ui ||= build_console($stdout)
+      return
+    end
 
     # Identity first (#276): resolve the id, build the logger, and only THEN the
     # FileList - so the FileList is always handed a real logger. Building it here
@@ -80,6 +77,13 @@ class CLI
       newest: !!@continue)
     @logger = SessionLogger.build(@locator.session_log_path)
     @file_list = build_file_list
+
+    # Under ACP stdout IS the protocol's wire (#827), and stderr belongs to the
+    # client, which may discard it: a terminal line this run prints goes into the
+    # SESSION LOG instead, where the run's other events already are and where the
+    # startup line says to look. The logger exists by now, so the sink writes
+    # through it. Input is untouched - UI::Console reads its own stdin.
+    @ui ||= build_console(@acp ? UI::LogSink.new(@logger) : $stdout)
   end
 
   def foreground_harness
@@ -372,6 +376,14 @@ class CLI
   # building a logger or FileList - no run id is minted, no stray log written.
   def terminal_mode?
     @list_sessions || !@delete_session.to_s.strip.empty?
+  end
+
+  # The run's console. `stream` is what its lines land on: $stdout for a
+  # terminal, the session log under ACP (#827).
+  def build_console(stream)
+    UI::Console.new(
+      stdout: stream, stdin: $stdin,
+      palette: -> { @settings.output_palette })
   end
 
   def startup_banner

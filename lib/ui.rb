@@ -9,6 +9,7 @@ module UI; end
 require_relative "ui/console"
 require_relative "ui/editor"
 require_relative "ui/dialog"
+require_relative "ui/log_sink"
 require_relative "ui/palette"
 require_relative "ui/renderer"
 require_relative "ui/spinner"
