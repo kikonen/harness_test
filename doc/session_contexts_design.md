@@ -129,7 +129,7 @@ A connection is transport; each session/new gets its own context:
 
 ## Adjustment for PR #790 (session/load)
 
-PR #790 (open, closes #768) adds the restore path a restarted client needs:
+PR #790 (merged, closes #768) adds the restore path a restarted client needs:
 `session/load` answers it, `Acp::SessionStore` writes the durable mapping
 (`.harness/sessions/<run id>/acp.json`: ACP sessionId -> job id, newest match
 across runs wins), `Bridge#load_session` rebuilds the job WITH its resume
@@ -173,7 +173,7 @@ Under D1 the indirection collapses rather than compounds:
   class is SessionContext - the owner's term.
 - D4 (default): the five Session* class renames are deferred; this doc maps
   them until a rename slice lands.
-- D5: this plan subsumes #762 (closed as superseded on the owner's word);
+- D5: this plan subsumes #762 (close it on the owner's word);
   #776 is the umbrella.
 - D6 (decided): the "harness" rename (Harness class, derived names, log file
   naming) is #791 - an isolated slice of this wave; bin/harness and
