@@ -125,8 +125,8 @@ time and the rest wait behind it, in ONE priority list - `@dialogs`, whose head
 is the dialog being served (#778). Every change of head presents the new ask
 (context replay when the asker is not the shown job, then its header), so no ask
 waits with nothing on screen. Before asking, the loop prints a short replay of
-that sub-agent's own recent work (its buffer tail) so the ask is answerable; the
-richer contextual presentation is issue #609.
+that sub-agent's own recent work (its buffer tail) so the ask is answerable
+(#609, closed).
 
 ## Multiple dialogs in one batch (issue #658)
 
