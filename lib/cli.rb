@@ -55,8 +55,13 @@ class CLI
     @delete_session = options[:delete_session]
     @acp            = options[:acp]
 
+    # Under ACP stdout IS the protocol's wire (#827): every terminal line this
+    # run prints - banner, spinner, goodbye, a dropped-jobs aside, a save
+    # warning - goes to stderr instead, so none of them can land ahead of a
+    # JSON-RPC frame. Input is untouched: UI::Console reads through its own
+    # stdin stream, not the one it writes to.
     @ui = ui || UI::Console.new(
-      stdout: $stdout, stdin: $stdin,
+      stdout: @acp ? $stderr : $stdout, stdin: $stdin,
       palette: -> { @settings.output_palette })
 
     @locator = SessionLocator.new(@settings.workdir)
