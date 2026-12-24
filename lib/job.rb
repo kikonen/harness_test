@@ -110,11 +110,11 @@ class Job
     @mission      = mission
     @requester_id = requested_by&.id
     @worker       = worker
-    # NOTE CROSS-THREAD: single ivar, GVL-atomic; worst case one frame stale (#615)
+    # NOTE CROSS-THREAD
     @status       = :pending
-    # NOTE CROSS-THREAD: single ivar, GVL-atomic; worst case one frame stale (#615)
+    # NOTE CROSS-THREAD
     @awaiting     = false
-    # NOTE CROSS-THREAD: single ivar, GVL-atomic; worst case one frame stale (#615)
+    # NOTE CROSS-THREAD
     @awaiting_kind = nil
     @peer_deliveries = 0
     # The peer-delivery counter is incremented on the SENDER's thread (deliver)
