@@ -763,6 +763,18 @@ RSpec.describe JobRegistry do
       expect(registry.jobs.size).to eq(3)
     end
 
+    # 0 is the explicit keep-all setting, not "retain nothing".
+    it 'treats tasks_kept 0 as keep-all, so nothing is dropped' do
+      kept = JobRegistry.new(tasks_kept: 0, logger: Logger.new(File::NULL))
+      main = kept.add_job(kind: :main)
+      3.times { kept.add_job(kind: :command, requested_by: main) }
+      # Snapshot so a drop during #finish cannot skip a job in the iteration.
+      kept.jobs.dup.each(&:finish)
+
+      expect(kept.jobs.size).to eq(4)
+      expect(kept.history).to be_empty
+    end
+
     it 'keeps at most tasks_kept finished jobs' do
       kept = JobRegistry.new(tasks_kept: 2, logger: Logger.new(File::NULL))
       main = kept.add_job(kind: :main)

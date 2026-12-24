@@ -406,7 +406,8 @@ class JobRegistry
   end
 
   def retain(job)
-    return job if @tasks_kept.nil?
+    # 0 is the explicit keep-all setting - the drop rule below trims all at 0.
+    return job if @tasks_kept.nil? || @tasks_kept.zero?
 
     dropped = []
     @jobs_lock.synchronize do
