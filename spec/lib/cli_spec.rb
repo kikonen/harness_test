@@ -1348,8 +1348,9 @@ end
 
   # issue #827: under ACP stdout IS the protocol's wire, and the CLI's own
   # reports are not the only thing that would print there - the console is built
-  # once, wrapping $stdout, and every terminal line goes through it. Binding it
-  # to stderr under ACP is what keeps a report from landing ahead of a frame.
+  # once, wrapping $stdout, and every terminal line goes through it. Under ACP it
+  # writes into the session log instead, which is ours to keep: stderr belongs to
+  # the client, which may discard it.
   describe 'the console under ACP (issue #827)' do
     # No injected ui here: the binding IS what these examples are about.
     around do |example|
@@ -1363,11 +1364,14 @@ end
       end
     end
 
-    it 'binds the console to stderr, so nothing prints on the wire' do
-      described_class.new(options.merge(acp: true)).ui.puts 'not for the client'
+    it 'captures the line in the session log, and keeps the wire clean' do
+      cli = described_class.new(options.merge(acp: true))
+      cli.ui.puts 'not for the client'
 
       expect($stdout.string).to be_empty
-      expect($stderr.string).to include('not for the client')
+      expect($stderr.string).to be_empty
+      expect(File.read(cli.locator.session_log_path))
+        .to include('not for the client')
     end
 
     it 'keeps stdout for the terminal when ACP is off' do

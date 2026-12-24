@@ -245,11 +245,13 @@ adds. Repairing those calls is #792's work and would serve both paths.
 
 Nothing that is not JSON-RPC touches stdout - the ACP writer owns it exclusively.
 Three seams hold that: `harness.rb`'s top-level error paths write to `$stderr`;
-`CLI#initialize` binds the console to `$stderr` under ACP, so every terminal line
-the run would print (banner, spinner, goodbye, a dropped-jobs aside, a save
-warning) lands off the wire; and `HistoryManager` reports a failed load or save
-to the session log instead of printing it (#827). Redirecting what the console
-WRITES cannot break a prompt: `UI::Console` reads through its own `stdin`.
+`CLI#initialize` gives the console a `UI::LogSink` under ACP, so every terminal
+line the run would print (banner, spinner, goodbye, a dropped-jobs aside, a save
+warning) lands in the SESSION LOG - a file the harness owns, whose path the
+startup line names, unlike stderr, which is the client's to keep or drop; and
+`HistoryManager` reports a failed load or save to that same log instead of
+printing it (#827). Redirecting what the console WRITES cannot break a prompt:
+`UI::Console` reads through its own `stdin`.
 
 ## Where the run's state lands
 
