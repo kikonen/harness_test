@@ -18,7 +18,7 @@ require_relative "../command_runner"
 #     tool needs (MANUAL / AUTO-APPROVE / YOLO, see CommandRunner). The
 #     posture is invisible to the model and is never the model's decision -
 #     the tool description stays conservative either way. The disaster
-#     denylist (CommandAllowlist.disaster?) forces the dialog in every
+#     denylist (Shell::DisasterPatterns.disaster?) forces the dialog in every
 #     posture, even for a stored prefix grant; the only exception is the
 #     owner's config-only denylist-safe override in CommandRunner (issue #389,
 #     doc/denylist_safe_approve_design.md) - never a model-side option.

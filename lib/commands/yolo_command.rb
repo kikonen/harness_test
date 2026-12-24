@@ -13,7 +13,7 @@ module Commands
   #   * the disaster denylist: a well-known disaster command (rm -rf,
   #     format C:, sudo, git push -f, curl | sh, ...) still gets the dialog
   #     in every posture - it is the floor under YOLO, see
-  #     CommandAllowlist::DISASTER_PATTERNS. That dialog is the ONE case where
+  #     Shell::DisasterPatterns::DISASTER_PATTERNS. That dialog is the ONE case where
   #     the model check does run under YOLO, and it shows the verdict without
   #     being able to act on it (issue #382, doc/safety_check_design.md);
   #   * the three things file coverage (issue #274) never reaches: a sensitive

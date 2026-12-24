@@ -4,6 +4,7 @@ require "bundler"
 
 require_relative "tool"
 require_relative "command_allowlist"
+require_relative "shell/disaster_patterns"
 require_relative "worker"
 require_relative "ui/dialog"
 require_relative "safety_check"
@@ -96,7 +97,7 @@ class CommandRunner
 
     # Checked first: no later auto-approval path (grant, verdict, YOLO) may skip
     # the denylist, which always reaches a one-off dialog.
-    disaster = CommandAllowlist.disaster?(command)
+    disaster = Shell::DisasterPatterns.disaster?(command)
     full_shown = false
     # safety_verdict_for is one-shot (deletes the cache on first read), so a
     # verdict the override consumed is not refetched: that would pay a second
@@ -179,7 +180,7 @@ class CommandRunner
     # the matched construct.
     if disaster
       deterministic = UI::Dialog::Note.new(
-        "DENYLISTED: #{CommandAllowlist.disaster_label(command)} - " \
+        "DENYLISTED: #{Shell::DisasterPatterns.disaster_label(command)} - " \
         "well-known disaster, auto-approval refused in every posture; " \
         "this Allow is one-off",
         kind: "alert"
