@@ -16,6 +16,9 @@ require_relative "error_text"
 # (.harness/harness_history) is still supported for reading: a session
 # that has no file of its own yet starts from it, and the next save
 # writes to the per-session location (the old file is left in place).
+#
+# A failure in #load or #save goes to the session log and nowhere else: both
+# run on the ACP path, where $stdout IS the protocol's wire (#827).
 class HistoryManager
   # Legacy shared history file (relative to workdir/.harness/), kept as a
   # read-only fallback for sessions created before issue #119.
@@ -26,9 +29,10 @@ class HistoryManager
   # from a settled id AT construction). nil is only for standalone use: the
   # file then stays the legacy shared one. A mid-run /resume (#280) builds a
   # NEW manager under the resumed id instead of re-binding this one.
-  def initialize(workdir, session_id: nil)
+  def initialize(workdir, session_id: nil, logger:)
     @workdir    = workdir
     @session_id = session_id
+    @logger     = logger
     @history_file = resolve_file
   end
 
@@ -48,7 +52,7 @@ class HistoryManager
       Reline::HISTORY << unescape(entry)
     end
   rescue StandardError => e
-    puts ErrorText.detailed(e, "history load failed")
+    @logger.error ErrorText.detailed(e, "history load failed")
     # Corrupt or unreadable history - start fresh.
   end
 
@@ -83,7 +87,7 @@ class HistoryManager
       end
     end
   rescue StandardError => e
-    puts ErrorText.detailed(e, "history save failed")
+    @logger.error ErrorText.detailed(e, "history save failed")
     # Ignore - history persistence is best-effort.
   end
 

@@ -26,8 +26,10 @@ RSpec.describe HistoryManager do
   # example depends on (or leaks) the previous example's entries.
   before { Reline::HISTORY.clear }
 
+  let(:logger) { instance_double('Logger', error: nil) }
+
   def manager(session_id = nil)
-    described_class.new(workdir, session_id: session_id)
+    described_class.new(workdir, session_id: session_id, logger:)
   end
 
   def history_entries
@@ -155,6 +157,28 @@ RSpec.describe HistoryManager do
 
       manager(sid_a).load
       expect(history_entries).to eq(%w[a b])
+    end
+  end
+
+  # issue #827: under ACP $stdout IS the protocol's wire, and #load runs before
+  # the connection exists - a printed failure lands AHEAD of the first reply.
+  # A directory where the history file is read is the repro: File.exist? says
+  # yes, File.foreach raises EISDIR.
+  describe 'a failed load or save (#827)' do
+    it 'reports it to the logger and writes nothing to stdout' do
+      FileUtils.mkdir_p(session_file(sid_a))
+
+      expect { manager(sid_a).load }.not_to output.to_stdout
+      expect(logger).to have_received(:error).with(/history load failed/)
+    end
+
+    it 'reports a failed save to the logger and writes nothing to stdout' do
+      m = manager(sid_a)
+      Reline::HISTORY << 'prompt'
+      FileUtils.mkdir_p(session_file(sid_a))
+
+      expect { m.save }.not_to output.to_stdout
+      expect(logger).to have_received(:error).with(/history save failed/)
     end
   end
   # issue #188: #save decides "should I write?" with the same test the CLI
