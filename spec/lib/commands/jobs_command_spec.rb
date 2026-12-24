@@ -121,6 +121,7 @@ RSpec.describe Commands::JobsCommand do
       out = run('history', registry)
       expect(out).to include("##{older.id}")
       expect(out).to include('command')
+      expect(out).to include('finished (trimmed)')
     end
 
     # The history table names the mission for BOTH halves: a job still retained

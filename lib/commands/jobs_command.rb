@@ -114,7 +114,7 @@ module Commands
         history_row(
           id: h.id,
           kind: h.kind,
-          status: h.status,
+          status: "#{h.status} (trimmed)",
           parent: parent_cell(h.requester_id),
           mission: h.mission,
           model: h.model,

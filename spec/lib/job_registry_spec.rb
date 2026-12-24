@@ -233,6 +233,29 @@ RSpec.describe JobRegistry do
       expect(entry.ctx).to eq('120/4096')
       expect(entry.depth).to eq(1)
     end
+    # The trim snapshots the job's bounded replay window into the record, so
+    # /replay can still name a trimmed job after the buffer dies with it (#755).
+    it 'the trimmed history record keeps a bounded replay tail' do
+      r = JobRegistry.new(
+        tasks_kept: 1, max_saved: 3, logger: Logger.new(File::NULL))
+      fg = r.add_job(kind: :command)
+      older = r.add_job(kind: :command, requested_by: fg)
+      5.times do |i|
+        r.record_report_output(
+          type: :text, origin: 'task', content: "l#{i}", job: older)
+      end
+      older.finish(nil)
+      r.add_job(kind: :command, requested_by: fg).finish(nil)
+
+      entry = r.history_entry(older.id)
+      expect(entry.replay_tail.map { |h| h[:content] }).to eq(%w[l2 l3 l4])
+    end
+
+    it 'history_entry answers nil for an id the run never had' do
+      r = JobRegistry.new(logger: Logger.new(File::NULL))
+
+      expect(r.history_entry(42)).to be_nil
+    end
   end
 
   # Increment 3 dissolved the registry executor (registry.run / await_turn):

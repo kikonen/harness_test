@@ -135,6 +135,32 @@ RSpec.describe Commands::ReplayCommand do
       expect(out).to include('Replay [job 1 sub_agent]')
     end
 
+    # A trimmed job is off the live roster, but its history record carries the
+    # tail snapshotted at trim - /replay names it instead of claiming the run
+    # keeps nothing (#755).
+    it 'replays the tail kept at trim for a trimmed job' do
+      registry = JobRegistry.new(
+        tasks_kept: 1, max_saved: 10, logger: Logger.new(File::NULL))
+      main = registry.add_job(kind: :main)
+      trimmed = registry.add_job(kind: :sub_agent, requested_by: main)
+      registry.record_report_output(
+        type: :response, origin: 'task', content: 'kept line', job: trimmed)
+      trimmed.finish(nil)
+      registry.add_job(kind: :command, requested_by: main).finish(nil)
+
+      out = run("job #{trimmed.id}", registry)
+
+      expect(out).to include("Replay [job #{trimmed.id} sub_agent]")
+      expect(out).to include('tail kept at trim')
+      expect(out).to include('kept line')
+    end
+
+    it 'still answers not-retained for an id the run never had' do
+      out = run('job 42', recorded_registry)
+
+      expect(out).to include('job 42 is not retained by this run')
+    end
+
     # The token after `job` is the id and never the count: reading it as the count
     # would tail a different job than the one the user named.
     it 'reads the token after job as the id, not as the count' do

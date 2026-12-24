@@ -522,6 +522,13 @@ keep-all setting.
    `system.json`'s `jobs:` list,
 2. `FileUtils.rm_rf` the job's directory.
 
+The trim also snapshots the dropped job's bounded replay window (`replay_entries`,
+the same tail a save writes) into its `HistoryEntry`, so `/replay job <id>` can
+still name a trimmed job and `/jobs history` marks its row - the in-RAM record
+outlives the buffer that dies with the job (issue #755). The ON-DISK copy is not
+kept: the prune-at-save below still removes the job's directory at the next full
+save, so a resume rebuilds without it.
+
 Unlink **before** deleting, so a crash between the two leaves an orphan directory
 (recoverable by a startup sweep that deletes any `jobs/<id>/` with no `system.json` entry)
 rather than a dangling id (unrecoverable, because code dereferences an id whose directory is
