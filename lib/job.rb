@@ -29,10 +29,11 @@ class Job
   DEFAULT_CAPS = { closes_on_done: true }.freeze
   LAUNCHES = LAUNCH_CAPS.keys.freeze
 
-  # :interrupted is a SAVED status only: SystemRecord writes it for a job that
-  # was :running with no live worker round when the save ran - work left
-  # mid-turn. A live job never holds it (its status stays :running until a
-  # round ends or a #finish closes it).
+  # :interrupted is a SAVED status only: SystemRecord writes it for a :running
+  # job whose claim no round backs when the save ran (#823: a round releases
+  # its own claim at its end, so an ended round saves as :pending). A live job
+  # never holds it (its status stays :running until a round ends or a #finish
+  # closes it).
   STATUSES = %i[pending running interrupted finished].freeze
 
   # The header a peer's message carries in the receiving conversation. The
@@ -236,6 +237,15 @@ class Job
     @status
   end
 
+  # End the round's claim (#823): the worker that placed it with #mark_running
+  # releases it here - same thread, before the round's :done is published - so
+  # a reader that sees a round's end never sees a claim the round no longer
+  # holds. A finished job is never re-opened: reopen belongs to #mark_running.
+  def release_running
+    @status = :pending if @status == :running
+    @status
+  end
+
   # Ask THIS job to write its own session. The ask is a queue event, never a
   # flag: the main thread may only post, and the worker decides when to act on
   # it. A job with no harness has no session of its own to write, so the ask is
@@ -273,10 +283,10 @@ class Job
 
   # A resumed run restores a job's SAVED status, but :running is a claim about
   # a live worker round and a resume has no live rounds - the saved :running is
-  # what a killed or interrupted run left behind. Restoring it made the job
+  # what the previous run's save left behind. Restoring it made the job
   # look busy forever: the loop drained a turn nothing could ever end, and the
   # status line froze at "N background job(s) working". :interrupted (a save's
-  # record of work left mid-turn) and the legacy :running both restore as
+  # record of a claim no round backs) and the legacy :running both restore as
   # :pending: the honest form of "this work can be re-run". :finished stays
   # real - Job#finish already ran in that run.
   def restore_status(status)

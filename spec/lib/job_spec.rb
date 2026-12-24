@@ -228,6 +228,35 @@ RSpec.describe Job do
     end
   end
 
+  # The claim's owner is the round that made it (#823): run_round claims
+  # :running at start, and its ensure releases it here - before the round's
+  # :done is published - so a reader that sees a round's end never sees a
+  # claim the round no longer holds.
+  describe '#release_running (issue #823)' do
+    it 'releases a :running claim back to :pending' do
+      job = add(:main)
+      job.mark_running
+
+      expect(job.release_running).to eq(:pending)
+      expect(job.status).to eq(:pending)
+    end
+
+    it 'is a no-op on a job that is not running' do
+      job = add(:main)
+
+      expect(job.release_running).to eq(:pending)
+      expect(job.status).to eq(:pending)
+    end
+
+    it 'never re-opens a finished job: reopen belongs to mark_running' do
+      job = add(:main)
+      job.finish('findings')
+
+      expect(job.release_running).to eq(:finished)
+      expect(job.finished?).to be true
+    end
+  end
+
   # issue #548: a job is created BEFORE its agent exists (a registry job, a job
   # being restored) and receives its Harness afterwards. One harness per job -
   # two would be two LLM loops driven by one inbox.

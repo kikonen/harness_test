@@ -1541,8 +1541,9 @@ RSpec.describe MainLoop do
 
         expect(live).to be true
         # The foreground job is no longer finished by its turn :done, so its
-        # :running claim clears via the idle worker repair, not the finish.
-        # Live-ness stays the JOB's status: once the round ends it is not live.
+        # :running claim clears via the round's own release (#823), not the
+        # finish. Live-ness stays the JOB's status: once the round ends it is
+        # not live.
         deadline = Time.now + 5
         sleep 0.05 while job.running? && Time.now < deadline
         expect(job.running?).to be false
@@ -2019,32 +2020,29 @@ RSpec.describe MainLoop do
       expect(loop_.visible_spinner&.frame_line).to include('1 dialog needs input')
       loop_.worker&.stop
     end
-    # The stuck-running repair (the e63caae8 report): the drain saw the shown
-    # job's round end but the job still claims :running with no live worker
-    # round behind it. The tick repairs the claim instead of draining a turn
-    # nothing can end: the next prompt is a prompt, not a phantom note.
-    it 'a tick repairs a stale :running claim on the shown job' do
-      stdin = StringIO.new
-      def stdin.input_pending?
-        false
-      end
-      loop_ = tick_loop(stdin)
+    # The claim ends with the round that made it (#823): the drain reads the
+    # shown job's :done and the job no longer claims :running - the loop's
+    # busy read is correct without a repair tick, so the next prompt is a
+    # prompt, not a phantom note (the e63caae8 stuck shape).
+    it 'the shown job reads idle the moment the drain reads its :done' do
+      loop_ = tick_loop(StringIO.new)
       shown = loop_.shown_job
-      worker = loop_.worker
-      shown.mark_running
+      loop_.begin_turn(QueuedEvent.build(kind: :compact, job_id: 0, block: -> { sleep 0.1 }))
 
-      loop_.run_tick([])
+      ended = nil
+      deadline = Time.now + 5
+      ended = loop_.drain_tick(shown) until ended || Time.now > deadline
 
-      expect(shown.running?).to be false
+      expect(ended).to be true
       expect(shown.status).to eq(:pending)
-      # The loop now reads as idle: the next submit is a prompt, not a note.
+      # The loop reads as idle: the next submit is a prompt, not a note.
       expect(loop_.turn_busy?).to be false
-      worker.stop
+      loop_.worker&.stop
     end
 
-    # A worker still inside its round is NOT stale: :done lands in the round's
-    # ensure before @turn_live clears, so a running round is never repaired
-    # out from under the loop.
+    # A worker still inside its round is NOT stale: the claim ends with the
+    # round (its ensure releases it), so a running round's claim is never cut
+    # from under the loop.
     it 'leaves the claim alone while the shown worker is inside its round' do
       loop_ = tick_loop(StringIO.new)
       loop_.begin_turn(QueuedEvent.build(kind: :compact, job_id: 0, block: -> { sleep 0.4 }))
@@ -2058,8 +2056,8 @@ RSpec.describe MainLoop do
       loop_.worker&.stop
     end
 
-    # The owner's follow-up report: the repair must not RESURRECT a finished
-    # job. A finished job is not :running, so the repair never touches it -
+    # The owner's follow-up report: nothing in the tick RESURRECTS a finished
+    # job. A finished job is not :running and no tick path re-opens it -
     # reopen belongs to mark_running, when a round actually starts on it.
     it 'a tick never re-opens a finished shown job' do
       loop_ = tick_loop(StringIO.new)

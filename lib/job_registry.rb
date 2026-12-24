@@ -263,7 +263,8 @@ class JobRegistry
       # (main, or a job switched/added to the foreground) and a round's :done ends
       # its TURN, not the JOB, so it stays in the live roster for the next prompt
       # and only an explicit close ends it. The :running the ended turn left is
-      # repaired to :pending by the idle worker tick / the loop's idle branch.
+      # already gone: the round's ensure released it before its :done was
+      # published (#823).
       if target.closes_on_done?
         return nil if foreground?(target.id)
 

@@ -161,10 +161,6 @@ class Worker
         # of its own, so it is never swept into a peer's turn.
         event ||= relay_round_event if harness && @job.pending_peer_deliveries.positive?
         break if dispatch(event) == :shutdown
-        # A worker with nothing live that finds its job claiming :running
-        # repairs the stale claim: an idle job must not look busy to the loop
-        # (the stuck-running shape, e63caae8).
-        repair_stale_status if event.nil?
       rescue StopSignal
         # A StopSignal that lands OUTSIDE a round is the abort's raise arriving
         # after its own round had ended - answering what a turn owes ends a turn
@@ -204,8 +200,8 @@ class Worker
 
     # A round is refused only while THIS worker's own round is live; the live
     # turn's request boundary is where a second round lands. The job can read
-    # :running because the drain has not read this round's :done yet - that is
-    # an idle worker, not a live turn.
+    # :running with a round of this worker's behind it (#823): the claim ends
+    # with the round, so a read here has the round live or staged for it.
     if @job.running? && @turn_live
       # A parked round stays at the head of the staged window: taking it out
       # here would let the next admit queue the new round BEHIND it.
@@ -373,6 +369,9 @@ class Worker
       @turn_live = false
       @turn_done = true
       @round_kind = nil
+      # The claim ends with the round: released before :done, so no reader
+      # sees a round's end with its claim still standing (#823).
+      @job.release_running
       # The kind travels: the registry finishes a job only on a round that owes
       # a result (a :task), not on a relay or a prompt round.
       push_event(type: :done, result: value, round: kind)
@@ -430,19 +429,6 @@ class Worker
     @turn_live
   end
 
-  # The worker-thread half of the stale-claim repair (MainLoop repairs the
-  # shown job from the main side): no round of mine is live, so a :running on
-  # my job is a claim nothing backs - a round whose :done was drained before
-  # any tick could read it, or a claim made while I was not yet its worker.
-  # A repair never re-opens: a finished one-off stays finished (reopen belongs
-  # to mark_running, when a round actually starts on it), and a claim with no
-  # round behind it goes back to :pending.
-  def repair_stale_status
-    return if @turn_live
-
-    @job.restore_status(:pending) if @job.running?
-  end
-
   # Mid-run Ctrl+C: abort the TURN, not the worker. Answer what the turn owes,
   # post :stop, and raise only when this worker has a live round to unwind - an
   # idle worker takes the :stop from its own pop and keeps polling. The grace
@@ -476,10 +462,17 @@ class Worker
       wait_for_turn_end(deadline)
       thread.join(grace_left(deadline)) if thread.alive?
       thread.kill if thread.alive?
+      # A kill is asynchronous: give the thread the moment to actually die
+      # before the gone-checks below read it.
+      thread.join(0.2) if thread.alive?
       # The claim goes with the thread: a gone worker can never stage again, so
       # the window is handed back (EventQueue#release_worker_claim).
       event_queue.release_worker_claim unless thread.alive?
     end
+    # A thread that is gone can never unwind a claim: a killed round never ran
+    # its ensure, and a claim posted to a reader that never admitted the round
+    # dies with the worker. A round that ended released its own (#823).
+    @job.release_running unless thread&.alive?
     @thread = nil
   end
 
