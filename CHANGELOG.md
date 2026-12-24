@@ -9,20 +9,575 @@ Regeneration is its own docs-only PR.
 
 Issue numbers link to https://github.com/kikonen/harness_test/issues/<n>.
 
-Horizon (measured 2026-11-23 against master `d2ece8a`: 263 merged PRs, 199 in
+Horizon (measured 2026-12-24 against master `e1cb7fc`: 375 merged PRs, 311 in
 the horizon (>= 2026-10-10), 64 older):
 
-- 2026-11-23 .. 2026-10-10 (199 merged PRs): one bullet per merged PR, keyed on
+- 2026-12-24 .. 2026-10-10 (311 merged PRs): one bullet per merged PR, keyed on
   its PR number; a bullet may wrap to at most 5 lines at 80 columns.
 - older than 2026-10-10: nothing here. `git log` and `gh pr list --state merged`
   are the archive; the horizon moves on each regeneration.
 
 A subsystem's rationale is NOT here - it is in `doc/<topic>.md` or the issue.
-Measured at generation: 47 design docs on master, all of them pointed at from
-here (its own procedure doc `doc/changelog_generation.md` among them), so every
-doc pointer in this file resolves.
+Measured at generation: 54 design docs on master; 46
+of them are pointed at from a bullet below; the rest have no bullet yet.
+Doc pointers all resolve to docs on master, except four past bullets still
+citing `doc/task_design.md` (renamed since; this file is append-only).
 
+## 2026-12-24
+- #830 HistoryManager's two bare puts - the last left in lib/ - are gone: under
+  ACP $stdout is the protocol wire, and a history load failure printed prose
+  before the first JSON-RPC reply. The class takes a required logger: and both
+  rescues log ErrorText.detailed. Suite 4112/0 (2 new in
+  spec/lib/history_manager_spec.rb). Issue #827.
+- #828 doc-only note in doc/acp_design.md: the consent the harness asks for is
+  the client's to answer - under T3 full access session/request_permission
+  resolves from the client's own policy, no dialog rendered. The harness can
+  guarantee a dialog reaches the client, never that it shows. Refs #756.
+- #826 saves the consolidated thread-safety audit: four read-only sub-agent
+  audits beyond the #615 scalars (job system, event/drain, persistence,
+  peripheral threads); its four violations are filed as issues #822, #823, #824,
+  #825. Doc-only, no code change.
+- #820 the unguarded Job scalars are recorded as a deliberate decision, not an
+  oversight: one NOTE CROSS-THREAD comment per scalar in lib/job.rb plus a short
+  section in doc/task_model_design.md. Comments and doc only, no code change.
+  Closes #615.
+- #818 harness.restart is not registered at all under ACP: CLI#run returns at
+  run_acp before the relaunch handshake, so the tool would promise a relaunch
+  that never comes; SystemSettings#acp? now gates its registration. Suite
+  4098/0; spec/lib/tool_registry_builder_spec.rb and
+  spec/lib/system_settings_spec.rb. Closes #794.
+- #817 a chain entry is a Chain::Message value object - the chain becomes a
+  module (Chain::Messages plus one file per shape). from_h validates where the
+  entry is built, unknown keys survive in an extras bag, readers case on the
+  class, backends get plain hashes. Suite 4108/0; save -> restore -> save
+  byte-identical. From issue #803.
+## 2026-12-23
+- #816 UI::Dialog.capability declares what the front end can show (typed answer,
+  multi-pick); DialogTool and CommandRunner ask before building, so a model
+  ui.dialog or a run.command consent with prefix offers degrades to a showable
+  shape instead of being declined unseen and reported as a user cancel. Typed
+  answer over ACP is still undelivered - issue #805 stays open. Suite 4087/0.
+- #814 the periodic save writes only what changed: write_json_if_changed
+  compares each payload with the bytes on disk (also repairing files deleted or
+  edited behind the run's back), and only real writes log - the per-job beat
+  drops to debug. Dedupe compares bytes, not strings (binread vs UTF-8 == is
+  false for non-UTF-8). Section in doc/session_layers_design.md. Closes #766.
+- #812 a cancelled turn no longer orphans the process tree run.command spawned:
+  CommandRunner#read_child_in_group wraps the wait in a begin/ensure that kills
+  the tree on any unwind, guarded by a join(0) liveness check so a reused pid
+  cannot be signalled. Measured six times: every cancelled step's command ran to
+  completion. Suite 4055/0; spec/lib/command_runner_spec.rb. Closes #800.
+- #811 Chain freezes its array and every entry (deep: Hash/Array/String), so a
+  reader that edits the conversation raises instead of corrupting it; writes
+  rebuild the array so to_a stays allocation-free, and the safety check's fork
+  is sliced rather than dup+pop - a frozen dup would have silently stopped it.
+  Suite 4079/0. From issue #802.
+- #810 the dialog frame's "[N dialog(s) waiting]" badge is painted with the
+  :dialog_alert palette role through a shared paint_dialog_alert helper, so the
+  queue behind the served dialog is visible at a glance; the palette is resolved
+  per frame, so a /palette switch reaches it. Suite 4045/0. From issue #785.
+- #809 a Chain object (lib/chain.rb) is the sole writer of the working chain:
+  five named appenders funnel through one append, replace_with swaps contents in
+  place, Session#messages is deleted, and the chain queries move off Session
+  onto it. Saved records stay byte-identical. Suite 4054/0; 10 new in
+  spec/lib/chain_spec.rb. From issue #801.
+- #808 /about and /session split by scope (issue #786): run facts (model,
+  endpoint, pid + kill hint, consent postures, MCP) go to /about, session facts
+  (id, tag, log-file row, counts, pending /retry) to /session. Session#summary
+  trades process_id: for log_file:. Suite 4044/0; routing rule in
+  doc/about_session_split.md.
+- #807 git_status_tool_spec's throwaway repos are built with `git init -q -b
+  master`, so the "## master" header assertions no longer depend on the
+  machine's init.defaultBranch (the three failures pre-existing on master go
+  away). No production code touched.
+- #798 an interrupted round's open tool calls are repaired:
+  TurnContext#request_chain closes every call Session#unanswered_tool_calls
+  names, inserting each tool result beside its own call, so the chain leaves in
+  the shape a chat server accepts and the fix survives the next save. Suite
+  4044/0 (10 new); doc/interrupted_round_design.md. First half of #792.
+- #795 session/prompt landing mid-turn steers the live turn: routed via
+  JobRegistry#route_input without the turn lock, injected at the next request
+  boundary, answered at once. A cancel settles the turn immediately and holds
+  the worker for CANCEL_WINDOW (2s) so the carrying note can steer. Closes #764.
+## 2026-12-22
+- #790 ACP session/load: advertises loadSession, restores the job and replays
+  the saved chain as session/update notifications; Acp::SessionStore persists
+  the sessionId -> job_id map (.harness/sessions/<run id>/acp.json, newest match
+  wins). Tool input/output stay out of the replay. Specs: acp/replay_spec,
+  acp/session_store_spec. Closes #768.
+- #789 /reasoning gains a display posture (issue #784): `on` (default, no cap),
+  `off`, or a count of wrapped lines per plan: entry, plus `status`; the cap
+  lives in UI::Renderer at draw time, so console, /replay and the resume redraw
+  all obey it while the stored record stays whole. Persisted in system.json.
+  Suite 4003/0; doc/reasoning_display_design.md.
+- #781 MainLoop's dialog state collapses from @active_dialog + @deferred_dialogs
+  into one priority list (head is always presented; every head change goes
+  through present_head), and /dialog walks the queue - `next`/`prev` rotate it
+  and a walked-past dialog keeps its draft. Suite 3925/0; pinned in
+  spec/lib/main_loop_spec.rb; doc/dialog_design.md. Closes #778.
+- #780 /replay accepts a trailing count (`/replay job 1 20` went from 10 of 12
+  shown to 12 of 12 in a 12-line registry; the count is the first bare number
+  that is not the selector's own argument, on either side), and the /jobs table
+  points at it - user-facing only, agent.list stays clean. Suite 3926/0; the
+  rule is recorded in doc/session_layers_design.md. Closes #752.
+- #779 jobs.await blocks the turn until one job - or the first / every job of a
+  set (`all:`) - delivers or the deadline passes (default 120s, cap 300s); a
+  claim consumes the delivery so nothing is read twice, and a job gone from the
+  run is named, not waited for. Suite 3967/0;
+  spec/lib/tools/jobs_await_tool_spec.rb; doc/await_tool_design.md. Closes #773.
+- #777 tool-facing texts say "requires explicit user approval", not grant
+  mechanics (six tools incl. file.delete, dir.delete, memory.delete);
+  session.note's grant-recording convention and the harness.md access-modes
+  bullet are dropped - the model cannot grant anything. Suite 3891/0; pinned in
+  spec/lib/tools/dir_delete_tool_spec.rb. Closes #759.
+- #771 a waiting dialog gets a loud spinner segment (own glyph, cadence, palette
+  role, survival priority) keyed on outstanding DIALOGS via
+  Job#awaiting_dialog?, not any awaiting job; one dialog on screen at a time,
+  /dialog reaches the held queue. Suite 3922/0; spec/lib/ui/spinner_spec.rb,
+  spec/lib/main_loop_spec.rb. Closes #753.
+- #770 the instruction a sub-agent was started with rides on the job as
+  Job#mission, persisted in job.json: /jobs and /jobs history gain a mission
+  column (trimmed jobs read it off the HistoryEntry) and agent.list a mission=
+  cell, so a compacted parent can re-query its tasks. Suite 3882/0;
+  spec/lib/jobs_command_spec.rb, spec/lib/agent_list_tool_spec.rb. Closes #749.
+- #769 native time.sleep tool: blocks the worker capped at 300s (over-cap
+  clamped), abort-interruptible, no shell or consent; time.* is now granted to
+  sub_agent and tools.list / tools.search report the manifest-admitted set, not
+  the pre-filter registry. Suite 3879/0; contract in
+  spec/lib/tools/sleep_tool_spec.rb and doc/sleep_tool_design.md. Closes #750.
+## 2026-12-21
+- #758 ACP (Agent Client Protocol v1) over stdio: NDJSON JSON-RPC transport with
+  per-request threads, v1 method surface, session/update stream, client MCP
+  servers, model selection via config options, consent answered by the client
+  via session/request_permission, --acp flag. 119 ACP specs plus 3 in
+  spec/lib/tool_call_runner_spec.rb; design in doc/acp_design.md. Closes #756.
+- #757 fix bin/wt-*: wt-add, wt-list, wt-remove, wt-update were committed mode
+  644 and failed with "Permission denied" (wt-common stays 644, sourced not
+  executed); bin/wt-add now surfaces gh's real stderr and, when the number is an
+  issue rather than a PR, says so and points at `bin/wt-add <branch-name>`.
+- #754 `Job#retryable?` is now the one predicate behind the `[retry?]` hint
+  (live job, harness present, chain ends unanswered); MainLoop.retry_badge, the
+  /jobs status cell and RetryCommand#retryable_jobs all read it. Suite 3743/0;
+  spec/lib/job_spec.rb, spec/lib/main_loop_spec.rb. Closes #751.
+## 2026-12-20
+- #747 The live /jobs roster gains a `now` column (issue #746): each job's
+  latest `:spinner_detail` head, clipped at 36 chars, "-" until the job emits
+  one; `Dialog#show` points the status head at the ask before blocking.
+  Mid-tool-loop the head stays the round announcement. Specs: dialog_spec,
+  jobs_command_spec. Suite 3736/0.
+## 2026-12-19
+- #745 `file_cache` is a required positional in file.read, file.write,
+  file.patch, file.touch and git.patch: the `= nil` defaults existed only so a
+  spec could build a tool without it; ToolRegistryBuilder always injects a
+  SessionFileCache. Truthy guards dropped; each tool spec gets a real fresh
+  cache. Suite 3724/0.
+- #744 `/retry` re-sends every job's pending chain, not just the foreground's
+  (issue #742): each retryable job (!finished? && !running? with a pending
+  session) gets its round via a `:retry` QueuedEvent on its own worker queue;
+  mid-round jobs are skipped on purpose. `/jobs` marks them `pending (retry)`.
+  Specs: retry_command_spec, jobs_command_spec. Suite 3729/0.
+- #743 Worker stop lets the loop read the `:shutdown` it posted (issue #719):
+  `wait_for_turn_end` takes an absolute deadline so `stop` joins; StopSignal is
+  raised only for a live round - raised into an idle thread it escaped via
+  Thread#join (19 in 2000 stops). `EventQueue#release_worker_claim` returns the
+  staged window when a thread dies. Specs: worker_spec, event_queue_spec.
+- #741 The dialog is a mode of the main loop (issue #740):
+  `service_active_dialog` reads through the run's ONE `InputPath#read`, retiring
+  Dialog#perform_choice_read. A bare line answers; `/command` or `!cmd`
+  dispatches and the dialog stays open; Ctrl+D/EOF cancels. `/dialog` re-prints
+  the ask. doc/dialog_design.md. Specs: main_loop_spec, dialog_command_spec.
+- #739 A test run leaves the box some CPU (issue #738): bin/rspec computes the
+  worker count itself - half the cores, floored at 1 - and passes `-n`;
+  PARALLEL_TEST_PROCESSORS still wins when set. Measured on 8 cores: before, 21
+  ruby.exe processes; after, 4 workers, 3711/0 in 88s under load.
+  doc/dev_environment.md. Suite 3711/0.
+- #737 The restart handoff rides argv, not the environment (issue #727):
+  bin/harness passes a handoff file via `--relaunch-file`, so nested run.command
+  children can no longer inherit HARNESS_RESTARTED. The reader CONSUMES the file
+  so a stale relaunch cannot resume it. cli_spec pins the flag. Suite 3686/0.
+- #736 Sub-agents inherit the run's MCP tools via a new reserved manifest
+  pattern `mcp:*` (`ToolManifest::MCP_TOKEN`). `ToolManifest.names_for` resolves
+  the token against the connected servers' tool names (without mcp_names it
+  admits nothing; `!mcp:*` negates it), so a sub-agent registers from the shared
+  manager's stored tools/list answer. doc/mcp_design.md. Suite 3711/0.
+- #735 `agent.spawn(write: true)` launches a writer (issue #731): the writer is
+  a manifest row (`sub_agent_writer: full`); a manifest admitting file.write is
+  built on the REQUESTER's FileList, else the peer hits a consent dialog a
+  background job can never answer (issue #609). Gotcha: `write:` is read
+  strictly as boolean. doc/task_model_design.md. Suite 3701/0.
+- #733 The sessions listing summarizes its jobs column instead of listing rows
+  (issue #726): a bare count when every job finished, plus "(N unfinished)" for
+  pending/running/interrupted ones. `SessionLocator#job_breakdown` carries the
+  saved status; save/resume/search untouched. Specs: sessions_command_spec,
+  session_locator_spec. Suite 3682/0.
+- #732 One `Mcp::Manager` per run, built by HarnessFactory and shared by every
+  job Harness: a declared MCP server connects ONCE per run instead of once per
+  job; `Manager#load` is idempotent and a failed server stays failed. Harness
+  and ToolRegistryBuilder take a required `mcp:` kwarg; the CLI closes the
+  manager once at shutdown. doc/mcp_design.md. Suite 3684/0.
+## 2026-12-18
+- #729 The 60 s save heartbeat writes the system half too (issue #725):
+  `SystemSaver#save_system_half` writes system.json + every job's json. Only the
+  exit save wrote system.json, so a chain dir missing from the jobs[] index was
+  unrebuildable and the next run's prune deleted it. `Session#to_h` gains
+  `chain: false`. Specs: main_loop_spec, system_saver_spec. Suite 3678/0.
+- #728 `agent.explore`'s status line no longer claims the peer runs "its own
+  tool loop" - the loop deleted by the shared-engine rework. It now reads
+  "(read-only sub-agent, its own job)", keeping the two facts the caller needs:
+  read-only, and findings arrive later as a message. Wording only; no spec
+  pinned the old phrase.
+- #721 The sub-agent round drives the shared turn engine instead of a private
+  loop: tool loop, compaction, stats and dialog protocol run through `run_prompt
+  -> TurnRunner`, so its log lines and auto-compact match the foreground.
+  Streaming follows the JOB: `Harness#stream?` is settings.stream? AND the job
+  is the foreground. doc/task_model_design.md. Suite 3648/0.
+## 2026-12-17
+- #724 The freeze-dump example waited on `File.exist?(LOG_FILE)` while
+  `File.write` creates the path a moment before filling it, so a loaded runner
+  read an empty log (the one red example on the #720 commit; issue #723).
+  `settled_dump_log` now polls until two consecutive non-empty reads agree.
+  lib/freeze_watchdog.rb untouched. Suite 3663/0.
+- #722 A job's message chain lives in its own `jobs/<id>/messages.json`, not in
+  `session.json` (issue #650; ~82% of the file's bytes). The writer writes the
+  chain FIRST so an interrupted save stays recoverable. Non-destructive: no
+  migration, both layouts resume. Suite 3652/0.
+- #720 Config gains `sub_agents.params`: per-type LLM parameter overrides
+  alongside `sub_agents.models`. Unknown type or param keys raise; params go
+  through the job's `SessionManager#param_overrides` after the profile step, so
+  they win over whatever `models` resolved and survive the peer's `/model`
+  switches. doc/task_model_design.md. Suite 3663/0.
+- #718 Control signals stay staged for `Worker#dispatch`, the one place that
+  applies their rule (issue #716): the sweep's claim grabbed `:stop`/`:shutdown`
+  and crashed or ran cancelled work as a turn. `peek_processable` gained a
+  `control:` policy; a StopSignal that misses its round is absorbed rather than
+  killing the worker. Specs: event_queue_spec, worker_spec.
+- #717 The run survives a lost stdin handle (reline EBADF family): both Reline
+  read paths in UI::Editor run through `with_stdin_recovery`, re-attaching stdin
+  via CON on Windows and retrying once on SystemCallError; failure answers
+  `:eof` - the idle prompt quits with a session save, a live-turn read aborts
+  only the turn. Suite 3635/0.
+- #715 Two status-line fixes. Issue #624: the spinner context reads the new
+  `Session#context_current` (measured anchor + growth estimate) instead of the
+  last request's size, which lagged by every tool result; compaction trigger
+  logic untouched. Issue #591: the step line carries the capped iteration (`iter
+  7/200`); `emit_step` gains iteration:/max_iteration: keywords. Suite 3631/0.
+## 2026-12-16
+- #712 Investigation of the random MSYS2 terminal input freeze (issue #699):
+  findings only, no fix. analysis/699/findings.md traces the upstream bug family
+  (rubyinstaller2#288 -> reline#827, fixed by reline#875 for Reline::Windows
+  only, never selected under an MSYS pty). New opt-in lib/freeze_watchdog.rb
+  dumps thread backtraces on a trigger file. Suite 3612/0.
+- #711 Dialog heads name the asking job when a parent ui.dialog and a sub-agent
+  escalation are both on screen: the drain loop stamps `UI::Dialog#source` and
+  `head_label` appends it (`[dialog - job 2 sub_agent]`), composing with the
+  `[dialog i/N]` group label. Presentation only; routing and reply-channel logic
+  untouched. Specs: dialog_spec, main_loop_spec. Suite 3613/0.
+- #704 A dialog no longer blocks the drain loop (issue #639): MainLoop keeps
+  `@active_dialog` and collects the answer across ticks via a peek-gated stdin
+  read while other jobs' events drain freely. Non-peek hosts (Windows, test
+  doubles) read immediately; a second dialog is deferred; free-text details
+  still block. Suite 3598/0.
+## 2026-12-15
+- #709 Spec-only pin for the launcher's first-run arg pass-through (issue #695):
+  asserts bin/harness contains `run_args=(--verbose "$@")` so the regression
+  that silently dropped --resume/--continue/-m/--list-sessions on the FIRST
+  invocation cannot return. Fails on the pre-fix launcher (8538624), passes
+  against the fix. Suite 3609/0.
+- #708 Fix the #695 regression: the relaunch loop initialized
+  `run_args=(--verbose)` and never folded in the caller's args, so the first
+  invocation dropped every flag (--resume, --list-sessions, --delete-session,
+  -m, --continue). Fixed with `run_args=(--verbose "$@")`; a RELAUNCH still
+  re-enters with `--resume <id>` only, intentionally (per #502).
+- #707 Verbose logs no longer dump the whole system prompt on every `run_prompt`
+  (issue #705). The new `Harness#system_prompt_manifest`, computed in
+  `build_system_prompt` so it never re-reads files, logs one manifest line
+  (total/base/harness.md sizes + workdir); a head+tail snip was rejected because
+  it hid the workdir line. Specs: harness_system_prompt_spec. Suite 3599/0.
+- #706 Grouped `ui.dialog` calls get heads labelled `[dialog 2/3]` (part of
+  issue #658): TurnRunner opens a group of size N on the Worker, each DialogTool
+  claims its slot via `Worker.current.next_dialog_position`. A group under two
+  is never labelled, so a standalone dialog renders byte-identical. Specs:
+  dialog_spec, worker_spec; doc/dialog_design.md. Suite 3606/0.
+- #703 Workdir reads route through `SessionLocator` (issue #627), which now
+  `expand_path`s the workdir at init so every consumer reads one canonical form
+  (FileList expanded, the locator did not). History manager, resume CLI, /about
+  and FS stores read `@locator.workdir`; file/git tools, CommandRunner,
+  web.fetch keep `file_list` for permission logic. Suite 3588/0.
+- #702 A peer relay turn is framed once (issue #612):
+  SessionManager#run_peer_messages no longer splices RELAY_INSTRUCTION into
+  every held peer entry - each message keeps its own faithful user entry and a
+  single framing entry trails them, scoping itself by the PEER_MESSAGE_PREFIX
+  headers and a count.
+- #701 Output budget: one notice, and the limit holds including it (issue #606):
+  clamp_bytes no longer embeds a notice; NOTICE_RESERVE (320) comes off the
+  limit via content_limit, so a clamped result stays inside output_result_bytes;
+  a cap that cannot shrink the text returns it whole. Specs: output_budget_spec.
+  Suite 3596/0.
+- #697 harness.restart tool plus a launcher relaunch loop (issue #695): the tool
+  records a request with an optional note on SystemSettings, gated by config
+  restart_tool: true (default off); the run ends and CLI returns exit status 75;
+  bin/harness loops on exactly 75 and re-enters --resume. A 75 with no
+  handed-over id aborts rather than resuming a stranger session. Suite 3580/0.
+## 2026-12-14
+- #700 Worker#service_block_events performs one chain write per sweep (issue
+  #673): all :save asks drain, then perform_save runs once after the block
+  events. Master coalesced identical queued asks only by Struct equality, and a
+  :save in the same sweep as :compact wrote the pre-compact chain. Repro:
+  analysis/673/measure.rb; specs in spec/lib/worker_spec.rb. Suite 3568/0.
+- #693 PR workflow rules added to harness.md (issue #692): rebase the branch
+  onto origin/master in the worktree and re-run the full suite before merge - a
+  rebase-merge proves only textual applicability, so interacting changes can
+  land broken - and fast-forward master after merge. First real catch: the #614
+  spinner pin vs the #680 +N marker broke master. Suite 3555/0.
+- #691 The spinner row-ownership pin no longer asserts the literal frame text
+  "Sending... [job 0 main]" - issue #680 moved the live-peer count inside the
+  job tag, so the frame is matched by pattern. The pin still catches the
+  original bug (frame text surviving in front of the status line). Suite 3555/0.
+- #690 CLI rescue error lines route through renderer roles (issue #469): the
+  prompt rescue and abort_turn "[interrupted]" lines become the :ack role, the
+  turn-failure line moves from unpainted :kind to the painted :error role, and
+  the idle asides become wrapping :note lines. Specs: command_handler_spec,
+  cli_spec, main_loop_spec. Suite 3560/0.
+- #689 Job#finish saves the chain exactly once (issue #674), closing the
+  auto-save-OFF gap of issue #672: save_finished_chain routes like
+  SystemSaver#save_run - a running round posts one :save on the worker queue, a
+  parked or missing worker means the drain thread writes itself. Only the job's
+  chain file is written. Specs: job_spec, job_registry_spec. Suite 3566/0.
+- #688 Status lines never share the spinner row (issue #614): the drain loop
+  erased the frame per batch keyed to its FIRST event, so a batch starting with
+  :spinner_detail printed tool status onto the frame's row. Now
+  MainLoop#print_line erases the status line before ui.puts;
+  doc/worker_design.md corrected. Suite 3550/0.
+- #685 The spinner badge shows how many other live agents the run has (issue
+  #680): a `+N` marker inside the job tag (`[job 0 main +2]`) counts registry
+  jobs that are not the shown one and not finished; absent at zero.
+  MainLoop#active_agent_count re-reads per frame; the /replay header stays
+  without it. +5 specs; suite 3552/0.
+- #684 Batch 1 of the cleanup for issue #682: file.delete, file.rename, and
+  dir.delete take file_cache as a required collaborator (ToolRegistryBuilder
+  always injects a real SessionFileCache), and CommandRunner's @settings guard
+  goes; the nil-guard specs existed only so unit specs could skip the cache, and
+  the two pure nil-path specs are removed. Behavior-preserving; suite 3517/0.
+- #683 The idle line shows a `[retry?]` badge when /retry is possible (issue
+  #671): MainLoop#modeline_text gates it on Session#pending?, the exact
+  predicate /retry itself uses, so hint and command can never disagree. Idle
+  line only - a running turn is never waiting on a retry. 5 new specs in
+  spec/lib/main_loop_spec.rb.
+- #681 Config-driven sub-agent round limits and an enable switch (issue #622):
+  sub_agents.limits maps the explore/spawn/default kinds to max_iterations and
+  max_findings (built-in defaults 12 / 2000), and sub_agents.enabled false makes
+  HarnessFactory force may_spawn off for every job so agent.* is never offered.
+  Config-only, documented in config.example.yml. Suite 3518/0.
+- #679 Sub-agents get an identity and one chain (issue #677): HarnessFactory
+  builds a sub_agent_role_note (job id, requester, no ui.notify, nesting budget)
+  and SubAgent#round runs over the job's own session chain, so a conversable
+  peer's follow-up sees what round 1 answered. Specs: sub_agent_spec,
+  harness_factory_spec. Suite 3501/0.
+- #678 Sub-agent tool results pass through the output budget + spill (issue
+  #619): SubAgent#tool_result bypassed ToolCallRunner#budget_result, leaving a
+  sub-agent's oversized results unbounded. New seam
+  ToolCallRunner#budget_tool_result; the sub-agent routes through it and spills
+  into its own job dir. Suite 3499/0.
+- #676 Per-session tags (issue #670): /tag shows, sets, or clears a short unique
+  label (unique per working directory); it shows beside the id in /sessions and
+  /about, and --resume <tag> / --delete-session <tag> resolve it. Persisted in
+  system.json; /tag does not force a mid-turn save, the next prompt boundary or
+  exit persists it. Specs: tag_command_spec, session_locator_spec. Suite 3509/0.
+- #675 Sub-agent usage is recorded into its own session (issue #657):
+  SubAgent#round bypassed TurnRunner, so /jobs and agent.list showed a blank
+  ctx. Each chat response is recorded via session.record_stats; the LAST call
+  wins (it carries the whole chain, no summing), the session stays empty? so
+  save/resume is unchanged. sub_agent_spec. Suite 3494/0.
+## 2026-12-13
+- #672 Save heartbeat skips finished jobs (issue #665): a finished one-off with
+  a parked-but-alive worker was re-saved every 60s forever; its chain is static
+  and the exit save writes every job anyway. With auto-save OFF the heartbeat
+  was the only mid-run writer, so a hard kill can now drop a short finished job.
+  Contract: spec/lib/main_loop_spec.rb
+- #668 The REQ: log line now carries the scalar request parameters (issue #669):
+  BaseBackend#build_request takes the prebuilt body and a request_params(body)
+  helper renders model/sampling/reasoning effort (no chain, tools, or nested
+  values). Unset params are absent, so the line proves an override applied.
+  Contract: spec/lib/base_backend_spec.rb.
+- #667 Worktrees rules (harness.md) gain one bullet: the session's declared
+  working_dir can be the main checkout while the branch lives in
+  .worktrees/<slug>, so file tools, bare git.*, and bare bin/rspec resolve
+  against master. Rule: root the session at the worktree, or prefix every path
+  and cd / git -C for every call. Docs only.
+- #666 One dispatcher for idle and live submits (issue #661): new
+  CommandHandler#dispatch reads InputKind once and returns :text for bare lines,
+  which the caller owns. run_mid_turn is deleted. Invariants kept: bare text
+  never routes through the handler and the loop stays the sole console writer.
+  Specs: command_handler_spec, main_loop_spec. Suite 3484/0.
+- #664 The working directory is stated once in the system message instead of
+  wrapped around every user turn (issue #601): Harness#build_system_prompt
+  appends it (survives compaction, rebuilt on rules re-read and resume) and
+  build_user_prompt returns only the trimmed instruction. The planning-mode
+  advisory stays per-turn since it toggles mid-run. Suite 3487/0.
+- #663 Sub-agent tool availability now comes from the manifest (issue #636): the
+  sub_agent manifest declares `agent.*`, the AGENT_LAUNCHER_TOOLS constant is
+  deleted, and the allow-set is exactly ToolManifest.names_for(kind, registry).
+  Launcher registration stays gated on may_spawn depth: an at-cap job registers
+  no launchers. Specs: tool_manifest_spec, harness_factory_spec. Suite 3484/0.
+- #662 Tool availability is declared by pattern in config/tool_manifests.yml and
+  MCP connect is gated per kind (issue #652): entries are `full` or patterns; a
+  tool passes iff it matches one positive and no negation. The read-only
+  sub_agent grants no MCP namespace and connects nothing, cutting a resume with
+  N sub-agents from N+1 MCP handshakes to 1. Suite 3483/0; doc/mcp_design.md.
+- #660 A live `!` bang command runs on the main thread instead of being
+  mis-routed to the model as a note (issue #647). New InputKind.of classifies
+  "!" / "/" / text, and both CommandHandler#handle and
+  MainLoop#read_pending_note? switch on it, so the two read paths agree. A live
+  bang never touches the model or event queue. Suite 3455/0.
+- #659 Sub-agents route to a model profile per launch kind (issue #630): new
+  sub_agents: config block - models per explore/spawn/default kind, plus
+  max_depth. An unknown type key is a load error; an unknown profile id warns
+  and falls back at build. The profile is applied through the job's
+  SessionManager#apply_profile; main is never routed. Suite 3463/0.
+- #656 agent.list now carries each peer's model, reasoning, and context, fixing
+  issue #617.
+- #655 Sub-agents can spawn peers of their own under a nesting depth cap (issues
+  #631, #520): agent.* launchers are offered to depth-capable sub-agents, with
+  the new depth cap config.
+- #654 Soften a known GUI launcher's non-zero empty exit on the interactive bang
+  path to a neutral warn (issue #648): explorer/start/open/xdg-open/cygstart
+  exit non-zero on success, which read as a failure plus a misleading "nothing
+  to inspect". The exit code stays authoritative in the result string and log;
+  the run.command tool path is unchanged.
+- #653 OutputBudget.fit returns an already-fitting result byte-for-byte, no
+  false truncation (issue #651): split("\n") drops the trailing empty field, so
+  any result ending in a newline came back one byte short and every normal
+  result spilled with a bogus "N bytes omitted" notice. fit now short-circuits
+  text inside all gates; regression spec in spec/lib/output_budget_spec.rb.
+- #649 wt-list gains a per-worktree status brief (closes #645): clean / N
+  modified / N untracked, ahead/behind vs upstream, and --pr adds the branch's
+  gh PR state (best-effort, omitted without gh). Scoping by id (path, branch, PR
+  number, dir basename) or glob ('feat/*'); --porcelain output unchanged.
+- #646 Park each dropped chain in a per-job compaction trace file (issue #611):
+  every compaction path writes the leaving messages to
+  compacts/compact-<seq>.json under the job dir, pruned to compact.traces_keep
+  (default 10, 0 disables). A failed write never fails a compaction.
+  doc/compaction_traces_design.md.
+- #644 harness.md: clarify the worktree lifecycle - wt-add <branch> STARTS a new
+  PR (checked out into .worktrees/<slug>, never by switching the main checkout),
+  wt-add <PR-number> inspects/tests an existing PR; keep a worktree until its PR
+  is merged, wt-remove belongs to post-merge cleanup. Docs only.
+- #643 /about and /session show the session id; /about's compact scalar facts
+  render as a field | value table (issue #613, half): Session#summary takes a
+  caller-supplied session_id: (Session carries no id itself). Long explanatory
+  lines stay prose - a whole sentence wraps badly in a narrow cell.
+  Content-based assertions in about_command_spec; suite 3413/0.
+- #642 about_command spec asserts content, not console line-wrap: /about emits
+  that line as :note prose that UI::Renderer word-wraps, so a
+  contiguous-substring assertion broke in any deep working directory (a
+  .worktrees/ checkout surfaced it). The spec's run helper normalizes
+  whitespace; no product change.
+- #641 bin/wt-* git worktree helpers so several PR branches sit on disk at once:
+  wt-common sourced lib, wt-add <PR|branch> (creates a missing branch off
+  origin's default, derives .worktrees/pr-<N> or .worktrees/<slug>, seeds
+  gitignored setup, bundle check/install), wt-remove (refuses main checkout),
+  wt-list, wt-update. harness.md documents the workflow.
+- #640 Interrupt force-stops a turn that ignores StopSignal (issue #604):
+  MainLoop#abort_turn escalates to Job#stop_worker (Worker#stop, last resort
+  thread.kill) when the cooperative abort left turn_live - else a round blocked
+  in a C call stayed alive and the next submit became a steering note into the
+  abandoned turn. Test in main_loop_spec.
+- #638 Keep the foreground job (main #0) in the live roster after its own turn's
+  :done: JobRegistry#record no longer finishes a foreground target on :done -
+  :done ends its TURN, not the JOB; stale :running is repaired back to :pending
+  by the idle worker tick. Pinned in worker_spec, job_registry_spec,
+  jobs_command_spec; doc/task_model_design.md.
+- #637 Surface a sub-agent's ui.dialog to the user (closes #633): a background
+  job's dialog is escalated on the main thread instead of auto-cancelled; while
+  a turn is live the ask is held (@deferred_dialogs) and served on the first
+  idle tick. The loop replays that sub-agent's own buffer tail for context;
+  status lines carry an "N want input" flag. doc/dialog_design.md.
+- #635 Fix: foreground turn-end no longer cascade-closes agent.spawn peers -
+  Job#finish skips close_open_children for the foreground job, whose :done ends
+  a turn, not the job. The main job's nil launch fell back to closes_on_done?,
+  closing its conversable peers at turn-end; real teardowns still cascade.
+  Regression spec in spec/lib/job_registry_spec.rb.
+- #632 Agent lifecycle safety (issues #608/#520): Job#finish, JobRegistry#retain
+  and remove_job cascade-close a job's still-open descendants, so no orphaned
+  peers; spawn_job enforces DEFAULT_MAX_SPAWN_DEPTH (NestingLimitError rescued
+  into a tool answer) and /jobs shows a depth column. The main job (#0) is never
+  finished while the session is live. Suite 3403/0.
+- #629 agent.list and /jobs separate live peers from finished ones (issue #618):
+  a finished job trimmed past tasks_kept now leaves a lightweight, bounded,
+  run-only HistoryEntry (model/reasoning/context captured at trim time) instead
+  of vanishing silently; /jobs history lists them. agent.list splits messageable
+  open peers from closed/finished and names trimmed peers from history.
+## 2026-12-12
+- #628 Sub-agent findings fixes: the count is tool-result MESSAGES, not
+  characters (issue #620 - a real run reported "partial findings from 80055 tool
+  result(s)", 80k chars), and truncation keeps head+tail per the #537 rule
+  instead of head-only, reusing OutputBudget::HEAD_RATIO (issue #621). Pinned in
+  spec/lib/sub_agent_spec.rb.
+- #625 Resolve id+logger before the run FileList (issue #623): CLI#initialize
+  built the FileList before @logger existed, so the first access grant of any
+  file/dir tool raised "undefined method 'info' for nil". #setup no longer
+  re-resolves; --list-sessions/--delete-session return early, minting no run id.
+  Regression spec asserts cli.file_list.logger is non-nil.
+- #610 agent.explore returns a handle at once; findings arrive as a peer message
+  (issue #286 step A): new lib/sub_agent.rb (read-only, 12 iterations, 2000-char
+  cap) and the agent_explore_tool. Job#deliver routes the :done result into the
+  requester's inbox; peers cannot nest peers. specs: sub_agent_spec,
+  agent_explore_tool_spec. doc/task_model_design.md. Suite 3296/0.
+## 2026-12-03
+- #603 One run-level MainLoop (issue #286): the drain loop owns the one registry
+  queue; a turn is a WORK item on a worker parked on its OWN queue, so a
+  steering note is never mistaken for work. Ctrl+C aborts a live turn, quits at
+  the idle read; mid-turn /compact is a RequestEvent. A worker belongs to its
+  job, never the loop. doc/unified_loop_design.md. Suite 3254/0.
+## 2026-11-24
+- #599 Tool manifests in config/tool_manifests.yml (issue #286): one entry per
+  job kind - main/command/timed get full, sub_agent a read-only list (no
+  run.command, no writes, no web.fetch). A manifest is a name list, never a
+  second registry: ToolRegistryBuilder builds every instance once. Unknown kind,
+  tool name or malformed YAML error at startup.
 ## 2026-11-23
+- #598 Bound each job's results/ spill dir (issue #595): new ResultSpill#prune
+  keeps the newest output_spill_keep files (default 50, 0 disables) and runs
+  only from SessionManager#prune_spills at the end of both compact paths, never
+  on a write. A pruned read answers "no longer kept", not "access denied".
+  Specs: result_spill_spec, spill_reader_spec.
+- #596 Measure the unbounded job spill dir (issue #595), analysis only:
+  analysis/595/measure.sh reports per-job spill count, bytes and producing tool;
+  the project's own session measured 1267 files / 7.07 MB with 1151 from
+  run.command. Append-only writes and compaction dropping the preview leave
+  unreachable duplicates; the fix decision stays open in the issue.
+- #594 File the run log at .harness/logs/<id>-harness.log, outside the session
+  dir (issue #555): a no-work run no longer leaves a phantom session dir
+  invisible to /sessions and --resume, so the session-dir count equals the
+  session count. Eager writes survive hard crashes that never reach exit
+  cleanup. Repro: analysis/empty-session-dir/repro.rb.
+- #593 Retry a compact summary with oldest entries dropped (issue #503):
+  lib/compactor.rb, forked from SessionManager; Compactor#summarize drops the
+  oldest DROP_ROUND (10) entries per round until accepted; non-context failures
+  re-raise. The first attempt is the chain as-is, so the common case stays
+  cache-friendly; contract: compactor_spec, doc/compaction_cache_design.md.
+- #592 Show the process id in the startup banner and /session (issue #527):
+  Session#summary(process_id:) only displays a caller-supplied value;
+  SessionCommand supplies Process.pid and the platform kill hint (taskkill /T /F
+  on Windows, kill on POSIX), matching the split CommandRunner#kill_process_tree
+  uses. Pinned in session_command_spec, session_spec, startup_banner_spec.
+- #590 Narrow git.apply to git.patch, git-produced diffs only (issue #547):
+  description and the failure message redirect edits to file.patch (it locates
+  hunks by context search and is atomic: FileText.write runs only after every
+  hunk succeeds). New example in spec/lib/tools/git_patch_tool_spec.rb pins the
+  steering wording. Suite 3169/0.
+- #589 Context percentage in the step indicator (issue #586): step_context reads
+  session.context_used against the model config's own window, so a mid-job model
+  switch cannot misread a step; emit_step logs "step N ctx M%" so when context
+  was burned is answerable after the run; UI::Renderer#boundary_line fuses only
+  the percentage into the rule. doc/output_rendering_design.md.
+- #584 Extract the tool loop into TurnRunner (issue #582): lib/harness.rb 1162
+  -> 475 lines, call_llm ~220 -> 3 lines. A turn is one TurnRunner holding the
+  loop state, handed a TurnContext of collaborators and never naming Harness;
+  SessionLocator now owns session_id. Contract: turn_runner_spec,
+  tool_call_runner_spec; doc/text_tool_call_design.md.
+- #583 regenerated CHANGELOG.md through PR #581 (issue #305): docs-only regen of
+  the generated file; dataset 263 merged PRs / 199 in horizon.
 - #579 fixed steps repeated / jumping backwards (issue #577): the `step N`
   label was the per-`call_llm` loop counter, reset on every turn restart, so a
   continuous console saw 11,11,12,12. It is now a Harness-level monotonic
