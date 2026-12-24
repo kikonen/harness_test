@@ -1345,4 +1345,36 @@ end
       expect(ahead_of_the_run).to include('status=0')
     end
   end
+
+  # issue #827: under ACP stdout IS the protocol's wire, and the CLI's own
+  # reports are not the only thing that would print there - the console is built
+  # once, wrapping $stdout, and every terminal line goes through it. Binding it
+  # to stderr under ACP is what keeps a report from landing ahead of a frame.
+  describe 'the console under ACP (issue #827)' do
+    # No injected ui here: the binding IS what these examples are about.
+    around do |example|
+      out, err = $stdout, $stderr
+      $stdout = StringIO.new
+      $stderr = StringIO.new
+      begin
+        example.run
+      ensure
+        $stdout, $stderr = out, err
+      end
+    end
+
+    it 'binds the console to stderr, so nothing prints on the wire' do
+      described_class.new(options.merge(acp: true)).ui.puts 'not for the client'
+
+      expect($stdout.string).to be_empty
+      expect($stderr.string).to include('not for the client')
+    end
+
+    it 'keeps stdout for the terminal when ACP is off' do
+      described_class.new(options).ui.puts 'for the user'
+
+      expect($stdout.string).to include('for the user')
+      expect($stderr.string).to be_empty
+    end
+  end
 end
