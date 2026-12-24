@@ -106,7 +106,7 @@ turn, and a resumed session.
 Separate from the text/XML shape: some models emit a *structured* call whose
 arguments arrive wrapped in an extra top-level `"arguments"` key, so the tool
 receives `{"arguments": {"command": ...}}` and its own parameters read as
-missing (observed as `run.command` answering "command must be a non-empty shell
+missing (observed as `shell.run` answering "command must be a non-empty shell
 command" though the command was there). `Tool#normalize_arguments` unwraps that
 envelope unless the tool itself declares an `arguments` parameter - no shipped
 tool does (grep-confirmed), so the unwrap is safe. `execute_tool_call` applies

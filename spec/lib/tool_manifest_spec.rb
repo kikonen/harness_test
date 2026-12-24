@@ -66,7 +66,7 @@ RSpec.describe ToolManifest do
 
     it 'names no write or execute tool for a sub-agent' do
       expect(described_class.manifests[:sub_agent])
-        .not_to include('run.command', 'file.write', 'file.patch', 'file.delete',
+        .not_to include('shell.run', 'file.write', 'file.patch', 'file.delete',
                         'dir.create', 'dir.delete', 'git.patch')
       expect(described_class.admits_tool?(:sub_agent, 'git.patch')).to be(false)
     end
@@ -89,10 +89,10 @@ RSpec.describe ToolManifest do
 
   describe '.names_for' do
     it 'is the whole registry for a kind marked full' do
-      reg = registry_with('file.read', 'run.command')
+      reg = registry_with('file.read', 'shell.run')
 
       %i[main command timed].each do |kind|
-        expect(described_class.names_for(kind, reg)).to eq(%w[file.read run.command])
+        expect(described_class.names_for(kind, reg)).to eq(%w[file.read shell.run])
       end
     end
 
@@ -112,10 +112,10 @@ RSpec.describe ToolManifest do
     end
 
     it 'is the whole registry for the FULL marker and for no kind at all' do
-      reg = registry_with('file.read', 'run.command')
+      reg = registry_with('file.read', 'shell.run')
 
-      expect(described_class.names_for(described_class::FULL, reg)).to eq(%w[file.read run.command])
-      expect(described_class.names_for(nil, reg)).to eq(%w[file.read run.command])
+      expect(described_class.names_for(described_class::FULL, reg)).to eq(%w[file.read shell.run])
+      expect(described_class.names_for(nil, reg)).to eq(%w[file.read shell.run])
     end
 
     # A typo would otherwise silently produce a smaller agent.
@@ -133,17 +133,17 @@ RSpec.describe ToolManifest do
     it 'expands a namespace wildcard to the tools in that namespace' do
       with_manifest_file(temp_manifest('wild'))
       File.write(@path, "researcher:\n  - file.*\n")
-      reg = registry_with('file.read', 'file.write', 'run.command')
+      reg = registry_with('file.read', 'file.write', 'shell.run')
 
       expect(described_class.names_for(:researcher, reg)).to eq(%w[file.read file.write])
     end
 
     it 'removes a name via a negation' do
       with_manifest_file(temp_manifest('neg'))
-      File.write(@path, "kind:\n  - \"*\"\n  - \"!run.command\"\n")
-      reg = registry_with('file.read', 'run.command', 'git.log')
+      File.write(@path, "kind:\n  - \"*\"\n  - \"!shell.run\"\n")
+      reg = registry_with('file.read', 'shell.run', 'git.log')
 
-      # The catch-all admits everything; the negation drops run.command.
+      # The catch-all admits everything; the negation drops shell.run.
       expect(described_class.names_for(:kind, reg)).to eq(%w[file.read git.log])
     end
 
@@ -221,7 +221,7 @@ RSpec.describe ToolManifest do
   describe '.admits_tool?' do
     it 'reads the entry a type or kind names' do
       expect(described_class.admits_tool?(nil, 'file.write')).to be(true)
-      expect(described_class.admits_tool?(described_class::FULL, 'run.command')).to be(true)
+      expect(described_class.admits_tool?(described_class::FULL, 'shell.run')).to be(true)
       expect(described_class.admits_tool?(:sub_agent, 'file.read')).to be(true)
       expect(described_class.admits_tool?(:sub_agent, 'file.write')).to be(false)
       expect(described_class.admits_tool?(:sub_agent, 'ui.notify')).to be(false)
@@ -293,8 +293,8 @@ RSpec.describe ToolManifest do
       with_manifest_file(temp_manifest('full'))
       File.write(@path, "sub_agent: full\n")
 
-      expect(described_class.names_for('sub_agent', registry_with('file.read', 'run.command')))
-        .to eq(%w[file.read run.command])
+      expect(described_class.names_for('sub_agent', registry_with('file.read', 'shell.run')))
+        .to eq(%w[file.read shell.run])
     end
 
     it 'raises on an entry that is neither full nor a list' do

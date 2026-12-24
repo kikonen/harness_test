@@ -90,7 +90,7 @@ only after it has already split the suite across processes.
 this repo does not set, so it fails serially too.)
 
 A whole-suite run picks its format by its destination, because a piped one is
-read by the `run.command` tool, which keeps the FIRST `limit` lines: a
+read by the `shell.run` tool, which keeps the FIRST `limit` lines: a
 documentation-format whole-suite run is ~3000 lines, so its own summary would
 never reach the model. An interactive TTY gets documentation; a pipe gets
 progress (~80 lines), for the parallel and the `PARALLEL=false` run alike. A
@@ -99,7 +99,7 @@ run with arguments keeps whatever format was typed (or `.rspec`'s).
 The suite is slow because of subprocess/IO waits, not CPU-bound Ruby: six git
 tool specs each `git init`+commit a temp repo per example, `task_spec` carries
 drain-loop sleeps plus a `sleep 5` hang guard, `external_editor` and
-`run_command`/`command_runner` spawn real child processes. Those are wall-clock
+`shell.run`/`command_runner` spawn real child processes. Those are wall-clock
 waits, so concurrent processes overlap them almost for free.
 
 Measured 2026-10-31 on Windows (ruby 4.0.7, 8 cores), 2251 examples: serial in

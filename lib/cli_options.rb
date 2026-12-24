@@ -215,7 +215,7 @@ class CLIOptions
     opts[:command_safety_denylist_safe_approve] =
       config.command_safety_denylist_safe_approve_enabled
 
-    # issue #221: initial YOLO posture (shell consent OFF for run.command)
+    # issue #221: initial YOLO posture (shell consent OFF for shell.run)
     # and whether the `!` bang syntax keeps its confirmation. Both default
     # to the conservative value (YOLO off, bang confirmation on).
     opts[:yolo] = config.yolo_enabled?

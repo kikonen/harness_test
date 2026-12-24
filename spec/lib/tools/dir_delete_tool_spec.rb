@@ -10,7 +10,7 @@ require 'tools/dir_delete_tool'
 
 # Issue #290: dir.delete deletes the whole tree, and every deleted path is
 # written to harness.log. Before this the tool refused a non-empty directory,
-# which pushed the model to `rm -rf` through run.command - a route that records
+# which pushed the model to `rm -rf` through shell.run - a route that records
 # the command string and never the paths removed.
 RSpec.describe Tools::DirDeleteTool do
   # Grant dialog driven without real I/O: intercept Dialog#show (tools run on

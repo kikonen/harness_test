@@ -33,7 +33,7 @@ module HelpTopics
           "inside a scratch zone (tmp/scratch/<n>/, tmp/keep/<n>/), where it is " \
           "a disposable clone rather than this project's own state.",
         "Every consent list is revocable: /clear (or clear access) drops the " \
-          "file/dir grants, clear commands the run.command prefixes, clear shell " \
+          "file/dir grants, clear commands the shell.run prefixes, clear shell " \
           "the shell (!) prefixes, clear hosts the web.fetch hosts, and clear " \
           "all every one of them. A revocation takes effect on the next command " \
           "or fetch of the run you are in - a stored grant never outlives the " \
@@ -47,7 +47,7 @@ module HelpTopics
         "A line starting with ! runs a shell command locally, bypassing the " \
           "model. The command and its output are never sent to or stored in the " \
           "model's session.",
-        "Approval follows the same model as the run.command tool (Allow / " \
+        "Approval follows the same model as the shell.run tool (Allow / " \
           "always-allow; unsafe constructs can never be auto-approved) but uses " \
           "a SEPARATE allowlist (.harness/shell_commands.yml) - a grant saved " \
           "one way never auto-approves a command on the other.",
@@ -61,14 +61,14 @@ module HelpTopics
       name: "consent",
       title: "Shell consent postures and the safety check",
       paragraphs: [
-        "Three levels of how much manual approval a run.command call needs, " \
+        "Three levels of how much manual approval a shell.run call needs, " \
           "always chosen by the USER - the model never flips them:",
         "* MANUAL - every unapproved command asks (the default).",
         "* AUTO-APPROVE - commands the model verdicts \"safe:\" run without " \
           "the dialog (initial posture from config " \
           "'command_safety_auto_approve', config-derived for the run). A " \
           "\"dangerous:\" verdict or a missing verdict still asks.",
-        "* YOLO (/yolo) - every run.command call runs with no dialog and no " \
+        "* YOLO (/yolo) - every shell.run call runs with no dialog and no " \
           "model safety check; each run prints a status line and is logged. " \
           "YOLO does not cover the ! bang syntax, which has its own config key.",
         "When the safety check is ON, an unapproved command is offered to the " \
@@ -92,7 +92,7 @@ module HelpTopics
           "with no \"Always allow\" option - a one-off Allow only.",
         "The floor's only exception is the denylist-safe override (issue #389): " \
           "with the safety check on, a real model \"safe:\" verdict may auto-approve " \
-          "a denylist match on the run.command path, so a disaster word sitting " \
+          "a denylist match on the shell.run path, so a disaster word sitting " \
           "inert inside a quoted string stops costing a dialog. A config-only opt-in " \
           "('command_safety_auto_approve: denylist' or 'safe_denylist', or the " \
           "separate 'command_safety_denylist_safe_approve: true') - no live toggle, " \

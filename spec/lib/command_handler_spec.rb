@@ -116,7 +116,7 @@ logger: Logger.new(File::NULL),
       end
     end
 
-    it 'does NOT auto-approve from the run.command tool list' do
+    it 'does NOT auto-approve from the shell.run tool list' do
       Dir.mktmpdir do |dir|
         # A grant saved by the MODEL tool must not auto-approve a
         # locally typed command (issue #129).

@@ -13,7 +13,7 @@ Adjacent topics live in their own docs and are not repeated here:
 
 `CommandRunner` serves both shell-execution callers:
 
-- `Tools::RunCommandTool` - model-driven, runs on a worker thread. The consent
+- `Tools::ShellRunTool` - model-driven, runs on a worker thread. The consent
   dialog is routed to the main thread (`ui: nil`), status lines go over the
   worker's event queue, and the formatted result string returns to the model.
 - `CommandHandler` bang syntax (`! cmd`) - user-typed, runs on the main thread;
@@ -31,7 +31,7 @@ posture (config initial value + the live `/yolo` switch); the model never does.
 - **MANUAL** - default. Every unapproved command gets the dialog.
 - **AUTO-APPROVE** - commands the model verdicts `safe:` skip the dialog.
   Config-derived, no live toggle.
-- **YOLO** (`/yolo`) - every `run.command` call skips the dialog and the model
+- **YOLO** (`/yolo`) - every `shell.run` call skips the dialog and the model
   check (the check costs a forked LLM round trip and trashes the local KV
   cache). Every such run is status-lined and logged, so nothing is invisible.
   YOLO covers only the model-driven tool path; the bang list is untouched

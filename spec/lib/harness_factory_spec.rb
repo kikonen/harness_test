@@ -246,7 +246,7 @@ RSpec.describe HarnessFactory do
       registry = JobRegistry.new(logger: Logger.new(File::NULL))
       job      = factory(registry: registry).add_harness_job(kind: :command)
 
-      expect(job.harness.tool_registry.names).to include('run.command', 'file.write')
+      expect(job.harness.tool_registry.names).to include('shell.run', 'file.write')
     end
   end
 
@@ -463,7 +463,7 @@ RSpec.describe HarnessFactory do
     it 'narrows the peer by the table entry its type names' do
       _build, _main, child = writer_pair
 
-      expect(child.harness.tool_registry.names).to include('file.write', 'run.command')
+      expect(child.harness.tool_registry.names).to include('file.write', 'shell.run')
       expect(child.harness.tool_registry.names)
         .to eq(ToolManifest.names_for(ToolManifest::FULL, child.harness.tool_registry))
     end
@@ -471,7 +471,7 @@ RSpec.describe HarnessFactory do
     it 'leaves a peer with no type on its kind read-only list' do
       _build, _main, child = writer_pair(type: nil)
 
-      expect(child.harness.tool_registry.names).not_to include('file.write', 'run.command')
+      expect(child.harness.tool_registry.names).not_to include('file.write', 'shell.run')
     end
 
     it 'raises for a type the table does not name' do

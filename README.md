@@ -21,7 +21,7 @@ scoped to a working directory you choose.
   nested one inside a scratch zone (`tmp/scratch/<n>/`, `tmp/keep/<n>/`).
   `.harness/skills/` is the exception it is meant for: a skill is repo content
   the owner chose to keep (see **Project skills** below).
-- **Shell execution with confirmation** - the `run.command` tool shows the
+- **Shell execution with confirmation** - the `shell.run` tool shows the
   full command before running it and requires an explicit "Allow" every
   single time, unless its prefix is already in the allowlist or the
   consent posture you picked accepts it: AUTO-APPROVE (a model "safe:"
@@ -31,7 +31,7 @@ scoped to a working directory you choose.
   always asks - the denylist is the floor under all three postures. The one
   exception is the owner's own config-only opt-in
   (`command_safety_auto_approve: denylist`, issue #389): a real "safe:" verdict
-  may auto-approve such a match on the `run.command` path -
+  may auto-approve such a match on the `shell.run` path -
   `doc/denylist_safe_approve_design.md`.
 - **Local shell mode** - a line starting with `!` runs a shell command
   directly, bypassing the model, with its own allowlist
@@ -198,7 +198,7 @@ back as the draft (issue #298; `editor:` in the config, `--editor`, or
 `$HARNESS_EDITOR`/`$EDITOR` - `doc/external_editor.md`),
 Up/Down browse history. A line starting with `!` runs a shell command
 locally instead of prompting the model (issue #129). `/yolo` [on|off|status]
-toggles the YOLO posture: every `run.command` call then runs with no dialog
+toggles the YOLO posture: every `shell.run` call then runs with no dialog
 and no model check (issue #221). The one exception is a denylisted command: it
 still asks, and its dialog does carry the model verdict when `command_safety_check`
 is on (issue #382) - the check runs there so the verdict can be judged against a
@@ -298,7 +298,7 @@ path for a text model; type sniffed from the bytes, same read grants as
 
 **Directories** - `dir.create`, `dir.delete` (a whole tree, validated up
 front and logged path by path; needs one DELETE grant - so `rm -rf` through
-`run.command` is never needed)
+`shell.run` is never needed)
 
 `git.grep` (search commit diffs for when code was added/removed),
 `git.patch` (apply a diff that came **from git** - `git.diff`, `git.show`, a
@@ -307,7 +307,7 @@ without applying, `three_way` retries a failed apply as a 3-way merge). For
 **editing** a file use `file.patch`: it locates hunks by matching context, so it
 tolerates an imprecise diff, while `git.patch` requires the context to be exact.
 
-**Shell** - `run.command` (full command shown, explicit Allow required
+**Shell** - `shell.run` (full command shown, explicit Allow required
 unless the prefix is already allowlisted or the posture you picked accepts it
 (AUTO-APPROVE on a "safe:" verdict, or YOLO for everything); timeout-guarded,
 output truncated)
@@ -327,7 +327,7 @@ and errors still exit through unchanged.
 instead of whatever happens to be installed on the box: run it through
 `BUNDLE_GEMFILE=.harness/sandbox/Gemfile bundle exec ruby <script>`. The model
 extends that Gemfile (it is gitignored, per-machine); `bundle install` runs as an
-ordinary `run.command`. `doc/sandbox_gemfile_design.md`, issue #340.
+ordinary `shell.run`. `doc/sandbox_gemfile_design.md`, issue #340.
 **Web** - `web.fetch` (fetches one http(s) URL and returns the body as text;
 the full URL is shown before anything is sent, and every host you have not
 granted asks in EVERY posture - the shell postures are about shell commands, so
@@ -406,7 +406,7 @@ context), `test.echo` (test-only)
   internal endpoint, and it is a config key, so the model cannot set it
   (`doc/web_fetch_design.md`).
 - Every consent LIST is revocable from the CLI (issue #104): `/clear` (or
-  `clear access`) for file/dir grants, `clear commands` for the `run.command`
+  `clear access`) for file/dir grants, `clear commands` for the `shell.run`
   prefixes, `clear shell` for the `!` prefixes, `clear hosts` for web.fetch
   hosts, `clear all` for all of them at once. A revoked entry applies to the
   NEXT command or fetch of a run already in progress - no restart - and `/grant`
@@ -432,7 +432,7 @@ context), `test.echo` (test-only)
   "99.9") so it does not shift the badge after it as the rate changes, and every
   frame erases the line before drawing it (issue #364).
 - While a TOOL runs the same line names the tool instead of the model request
-  that produced it ("⠼ 41s run.command: bundle exec rspec spec... 🧠 22% (160K)
+  that produced it ("⠼ 41s shell.run: bundle exec rspec spec... 🧠 22% (160K)
   [YOLO]", issue #362): a tool round has no request in flight, so it shows no
   rate, and a long run no longer reads as "Sending (model)...". Only the tool
   name and the command's short handle are shown - never its arguments.
@@ -450,7 +450,7 @@ context), `test.echo` (test-only)
   Allow, with no "Always allow" option offered (issue #221). Its detection is
   raw-text, so a disaster word sitting inert inside a quoted string is flagged
   too; `command_safety_auto_approve: denylist` is the only way to let a real
-  "safe:" verdict auto-approve such a match (config-only, `run.command` path
+  "safe:" verdict auto-approve such a match (config-only, `shell.run` path
   only, every override logged with the verdict that allowed it - issue #389,
   `doc/denylist_safe_approve_design.md`). With that key off the floor is
   absolute.
@@ -471,7 +471,7 @@ All harness state lives in `.harness/` inside the working directory:
 ```
 .harness/
   harness_history   # prompt history
-  allowed_commands.yml  # run.command prefix allowlist (separate from...)
+  allowed_commands.yml  # shell.run prefix allowlist (separate from...)
   shell_commands.yml    # ...the `!` local shell allowlist (issue #129)
   allowed_hosts.yml     # web.fetch host grants (exact hosts only, issue #33)
   sessions/         # saved sessions (one directory per session, issue #113)

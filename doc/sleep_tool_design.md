@@ -2,7 +2,7 @@
 
 A native pause: `time.sleep` blocks the calling worker for a bounded number of
 seconds and returns. No shell process, no consent path - the model used to pay
-both for a plain `sleep` through `run.command`.
+both for a plain `sleep` through `shell.run`.
 
 ## Shape
 
@@ -10,7 +10,7 @@ both for a plain `sleep` through `run.command`.
   the manifest admits (`main`/`command`/`timed` are `full`). Granted to
   `sub_agent` as the `time.*` namespace - sleep and the clock are both inert
   (no workspace access, no consent path), and that kind's manifest has no
-  `run.command`, so without them a sub-agent has no pause primitive at all
+  `shell.run`, so without them a sub-agent has no pause primitive at all
   (#750) and no clock. The wait-for-parent rule lives in the tool
   description, which reaches every kind.
 - Cap `MAX_SECONDS = 300` ("low minutes"): a wrong value stays a pause, not a
@@ -38,7 +38,7 @@ The owner's first test hit: `time.sleep` "listed in `tools.list` but not
 present in my callable function schema". Two causes, one fix each:
 
 - The `sub_agent` manifest did not name `time.sleep` - the grant above fixes
-  it (the kind's only pause primitive: no `run.command` there either).
+  it (the kind's only pause primitive: no `shell.run` there either).
 - `tools.list` / `tools.search` were built against the PRE-filter registry,
   so for a manifest-narrowed kind they reported tools the job may not call.
   For `full` kinds registered == admitted, which is why the leak stayed

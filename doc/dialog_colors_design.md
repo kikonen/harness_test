@@ -9,7 +9,7 @@ Repro: `analysis/388/repro.rb`. Rendering rules in general:
 ## The complaint
 
 Issue #388, in the owner's own words: "Dialogs could use also color schema to
-highlight important parts", followed by three pasted dialogs (two `run.command`
+highlight important parts", followed by three pasted dialogs (two `shell.run`
 consent dialogs and a grant dialog) where every line - the model verdict, the
 DENYLISTED line, the command, the option list - printed in one color.
 

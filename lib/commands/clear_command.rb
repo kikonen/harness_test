@@ -21,7 +21,7 @@ module Commands
         "clear all"
       ],
       summary: "Revoke grants: bare (or access) clears every file/dir grant; " \
-        "commands, shell and hosts clear the run.command, shell ! and " \
+        "commands, shell and hosts clear the shell.run, shell ! and " \
         "web.fetch allowlists; all clears every one of them",
       group: :access,
       see_also: %w[grant access consent])
@@ -37,7 +37,7 @@ module Commands
     # Singular and plural label per allowlist, so the count line reads as
     # English rather than an appended 's'.
     LABELS = {
-      commands: ["run.command prefix", "run.command prefixes"],
+      commands: ["shell.run prefix", "shell.run prefixes"],
       shell: ["shell (!) prefix", "shell (!) prefixes"],
       hosts: ["web.fetch host grant", "web.fetch host grants"]
     }.freeze

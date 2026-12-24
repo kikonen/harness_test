@@ -224,7 +224,7 @@ class ToolCallRunner
       logger.info "safety pre-check: #{skipped} allowlisted commands skipped"
     end
 
-    logger.info "safety pre-check (#{unapproved.size} run.command in batch)"
+    logger.info "safety pre-check (#{unapproved.size} shell.run in batch)"
     Tool.push_status(
       label: "safety",
       verdict: :info,
@@ -384,15 +384,15 @@ class ToolCallRunner
   def batch_run_commands(message_calls, ports)
     calls = Array(message_calls)
     calls.filter_map do |tc|
-      next unless tc.dig(:function, :name) == "run.command"
+      next unless tc.dig(:function, :name) == "shell.run"
 
       args, parse_error = parse_arguments(tc.dig(:function, :arguments))
       if parse_error
-        logger.warn "run.command arguments did not parse (#{parse_error}) - " \
+        logger.warn "shell.run arguments did not parse (#{parse_error}) - " \
           "this command is NOT safety pre-checked"
         next
       end
-      tool = ports.tool_registry.get("run.command")
+      tool = ports.tool_registry.get("shell.run")
       args = tool ? tool.normalize_arguments(args) : args
       args["command"].to_s
     end.reject(&:empty?)

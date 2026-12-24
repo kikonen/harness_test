@@ -1657,7 +1657,7 @@ RSpec.describe SessionManager, 'spill-window pruning (issue #595)' do
   def with_spills(keep:, count:)
     Dir.mktmpdir do |dir|
       spill = ResultSpill.new(SessionLocator.new(dir, session_id: SESSION_ID), keep:)
-      count.times { |i| spill.write('run.command', i + 1, "output #{i}") }
+      count.times { |i| spill.write('shell.run', i + 1, "output #{i}") }
       harness = double('harness', session: session, client: client, logger: logger,
                        settings: SystemSettings.from_options({ compact_recent: 2 }),
                        tools_payload: nil, context_indicator: nil,
@@ -1680,7 +1680,7 @@ RSpec.describe SessionManager, 'spill-window pruning (issue #595)' do
 
       manager.compact_session
 
-      expect(spill_names(dir)).to eq(%w[run.command-5.txt run.command-6.txt run.command-7.txt])
+      expect(spill_names(dir)).to eq(%w[shell.run-5.txt shell.run-6.txt shell.run-7.txt])
       expect(log_io.string).to include('spill files pruned: 4')
     end
   end
@@ -1697,7 +1697,7 @@ RSpec.describe SessionManager, 'spill-window pruning (issue #595)' do
       ])
 
       expect(manager.check_inloop_compaction(1000)).to be(true)
-      expect(spill_names(dir)).to eq(%w[run.command-4.txt run.command-5.txt])
+      expect(spill_names(dir)).to eq(%w[shell.run-4.txt shell.run-5.txt])
     end
   end
 

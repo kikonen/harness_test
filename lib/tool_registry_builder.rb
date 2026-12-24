@@ -35,7 +35,7 @@ require_relative "tools/git_status_tool"
 require_relative "tools/git_log_tool"
 require_relative "tools/git_grep_tool"
 require_relative "tools/git_patch_tool"
-require_relative "tools/run_command_tool"
+require_relative "tools/shell_run_tool"
 require_relative "tools/web_fetch_tool"
 require_relative "tools/tools_list_tool"
 require_relative "tools/tools_search_tool"
@@ -64,7 +64,7 @@ require_relative "tools/harness_restart_tool"
 # loads) can be owned by the run's creator instead of being assembled inside
 # the turn engine.
 #
-# The one remaining Harness dependency is run.command: CommandRunner's
+# The one remaining Harness dependency is shell.run: CommandRunner's
 # AUTO-APPROVE safety fork needs a live turn (client + session chain +
 # tools_payload), so a harness-shaped object is passed straight through to the
 # tool. Its spill_reader is the standalone SpillReader (issue #582), not the
@@ -149,7 +149,7 @@ class ToolRegistryBuilder
     registry.register(Tools::GitGrepTool.new(@file_list, logger:))
     registry.register(Tools::GitPatchTool.new(@file_list, @file_cache, logger:))
     registry.register(
-      Tools::RunCommandTool.new(
+      Tools::ShellRunTool.new(
         @file_list,
         @settings,
         harness: @harness,

@@ -36,9 +36,9 @@ RSpec.describe SpillReader do
   end
 
   it 'reads a spill through the byte budget and marks it already capped' do
-    spill.write('run.command', 1, 'x' * 2000)
+    spill.write('shell.run', 1, 'x' * 2000)
 
-    result = reader.read_spilled_result(spill_path('run.command', 1))
+    result = reader.read_spilled_result(spill_path('shell.run', 1))
 
     expect(result).to start_with(ResultSpill::ALREADY_CAPPED_MARK)
     expect(result.bytesize).to be <= limit + 200
@@ -49,11 +49,11 @@ RSpec.describe SpillReader do
   # "access denied" - the honest answer is that the window dropped it.
   it 'answers a pruned spill path with what happened, not a denial' do
     tiny  = ResultSpill.new(locator, keep: 1)
-    tiny.write('run.command', 1, 'old output')
-    tiny.write('run.command', 2, 'new output')
+    tiny.write('shell.run', 1, 'old output')
+    tiny.write('shell.run', 2, 'new output')
     tiny.prune
 
-    result = reader.read_spilled_result(spill_path('run.command', 1))
+    result = reader.read_spilled_result(spill_path('shell.run', 1))
 
     expect(result).to start_with(ResultSpill::ALREADY_CAPPED_MARK)
     expect(result).to include('no longer kept')
@@ -62,8 +62,8 @@ RSpec.describe SpillReader do
   end
 
   it 'reports a read failure instead of raising' do
-    spill.write('run.command', 1, 'text')
-    path = spill_path('run.command', 1)
+    spill.write('shell.run', 1, 'text')
+    path = spill_path('shell.run', 1)
     allow(File).to receive(:size).and_raise(Errno::EACCES, 'read-only file system')
 
     expect(reader.read_spilled_result(path)).to include('error: cannot read')

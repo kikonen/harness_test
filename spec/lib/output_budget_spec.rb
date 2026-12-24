@@ -117,7 +117,7 @@ RSpec.describe OutputBudget do
     # appends: the tool runner's notice with a session-shaped spill path, and the
     # shell's pair (its line notice plus the byte notice). Measured here.
     it 'reserves at least what the callers actually append' do
-      spill  = '.harness/sessions/11111111-2222-3333-4444-555555555555/jobs/0/results/run.command-368.txt'
+      spill  = '.harness/sessions/11111111-2222-3333-4444-555555555555/jobs/0/results/shell.run-368.txt'
       runner = described_class.notice(9_999_999, spill:)
       shell  = described_class.notice(9_999_999) +
                "\n... (output truncated: 999 line(s) omitted from the middle - " \

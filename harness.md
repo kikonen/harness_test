@@ -78,7 +78,7 @@ Keep this in mind:
 - Destructive operations (file delete, dir delete) require explicit user
   approval - do not bypass it, and never reach the same result through a
   shell command instead. `dir.delete` takes a whole tree at once; `rm -rf`
-  through `run.command` is therefore never needed.
+  through `shell.run` is therefore never needed.
 - Consent code: new code must never weaken the disaster denylist
   (`CommandAllowlist.disaster?`) - a well-known disaster keeps the consent
   dialog in EVERY posture with no "Always allow" option - and anything that
@@ -87,7 +87,7 @@ Keep this in mind:
 - Consent state is user-side harness state, never conversation state: it is
   never injected into the conversation chain.
 - Two consent systems exist and neither one authorizes the other (issue #33):
-  the SHELL one (postures + `allowed_commands.yml` prefixes, `run.command`) and
+  the SHELL one (postures + `allowed_commands.yml` prefixes, `shell.run`) and
   the NETWORK one (`web.fetch`, `allowed_hosts.yml`, `web_fetch_allow_private`).
   A grant for a host says only that the host may be ASKED for - it never widens
   what the fetch may do to the address it resolves to, and no fetch rule

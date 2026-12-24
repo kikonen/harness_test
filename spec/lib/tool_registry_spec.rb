@@ -133,14 +133,14 @@ RSpec.describe ToolRegistry do
   # ToolManifest narrows a registry through this (issue #286).
   describe '#only' do
     it 'keeps only the named tools' do
-      reg = registry_with('file.read', 'run.command', 'file.write')
+      reg = registry_with('file.read', 'shell.run', 'file.write')
 
       expect(reg.only(%w[file.read file.write]).names).to eq(%w[file.read file.write])
     end
 
     # A restricted agent must see the run's ONE FileList and grant rules, not copies.
     it 'reuses the SAME tool instances' do
-      reg = registry_with('file.read', 'run.command')
+      reg = registry_with('file.read', 'shell.run')
       subset = reg.only(['file.read'])
 
       expect(subset.get('file.read')).to equal(reg.get('file.read'))

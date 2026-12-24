@@ -7,7 +7,7 @@ binding. Repro: `analysis/344/repro.rb`.
 
 ## What the check is, and what it is for
 
-Before the confirmation dialog for an unapproved `run.command`, the harness may
+Before the confirmation dialog for an unapproved `shell.run`, the harness may
 ask the model - in a FORK of the current conversation - whether the command(s)
 look safe (`command_safety_check`, an opt-in config key). The verdict is advisory
 text in the dialog; it never widens the allowlist and never bypasses the user's
@@ -54,7 +54,7 @@ as it would have without the check.
   definitions the live turn sent. A fork that omits them is a different prompt,
   not a longer one, and re-prefills cold (issue #246, measured there:
   `doc/compaction_cache_design.md`; this was issue #238's cache reset).
-- The fork is disposable and SHARED: a batch of several unapproved `run.command`
+- The fork is disposable and SHARED: a batch of several unapproved `shell.run`
   calls is covered by ONE check call, one verdict line per command
   (`Harness#precheck_batch_safety`), not one call per command.
 - The main conversation's cache is NOT evicted: the fork's prefix IS the main
@@ -145,7 +145,7 @@ The same reasoning covers the answer's SHAPE, not only a dropped line. Because
 the fork carries the live tool payload (issue #246, above), the model can answer
 with a tool call instead of verdict lines; the prompt says "Do NOT call any
 tools" but that is a request, not a guarantee. When no text comes back, `run`
-logs `safety check: no verdict lines (answer was a tool call: run.command)`
+logs `safety check: no verdict lines (answer was a tool call: shell.run)`
 (or `(answer was blank)`), because that no-verdict state is a model behaviour
 that will otherwise look like a broken check. The calls in such an answer are
 never parsed and never executed - the fork has no tool loop.
@@ -155,7 +155,7 @@ never parsed and never executed - the fork has no tool loop.
 Which of the two call sites runs is a posture question, and the two sites are not
 interchangeable:
 
-| posture | a batch of >= 2 unapproved `run.command` | a single call | a DENYLISTED command |
+| posture | a batch of >= 2 unapproved `shell.run` | a single call | a DENYLISTED command |
 |---|---|---|---|
 | MANUAL | batch pre-check | check in `CommandRunner#run` | check in `CommandRunner#run` |
 | AUTO-APPROVE | batch pre-check | check in `CommandRunner#run` | check in `CommandRunner#run`, verdict shown, never acted on |

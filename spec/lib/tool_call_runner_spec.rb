@@ -99,7 +99,7 @@ RSpec.describe ToolCallRunner do
         reasoning: 'First I will inspect the spinner, then run the specs.',
         tool_calls: [
           { id: 'c1', function: { name: 'file.read', arguments: '{"path":"lib/ui/spinner.rb"}' } },
-          { id: 'c2', function: { name: 'run.command', arguments: '{"command":"bundle exec rspec"}' } }
+          { id: 'c2', function: { name: 'shell.run', arguments: '{"command":"bundle exec rspec"}' } }
         ]
       }
     end
@@ -117,7 +117,7 @@ RSpec.describe ToolCallRunner do
       # The count is the number of tool calls in this step.
       expect(step[:calls]).to eq(2)
       expect(lines).to include('First I will inspect the spinner, then run the specs.')
-      expect(lines).to include('file.read, run.command')
+      expect(lines).to include('file.read, shell.run')
     end
 
     # issue #591: the CAPPED turn iteration rides the step data beside the
@@ -151,13 +151,13 @@ RSpec.describe ToolCallRunner do
 
     it 'falls back to message content when there is no reasoning' do
       msg = { reasoning: nil, content: 'checking the test suite',
-              tool_calls: [{ id: 'c1', function: { name: 'run.command', id: 'run.command' } }] }
+              tool_calls: [{ id: 'c1', function: { name: 'shell.run', id: 'shell.run' } }] }
 
       runner.emit_step(msg, ports)
       lines = drained_lines
 
       expect(lines).to include('checking the test suite')
-      expect(lines).to include('run.command')
+      expect(lines).to include('shell.run')
     end
 
     it 'emits the reasoning digest and the interstitial as distinct roles' do
@@ -258,7 +258,7 @@ RSpec.describe ToolCallRunner do
     # issue #362: a wait is announced by whoever starts it, and the tool round
     # IS a wait (a slow command, a consent dialog). Without this re-point the
     # drain loop replays the LLM request line that already finished, so a
-    # 40-second run.command reads as if the model were still generating.
+    # 40-second shell.run reads as if the model were still generating.
     it 're-points the spinner with the tool name before the tool runs' do
       ports.tool_registry.register(fake_tool)
       call = { id: 'c1', function: { name: 'ui.notify', arguments: '{}' } }
@@ -409,7 +409,7 @@ RSpec.describe ToolCallRunner do
   end
 
   # Some models wrap a call's arguments in an extra top-level "arguments" key,
-  # so the tool reads its own parameters as missing (e.g. run.command gets
+  # so the tool reads its own parameters as missing (e.g. shell.run gets
   # {"arguments": {"command": ...}} and 'command' is nil). #execute unwraps
   # that envelope through Tool#normalize_arguments before dispatch.
   describe '#execute wrapped arguments envelope' do
@@ -591,7 +591,7 @@ RSpec.describe ToolCallRunner do
       p = cap_ports(100)
       text = 'x' * 165
 
-      expect(runner.budget_tool_result('run.command', text, p)).to eq(text)
+      expect(runner.budget_tool_result('shell.run', text, p)).to eq(text)
     end
 
     # The WARN line names the size the chain receives. It used to name the bare

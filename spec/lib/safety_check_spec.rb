@@ -51,7 +51,7 @@ RSpec.describe SafetyCheck do
         tool_calls: [{ id: 'c1', function: { name: 'test.echo', arguments: '{}' } }] },
       { role: 'tool', tool_call_id: 'c1', content: 'hi' },
       { role: 'assistant', content: nil,
-        tool_calls: [{ id: 'c2', function: { name: 'run.command', arguments: '{}' } }] }
+        tool_calls: [{ id: 'c2', function: { name: 'shell.run', arguments: '{}' } }] }
     ].map { |entry| Chain::Message.from_h(entry) }
   end
 
@@ -275,7 +275,7 @@ RSpec.describe SafetyCheck do
       allow(client).to receive(:chat).and_return({
         choices: [{ message: { content: nil,
                               tool_calls: [{ id: 'z1',
-                                            function: { name: 'run.command', id: 'run.command' } }] } }]
+                                            function: { name: 'shell.run', id: 'shell.run' } }] } }]
       })
       logged = []
       logger = double('logger')
@@ -286,7 +286,7 @@ RSpec.describe SafetyCheck do
 
       expect(result).to eq(command => nil)
       expect(logged).to include('safety check: no verdict lines (answer was ' \
-                               'a tool call: run.command)')
+                               'a tool call: shell.run)')
     end
 
     # 'No verdict' is now produced by a decision (a dropped line), not only by a

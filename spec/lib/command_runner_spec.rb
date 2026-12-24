@@ -29,7 +29,7 @@ RSpec.describe CommandRunner do
 
   # Tool-path mode (no ui:): the dialog is routed via show(ui: nil), which
   # needs a worker - intercept it and serve perform_direct on StringIOS, like
-  # run_command_tool_spec does. Returns the captured console output.
+  # shell_run_tool_spec does. Returns the captured console output.
   # palette: the console's palette (nil = paint nothing, issue #388).
   def drive_dialog(lines, palette: nil)
     stdin  = StringIO.new(lines.join("\n"))
@@ -128,7 +128,7 @@ RSpec.describe CommandRunner do
   it 'does NOT auto-approve from the local shell (!) list' do
     Dir.mktmpdir do |dir|
       # A grant saved for local bang syntax must not auto-approve a
-      # model-initiated run.command (issue #129).
+      # model-initiated shell.run (issue #129).
       FileUtils.mkdir_p(File.join(dir, '.harness'))
       File.write(File.join(dir, '.harness', 'shell_commands.yml'),
                  YAML.dump(['echo']))
@@ -529,7 +529,7 @@ RSpec.describe CommandRunner do
       { role: 'system', content: 'sys' },
       { role: 'user', content: 'do it' },
       { role: 'assistant', content: nil,
-        tool_calls: [{ id: 'c1', function: { name: 'run.command', arguments: '{}' } }] }
+        tool_calls: [{ id: 'c1', function: { name: 'shell.run', arguments: '{}' } }] }
     ]
   end
 
@@ -1154,7 +1154,7 @@ RSpec.describe CommandRunner do
     end
   end
 
-  # issue #221: the YOLO posture (Harness#yolo? / /yolo). Every run.command
+  # issue #221: the YOLO posture (Harness#yolo? / /yolo). Every shell.run
   # skips the consent dialog - including UNSAFE-construct commands the allowlist
   # could never grant - and no model safety check runs for them (issue #238). The
   # disaster denylist is the floor: a denylisted command still gets the dialog even
@@ -1520,8 +1520,8 @@ RSpec.describe CommandRunner do
 
         events = spinner_events
         expect(events.size).to eq(1)
-        expect(events.first[:origin]).to eq('run.command')
-        expect(events.first[:content][:message]).to eq('run.command: echo hi')
+        expect(events.first[:origin]).to eq('shell.run')
+        expect(events.first[:content][:message]).to eq('shell.run: echo hi')
         expect(events.first[:content][:suffix].call).to eq('ctx 12%')
       end
     end
@@ -1536,7 +1536,7 @@ RSpec.describe CommandRunner do
         runner.run('echo one two three four five six')
 
         message = spinner_events.first[:content][:message]
-        expect(message).to eq('run.command: echo one two three')
+        expect(message).to eq('shell.run: echo one two three')
         expect(message).not_to include(' ...')
         expect(message).not_to include('four five six')
       end

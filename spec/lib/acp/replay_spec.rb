@@ -65,7 +65,7 @@ RSpec.describe Acp::Replay do
   it "closes a call whose tool message never arrived" do
     updates = replay([
       entry(role: "assistant",
-            tool_calls: [{ id: "c1", function: { name: "run.command" } }])
+            tool_calls: [{ id: "c1", function: { name: "shell.run" } }])
     ])
 
     expect(updates.last).to eq(

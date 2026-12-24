@@ -90,7 +90,7 @@ carries the bracket + glyph; the `:note` role is a wrapped paragraph with neithe
 
 `Tool#status(verdict, message)` is the emitter API (the bracket label is the
 tool's own name); `Tool.push_status(label:, verdict:, message:)` is the same
-thing for the emitters that are NOT tools - the shell runner (`run.command` /
+thing for the emitters that are NOT tools - the shell runner (`shell.run` /
 bang `shell`), the grant reports (`access`), the safety pre-check (`safety`)
 and the harness's own note ack. A slash command states a verdict through
 `Reporting#emit_status(label:, verdict:, message:)`, which is the same event on

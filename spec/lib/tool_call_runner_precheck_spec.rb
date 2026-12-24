@@ -60,7 +60,7 @@ RSpec.describe ToolCallRunner do
     def run_command_calls(*commands)
       commands.each_with_index.map do |c, i|
         { id: "c#{i + 1}",
-          function: { name: 'run.command',
+          function: { name: 'shell.run',
                       arguments: JSON.dump(command: c) } }
       end
     end
@@ -95,7 +95,7 @@ RSpec.describe ToolCallRunner do
         .to be_nil
     end
 
-    it 'is a no-op for a batch with fewer than two run.command calls' do
+    it 'is a no-op for a batch with fewer than two shell.run calls' do
       expect(runner.precheck_batch_safety(run_command_calls('echo hi'), ports))
         .to be_nil
       expect(fixture.settings.safety_verdicts).to be_nil
@@ -247,16 +247,16 @@ RSpec.describe ToolCallRunner do
       expect(client).not_to have_received(:chat)
     end
 
-    # issue #332's candidate: a run.command whose arguments were cut mid-JSON
+    # issue #332's candidate: a shell.run whose arguments were cut mid-JSON
     # used to parse to {}, so the command vanished and a batch of two truncated
     # calls was safety pre-checked as ZERO commands. The skip must be visible.
-    it 'logs a run.command whose arguments did not parse instead of dropping it' do
+    it 'logs a shell.run whose arguments did not parse instead of dropping it' do
       calls = run_command_calls('ruby -c a.rb', 'rm -rf /tmp/x')
       calls[1][:function][:arguments] = '{"command":"rm -rf /tmp'
 
       expect(runner.send(:batch_run_commands, calls, ports)).to eq(['ruby -c a.rb'])
       expect(File.read(fixture.log_path))
-        .to include('run.command arguments did not parse')
+        .to include('shell.run arguments did not parse')
     end
 
     # The whole point of the fix: a call whose arguments lost their shape must
@@ -266,7 +266,7 @@ RSpec.describe ToolCallRunner do
     end
 
     it 'an empty or missing arguments payload is not a parse error' do
-      calls = [run_command_calls('a')[0], { id: 'c2', function: { name: 'run.command', id: 'run.command' } }]
+      calls = [run_command_calls('a')[0], { id: 'c2', function: { name: 'shell.run', id: 'shell.run' } }]
 
       expect(runner.send(:batch_run_commands, calls, ports)).to eq(['a'])
       expect(File.read(fixture.log_path)).not_to include('did not parse')

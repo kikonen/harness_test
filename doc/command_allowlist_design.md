@@ -13,7 +13,7 @@ Adjacent topics live in their own docs and are not repeated here:
 ## Two separate lists
 
 User-approved command prefixes persist in `.harness/allowed_commands.yml`
-(`run.command` tool, model-driven) or `.harness/shell_commands.yml` (`!` bang
+(`shell.run` tool, model-driven) or `.harness/shell_commands.yml` (`!` bang
 syntax, locally typed). One never auto-approves for the other, so a local
 convenience grant cannot authorize a model-initiated command. Format is a
 simple YAML array of strings:

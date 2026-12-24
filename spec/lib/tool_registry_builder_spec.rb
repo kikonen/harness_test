@@ -57,7 +57,7 @@ RSpec.describe ToolRegistryBuilder do
         out = registry.get('tools.list').execute({})
         expect(out).to include('file.read -')
         expect(out).not_to include('file.write -')
-        expect(out).not_to include('run.command -')
+        expect(out).not_to include('shell.run -')
         expect(out.split("\n").size).to eq(registry.names.size)
       end
     end

@@ -426,7 +426,7 @@ These are orthogonal - the graph does not fix them:
   prefix, only the first re-reads) stays a #286-only mitigation, measured via
   RESP log lines tagged per job id (#248).
 - **Consent / denylist** (#221, #389): applies to command jobs directly, to
-  sub-agents only if they ever get `run.command`.
+  sub-agents only if they ever get `shell.run`.
 
 ## Open decisions
 
