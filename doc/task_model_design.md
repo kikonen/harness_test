@@ -197,8 +197,9 @@ discarded user note.
 
 Not yet decided (tracked, not blocking the substrate): the context budget for injected
 peer messages (must stay bounded or the design defeats its own compaction-reduction
-goal), and dialogs raised by a live peer (issue #609). The blocking-vs-handle question
-is decided: `agent.explore` returns a handle and never waits (see Phase 1 below).
+goal). Two questions are decided: `agent.explore` returns a handle and never waits
+(see Phase 1 below), and a live peer's dialog rides the ONE dialog queue with a
+context replay (#609, closed; doc/dialog_design.md).
 
 ## Launch: how a job was started is a CAPABILITY, not a flag (Step B, 2026-12)
 
