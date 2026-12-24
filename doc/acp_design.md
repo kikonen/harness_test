@@ -336,6 +336,19 @@ still gets no "Always allow" option. Only the surface that asks changes.
 Unmapped: several picks at once (shown as one), and the client fs/terminal
 methods.
 
+What the harness guarantees ends at the client's door. A
+`session/request_permission` that REACHES T3 is not one the user necessarily SEES:
+T3 resolves the request from its own permission mode before it renders anything. In
+full access it answers at once with a pre-selected option - `allow_once` preferred,
+`allow_always` the fallback - so a consent is granted with no dialog and a question
+is answered with whichever option sits first; supervised mode shows the dialog (both
+verified against T3, 2026-12-24). The harness has no lever of its own: the
+disposition is the client's policy plus the `toolCall.kind` this agent sends
+(`Acp::Updates::KINDS`), and no kind forces a prompt. Two consequences worth knowing:
+a client that prefers `allow_once` never accumulates a standing grant, and the run's
+log is the only honest record of who answered - "asks the client", "offered [...]",
+"-> session/request_permission", "<- response", "client answered <value>".
+
 ## Increments
 
 1. Transport + method surface + specs (this layer; no CLI flag yet).
