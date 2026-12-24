@@ -8,7 +8,8 @@ exactly one context, so interactive behaviour is unchanged. Planning first
 
 Cross-refs: #776 (this), #762 (the ACP half, subsumed), #548 (the
 harness-session / run-session split and the log layout), #756 (ACP support),
-#687 (one MCP manager per run), #555 (logs outside sessions/), #276 (identity).
+#687 (one MCP manager per run), #555 (logs outside sessions/), #276 (identity),
+#588 (modularization: module shape and extraction order).
 
 ## The problem
 
@@ -148,6 +149,55 @@ Under D1 the indirection collapses rather than compounds:
   layout.
 - #790's limit "only the session's own job is restored" carries over as-is:
   a context IS the session's own scope.
+
+## Modules: where new code lives
+
+lib/acp/ is the in-repo precedent for every module this plan introduces, and
+#588 (modularization) applies the same shape to the rest of lib/. The pattern,
+in the order that matters:
+
+- One concept per file, file name == concept: stateful units are classes
+  (Acp::Bridge), stateless translation is a module with self. methods
+  (Acp::Permissions), a cross-cutting micro-convention gets its own tiny
+  file (Acp::ThreadName).
+- A module dir is a namespace (module Acp), no autoload magic. Its error
+  class gets its own file (Acp::Error); every other file raises/rescues it.
+- Dependencies form a strict downward DAG: leaf files (errors, updates,
+  thread_name) require nothing but stdlib and ui/dialog; the entry point
+  (bridge) requires siblings and nothing requires it. The only allowed
+  reach out of the dir is one level up (../chain, ../session_locator).
+- The key seam: the entry point injects collaborators, it never requires
+  the world above it. Acp::Agent takes bridge: as a duck-typed injection,
+  so the protocol specs without a harness and the harness wiring specs
+  without the protocol.
+- Stateless translators take plain hashes; the wire shape never leaks past
+  them.
+
+Applied to the increments:
+
+- INC 1 (process vs context log) is pure plumbing: only the logger object
+  injected changes, no class moves. It lands first, so every later
+  extraction's logging question is already settled. The process log is a
+  leaf beside SessionLogger (one Logger per path, #548), no "session" in
+  its name (D3).
+- INC 2 (SessionContext) is an injected collaborator built at the CLI and
+  Bridge edge (Bridge#open_session is the construction point), requiring
+  only leaf files downward. Candidate home: lib/session_context.rb flat at
+  first (the D3 name); a lib/session/ dir only once a second
+  session-context file exists - one concept per file, not pre-built dirs.
+- INC 3 (ACP multi-context) adds no new lib/acp/ files beyond what the
+  Bridge needs: per-context state (registry, file list, MCP manager) rides
+  the injected SessionContext, and the Bridge stays the entry point.
+- A later slice's new module dir copies the errors-file convention from
+  day one.
+
+What this wave must NOT pre-extract, because it re-homes those later and
+moving them early means moving twice: SessionManager's identity/wiring
+fields (job_id, locator, save target, logger - INC 2 owns them) and
+compaction's chain mutation. The status-line/spinner cluster waits for
+INC 4's UI split: badge methods are shared vocabulary across loop and
+commands, and extracting now bakes console assumptions into a module the
+ACP-only frontend will not use.
 
 ## Increments
 
