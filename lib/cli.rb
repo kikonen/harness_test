@@ -132,7 +132,8 @@ class CLI
       @harness_factory.mcp_manager.report_saved_session(resume_data[:mcp_connected])
     end
 
-    @history  = HistoryManager.new(@locator.workdir, session_id: @locator.session_id)
+    @history  = HistoryManager.new(
+      @locator.workdir, session_id: @locator.session_id, logger:)
     foreground_harness.history = @history
 
     @commands = CommandHandler.new(
