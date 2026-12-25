@@ -21,12 +21,10 @@ jobs:
           bundler-cache: true
 
       - name: Run tests
-        # bin/rspec runs the WHOLE suite across processes (issue #874); bare
-        # `bundle exec rspec` is serial. Given spec paths it stays serial.
-        # Its default cap is CORES - 2, to leave cores for the editor and other
-        # sessions on a shared box (#738). A runner executes this one job and has
-        # nothing else to schedule, so hand it every core.
-        run: PARALLEL_TEST_PROCESSORS="$(nproc)" bin/rspec
+        # bin/ci-test runs the whole suite in parallel on every core (issue
+        # #874). Deliberately not bin/rspec: that is the developer's script and
+        # CI wants the opposite rules - see the script's own header.
+        run: bin/ci-test
 
       - name: Run rubocop
         run: bundle exec rubocop --format github
