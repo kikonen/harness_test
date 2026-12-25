@@ -55,11 +55,12 @@ fi
 
 # The gem's own default is EVERY core (Parallel.processor_count), which on a box
 # that also runs the harness, an editor and other sessions' test runs leaves
-# nothing left to schedule. Take half, unless the knob says otherwise.
+# nothing left to schedule. Keep two cores for that other work, unless the knob
+# says otherwise; a box too small to spare two still gets one worker.
 JOBS="${PARALLEL_TEST_PROCESSORS:-}"
 if [ -z "$JOBS" ]; then
     CORES="$(nproc 2>/dev/null || sysctl -n hw.ncpu 2>/dev/null || echo 1)"
-    JOBS=$(( CORES / 2 ))
+    JOBS=$(( CORES - 2 ))
     [ "$JOBS" -gt 0 ] || JOBS=1
 fi
 
