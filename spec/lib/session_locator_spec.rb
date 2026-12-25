@@ -105,10 +105,9 @@ RSpec.describe SessionLocator do
     end
   end
 
-  describe '#session_files / #newest_session_path' do
+  describe '#session_files' do
     it 'is empty when there is no sessions dir yet' do
       expect(locator.session_files).to eq([])
-      expect(locator.newest_session_path).to be_nil
     end
 
     it 'lists the session JSON files of the #207 layout only' do
@@ -119,14 +118,6 @@ RSpec.describe SessionLocator do
 
       expect(locator.session_files.size).to eq(2)
       expect(locator.session_files).to all(end_with('session.json'))
-    end
-
-    it 'picks the file with the newest mtime' do
-      older = seed_session(sid_a, saved_at: Time.now - 60)
-      newer = seed_session(sid_b, saved_at: Time.now)
-
-      expect(locator.newest_session_path).to eq(newer)
-      expect(older).not_to eq(newer)
     end
   end
 
@@ -261,20 +252,11 @@ RSpec.describe SessionLocator do
       expect(locator.resolve_id(resume: sid_a[0, 8])).to eq(sid_a)
     end
 
-    it 'returns the newest saved id for --continue' do
-      seed_session(sid_a, saved_at: Time.now - 60)
-      seed_session(sid_b, saved_at: Time.now)
-
-      expect(locator.resolve_id(newest: true)).to eq(sid_b)
-    end
-
     it 'raises instead of falling back to a fresh id' do
       # A typo'd resume id must not silently start an unrelated empty session
       # the user believes is theirs.
       expect { locator.resolve_id(resume: 'deadbeef') }
         .to raise_error(HarnessError, /no saved session matching 'deadbeef'/)
-      expect { locator.resolve_id(newest: true) }
-        .to raise_error(HarnessError, /no saved sessions/)
     end
   end
 

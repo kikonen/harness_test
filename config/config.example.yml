@@ -70,7 +70,7 @@ compact:
   # trace for the life of the session. Config-only, like the keys above.
   traces_keep: 10
 
-# Resume replay (issue #458): when a session is resumed (--resume / --continue
+# Resume replay (issue #458): when a session is resumed (--resume
 # or a mid-run /resume), the harness redraws the tail of what the user actually
 # SAW in that session - their own prompts plus the model/tool lines - at
 # startup, so the last topic is visible at a glance instead of only the raw
@@ -179,7 +179,7 @@ compact:
 auto_save: true
 
 # Register the harness.restart tool (issue #695): the model ends the run and
-# the bin/harness launcher re-enters the saved session (--continue) on the
+# the bin/harness launcher re-enters the saved session on the
 # code currently on disk - for a session that develops the harness itself and
 # merges its own changes. Off by default: it only makes sense where the code
 # under the session actually moves. Only an explicit true enables it; normal

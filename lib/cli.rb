@@ -49,7 +49,6 @@ class CLI
     @settings = SystemSettings.from_options(options)
 
     @resume         = options[:resume]
-    @continue       = options[:continue]
     @relaunch_handoff = options[:relaunch_file]
     @list_sessions  = options[:list_sessions]
     @delete_session = options[:delete_session]
@@ -72,9 +71,7 @@ class CLI
     # FileList - so the FileList is always handed a real logger. Building it here
     # before the logger existed left it nil, and every access grant/revoke logged
     # through nil and raised (issue #623).
-    @locator.session_id = @locator.resolve_id(
-      resume: @resume,
-      newest: !!@continue)
+    @locator.session_id = @locator.resolve_id(resume: @resume)
     @logger = SessionLogger.build(@locator.session_log_path)
     @file_list = build_file_list
 
@@ -280,9 +277,9 @@ class CLI
     logger.warn "relaunch handoff read failed: #{e.message}"
   end
 
-  # The relaunch handoff (issue #695): --continue could resume ANOTHER
-  # instance's newest save - several harnesses on one repo make 'latest' a
-  # race, not a fact. The launcher passes a per-invocation file path; the id
+  # The relaunch handoff (issue #695): the re-entry must resume THIS session,
+  # not whichever save is newest - several harnesses on one repo make 'latest'
+  # a race, not a fact. The launcher passes a per-invocation file path; the id
   # written here pins the re-entry to exactly this session. Same file the run
   # READ at startup, and the reason/note go back to the restarted run the same
   # way: three lines, no rejection of empties, so the reader's lines are the
@@ -422,7 +419,7 @@ class CLI
   end
 
   def resumed_run?
-    !!@continue || !@resume.to_s.strip.empty?
+    !@resume.to_s.strip.empty?
   end
 
   def report_dropped_jobs

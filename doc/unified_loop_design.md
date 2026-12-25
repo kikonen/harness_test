@@ -102,7 +102,7 @@ logic for various commands" the owner wants):
 |          | task-thread lifecycle chosen below                      |
 
 (The `/resume` slash command has since been REMOVED: resuming a saved session is
-a startup option only - `--resume <id>` / `--continue`.)
+a startup option only - `--resume <id>`.)
 
 ## Worker-thread lifecycle (both open, undecided)
 

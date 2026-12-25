@@ -51,7 +51,7 @@ while true; do
     echo "(relaunching into updated code; resuming session $session_id)"
     run_args=(--verbose --resume "$session_id")
   else
-    # No id: --continue could resume a DIFFERENT instance's session.
+    # No id: the run saved no session, and 'the newest' would race another instance.
     echo "(relaunch aborted: the run asked to relaunch but saved no session to resume)" >&2
     exit 1
   fi
