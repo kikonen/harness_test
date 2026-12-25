@@ -113,7 +113,10 @@ class JobRegistry
   # value is what the worker's :done hands back here - the registry finishes the
   # job with it, and Job#finish delivers it into the requester's inbox. +launch+
   # names how the job was started (:explore one-off, :spawn conversable peer) so
-  # its lifecycle capabilities are fixed at launch.
+  # its lifecycle capabilities are fixed at launch. The task block is called
+  # WITH the new job: the round can start the instant it is posted, before this
+  # method returns, so a task that needs the handle takes it from its argument
+  # and never from a captured local (issue #825).
   # +type+ is not a lifecycle row either: it picks the tools and grants the peer is
   # BUILT with, so it rides along to the builder and changes nothing here.
   # +mission+ is the instruction that starts the peer: it rides to the JOB, so the
@@ -134,7 +137,9 @@ class JobRegistry
 
     job = @job_factory.add_harness_job(
       kind:, requested_by: requester, launch:, type:, mission:)
-    job.worker&.submit_block(kind: :task, block: task)
+    # The job rides the call, not a captured local: the round can run the
+    # instant it is posted, before spawn_job returns (issue #825).
+    job.worker&.submit_block(kind: :task, block: -> { task.call(job) })
     job
   end
 

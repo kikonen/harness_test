@@ -123,6 +123,33 @@ RSpec.describe Tools::AgentSpawnTool do
     end
   end
 
+  # #825: the peer's round can start the instant spawn_job posts it, before the
+  # tool call returns - so the task takes its job from the post, never from the
+  # local the tool assigns only after spawn_job returns.
+  describe 'the task block carries its own job (issue #825)' do
+    it 'builds the SubAgent on the job the round was posted for' do
+      main_job
+      seen = []
+      allow(registry).to receive(:spawn_job) do |kind:, requester:, launch:, type:,
+                                               mission: nil, &task|
+        peer = factory.add_harness_job(
+          kind:, requested_by: requester, launch:, type:, mission:)
+        # The synchronous call IS the race window: the round runs inside
+        # spawn_job, before the tool could assign the returned handle.
+        task.call(peer)
+        peer
+      end
+      allow_any_instance_of(SubAgent).to receive(:run) do |agent|
+        seen << agent.job
+        nil
+      end
+
+      run_tool('instruction' => 'find the parser')
+
+      expect(seen).to eq([registry.job(1)])
+    end
+  end
+
   # The lifetime that is the whole point: after the first answer the job is NOT
   # finished and its worker thread is still live, so it can take another round.
   # The answer still reaches the asking job as a peer message (deliver != close).
@@ -136,7 +163,8 @@ RSpec.describe Tools::AgentSpawnTool do
                                                mission: nil, &task|
         peer = factory.add_harness_job(
           kind:, requested_by: requester, launch:, type:, mission:)
-        peer.worker.submit_block(kind: :task, block: task)
+        # The job rides the call, as spawn_job itself does (issue #825).
+        peer.worker.submit_block(kind: :task, block: -> { task.call(peer) })
         peer
       end
       run_tool('instruction' => 'read the parser')

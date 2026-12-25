@@ -321,6 +321,29 @@ RSpec.describe JobRegistry do
       peer.worker.stop
     end
 
+    # #825: the posted round can run the instant spawn_job posts it, before the
+    # method returns a handle to its caller - so the task takes the job from the
+    # post itself, never from a local the caller assigns only after the call.
+    it 'hands the task the job it was spawned for' do
+      main = registry.add_job(kind: :main)
+      registry.job_factory = double(
+        'factory',
+        add_harness_job: registry.add_job(kind: :sub_agent, requested_by: main,
+                                          harness: spec_harness))
+      peer = registry.jobs.last
+      peer.worker = registry.worker_for(peer)
+      seen = []
+      # The synchronous stub IS the race window: the block runs inside
+      # spawn_job, before it returns.
+      allow(peer.worker).to receive(:submit_block) { |block:, **_rest| block.call }
+
+      spawned = registry.spawn_job(
+        kind: :sub_agent, requester: main) { |job| seen << job }
+
+      expect(seen).to eq([spawned])
+      peer.worker.stop
+    end
+
     # The mission rides to the job through the builder, so a view can name what a
     # peer was asked after the tool-call that carried it is gone from the chain.
     it 'carries the mission to the job it builds' do

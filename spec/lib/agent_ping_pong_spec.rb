@@ -78,7 +78,8 @@ RSpec.describe 'the agent ping-pong round trip (issue #286 Step B)' do
         { choices: [{ message: { content: 'round one', reasoning: nil, tool_calls: nil } }] },
         { choices: [{ message: { content: 'round two', reasoning: nil, tool_calls: nil } }] }
       )
-      peer.worker.submit_block(kind: :task, block: task)
+      # The job rides the call, as spawn_job itself does (issue #825).
+      peer.worker.submit_block(kind: :task, block: -> { task.call(peer) })
       peer
     end
     spawn_tool(main).execute('instruction' => 'find the parser')
