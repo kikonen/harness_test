@@ -353,6 +353,22 @@ RSpec.describe CommandRunner do
     end
   end
 
+  # issue #799: a child killed by a signal has NO exitstatus - the runner used
+  # to call .zero? on nil and hand the model a crash instead of the kill.
+  it 'reports a command killed by a signal' do
+    Dir.mktmpdir do |dir|
+      seed_allowlist(dir, 'kill -TERM 4242')
+      runner = make_tool_runner(dir)
+      status = instance_double(Process::Status, exitstatus: nil, termsig: 15)
+      allow(runner).to receive(:run_in_shell).and_return(["", status])
+
+      out = runner.run('kill -TERM 4242')
+      expect(out).to start_with('killed by signal 15')
+      expect(out)
+        .to include('(the command produced no output - nothing to inspect)')
+    end
+  end
+
   context 'failure tracing (issue #185)' do
     # A harness stand-in whose logger records everything it is told.
     def fake_logger
@@ -393,6 +409,20 @@ RSpec.describe CommandRunner do
         expect(messages[0]).to include('command: false')
         expect(messages[0]).to include('status: exit 1')
         expect(messages[0]).to include("--- output ---\n(none)")
+      end
+    end
+
+    it 'logs a signal kill with the signal that killed it' do
+      Dir.mktmpdir do |dir|
+        seed_allowlist(dir, 'kill -TERM 4242')
+        messages, logger = fake_logger
+        runner = described_class.new(FileList.new([], workdir: dir, logger: Logger.new(File::NULL)), SystemSettings.from_options({}),
+                                     harness: harness_with(logger), logger: logger)
+        status = instance_double(Process::Status, exitstatus: nil, termsig: 15)
+        allow(runner).to receive(:run_in_shell).and_return(["", status])
+
+        runner.run('kill -TERM 4242')
+        expect(messages[0]).to include('status: killed by signal 15')
       end
     end
 
@@ -443,7 +473,7 @@ RSpec.describe CommandRunner do
     # window-opening explorer.exe, regardless of whether explorer exists here.
     def stub_launcher_run
       allow_any_instance_of(described_class).to receive(:run_in_shell)
-                .and_return(['', Struct.new(:exitstatus).new(1)])
+                .and_return(['', Struct.new(:exitstatus, :termsig).new(1, nil)])
     end
 
     it 'softens a known launcher on the bang path to a warn line' do
@@ -938,7 +968,7 @@ RSpec.describe CommandRunner do
       runner = make_tool_runner(dir)
       allow_any_instance_of(described_class).to receive(:run_in_shell) do
         stdout = (1..50).map { |i| "line #{i}" }.join("\n") + "\n"
-        [stdout, Struct.new(:exitstatus).new(0)]
+        [stdout, Struct.new(:exitstatus, :termsig).new(0, nil)]
       end
 
       out = runner.run('seq 50', limit: 10)
@@ -961,7 +991,7 @@ RSpec.describe CommandRunner do
       runner = make_tool_runner(dir)
       allow_any_instance_of(described_class).to receive(:run_in_shell) do
         stdout = (1..5).map { |_i| 'x' * 20_000 }.join("\n") + "\n"
-        [stdout, Struct.new(:exitstatus).new(0)]
+        [stdout, Struct.new(:exitstatus, :termsig).new(0, nil)]
       end
 
       out = runner.run('seq 3', limit: 500)
@@ -979,7 +1009,7 @@ RSpec.describe CommandRunner do
       runner = make_tool_runner(dir)
       allow_any_instance_of(described_class).to receive(:run_in_shell) do
         stdout = (1..5).map { |_i| 'x' * 20_000 }.join("\n") + "\n"
-        [stdout, Struct.new(:exitstatus).new(0)]
+        [stdout, Struct.new(:exitstatus, :termsig).new(0, nil)]
       end
 
       out = runner.run('seq 3', limit: 500)

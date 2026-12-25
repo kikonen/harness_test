@@ -391,20 +391,21 @@ class CommandRunner
     end
     elapsed = (Time.now - started).round(2)
     code    = shell_status.exitstatus
+    sig     = shell_status.termsig
 
     out = truncate(output, limit)[0]
 
     soft = soft_launcher_nonzero?(command, code, output)
-    if code.zero?
-      status(:ok, "#{name} (exit 0, #{elapsed}s)")
+    if code&.zero?
+      status(:ok, "#{name} (#{exit_wording(code, sig)}, #{elapsed}s)")
     elsif soft
-      status(:warn, "#{name} (exit #{code}, #{elapsed}s - no output, " \
+      status(:warn, "#{name} (#{exit_wording(code, sig)}, #{elapsed}s - no output, " \
                     "may have opened a window)")
     else
-      status(:fail, "#{name} (exit #{code}, #{elapsed}s)")
+      status(:fail, "#{name} (#{exit_wording(code, sig)}, #{elapsed}s)")
     end
 
-    format_result(command, code, elapsed, output, out, soft_launcher: soft)
+    format_result(command, code, elapsed, output, out, soft_launcher: soft, sig:)
   end
 
   # A wait on the child leaves the outbox quiet, so the drain loop would replay
@@ -430,6 +431,9 @@ class CommandRunner
   # exited non-zero with no output is read as a window that opened, not a
   # failure. The logged exit code stays honest; only the reading softens.
   def soft_launcher_nonzero?(command, code, stdout)
+    # A signal kill is not "exited non-zero with no output": it is the kill
+    # it was (#799), so the soft reading never applies to it.
+    return false if code.nil?
     return false if @list != :shell || code.zero? || !stdout.strip.empty?
 
     program = command.split(/\s+/).first.to_s.split(%r{[/\\]}).last
@@ -438,20 +442,37 @@ class CommandRunner
 
   # A failed command that produced no output names why, so the model sees it;
   # the full raw output still goes to harness.log.
-  def format_result(command, code, elapsed, stdout, out, soft_launcher: false)
-    msg = "exit code: #{code} (#{elapsed}s)\n"
+  def format_result(command, code, elapsed, stdout, out, soft_launcher: false,
+                    sig: nil)
+    ended = code.nil? ? "killed by signal #{sig}" : "exit code: #{code}"
+    msg = "#{ended} (#{elapsed}s)\n"
     msg += "--- output ---\n#{out}\n" if out.strip != ""
-    if !code.zero? && stdout.strip.empty? && !soft_launcher
+    if failed?(code) && stdout.strip.empty? && !soft_launcher
       msg += "(the command produced no output - nothing to inspect)\n"
     end
-    unless code.zero?
+    if failed?(code)
       if soft_launcher
         log_soft_launcher(command, code)
       else
-        log_failure(command, "exit #{code}", stdout)
+        log_failure(command, exit_wording(code, sig), stdout)
       end
     end
     msg
+  end
+
+  # Did the child fail? A signal kill has no exit code but failed just the
+  # same (#799).
+  def failed?(code)
+    code.nil? || !code.zero?
+  end
+
+  # How a finished child's end reads: its exit code, or the signal that killed
+  # it. Process::Status#exitstatus is nil for a signal kill, and dereferencing
+  # it returned a harness crash instead of reporting the kill (#799).
+  def exit_wording(code, sig)
+    return "killed by signal #{sig}" if code.nil?
+
+    "exit #{code}"
   end
 
   # A failed command logs the full untruncated output so the failure always
