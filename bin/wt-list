@@ -7,7 +7,7 @@ set -euo pipefail
 # main checkout is listed first. An argument scopes which worktrees are shown:
 #
 #   bin/wt-list              all worktrees
-#   bin/wt-list 640          one worktree (path | branch | PR number | dir name)
+#   bin/wt-list 640          one or more worktrees (path | branch | PR number | dir)
 #   bin/wt-list docs         every worktree whose branch/dir/path CONTAINS docs
 #   bin/wt-list 'feat/*'     every worktree whose branch/dir/path matches a glob
 #   bin/wt-list --pr 640     also append the branch's PR state (needs gh)
@@ -39,16 +39,35 @@ if [ -n "$pattern" ]; then
     exact="$(wt_resolve_path "$pattern")"
 fi
 
+# The main checkout root, in the path style git's porcelain output uses.
+# WT_ROOT_DIR cannot serve: it is POSIX-style (/c/...) where porcelain prints
+# C:/..., so it would never strip. Degrades to no stripping on a git too old
+# for --path-format, which leaves the scope matched on branch and dir only.
+WT_MAIN_DIR="$(git -C "$WT_ROOT_DIR" rev-parse --path-format=absolute \
+               --git-common-dir 2>/dev/null || true)"
+WT_MAIN_DIR="${WT_MAIN_DIR%/.git}"
+
 # Does a scope argument pick this worktree out? It matches as a glob OR as a
 # case-insensitive substring of the branch, the directory name or the path.
+# The path is matched BELOW the repo root: every worktree shares that prefix,
+# so a scope naming part of the root would otherwise match all of them.
 wt_matches() {
-    local want="$1" branch="$2" base="$3" path="$4" lw
+    local want="$1" branch="$2" base="$3" path="$4" lpath
     if [[ "$branch" == $want || "$base" == $want || "$path" == $want ]]; then
         return 0
     fi
-    lw="${want,,}"
-    if [[ "${branch,,}" == *"$lw"* || "${base,,}" == *"$lw"* ||
-          "${path,,}" == *"$lw"* ]]; then
+    if [ -z "$WT_MAIN_DIR" ] || [ "$path" = "$WT_MAIN_DIR" ]; then
+        lpath="$base"
+    else
+        lpath="${path#"$WT_MAIN_DIR"/}"
+    fi
+    # nocasematch, not ${var,,}, which needs bash 4 while the shebang resolves
+    # to the stock bash 3.2 on macOS. Run in a subshell: the option is shell
+    # wide, and leaving it set would make the next worktree's glob test above
+    # case-insensitive too, so row 1 and row 2 would match by different rules.
+    if ( shopt -s nocasematch
+         [[ "$branch" == *"$want"* || "$base" == *"$want"* ||
+            "$lpath" == *"$want"* ]] ); then
         return 0
     fi
     return 1
