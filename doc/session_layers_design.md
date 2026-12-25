@@ -627,6 +627,22 @@ a bug. This model is latent in today's single-job run (the only job is the foreg
 is quiescent at exit) and is the shape the main polling loop needs once a job runs
 concurrently.
 
+**The unbounded wait is not a limit (issue #792).** A worker blocked in
+`Worker#request` - a `ui.dialog` waiting on a human - reaches no safe point at all, so
+an on-demand ask posted meanwhile waits for as long as the human takes and the chain
+never reaches disk: a hard kill mid-dialog resumed a session with no trace of the
+question. That worker writes its own session BEFORE it blocks. The write is the
+round's whole record, not a snapshot of it: nothing appends to a chain while its round
+is suspended inside that call, so there is nothing left behind the write. The bounded
+case above is untouched - a long tool call still delays an ask until the tool returns,
+and main still may not read the chain to close that gap.
+
+Measured end to end against a real Harness, reading the job's `messages.json` back
+off disk: with the write in place a blocked worker's chain is there and carries the
+unanswered `ui.dialog` call; with `lib/worker.rb` reverted to HEAD no such file
+exists at all. The standing guard is the worker spec "writes the job session before
+it blocks on the reply", which proves the order through the `:__request__` event.
+
 This also fixed a latent write bug: the job record was previously *derived from the
 index entry* (`entry.reject(...)`), so making the index metadata-only would have
 silently dropped the per-job detail from `job.json`. The record is now built from the

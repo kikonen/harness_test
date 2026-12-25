@@ -182,6 +182,39 @@ RSpec.describe Worker do
       expect(result_msg[:content]).to eq('the_answer')
     end
 
+    # issue #792: a worker blocked HERE acts on nothing, so a :save ask the run
+    # posts meanwhile waits in the staged window until the reply returns - and a
+    # dialog waits on a human, so that wait is unbounded. The chain goes to disk
+    # before the wait, and nothing appends while it waits (the turn loop is
+    # suspended in this call), so that one write is the round's whole record.
+    it 'writes the job session before it blocks on the reply' do
+      task = nil
+      registry = JobRegistry.new(logger: Logger.new(File::NULL))
+      job = registry.add_job(kind: :main)
+      saves = []
+      manager = Object.new
+      manager.define_singleton_method(:save_job_session) { saves << :save; true }
+      harness = Object.new
+      harness.define_singleton_method(:session_manager) { manager }
+      task = Worker.new(registry:, job:, logger: Logger.new(File::NULL)).prepare(harness:)
+      round(task) { Worker.current.request(:dialog) }
+      task.start
+
+      msg = nil
+      20.times do
+        msg = task.poll(0.5)
+        break if msg && msg[:type] == :__request__
+      end
+
+      # The ask is on the outbox, so the write that precedes it has landed.
+      expect(msg[:type]).to eq(:__request__)
+      expect(saves).to eq([:save])
+
+      task.respond('ok')
+    ensure
+      task&.stop(0.5)
+    end
+
     it 'captures the error when task is stopped while waiting' do
       task = new_task
       round(task) do
@@ -222,7 +255,12 @@ RSpec.describe Worker do
       # The submit lands in the queue BEFORE the request is posted.
       main.submit('a steering note')
 
-      harness = Class.new { def logger = Logger.new(File::NULL) }.new
+      # A request writes the job's session before it blocks (#792), so the
+      # stand-in answers the one call a real SessionManager gets.
+      harness = Class.new do
+        def logger = Logger.new(File::NULL)
+        def session_manager = Class.new { def save_job_session = nil }.new
+      end.new
       task = Worker.new(registry:, job: main, logger: Logger.new(File::NULL))
       task.prepare(harness:)
       round(task) do
@@ -338,7 +376,12 @@ RSpec.describe Worker do
         @logger  = Logger.new(File::NULL)
       end
 
-      def session_manager = Class.new { def run_prompt(_text) = nil }.new
+      def session_manager
+        Class.new do
+          def run_prompt(_text) = nil
+          def save_job_session = nil
+        end.new
+      end
       def logger = @logger
       def report_discarded_note(note)
         @claims << [:discarded, note]
@@ -843,6 +886,8 @@ RSpec.describe Worker do
           Worker.current.request(:confirm, question: 'Proceed?')
           :ok
         end
+        # A request writes the job's session before it blocks (#792).
+        def save_job_session = nil
       end.new
       harness = Object.new
       harness.define_singleton_method(:session_manager) { manager }

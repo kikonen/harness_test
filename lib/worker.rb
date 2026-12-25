@@ -336,11 +336,13 @@ class Worker
   # (issue #766): the heartbeat asks every interval, and the info line belongs
   # to a save that actually wrote. A failed save is reported, never fatal: the
   # run keeps working and the exit save still writes the job.
-  def perform_save
+  # +tag+ names the moment in the info line, so a save the run asked for and one
+  # a worker takes before it blocks are told apart.
+  def perform_save(tag: "on request")
     saved = harness&.session_manager&.save_job_session
 
     if saved
-      logger.info("job #{@job.id} saved on request")
+      logger.info("job #{@job.id} saved #{tag}")
     else
       logger.debug("job #{@job.id} save skipped: nothing changed on disk")
     end
@@ -579,6 +581,11 @@ class Worker
   end
 
   def request(type, **payload)
+    # The chain reaches disk BEFORE the wait: while the reply is outstanding this
+    # thread acts on nothing, so a :save ask posted meanwhile waits in the staged
+    # window until the pop returns (#792). Nothing appends while it waits - the
+    # turn loop is suspended in here - so this one write is the round's record.
+    perform_save(tag: "before blocking")
     # Create the channel AND mark the wait under ONE lock: a teardown that
     # answers owed requests in between must not leave the flag set on a request
     # it already answered. The channel is captured by a local: the synchronize
