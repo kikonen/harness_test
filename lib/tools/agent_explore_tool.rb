@@ -57,14 +57,18 @@ module Tools
       requester = registry.job(@harness.session_manager.job_id)
       return "error: no job runs this call" if requester.nil?
 
-      # The peer is a LOCAL the block closes over, not an ivar: two calls in one
-      # batch would overwrite a shared slot. spawn_job adds the job BEFORE
-      # posting the round, so it is set by the time the peer's thread calls.
+      # The block takes its job from its ARGUMENT, not the `peer` local: the
+      # round can run the instant spawn_job posts it, before the local is set
+      # (issue #825).
       peer = nil
       begin
         peer = registry.spawn_job(
-          kind: :sub_agent, requester:, launch: :explore, type:, mission: instruction) do
-          SubAgent.new(job: peer, instruction:).run
+          kind: :sub_agent,
+          requester:,
+          launch: :explore,
+          type:,
+          mission: instruction) do |job|
+          SubAgent.new(job:, instruction:).run
         end
       rescue JobRegistry::NestingLimitError => e
         return "error: #{e.message}"
