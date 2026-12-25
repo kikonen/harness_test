@@ -127,7 +127,8 @@ class SandboxGemfile
         "lock",
         "--local",
         out: File::NULL,
-        err: File::NULL) ? true : false
+        err: File::NULL,
+        in: File::NULL) ? true : false
     end
   rescue StandardError
     false

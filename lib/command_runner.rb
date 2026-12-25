@@ -542,7 +542,7 @@ class CommandRunner
   def kill_process_tree(pid)
     if Gem.win_platform?
       system("taskkill", "/T", "/F", "/PID", pid.to_s,
-             out: File::NULL, err: File::NULL)
+             out: File::NULL, err: File::NULL, in: File::NULL)
     else
       Process.kill(:TERM, -pid) rescue nil
       sleep 1
