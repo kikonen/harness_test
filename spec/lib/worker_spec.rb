@@ -251,6 +251,78 @@ RSpec.describe Worker do
     end
   end
 
+  # The reply channel's handshake runs across three thread kinds (the worker,
+  # the main thread, ACP threads) and is guarded by one mutex: the pop reads
+  # the channel the request CREATED, a respond pushes under the same lock that
+  # nils it, and a teardown answers and clears in ONE locked step.
+  describe 'the reply channel handshake' do
+    # The crash window: a teardown (an abort's #answer_owed_requests) nils the
+    # channel between #request's creation and its pop. The pop must read the
+    # channel the request created, or the round dies on a nil.pop instead of
+    # stopping cleanly.
+    it 'pops the channel it created even when the ivar is nilled under it' do
+      task = new_task
+      queue = Thread::Queue.new
+      allow(Thread::Queue).to receive(:new).and_return(queue)
+      # #request marks the job awaiting between the create and the pop: nil the
+      # channel there, the way a concurrent teardown would.
+      allow(task.job).to receive(:mark_awaiting).and_wrap_original do |orig, value, **rest|
+        orig.call(value, **rest)
+        task.instance_variable_set(:@pending_reply, nil) if value
+      end
+      round(task) do |w|
+        w.push_event(type: :result, origin: :task, content: w.request(:dialog))
+      end
+      task.start
+
+      wait_for { task.job.awaiting? }
+      queue << 'the answer'
+
+      answer = nil
+      20.times do
+        m = task.poll(0.5)
+        next if m.nil?
+
+        answer = m[:content] if m[:type] == :result
+        break if m[:type] == :done
+      end
+      expect(answer).to eq('the answer')
+    ensure
+      task&.stop(0.5)
+    end
+
+    # The teardown's own half: answering a live channel and clearing it happen
+    # under ONE lock, so a pop can never meet a channel nil-ed mid-answer.
+    it 'answers a live channel and clears it in one locked step' do
+      task = new_task
+      queue = Thread::Queue.new
+      task.instance_variable_set(:@pending_reply, queue)
+      task.job.mark_awaiting(true, kind: :dialog)
+
+      task.answer_owed_requests
+
+      expect(queue.size).to eq(1)
+      expect(task.instance_variable_get(:@pending_reply)).to be_nil
+      expect(task.job.awaiting?).to be false
+    end
+
+    # A late answer (an answerer that raced the teardown) finds no channel and
+    # routes to the job instead of pushing into an abandoned queue.
+    it 'a response after the channel is gone is delivered to the job' do
+      task = new_task
+      queue = Thread::Queue.new
+      task.instance_variable_set(:@pending_reply, queue)
+      task.job.mark_awaiting(true, kind: :dialog)
+      task.answer_owed_requests
+
+      task.respond('late')
+
+      # The late answer went to the job, not into the dead channel.
+      expect(queue.size).to eq(1)
+      expect(task.job.take_value(0)).to eq('late')
+    end
+  end
+
   # A submit typed while a request is outstanding waits in the job's queue. It
   # is claimed ONLY at the live turn's request boundary (TurnRunner asks the
   # session manager, which reads them off the owning job) - a finished round

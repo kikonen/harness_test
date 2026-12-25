@@ -307,6 +307,12 @@ do not conflict: each has its own reply channel. (Async answers from sub-agent
 jobs are a separate future concern; on master `requested_by` is never set, so no
 inbox value is legitimately delivered to a live `#request`.)
 
+One mutex (`@reply_lock`) guards the handshake across the three thread kinds that
+touch the channel (the worker, the main thread, ACP threads): `#request` creates
+AND captures the queue under the lock and pops the CAPTURED queue (a concurrent
+teardown cannot nil it out from under the pop); `#respond` checks-and-pushes and
+`#answer_owed_requests` answers-and-clears, each under ONE lock.
+
 Each drain tick PEEKS `stdin.input_pending?` (nil on streams that do not
 support it); if the user is at the keyboard the MAIN thread opens a
 `UI::Editor` - tty gets Reline multiline (Enter = newline, submit key = one
