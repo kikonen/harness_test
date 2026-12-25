@@ -35,15 +35,16 @@ done
 
 # Piped output gets compact, uncolored defaults; an explicit format or color
 # option on the command line overrides its default. A TTY keeps .rspec's.
+want_format=true want_color=true
+for arg in "$@"; do
+    case "$arg" in
+        -f*|--format|--format=*) want_format=false ;;
+        -c|--*color)             want_color=false ;;
+    esac
+done
+
 DEFAULTS=()
 if [ ! -t 1 ]; then
-    want_format=true want_color=true
-    for arg in "$@"; do
-        case "$arg" in
-            -f*|--format|--format=*) want_format=false ;;
-            -c|--*color)             want_color=false ;;
-        esac
-    done
     $want_format && DEFAULTS+=(--format progress)
     $want_color  && DEFAULTS+=(--no-color)
 fi
@@ -60,6 +61,14 @@ fi
 # groups by TIME instead - so the run that is slow today makes tomorrow's fast.
 RUNTIME_LOG="tmp/parallel_runtime_rspec.log"
 RSPEC_RUNTIME_ARGS=(--format ParallelTests::RSpec::RuntimeLogger --out "$RUNTIME_LOG")
+
+# Naming any formatter cancels .rspec's whole formatter list - rspec-core
+# replaces :formatters instead of merging it - and the runtime logger prints
+# nothing, so the TTY run, the one case with no --format of its own, has to
+# name the visible one too (the gem's recipe pairs the two).
+if $want_format && [ -t 1 ]; then
+    RSPEC_RUNTIME_ARGS=(--format progress "${RSPEC_RUNTIME_ARGS[@]}")
+fi
 
 # The gem's own default is EVERY core (Parallel.processor_count), which on a box
 # that also runs the harness, an editor and other sessions' test runs leaves
