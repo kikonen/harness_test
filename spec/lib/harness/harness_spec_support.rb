@@ -24,12 +24,6 @@ module HarnessSpecSupport
   let(:locator) { SessionLocator.new(workdir) }
   after { FileUtils.remove_entry(workdir) if File.directory?(workdir) }
 
-  # Every fresh seed would otherwise spawn a real `bundle lock` subprocess
-  # (~1s each x ~160 build_harness calls) AND make the wiring asserts depend
-  # on which gems the runner box happens to have. Stub it to a fixed value;
-  # the real offline lock is proven by real subprocess in sandbox_gemfile_spec.
-  before { allow_any_instance_of(SandboxGemfile).to receive(:lock_seeded?).and_return(true) }
-
   # Fake LLM client shared by the call_llm coverage below: records every
   # message chain it is called with and answers from a SCRIPTED queue.
   # Each item is either a tool round (a hash with :tool_calls), a final

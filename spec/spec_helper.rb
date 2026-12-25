@@ -49,5 +49,17 @@ RSpec.configure do |config|
       free_text: true, multi_select: true
     )
   end
+
+  # A Harness seeds its sandbox Gemfile and locks it offline, and every spec
+  # starts from a fresh temp workdir - so an unstubbed seed shells out to a
+  # real `bundle lock --local` (~1.5s measured) in EVERY example that builds
+  # one, and the wiring asserts would then depend on which gems this box
+  # happens to have. Whether bundler can resolve is bundler's business, not
+  # ours; a spec that tests the lock itself opts out with :bundle_lock.
+  config.before do |example|
+    next if example.metadata[:bundle_lock]
+
+    allow_any_instance_of(SandboxGemfile).to receive(:lock_seeded?).and_return(true)
+  end
 end
 

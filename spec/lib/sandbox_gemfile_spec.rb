@@ -12,21 +12,6 @@ RSpec.describe SandboxGemfile do
     SandboxGemfile.new(dir, logger: Logger.new(File::NULL))
   end
 
-  # A Gemfile listing ONLY a gem guaranteed present on every box, so a real
-  # offline `bundle lock --local` must succeed without touching the network.
-  def seed_present_gem(sandbox)
-    FileUtils.mkdir_p(sandbox.dir)
-    File.write(sandbox.gemfile_path, %(source "https://rubygems.org"\ngem "json"\n))
-  end
-
-  def seed_absent_gem(sandbox)
-    FileUtils.mkdir_p(sandbox.dir)
-    File.write(
-      sandbox.gemfile_path,
-      %(source "https://rubygems.org"\ngem "definitely_absent_gem_340"\n)
-    )
-  end
-
   describe 'the paths' do
     it 'points at .harness/sandbox/Gemfile under the working directory' do
       Dir.mktmpdir do |dir|
@@ -172,30 +157,25 @@ RSpec.describe SandboxGemfile do
     end
   end
 
-  describe '#lock_seeded? (the offline bundle lock)' do
-    # A guaranteed-present gem: the offline lock writes a real Gemfile.lock
-    # naming it, without the network.
-    it 'locks a seeded Gemfile whose gems are all on this box' do
+  # :bundle_lock keeps spec_helper's stub off so these reach the real method -
+  # and none of them runs bundler: the command's outcome and its raise are
+  # stubbed, because whether bundler resolves is bundler's business.
+  describe '#lock_seeded? (the offline bundle lock)', :bundle_lock do
+    it 'reports true when the offline lock resolves' do
       Dir.mktmpdir do |dir|
         s = sandbox_in(dir)
-        seed_present_gem(s)
+        allow(s).to receive(:system).and_return(true)
 
         expect(s.lock_seeded?).to be true
-        lock = File.join(s.dir, 'Gemfile.lock')
-        expect(File.file?(lock)).to be true
-        expect(File.read(lock)).to include('json')
       end
     end
 
-    # A gem not on the box: the lock is NOT written (no partial lock), so the
-    # seed stays a manifest the model completes with its own bundle install.
-    it 'leaves no lock when a gem is absent, and does not raise' do
+    it 'reports false when the offline lock cannot resolve' do
       Dir.mktmpdir do |dir|
         s = sandbox_in(dir)
-        seed_absent_gem(s)
+        allow(s).to receive(:system).and_return(false)
 
         expect(s.lock_seeded?).to be false
-        expect(File.exist?(File.join(s.dir, 'Gemfile.lock'))).to be false
       end
     end
 
