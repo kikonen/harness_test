@@ -584,6 +584,29 @@ end
       expect(child.session.chain.map(&:content)).to include('job1 prompt')
     end
 
+    # The startup restore traces (the posture/rate/palette lines each job's
+    # resume logs through apply_resume_state) named no job: N saved jobs,
+    # N near-identical groups of [main] lines, no identification (issue #842).
+    # The trace names the job it restores in the MESSAGE itself.
+    it 'names the job each restore trace restores it for' do
+      id = 'a9a9a9a9-1111-2222-3333-444444444444'
+      seed_layered_system(id, [0, 1])
+      allow(ui).to receive(:puts)
+
+      cli = described_class.new(layered_options.merge(resume: id), ui)
+      cli.setup
+
+      log = File.read(cli.locator.session_log_path)
+      %w[yolo streaming markdown].each do |posture|
+        expect(log).to match(/^.*\[INFO\] job 0: #{posture} posture restored/)
+        expect(log).to match(/^.*\[INFO\] job 1: #{posture} posture restored/)
+      end
+      expect(log).to match(/^.*\[INFO\] job 0: output palette restored/)
+      expect(log).to match(/^.*\[INFO\] job 1: output palette restored/)
+      # No restore trace is left unnamed.
+      expect(log).not_to match(/\[INFO\] (?!job )\w+ posture restored/)
+    end
+
     # #548 C: the foreground job is rebuilt at its SAVED id (not always 0), with
     # its own saved chain and shown tail, and next_id continues past it (#548 A).
     it 'rebuilds the foreground at its saved non-zero id and continues numbering' do

@@ -90,6 +90,7 @@ class HarnessFactory
       resume_data:,
       logger: @logger,
       manifest: job_manifest(job),
+      job_id: job.id,
       may_spawn:,
       role_note: sub_agent_role_note(job, may_spawn))
 
@@ -104,10 +105,7 @@ class HarnessFactory
     # and re-routing it would undo that. The main job is never routed.
     apply_sub_agent_profile(harness, job) if resume_data.nil?
 
-    # The job's own harness reads its own job id, so a mid-loop save writes
-    # THIS job's session file and not the foreground's.
-    harness.session_manager.job_id = job.id
-    # And it knows whether its job is the run's shown job, which is what decides
+    # It knows whether its job is the run's shown job, which is what decides
     # the stream posture (Harness#stream?): the stream feeds the spinner, and only
     # the shown job has one. A job the user switches to (/jobs) streams from its
     # next turn; a background job never does, whatever --stream says.
