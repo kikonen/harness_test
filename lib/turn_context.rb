@@ -24,9 +24,25 @@ class TurnContext
     "registered tool, or answer directly in plain text if you do not need a tool."
 
   # What a call an interrupted round never let run is answered with: the chain is
-  # closed before it is sent, so the model learns the call did not happen instead
-  # of reading a conversation that ends mid-call (#792).
+  # closed before it is sent, so the model learns what happened to the call instead
+  # of reading a conversation that ends mid-call (#792). Three readings, because
+  # "did this call run?" is not one answer (#813): a call the runner had started DID
+  # run, the rest of its batch never reached a tool, and a chain restored after a
+  # hard kill records neither - so no note claims more than the record supports.
   OPEN_CALL_SKIPPED = "not run - the round was interrupted before this call ran"
+  OPEN_CALL_RAN = "was running when the round was interrupted - it may have had " \
+    "side effects, so check its effect before re-issuing it"
+  OPEN_CALL_UNKNOWN = "the round was interrupted before this call's result arrived " \
+    "- whether it ran is unknown, so do not assume it had no effect"
+
+  # Handed to Session#close_unanswered_calls, which picks per call: :ran for a call
+  # the runner had started, :skipped for one the interrupt never let reach a tool,
+  # :unknown when nothing records which.
+  OPEN_CALL_NOTES = {
+    ran: OPEN_CALL_RAN,
+    skipped: OPEN_CALL_SKIPPED,
+    unknown: OPEN_CALL_UNKNOWN
+  }.freeze
 
   attr_reader :session,
     :session_manager,
@@ -88,10 +104,16 @@ class TurnContext
   def request_chain
     # EVERY request passes here, so this is where a chain an interrupted round
     # left open is closed: calls with no result beside them take a note, written
-    # into the session's chain so the next save carries it too (#792).
-    closed = @session.close_unanswered_calls(note: OPEN_CALL_SKIPPED)
+    # into the session's chain so the next save carries it too (#792). Which note
+    # each takes comes from what the runner remembers of the batch (#813).
+    closed = @session.close_unanswered_calls(
+      notes: OPEN_CALL_NOTES,
+      started: @tool_calls.started_call_ids)
     if closed.positive?
       @logger.info "closed #{closed} tool call(s) an interrupted round left open"
+      # The record is spent once the chain answers those calls: a later round that
+      # reuses a call id must not inherit this batch's "it ran" (#813).
+      @tool_calls.clear_started_calls
     end
 
     # A SOURCE, not a value: the posture is read once per REQUEST, so a /stream

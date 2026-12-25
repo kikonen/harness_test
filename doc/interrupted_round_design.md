@@ -70,10 +70,26 @@ closed batch and the repaired chain is what a resume reads back.
 
 ## What the model is told
 
-Each closed call takes `TurnContext::OPEN_CALL_SKIPPED`, beside the precedent for
-model-facing feedback text (`UNSOLVED_TEXT_CALL_FEEDBACK`): the model has to learn the call
-never ran, not silently read a result it never produced. `Session#close_unanswered_calls`
-takes the note as a parameter, so the chain layer names no reason of its own.
+`Session#close_unanswered_calls` takes the notes as a parameter, so the chain layer names no
+reason of its own; `TurnContext::OPEN_CALL_NOTES` holds three and the chain picks per call.
+"Did this call run?" is not one answer (#813):
+
+- `OPEN_CALL_RAN` - the tool runner had begun this call when the round stopped. It may have
+  had side effects, so the note says to check its effect before re-issuing it.
+- `OPEN_CALL_SKIPPED` - the runner began the batch but never reached this call.
+- `OPEN_CALL_UNKNOWN` - nothing records which ran: a restore, or a chain a hard kill left.
+
+The record is `ToolCallRunner#started_call_ids`, keyed on the model's own call id: an id goes
+on it when its tool begins and comes off when the call returns or fails, so an `Interrupt` -
+a `StopSignal` - leaves exactly the call that was executing on it. An EMPTY record is why the
+third note exists: after a kill nothing on disk says whether the call had begun, and claiming
+it did not is the lie #813 is about (a `run.command` child measured still writing output
+after its cancel was answered "not run", so the agent reported a side effect as one that
+never happened). The record is spent once the chain answers those calls, so a later round
+reusing a call id cannot inherit this batch's "it ran".
+
+The record lives in the runner, not in the turn: a round that unwound may be a round that is
+OVER, and the request that closes its calls is the next one - a different `TurnContext`.
 
 ---
 

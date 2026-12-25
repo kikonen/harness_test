@@ -38,7 +38,9 @@ RSpec.describe TurnRunner do
       chain = sent_chain(harness)
       expect(chain.map { |m| m[:role] }).to eq(%w[system user assistant tool tool])
       expect(chain.map { |m| m[:tool_call_id] }).to eq([nil, nil, nil, 'c1', 'c2'])
-      expect(chain.last[:content]).to eq(TurnContext::OPEN_CALL_SKIPPED)
+      # Nothing ran and the runner recorded nothing, so the note claims nothing:
+      # "not run" is only honest while a record says the batch never reached it.
+      expect(chain.last[:content]).to eq(TurnContext::OPEN_CALL_UNKNOWN)
     end
 
     it 'writes the repair into the session chain, so a save carries it' do
@@ -48,6 +50,64 @@ RSpec.describe TurnRunner do
 
       expect(harness.session.unanswered_tool_calls).to be_empty
       expect(harness.session.chain.map(&:tool_call_id)).to include('c1', 'c2')
+    end
+  end
+
+  # issue #813: a round interrupted INSIDE a tool leaves that call with no result,
+  # and the call it leaves open is the one that DID run. Answering it "not run" is
+  # the lie this is about: a cancelled run.command child was measured still
+  # producing output while its model was told the command never ran.
+  describe 'the note a call that was RUNNING is closed with (issue #813)' do
+    # A tool that stops the round the way an abort does: the raise unwinds out of
+    # ToolCallRunner#execute past its own rescue, so no result is appended.
+    def stopping_tool
+      Class.new(Tool) do
+        define_method(:execute) { |_args| raise Worker::StopSignal }
+      end.new(name: 'test.stopper', description: 'stop',
+              parameters: { properties: {} }, logger: Logger.new(File::NULL))
+    end
+
+    def stopping_round(ids)
+      { content: nil,
+        tool_calls: ids.map do |id|
+          { id:, function: { name: 'test.stopper', arguments: '{}' } }
+        end }
+    end
+
+    def stopping_harness(ids)
+      harness = build_harness_with_responses(
+        [stopping_round(ids), { content: 'done' }]
+      )
+      harness.tool_registry.register(stopping_tool)
+      harness.session.add_user('run the command')
+      harness
+    end
+
+    def closed_notes(harness)
+      harness.instance_variable_get(:@client).calls.last
+        .select { |m| m[:role] == 'tool' }
+        .map { |m| m[:content] }
+    end
+
+    it 'does not answer a call that was running as one that never ran' do
+      harness = stopping_harness(%w[c1])
+
+      expect { harness.call_llm }.to raise_error(Worker::StopSignal)
+      harness.call_llm
+
+      expect(closed_notes(harness)).to eq([TurnContext::OPEN_CALL_RAN])
+    end
+
+    # The batch asks the stopper twice and the round dies in the first call, so
+    # the second is the one the interrupt never let reach a tool.
+    it 'answers the call after the interrupted one as the one that never ran' do
+      harness = stopping_harness(%w[c1 c2])
+
+      expect { harness.call_llm }.to raise_error(Worker::StopSignal)
+      harness.call_llm
+
+      expect(closed_notes(harness))
+        .to eq([TurnContext::OPEN_CALL_RAN, TurnContext::OPEN_CALL_SKIPPED])
     end
   end
 

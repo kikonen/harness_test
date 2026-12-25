@@ -477,6 +477,65 @@ RSpec.describe ToolCallRunner do
     end
   end
 
+  # issue #813: the record of the calls this runner began is what lets the chain
+  # repair tell the call that was RUNNING from the ones an interrupt never let
+  # reach a tool. A call goes on it when its tool begins and off it when the call
+  # returns or fails; an Interrupt unwinds past both, and that leftover IS the
+  # record.
+  describe '#started_call_ids (issue #813)' do
+    # A tool that reads the record while it runs. The runner is a PARAMETER, not a
+    # let: a define_method block's self is the tool, so only captured locals reach.
+    def watching_tool(seen, owner)
+      Class.new(Tool) do
+        define_method(:execute) do |_args|
+          seen << owner.started_call_ids
+          'ok'
+        end
+      end.new(name: 'test.echo', description: 'echo',
+              parameters: { properties: {} }, logger: Logger.new(File::NULL))
+    end
+
+    def stopping_tool
+      Class.new(Tool) do
+        define_method(:execute) { |_args| raise Worker::StopSignal }
+      end.new(name: 'test.stopper', description: 'stop',
+              parameters: { properties: {} }, logger: Logger.new(File::NULL))
+    end
+
+    def call(id, name)
+      { id:, function: { name:, arguments: '{}' } }
+    end
+
+    it 'names the call on record while its tool runs, and drops it once it returns' do
+      seen = []
+      ports.tool_registry.register(watching_tool(seen, runner))
+
+      runner.execute(call('c1', 'test.echo'), ports)
+
+      expect(seen).to eq([%w[c1]])
+      expect(runner.started_call_ids).to be_empty
+    end
+
+    it 'keeps the id of a call an interrupt unwound' do
+      ports.tool_registry.register(stopping_tool)
+      stopped = call('c1', 'test.stopper')
+
+      expect { runner.execute(stopped, ports) }.to raise_error(Worker::StopSignal)
+
+      expect(runner.started_call_ids).to eq(%w[c1])
+    end
+
+    it 'spends the record once the chain has answered the calls' do
+      ports.tool_registry.register(stopping_tool)
+      expect { runner.execute(call('c1', 'test.stopper'), ports) }
+        .to raise_error(Worker::StopSignal)
+
+      runner.clear_started_calls
+
+      expect(runner.started_call_ids).to be_empty
+    end
+  end
+
   describe '#capture_note (issue #138)' do
     def note_call(text)
       { id: 'c1', function: { name: 'session.note', arguments: JSON.dump(text: text) } }

@@ -540,6 +540,10 @@ RSpec.describe Session do
   # on from has to be answered IN PLACE - a tool message after a user message is
   # the shape the server rejects anyway.
   describe '#unanswered_tool_calls / #close_unanswered_calls (issue #792)' do
+    # The three notes a caller hands the chain (#813); these specs only need to
+    # tell them apart.
+    let(:notes) { { ran: 'RAN', skipped: 'SKIPPED', unknown: 'UNKNOWN' } }
+
     def assistant_batch(ids)
       calls = ids.map { |id| { id:, function: { name: 'file.read', arguments: '{}' } } }
       session.add_user('do the thing')
@@ -556,6 +560,11 @@ RSpec.describe Session do
       session.chain.map do |m|
         m.is_a?(Chain::ToolResult) ? "tool:#{m.tool_call_id}" : m.role
       end
+    end
+
+    # The notes the repair wrote, in call order.
+    def closed_notes
+      session.chain.filter_map { |m| m.content if m.is_a?(Chain::ToolResult) }
     end
 
     it 'names the calls of a batch that stopped mid-way' do
@@ -577,7 +586,7 @@ RSpec.describe Session do
       assistant_batch(%w[t1 t2 t3])
       result_for('t1')
 
-      expect(session.close_unanswered_calls(note: 'SKIP')).to eq(2)
+      expect(session.close_unanswered_calls(notes: notes)).to eq(2)
       expect(shape).to eq(%w[system user assistant tool:t1 tool:t2 tool:t3])
     end
 
@@ -586,7 +595,7 @@ RSpec.describe Session do
       result_for('t1')
       session.add_user('never mind')
 
-      expect(session.close_unanswered_calls(note: 'SKIP')).to eq(1)
+      expect(session.close_unanswered_calls(notes: notes)).to eq(1)
       expect(shape).to eq(%w[system user assistant tool:t1 tool:t2 user])
     end
 
@@ -595,7 +604,7 @@ RSpec.describe Session do
       result_for('t1')
       assistant_batch(%w[t2 t3])
 
-      expect(session.close_unanswered_calls(note: 'SKIP')).to eq(2)
+      expect(session.close_unanswered_calls(notes: notes)).to eq(2)
       expect(shape).to eq(%w[system user assistant tool:t1 user assistant tool:t2 tool:t3])
     end
 
@@ -607,7 +616,7 @@ RSpec.describe Session do
       result_for('call_0')
       assistant_batch(%w[call_0])
 
-      expect(session.close_unanswered_calls(note: 'SKIP')).to eq(1)
+      expect(session.close_unanswered_calls(notes: notes)).to eq(1)
       expect(shape).to eq(%w[system user assistant tool:call_0 user assistant tool:call_0])
     end
 
@@ -615,18 +624,39 @@ RSpec.describe Session do
       assistant_batch(%w[t1])
       result_for('t1')
 
-      expect(session.close_unanswered_calls(note: 'SKIP')).to eq(0)
+      expect(session.close_unanswered_calls(notes: notes)).to eq(0)
       expect(session.chain.size).to eq(4)
     end
 
-    it 'answers a closed call with the note the caller names' do
+    it 'answers a closed call with the note its record earns' do
       assistant_batch(%w[t1])
 
-      session.close_unanswered_calls(note: 'not run')
+      session.close_unanswered_calls(notes: notes, started: %w[t1])
 
       expect(session.chain.last.to_h).to eq(
-        role: 'tool', tool_call_id: 't1', content: 'not run'
+        role: 'tool', tool_call_id: 't1', content: 'RAN'
       )
+    end
+
+    # issue #813: "did this call run?" is not one answer. The runner's record names
+    # the call it began and never got a result for, so THAT call ran and the rest of
+    # the batch it began never reached a tool.
+    it 'answers the call the runner had started as one that ran' do
+      assistant_batch(%w[t1 t2])
+
+      session.close_unanswered_calls(notes: notes, started: %w[t2])
+
+      expect(closed_notes).to eq(%w[SKIPPED RAN])
+    end
+
+    # A record with nothing in it - a restore, a hard kill - says nothing about
+    # which call ran, so no call may be answered "not run".
+    it 'claims nothing when nothing records which call ran' do
+      assistant_batch(%w[t1 t2])
+
+      session.close_unanswered_calls(notes: notes)
+
+      expect(closed_notes).to eq(%w[UNKNOWN UNKNOWN])
     end
   end
 

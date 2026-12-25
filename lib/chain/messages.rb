@@ -161,15 +161,20 @@ module Chain
     # a result for every call it asks about. A result is inserted BESIDE its own call,
     # not appended: a chain the user has already moved on from (a prompt after an abort)
     # would otherwise carry a tool message after a user message, the shape the server
-    # rejects anyway. +note+ is what the model is told about a call that never ran.
-    # Returns how many calls were closed.
-    def close_unanswered_calls(note:)
+    # rejects anyway.
+    #
+    # +notes+ names what the model is told about each kind of open call and +started+
+    # the ids the tool runner actually began (#813): a call it began is the one that
+    # ran, and an EMPTY record means nothing says which ran (a restore, a hard kill),
+    # so no call may be called "not run". Returns how many calls were closed.
+    def close_unanswered_calls(notes:, started: nil)
       open = unanswered_tool_calls
       return 0 if open.empty?
 
       entries = @messages[0..]
       open.each do |call|
-        result = ToolResult.new(tool_call_id: call[:id], content: note)
+        note    = note_for(call, notes, started)
+        result  = ToolResult.new(tool_call_id: call[:id], content: note)
         entries.insert(result_slot(entries, call[:id]), result)
       end
       replace_with(entries)
@@ -209,6 +214,17 @@ module Chain
       slot = asked + 1
       slot += 1 while messages[slot] && messages[slot].is_a?(ToolResult)
       slot
+    end
+
+    # Which note an open call takes (#813): the runner's record names the call it
+    # began and never got a result for, so that one ran and - in a batch it began -
+    # the others never reached a tool. With no record at all, nothing may be
+    # claimed either way.
+    def note_for(call, notes, started)
+      return notes[:unknown] unless started&.any?
+      return notes[:ran] if started.include?(call[:id])
+
+      notes[:skipped]
     end
   end
 end
