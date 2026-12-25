@@ -71,8 +71,9 @@ class CommandRunner
   end
 
   # Run a command after any required user consent. Returns the formatted
-  # result string: "exit code: N (Xs)" + output section, or an
-  # "error: ..." string on denial / timeout.
+  # result string: "exit code: N (Xs)" - or "killed by signal N (Xs)" on a
+  # signal kill - + output section, or an "error: ..." string on denial /
+  # timeout.
   def run(
     command,
     cwd: nil,

@@ -489,6 +489,22 @@ RSpec.describe CommandRunner do
       end
     end
 
+    # issue #799 on the bang path: a launcher killed by a signal is the kill
+    # it was, not "exited non-zero with no output" - the soft window reading
+    # must not soften it.
+    it 'reports a signal kill on the bang path instead of softening it' do
+      Dir.mktmpdir do |dir|
+        allow_any_instance_of(described_class).to receive(:run_in_shell)
+                  .and_return(['', Struct.new(:exitstatus, :termsig).new(nil, 15)])
+        runner, out = make_main_runner(dir, auto_approve_all: true)
+        result = runner.run('explorer .')
+
+        expect(result).to start_with('killed by signal 15')
+        expect(result).to include('nothing to inspect')
+        expect(out.string).not_to include('may have opened a window')
+      end
+    end
+
     it 'logs the soft launcher at info, not as a shell failure' do
       Dir.mktmpdir do |dir|
         logged, logger = recording_logger
