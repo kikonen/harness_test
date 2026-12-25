@@ -20,6 +20,16 @@ jobs:
           ruby-version: '4.0'
           bundler-cache: true
 
+      # bin/ci-test writes this log; the gem groups by TIME from it instead of by
+      # file size. A checkout is fresh every run, so without carrying it between
+      # runs CI would pay the weaker grouping forever (issue #874).
+      - name: Restore the parallel runtime log
+        uses: actions/cache@v4
+        with:
+          path: tmp/parallel_runtime_rspec.log
+          key: parallel-runtime-${{ github.run_id }}
+          restore-keys: parallel-runtime-
+
       - name: Run tests
         # bin/ci-test runs the whole suite in parallel on every core (issue
         # #874). Deliberately not bin/rspec: that is the developer's script and

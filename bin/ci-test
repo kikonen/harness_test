@@ -2,29 +2,23 @@
 
 set -euo pipefail
 
-# The CI test step: the whole suite, in parallel, on every core the runner has.
-#
-# Its own script rather than another knob on bin/rspec, because the two want
-# opposite rules and a knob would make one script lie about the other. bin/rspec
-# is the developer's: it caps workers at CORES - 2 so a shared box keeps cores
-# for the editor and other sessions (#738), and it records a per-file runtime log
-# so a LATER run groups by time instead of by file size. A runner schedules this
-# one job with nothing else to starve, and its checkout is fresh every run, so
-# that log could never be read back - writing it is pure overhead.
+# CI's test step: the whole suite in parallel. Its own script because CI wants
+# the OPPOSITE of bin/rspec's rules - no core cap (a runner schedules one job,
+# and the gem already defaults to every core), plus a runtime log the workflow
+# carries between runs so grouping goes by TIME, not file size.
 
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$ROOT_DIR"
 export BUNDLE_GEMFILE="$ROOT_DIR/Gemfile"
 
-# parallel_tests assumes a bin/rspec binstub is RUBY and runs `ruby -- bin/rspec`;
-# ours is bash, so the hook has to name the worker or every worker dies in a
-# LoadError. Its own options precede rspec's, so rspec's go between the two `--`.
+# Without this every worker dies: "bin/rspec: no Ruby script found in input".
 export PARALLEL_TESTS_EXECUTABLE="bundle exec rspec"
 
-JOBS="$(nproc 2>/dev/null || sysctl -n hw.ncpu 2>/dev/null || echo 1)"
-echo "mode=PARALLEL jobs=$JOBS"
+# Two formatters on purpose: naming any one replaces .rspec's whole list.
+# RUNTIME_LOG must match the cache path in .github/workflows/ci.yml.
+RUNTIME_LOG="tmp/parallel_runtime_rspec.log"
 
-# Progress, not documentation: CI reads the log as text and a whole-suite
-# documentation run is ~3000 lines.
-exec bundle exec parallel_rspec -n "$JOBS" -- \
-    --format progress --no-color -- spec
+exec bundle exec parallel_rspec -- \
+    --format progress --no-color \
+    --format ParallelTests::RSpec::RuntimeLogger --out "$RUNTIME_LOG" \
+    -- spec
