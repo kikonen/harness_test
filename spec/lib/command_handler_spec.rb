@@ -74,13 +74,19 @@ logger: Logger.new(File::NULL),
   # alert hue as the bang-runner error - and the label is the renderer's, not
   # baked into the emitted string.
   describe '#report_turn_error role line (issue #469)' do
+    # A job with no agent: the summary is read off the job's harness, and one
+    # that never got one has no chain to summarise.
+    def agentless_job
+      JobRegistry.new(logger: Logger.new(File::NULL)).add_job(kind: :main)
+    end
+
     it 'states the failure with the renderer-added error label' do
       Dir.mktmpdir do |dir|
         console = UI::Console.new(stdout: StringIO.new, stdin: StringIO.new,
                                   palette: UI::Palette.fetch('none'))
         handler = make_handler(dir, console)
 
-        handler.report_turn_error(nil, 'RuntimeError: boom')
+        handler.report_turn_error(agentless_job, 'RuntimeError: boom')
 
         expect(console.stdout.string).to include('error: RuntimeError: boom')
       end
@@ -93,7 +99,7 @@ logger: Logger.new(File::NULL),
                                   palette: UI::Palette.fetch('default'))
         handler = make_handler(dir, console)
 
-        handler.report_turn_error(nil, 'boom')
+        handler.report_turn_error(agentless_job, 'boom')
 
         expect(stdout.string).to include("\e[")
         expect(stdout.string.gsub(/\e\[[0-9;]*m/, "")).to include('error: boom')

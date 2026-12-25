@@ -11,7 +11,20 @@ require 'commands/replay_command'
 # between two block rules. The spec records through the registry and asserts the
 # lines that redraw produces - the record's own roles, not a flattened table.
 RSpec.describe Commands::ReplayCommand do
-  def run(args, registry, settings: nil)
+  # The command reads its render posture off the run's settings. The palette
+  # stays nil: the console paints nothing here, and a palette - even an uncolored
+  # one - would draw the report as a bordered table instead of the plain lines
+  # these examples assert.
+  def render_settings
+    Class.new do
+      def markdown? = false
+      def markdown_max_width = nil
+      def reasoning_lines = nil
+      def output_palette = nil
+    end.new
+  end
+
+  def run(args, registry, settings: render_settings)
     io = StringIO.new
     described_class.new(registry:, file_list: nil, settings:,
                         ui: UI::Console.new(stdout: io)).handle(args)

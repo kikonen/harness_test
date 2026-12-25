@@ -887,9 +887,11 @@ RSpec.describe SessionManager do
 
       fl = FileList.new([], workdir: dir, logger: Logger.new(File::NULL))
       manager = described_class.new(double, fl, logger: Logger.new(File::NULL))
-      registry.foreground_job.attach_harness(double)
       double.file_list = fl
       double.session_manager = manager
+      # The manager is on the harness BEFORE the attach: Job#attach_harness wires
+      # the manager to its job, exactly as the factory does for a real one.
+      registry.foreground_job.attach_harness(double)
       SystemSaver.new(SessionLocator.new(Dir.pwd, session_id: SESSION_ID), registry, logger: Logger.new(File::NULL)).save_run
       JSON.parse(File.read(File.join(Dir.pwd, '.harness', 'sessions', SESSION_ID,
                                      'system.json')), symbolize_names: true)

@@ -74,7 +74,7 @@ module Commands
     # the renderer's default (80% of the terminal). Content only - the :note role
     # adds the indent.
     def width_basis_line
-      width = @settings&.markdown_max_width
+      width = @settings.markdown_max_width
       return "Table width basis: 80% of the terminal width " \
         "(set it with --markdown-width N or 'markdown_max_width:')." if width.nil?
 

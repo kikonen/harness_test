@@ -53,7 +53,7 @@ class SystemSaver
   # not rebuilt by this resume. The edges naming them stay dangling.
   def dropped_job_ids
     job_restores.map { |restore| restore[:id] }.reject do |job_id|
-      @registry&.job(job_id)
+      @registry.job(job_id)
     end
   end
 
@@ -71,7 +71,7 @@ class SystemSaver
     end
 
     FileUtils.rm_rf(@locator.job_dir(job_id))
-    registry&.remove_job(registry&.job(job_id))
+    registry.remove_job(registry.job(job_id))
     job_id
   end
 

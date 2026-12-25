@@ -351,7 +351,11 @@ RSpec.describe JobRegistry do
       factory = Object.new
       allow(factory).to receive(:add_harness_job) do |kind:, requested_by:, launch:, type:,
                                                     mission:|
-        registry.add_job(kind:, requested_by:, launch:, type:, mission:)
+        job = registry.add_job(kind:, requested_by:, launch:, type:, mission:)
+        # A job the factory hands back carries a worker: spawn_job posts the
+        # round on it, so a job with none would never read it.
+        job.worker = double('worker', submit_block: nil)
+        job
       end
       registry.job_factory = factory
 
@@ -447,7 +451,9 @@ RSpec.describe JobRegistry do
         factory = Object.new
         allow(factory).to receive(:add_harness_job) do |kind:, requested_by:, launch:, type:,
                                                       mission: nil|
-          r.add_job(kind:, requested_by:, launch:, type:, mission:)
+          job = r.add_job(kind:, requested_by:, launch:, type:, mission:)
+          job.worker = double('worker', submit_block: nil)
+          job
         end
         r.job_factory = factory
 

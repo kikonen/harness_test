@@ -135,9 +135,7 @@ class Job
 
     # The harness reaches this job through its session manager: the turn on
     # this harness claims the steering notes held for THIS job (TurnRunner).
-    # A stand-in harness (specs) has no session manager: no turn, no claim.
-    manager = harness.respond_to?(:session_manager) ? harness.session_manager : nil
-    manager&.owner_job = self
+    harness.session_manager.owner_job = self
     @harness = harness
     harness
   end
@@ -268,12 +266,7 @@ class Job
 
     return request_save if @worker&.turn_live?
 
-    # A stand-in harness has no session manager (Job#attach_harness), so there is
-    # no chain of its own to write.
-    manager = @harness.respond_to?(:session_manager) ? @harness.session_manager : nil
-    return nil if manager.nil?
-
-    manager.save_job_session
+    @harness.session_manager.save_job_session
     @registry.logger.info("job #{id} saved (finish)")
     nil
   rescue StandardError => e

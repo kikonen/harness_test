@@ -153,20 +153,16 @@ RSpec.describe ImageDelivery do
                            image)
 
       expect(decisions.first.mode).to eq(:drop)
+      expect(decisions.first.path).to be_nil
       expect(decisions.first.reason).to include("no vision: the active profile does not declare it")
     end
 
-    it 'still inlines for a vision profile when the store is unavailable (no durable path)' do
-      decisions = plan_for(delivery(store: nil), image)
+    # A store that cannot write leaves no durable path either, which is the only
+    # difference a nil store ever made to the decision.
+    it 'still inlines for a vision profile when the store write failed' do
+      decisions = plan_for(delivery(store: FakeStore.new(writeable: false)), image)
 
       expect(decisions.first.mode).to eq(:inline)
-      expect(decisions.first.path).to be_nil
-    end
-
-    it 'drops when there is neither a vision profile nor a store' do
-      decisions = plan_for(delivery(vision: false, store: nil), image)
-
-      expect(decisions.first.mode).to eq(:drop)
       expect(decisions.first.path).to be_nil
     end
   end

@@ -130,7 +130,6 @@ class ImageDelivery
     # <server>_<tool>_<n> shape. Otherwise the MCP path stands.
     return image.reference.to_s if image.reference
 
-    return nil if @store.nil?
     if image.name_hint
       return @store.save_named(
         name: image.name_hint, mime_type: image.mime_type, bytes: image.bytes)
@@ -151,7 +150,7 @@ class ImageDelivery
     case decision.mode
     when :inline then "#{head} attached to this result#{where}]"
     when :file   then "#{head}#{where} - #{decision.reason}]"
-    else "#{head} dropped: #{decision.reason}#{store_note}]"
+    else "#{head} dropped: #{decision.reason} (the blob store write failed too)]"
     end
   end
 
@@ -168,12 +167,8 @@ class ImageDelivery
   # The model must be told where the bytes are AND that the file tools will not
   # open them: a silent denial on .harness/ reads as a harness bug.
   def state_note(path)
-    return "" unless @store&.harness_state?(path)
+    return "" unless @store.harness_state?(path)
 
     " (harness state - reach it with the shell, not the file tools)"
-  end
-
-  def store_note
-    @store.nil? ? "" : " (the blob store write failed too)"
   end
 end

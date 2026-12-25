@@ -124,9 +124,9 @@ module Commands
       shown = tail_of(entries)
       renderer = UI::Renderer.new(
         palette: UI::Renderer.palette_for(ui:, settings:),
-        markdown: settings&.markdown?,
-        markdown_max_width: settings&.markdown_max_width,
-        reasoning_lines: settings&.reasoning_lines,
+        markdown: settings.markdown?,
+        markdown_max_width: settings.markdown_max_width,
+        reasoning_lines: settings.reasoning_lines,
         ui:)
       rule = "-" * UI::Renderer::RULE_WIDTH
 
