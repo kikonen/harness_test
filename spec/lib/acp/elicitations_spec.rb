@@ -90,17 +90,29 @@ RSpec.describe Acp::Elicitations do
       expect(described_class.value_for(choice, result)).to eq(UI::Dialog::CANCEL_VALUE)
     end
 
-    it "reads a decline, a cancel, a missing field and an unknown title as a decline" do
+    it "reads a decline and a cancel as a user decline" do
       [
         { "action" => "decline" },
-        { "action" => "cancel" },
-        { "action" => "accept" },
-        { "action" => "accept", "content" => {} },
-        { "action" => "accept", "content" => { "answer" => "nope" } },
-        nil
+        { "action" => "cancel" }
       ].each do |result|
         expect(described_class.value_for(choice, result))
           .to eq(UI::Dialog::CANCEL_VALUE)
+      end
+    end
+
+    # A client that cannot answer - a transport failure, a missing field, a title
+    # we never offered, an unknown action - is a CLIENT failure, distinct from a
+    # user decline: the user may never have seen the dialog.
+    it "reads a missing field, an unknown title or a bad result as a client failure" do
+      [
+        { "action" => "accept" },
+        { "action" => "accept", "content" => {} },
+        { "action" => "accept", "content" => { "answer" => "nope" } },
+        { "action" => "nonsense" },
+        nil
+      ].each do |result|
+        expect(described_class.value_for(choice, result))
+          .to eq(UI::Dialog::CLIENT_FAILURE)
       end
     end
   end

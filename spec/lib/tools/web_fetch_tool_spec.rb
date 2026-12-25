@@ -248,6 +248,24 @@ RSpec.describe Tools::WebFetchTool do
       end
     end
 
+    # A client that cannot answer (the front end failed) is a DENIAL, never an
+    # approval: the user was never asked, so there is no choice to honor - and
+    # the fetch must NOT run.
+    it 'denies - never fetches - when the dialog could not be answered' do
+      Dir.mktmpdir do |dir|
+        tool = tool_in(dir)
+        fake = with_fetcher(tool, result)
+        allow_any_instance_of(UI::Dialog).to receive(:show)
+          .and_return(UI::Dialog::CLIENT_FAILURE)
+
+        out = tool.execute('url' => 'https://example.com/')
+
+        expect(out).to start_with('error:')
+        expect(out).to include('was not shown to the user')
+        expect(fake.fetched).to be_empty
+      end
+    end
+
     it 'auto-approves from a grant saved in an earlier session' do
       Dir.mktmpdir do |dir|
         FileUtils.mkdir_p(File.join(dir, '.harness'))

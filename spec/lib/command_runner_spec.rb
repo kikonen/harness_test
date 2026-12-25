@@ -159,6 +159,22 @@ RSpec.describe CommandRunner do
     end
   end
 
+  # A client that cannot answer (the front end failed) is a DENIAL, never an
+  # approval: the user was never asked, so there is no choice to honor - and the
+  # command must NOT run.
+  it 'denies - never runs - when the dialog could not be answered' do
+    Dir.mktmpdir do |dir|
+      runner = make_tool_runner(dir)
+      allow_any_instance_of(UI::Dialog).to receive(:show)
+        .and_return(UI::Dialog::CLIENT_FAILURE)
+
+      out = runner.run('echo hi')
+
+      expect(out).to start_with('error:')
+      expect(out).to include('was not shown to the user')
+    end
+  end
+
   it 'runs the command when the user allows it once' do
     Dir.mktmpdir do |dir|
       drive_dialog(['1'])

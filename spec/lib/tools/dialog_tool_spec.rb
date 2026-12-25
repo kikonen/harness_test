@@ -238,6 +238,14 @@ RSpec.describe Tools::DialogTool do
       expect(out).to include('cancelled')
     end
 
+    # A client failure is NOT a user cancel: the user may never have seen the
+    # dialog, so the model must not be told the user dismissed it.
+    it 'formats a client failure as not-a-user-decision, never a cancel' do
+      out, = run_tool(base_args, UI::Dialog::CLIENT_FAILURE)
+      expect(out).to include('not answered')
+      expect(out).not_to include('cancelled')
+    end
+
     it 'formats cancel with a one-line reason' do
       out, = run_tool(base_args, [UI::Dialog::CANCEL_VALUE, 'no, and because X'])
       expect(out).to eq("cancelled (user's note: \"no, and because X\")")

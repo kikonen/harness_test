@@ -45,18 +45,29 @@ module Acp
       # the transport got back: the response's `result` member, whose `outcome`
       # is either {outcome: "cancelled"} or {outcome: "selected", optionId:}.
       #
-      # An outcome we do not understand, an option we never offered and a
-      # cancelled turn all read as CANCEL_VALUE - never as an approval, which is
-      # both the spec's rule and the safe one.
+      # A cancelled turn is a real decline (CANCEL_VALUE). A nil/malformed result,
+      # an outcome we do not understand and an option we never offered are CLIENT
+      # failures (CLIENT_FAILURE): the dialog could not be answered, so the user
+      # may never have seen it. Neither is ever an approval, which is both the
+      # spec's rule and the safe one.
       def value_for(dialog, result)
-        outcome = result.is_a?(Hash) ? result["outcome"] : nil
-        return UI::Dialog::CANCEL_VALUE unless outcome.is_a?(Hash)
-        return UI::Dialog::CANCEL_VALUE unless outcome["outcome"] == "selected"
+        # A nil or malformed result is a transport failure, not a decision.
+        return UI::Dialog::CLIENT_FAILURE unless result.is_a?(Hash)
 
-        index = offered_index(dialog, outcome["optionId"])
-        return UI::Dialog::CANCEL_VALUE if index.nil?
+        outcome = result["outcome"]
+        return UI::Dialog::CLIENT_FAILURE unless outcome.is_a?(Hash)
 
-        dialog.options[index].value
+        case outcome["outcome"]
+        when "cancelled"
+          # The client cancelled the request: a real user-side decline.
+          UI::Dialog::CANCEL_VALUE
+        when "selected"
+          index = offered_index(dialog, outcome["optionId"])
+          # An optionId we never offered is a client we cannot map, not a choice.
+          index.nil? ? UI::Dialog::CLIENT_FAILURE : dialog.options[index].value
+        else
+          UI::Dialog::CLIENT_FAILURE
+        end
       end
 
       def option_for(option, index)

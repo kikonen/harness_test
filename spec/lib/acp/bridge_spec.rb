@@ -615,11 +615,13 @@ RSpec.describe Acp::Bridge do
       expect(asked).to be_empty
     end
 
-    it "takes a client that cannot answer as a decline, not a failed turn" do
+    # A client that cannot answer is a CLIENT failure (a distinct denial, never
+    # an approval) - and still never a failed turn.
+    it "takes a client that cannot answer as a client failure, not a failed turn" do
       broken = described_class.new(
         registry:, harness_factory: factory, file_list:, logger:,
         request: ->(_method, _params) { raise "method not found" })
-      expect(worker).to receive(:respond).with(UI::Dialog::CANCEL_VALUE)
+      expect(worker).to receive(:respond).with(UI::Dialog::CLIENT_FAILURE)
       events << request_event(grant)
       events << done_event
 

@@ -46,23 +46,38 @@ module Acp
       # The client's decision as the dialog's own answer value. +result+ is what
       # the transport got back: {action: "accept"|"decline"|"cancel", content:}.
       #
-      # Only an accept with a content we offered maps to a value; a decline, a
-      # cancel, a missing field and an unknown title all read as CANCEL_VALUE -
-      # never as an approval, which is both the spec's rule and the safe one.
+      # Only an accept with a content we offered maps to a value; a decline and a
+      # cancel are real declines (CANCEL_VALUE). A nil/malformed result, a missing
+      # field, an unknown title and an unknown action are CLIENT failures
+      # (CLIENT_FAILURE). None is ever an approval, which is both the spec's rule
+      # and the safe one.
       def value_for(dialog, result)
-        return UI::Dialog::CANCEL_VALUE unless result.is_a?(Hash)
-        return UI::Dialog::CANCEL_VALUE unless result["action"] == "accept"
+        # A nil or malformed result is a transport failure, not a decision.
+        return UI::Dialog::CLIENT_FAILURE unless result.is_a?(Hash)
 
-        content = result["content"]
-        return UI::Dialog::CANCEL_VALUE unless content.is_a?(Hash)
-
-        title = content[ANSWER]
-        return UI::Dialog::CANCEL_VALUE unless title.is_a?(String)
-
-        offered_value(dialog, title)
+        case result["action"]
+        when "accept"
+          accepted_value(dialog, result["content"])
+        when "decline", "cancel"
+          # The client declined or cancelled: a real user-side decline.
+          UI::Dialog::CANCEL_VALUE
+        else
+          UI::Dialog::CLIENT_FAILURE
+        end
       end
 
       private
+
+      # An accept whose content we can map to an offered option; anything else
+      # (a missing field, a title we never offered) is a client failure.
+      def accepted_value(dialog, content)
+        return UI::Dialog::CLIENT_FAILURE unless content.is_a?(Hash)
+
+        title = content[ANSWER]
+        return UI::Dialog::CLIENT_FAILURE unless title.is_a?(String)
+
+        offered_value(dialog, title)
+      end
 
       # The titles the client may pick: every option except the typed-answer one,
       # which a single form field cannot carry. Cancel stays - it maps back to
@@ -71,7 +86,9 @@ module Acp
         option = dialog.options.find do |opt|
           opt.title == title && opt.value != UI::Dialog::FREE_TEXT
         end
-        option ? option.value : UI::Dialog::CANCEL_VALUE
+        # An accept naming a title we never offered is a client failure, not a
+        # choice - the user may have picked nothing the form could carry.
+        option ? option.value : UI::Dialog::CLIENT_FAILURE
       end
 
       def message_for(dialog)
