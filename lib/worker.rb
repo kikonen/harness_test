@@ -469,6 +469,13 @@ class Worker
       # the window is handed back (EventQueue#release_worker_claim).
       event_queue.release_worker_claim unless thread.alive?
     end
+    # A gone thread never reads the control signals its inbox still holds: the
+    # :shutdown stop posted to end it, or an abort's :stop that raced the kill.
+    # A rebuilt worker would admit the stale :shutdown and end before any round
+    # runs - the job with no reader again - so the dead worker's signals go with
+    # it (a worker that never ran has nothing to purge).
+    event_queue.purge_inbox(%i[stop shutdown]) if thread && !thread.alive?
+
     # A thread that is gone can never unwind a claim: a killed round never ran
     # its ensure, and a claim posted to a reader that never admitted the round
     # dies with the worker. A round that ended released its own (#823).

@@ -46,6 +46,33 @@ class EventQueue
     @admitter = nil
   end
 
+  # Take the inbox's events of +kinds+ out WITHOUT staging them: a force-stop
+  # kills the thread that would have read the signals stop posted to end it,
+  # and a rebuilt worker must not inherit the dead worker's control signals -
+  # its first admit would end the loop before any round runs. The inbox is the
+  # cross-thread arrival channel and the worker thread is gone, so draining it
+  # needs no window claim; every other arrival is re-posted in order. Returns
+  # the number of events purged.
+  def purge_inbox(kinds)
+    kept = []
+    purged = 0
+    loop do
+      begin
+        event = @inbox.pop(true)
+      rescue ThreadError
+        break
+      end
+
+      if kinds.include?(kind_of(event))
+        purged += 1
+      else
+        kept << event
+      end
+    end
+    kept.each { |event| @inbox << event }
+    purged
+  end
+
   # Block until one event arrives (or the timeout passes) and move it into the
   # staged array. Returns the admitted event, or nil on timeout.
   def admit_next(timeout: nil)

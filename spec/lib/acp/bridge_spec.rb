@@ -217,6 +217,20 @@ RSpec.describe Acp::Bridge do
     expect(registry).to have_received(:worker_for).with(job)
   end
 
+  it "takes a cancel on a job whose worker is already gone without rebuilding" do
+    allow(job).to receive(:worker).and_return(nil)
+    allow(job).to receive(:stop_worker)
+    allow(registry).to receive(:worker_for)
+
+    events << done_event
+    bridge.prompt(session_id: "s1", cwd: "/work",
+                  blocks: [{ "type" => "text", "text" => "hello" }]) { |_update| nil }
+    bridge.cancel("s1") # the no-hold path: abort_round finds no worker
+
+    expect(job).not_to have_received(:stop_worker)
+    expect(registry).not_to have_received(:worker_for)
+  end
+
   it "declines a request that would otherwise block the worker" do
     expect(worker).to receive(:respond).with(UI::Dialog::CANCEL_VALUE)
     events << { job: 7, type: :__request__, kind: :dialog }
@@ -610,6 +624,25 @@ RSpec.describe Acp::Bridge do
       events << done_event
 
       stop = broken.prompt(session_id: "s1", cwd: "/work", blocks:) { |_u| nil }
+
+      expect(stop).to eq("end_turn")
+    end
+
+    # A force-stop can end the worker between the ask and the answer (#797):
+    # the nil-guarded respond paths take the answer or the decline for a job
+    # whose worker is gone without raising.
+    it "takes an answer for a job whose worker is already gone without raising" do
+      allow(job).to receive(:worker).and_return(nil)
+
+      expect(turn(grant)).to eq("end_turn")
+    end
+
+    it "takes a decline for a job whose worker is already gone without raising" do
+      allow(job).to receive(:worker).and_return(nil)
+      events << request_event(grant)
+      events << done_event
+
+      stop = bridge.prompt(session_id: "s1", cwd: "/work", blocks:) { |_u| nil }
 
       expect(stop).to eq("end_turn")
     end
