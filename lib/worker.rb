@@ -76,6 +76,9 @@ class Worker
     # for a dialog answer.
 
     # live request's reply channel (one at a time)
+    # @reply_lock guards the create/pop/nil and #respond's check+push: three
+    # thread kinds touch the channel (worker, main, ACP).
+    @reply_lock = Mutex.new
     @pending_reply = nil
     @registry = registry
     @job = job
@@ -405,16 +408,21 @@ class Worker
 
   def respond(value)
     @job.mark_awaiting(false)
-    if @pending_reply
-      # The answer goes to the blocked reply channel; the held notes are taken
-      # by #request on the worker thread (the answerer cannot touch a worker
-      # blocked in the reply pop).
-      @pending_reply << value
-    else
-      # No live request on this worker: the value is a delivery for the job,
-      # routed by Job#deliver (to the live worker if one runs).
-      @job.deliver(value)
+    answered = @reply_lock.synchronize do
+      if @pending_reply
+        # The answer goes to the blocked reply channel; the held notes are taken
+        # by #request on the worker thread (the answerer cannot touch a worker
+        # blocked in the reply pop). Check AND push under one lock: a nil in
+        # between drops the answer into an abandoned channel.
+        @pending_reply << value
+        true
+      end
     end
+    return if answered
+
+    # No live request on this worker: the value is a delivery for the job,
+    # routed by Job#deliver (to the live worker if one runs).
+    @job.deliver(value)
   end
 
   # True while this job's worker thread runs. An idle worker (pending in the
@@ -504,14 +512,20 @@ class Worker
   # signal reaches the thread (measured).
   def answer_owed_requests
     owed = @registry.jobs.select(&:awaiting?)
-    had_live = !@pending_reply.nil?
-    if had_live
-      # A live request on THIS worker blocks on the reply channel, not the queue.
-      # Answer it so #request returns normally and the thread runs its
-      # ensure/exit. The owning job was already counted in `owed`; drop it so
-      # it is not ALSO answered into its queue.
-      @pending_reply << Job::INTERRUPTED_ANSWER
-      @pending_reply = nil
+    answered = @reply_lock.synchronize do
+      if @pending_reply
+        # A live request on THIS worker blocks on the reply channel, not the
+        # queue. Answer it so #request returns normally and the thread runs its
+        # ensure/exit. Push AND nil under ONE lock: a nil between the two
+        # crashes #request's pop instead of stopping the round cleanly.
+        @pending_reply << Job::INTERRUPTED_ANSWER
+        @pending_reply = nil
+        true
+      end
+    end
+    if answered
+      # The owning job was already counted in `owed`; drop it so it is not ALSO
+      # answered into its queue.
       @job.mark_awaiting(false)
       owed = owed.reject { |job| job.equal?(@job) }
     end
@@ -558,7 +572,9 @@ class Worker
   end
 
   def request(type, **payload)
-    @pending_reply = Thread::Queue.new
+    # Create AND capture the channel under the lock: a teardown that nils
+    # @pending_reply between the create and the pop must not crash the pop.
+    queue = @reply_lock.synchronize { @pending_reply = Thread::Queue.new }
     # The KIND rides along: the status line's action-needed marker is about
     # DIALOGS, and this is the one place that knows what was asked (issue #753).
     @job.mark_awaiting(true, kind: type)
@@ -566,9 +582,10 @@ class Worker
     # The reply pop blocks the worker, so everything posted while the request
     # was outstanding waits in the queue. Unblocking here is what lets the
     # turn's NEXT request claim them.
-    reply = @pending_reply.pop
+    reply = queue.pop
     service_block_events
-    @pending_reply = nil
+    # Nil only OUR channel: a teardown may already have nil-ed it.
+    @reply_lock.synchronize { @pending_reply = nil if @pending_reply.equal?(queue) }
     if reply.equal?(Job::INTERRUPTED_ANSWER)
       raise "the turn was stopped while waiting for response to '#{type}'"
     end
