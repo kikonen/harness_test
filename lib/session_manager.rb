@@ -51,6 +51,7 @@ class SessionManager
     @rules_mtime = current_rules_mtime
     @last_autosave = 0
     @job_id = 0
+    @save_lock = Mutex.new
   end
 
   # The submits held for the job this turn runs on: ones that arrived while a
@@ -666,10 +667,18 @@ class SessionManager
   # writer would overwrite the foreground's grants and digests with its own.
   # Returns whether ANY file was written - a save whose files are already on
   # disk writes nothing (issue #766), and the callers log only a real save.
+  #
+  # issue #822: the run owner (save_run, the finish save, exit, /save) AND this
+  # job's own worker (:save ask, auto-save) write these two files, and the
+  # turn_live? guard between them is a sample, not a claim - so the read AND
+  # the write are ONE critical section: the writers can neither tear a file
+  # nor land a stale snapshot after a newer one.
   def save_job_session
-    session_h = @harness.session.to_h(@file_list)
+    @save_lock.synchronize do
+      session_h = @harness.session.to_h(@file_list)
 
-    write_own_job_session(session_h)
+      write_own_job_session(session_h)
+    end
   end
 
   alias_method :save_session, :save_job_session
