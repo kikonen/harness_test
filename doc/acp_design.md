@@ -337,15 +337,17 @@ along: it is dropped and the log says so. Several picks have no flat-schema form
 and stay declined.
 
 Anything still unrepresentable is declined with its reason logged, as is any
-dialog when no client channel exists; those answer Cancel. A client that cannot
-answer (no implementation, an error, a dead connection, an outcome we cannot map)
-is a CLIENT failure (`CLIENT_FAILURE`) instead, so one bad client never fails a
-turn and the model is not told the user dismissed a dialog it never saw. Every
-such answer is a DENIAL - never nil, never an approval: a caller reads a nil
-answer as "not denied", which would run the very command the decline was meant
-to refuse. The logic BEFORE the dialog is untouched: the posture, the
-allowlist and the denylist still decide WHETHER to ask, and a denylisted command
-still gets no "Always allow" option. Only the surface that asks changes.
+dialog when no client channel exists; those answer a CLIENT failure
+(`CLIENT_FAILURE`) too - the decline is the harness's, so the user was never
+asked. A client that cannot answer (no implementation, an error, a dead
+connection, an outcome we cannot map) reads the same way, so one bad client
+never fails a turn and the model is not told the user dismissed a dialog it
+never saw. Every such answer is a DENIAL - never nil, never an approval: a
+caller reads a nil answer as "not denied", which would run the very command the
+decline was meant to refuse. The logic BEFORE the dialog is untouched: the
+posture, the allowlist and the denylist still decide WHETHER to ask, and a
+denylisted command still gets no "Always allow" option. Only the surface that
+asks changes.
 
 Unmapped: several picks at once (shown as one), and the client fs/terminal
 methods.
