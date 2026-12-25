@@ -277,6 +277,8 @@ class FileList
   # mode: :r, :w, :d, or :rw (default). purpose: optional string explaining WHY.
   # Returns :granted, :blocked, or on denial { status: :denied, note: <user note or nil> }
   # so the caller can forward the user's feedback to the model (Tool#denial_error).
+  # A client failure (the front end could not answer) returns
+  # { status: :denied, client_failure: true } - a denial that is not a user decision.
   # Rendered through the generic Dialog, so the interaction pattern is consistent.
   def grant_access(path, mode = :rw, purpose: nil)
     path  = resolve(path)
@@ -451,12 +453,19 @@ class FileList
       report.call(:ok, "#{parent_shown}/ and below (#{mode_label(mode)})")
       :granted
     else
-      if note_text
+      if choice == UI::Dialog::CLIENT_FAILURE
+        # The front end could not answer: the user may never have seen the
+        # dialog, so this is a DENIAL that is not a user decision - neither the
+        # status nor the model-facing error may claim the user declined.
+        report.call(:fail, "not shown to the user (client could not answer)")
+        { status: :denied, client_failure: true }
+      elsif note_text
         report.call(:fail, "denied (user's note: \"#{note_text}\")")
+        { status: :denied, note: note_text }
       else
         report.call(:fail, "denied")
+        { status: :denied, note: nil }
       end
-      { status: :denied, note: note_text }
     end
   end
 

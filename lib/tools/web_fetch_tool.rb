@@ -162,9 +162,10 @@ module Tools
       dialog.show(ui: nil)
     end
 
-    # The dialog answer becomes ONE decision Hash: { denied:, note: } or
-    # { saved: [...] }. An error String must not come out of here, because the
-    # caller reads the decision as a Hash (a String would make that read raise).
+    # The dialog answer becomes ONE decision Hash: { denied:, note: },
+    # { denied:, client_failure: true }, or { saved: [...] }. An error String
+    # must not come out of here, because the caller reads the decision as a
+    # Hash (a String would make that read raise).
     def handle_choice(choice, host)
       # A client failure (the front end could not answer) is a DENIAL, never an
       # approval: the user was never asked, so there is no choice to honor - and
