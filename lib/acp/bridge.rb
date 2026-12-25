@@ -85,6 +85,9 @@ module Acp
     # elicitation, which decides if a typed-answer dialog may reach it as a form.
     def elicitation_form_supported=(value)
       @elicitation_form = value ? true : false
+      # Whether a typed-answer dialog can reach this client at all is the one fact
+      # a decline log cannot otherwise answer.
+      @logger.info("acp: client form-mode elicitation: #{@elicitation_form}")
     end
 
     # Called at session/new: the session's state exists from here on (the job
@@ -742,16 +745,21 @@ module Acp
       @logger.warn(
         "acp: job ##{job.id} request #{event[:kind]} declined " \
           "(#{decline_reason(dialog)})")
-      # Cancel, never nil: downstream reads a nil answer as "not denied".
-      job.worker&.respond(UI::Dialog::CANCEL_VALUE) if job.awaiting?
+      # A decline the HARNESS made: the user never saw the dialog, so this answers
+      # CLIENT_FAILURE, not Cancel - and never nil, which reads as "not denied".
+      job.worker&.respond(UI::Dialog::CLIENT_FAILURE) if job.awaiting?
     end
 
+    # The reason names the gate that actually declined, in the order the two
+    # *_askable? checks test it: a channel, then several picks, then a typed
+    # answer this client cannot carry as a form.
     def decline_reason(dialog)
       return "not a dialog" unless dialog.is_a?(UI::Dialog)
-      return "takes a typed answer" if dialog.free_text
+      return "no client channel" if @request.nil?
       return "takes several picks" if dialog.multi_select
+      return "takes a typed answer, no form elicitation" if dialog.free_text
 
-      "no client channel"
+      "no surface can carry it"
     end
 
     # The turn's end: what the mapper owes (the calls left open, the answer when

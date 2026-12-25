@@ -142,7 +142,7 @@ RSpec.describe Acp::Bridge do
   it "keeps serving a settled round's request after its prompt was answered" do
     # The worker runs on and can still raise one, and a request nobody answers
     # blocks it for the rest of the run.
-    expect(worker).to receive(:respond).with(UI::Dialog::CANCEL_VALUE)
+    expect(worker).to receive(:respond).with(UI::Dialog::CLIENT_FAILURE)
     turn = Thread.new do
       bridge.prompt(
         session_id: "s1", cwd: "/work",
@@ -232,7 +232,7 @@ RSpec.describe Acp::Bridge do
   end
 
   it "declines a request that would otherwise block the worker" do
-    expect(worker).to receive(:respond).with(UI::Dialog::CANCEL_VALUE)
+    expect(worker).to receive(:respond).with(UI::Dialog::CLIENT_FAILURE)
     events << { job: 7, type: :__request__, kind: :dialog }
     events << done_event
 
@@ -597,17 +597,17 @@ RSpec.describe Acp::Bridge do
       typed = UI::Dialog.new(
         title: "Which one?", free_text: true,
         options: [option("A", :a)], logger: nil)
-      expect(worker).to receive(:respond).with(UI::Dialog::CANCEL_VALUE)
+      expect(worker).to receive(:respond).with(UI::Dialog::CLIENT_FAILURE)
       events << request_event(typed)
       events << done_event
       typed_bridge.prompt(session_id: "s1", cwd: "/work", blocks:) { |_u| nil }
 
-      expect(logger).to have_received(:warn).with(/typed answer/)
+      expect(logger).to have_received(:warn).with(/no form elicitation/)
       expect(asked).to be_empty
     end
 
     it "declines when there is no client channel to ask" do
-      expect(worker).to receive(:respond).with(UI::Dialog::CANCEL_VALUE)
+      expect(worker).to receive(:respond).with(UI::Dialog::CLIENT_FAILURE)
       events << request_event(grant)
       events << done_event
       bridge.prompt(session_id: "s1", cwd: "/work", blocks:) { |_u| nil }
@@ -696,7 +696,7 @@ RSpec.describe Acp::Bridge do
 
     it "declines a typed-answer dialog when the client has no form" do
       plain = described_class.new(registry:, harness_factory: factory, file_list:, logger:, request:)
-      expect(worker).to receive(:respond).with(UI::Dialog::CANCEL_VALUE)
+      expect(worker).to receive(:respond).with(UI::Dialog::CLIENT_FAILURE)
       events << request_event(typed_dialog)
       events << done_event
       plain.prompt(session_id: "s1", cwd: "/work", blocks:) { |_u| nil }
@@ -710,12 +710,41 @@ RSpec.describe Acp::Bridge do
         options: [option("a", :a), option("b", :b)],
         multi_select: true,
         logger: nil)
-      expect(worker).to receive(:respond).with(UI::Dialog::CANCEL_VALUE)
+      expect(worker).to receive(:respond).with(UI::Dialog::CLIENT_FAILURE)
       events << request_event(multi)
       events << done_event
       client.prompt(session_id: "s1", cwd: "/work", blocks:) { |_u| nil }
 
       expect(asked).to be_empty
+    end
+
+    # #804: the reason names the gate that actually declined. Several picks block
+    # BOTH surfaces, so a dialog declined for them must not read as a typed answer.
+    it "logs the picks, not a typed answer, as a several-pick decline's reason" do
+      log = double("logger", info: nil, warn: nil)
+      multi_client = described_class.new(
+        registry:, harness_factory: factory, file_list:, logger: log, request:)
+      multi = UI::Dialog.new(
+        title: "Pick some",
+        options: [option("a", :a), option("b", :b)],
+        multi_select: true, free_text: true,
+        logger: nil)
+      expect(worker).to receive(:respond).with(UI::Dialog::CLIENT_FAILURE)
+      events << request_event(multi)
+      events << done_event
+      multi_client.prompt(session_id: "s1", cwd: "/work", blocks:) { |_u| nil }
+
+      expect(log).to have_received(:warn).with(/\(takes several picks\)/)
+      expect(asked).to be_empty
+    end
+
+    it "logs whether the client advertised form-mode elicitation" do
+      log = double("logger", info: nil, warn: nil)
+      described_class.new(
+        registry:, harness_factory: factory, file_list:, logger: log, request:)
+        .elicitation_form_supported = true
+
+      expect(log).to have_received(:info).with(/form-mode elicitation: true/)
     end
   end
 
@@ -795,7 +824,7 @@ RSpec.describe Acp::Bridge do
         options: [option("a", :a), option("b", :b)],
         multi_select: true,
         logger: nil)
-      expect(asker_worker).to receive(:respond).with(UI::Dialog::CANCEL_VALUE)
+      expect(asker_worker).to receive(:respond).with(UI::Dialog::CLIENT_FAILURE)
       events << { job: 42, type: :__request__, kind: :dialog, dialog: multi }
       events << done_event
 

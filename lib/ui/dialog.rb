@@ -14,9 +14,10 @@ module UI
     CANCEL_VALUE = :cancelled
 
     # Returned when the dialog could not be ANSWERED at all - the front end
-    # errored, died, or returned something unmappable. A DENIAL for every
-    # consent consumer (never an approval), but NOT a user decision: the user
-    # may never have seen the dialog, so it must not read as a cancel.
+    # errored, died, returned something unmappable, or never got to ask because
+    # it cannot carry the dialog. A DENIAL for every consent consumer (never an
+    # approval), but NOT a user decision: the user may never have seen the
+    # dialog, so it must not read as a cancel.
     CLIENT_FAILURE = :client_failure
 
     # Marker for the free-text answer: returned as [FREE_TEXT, text], so callers
