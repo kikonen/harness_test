@@ -74,8 +74,11 @@ module Acp
 
     # The turn's end: every call still open is closed, then the answer itself -
     # only when no round sent text, so a turn that streamed is not repeated.
-    def finish(result)
-      updates = close_open
+    # A CANCELLED turn closes its open calls failed: the round was cut short,
+    # those calls did not complete, and an aborted round leaves their results
+    # uncommitted (#764) - "completed" would assert the opposite (#806).
+    def finish(result, cancelled: false)
+      updates = close_open(cancelled)
       return updates if @seen.key?("agent_message_chunk")
 
       updates.concat(chunk("agent_message_chunk", result))
@@ -118,10 +121,12 @@ module Acp
     end
 
     # A call whose tool never answered (it died outside the runner, or the turn
-    # ended mid-call) is closed as completed: the turn IS over, and a client left
-    # showing "in progress" forever reads as a hung agent.
-    def close_open
-      @open.keys.flat_map { |call_id| close_call(call_id, true, nil) }
+    # ended mid-call) is closed: the turn IS over, and a client left showing "in
+    # progress" forever reads as a hung agent. A turn that ENDED closes them
+    # completed; a CANCELLED one closes them failed - the call did not succeed,
+    # and that difference is exactly what the client needs (#806).
+    def close_open(cancelled)
+      @open.keys.flat_map { |call_id| close_call(call_id, !cancelled, nil) }
     end
 
     def close_call(call_id, succeeded, text)

@@ -787,6 +787,27 @@ RSpec.describe Acp::Bridge do
       expect(collected.map { |u| u[:sessionUpdate] })
         .to eq(["agent_message_chunk"])
     end
+
+    it "closes a call left open on a cancelled turn as failed" do
+      collected = []
+      turn_thread = Thread.new do
+        bridge.prompt(session_id: "s1", cwd: "/work", blocks:) do |u|
+          collected << u
+        end
+      end
+      sleep 0.05
+      bridge.cancel("s1")
+      # The round runs on under the drain the cancel started: a call it opens
+      # and never answers is closed by the turn's end - failed, not completed.
+      events << { job: 7, type: :tool_call, origin: "file.read",
+                  content: { phase: :start, call_id: "c1", name: "file.read" } }
+      events << done_event
+      turn_thread.join(2)
+      sleep 0.2 # the drain serves the round's :done
+
+      closed = collected.find { |u| u[:sessionUpdate] == "tool_call_update" }
+      expect(closed[:status]).to eq("failed")
+    end
   end
 
   describe "MCP servers" do

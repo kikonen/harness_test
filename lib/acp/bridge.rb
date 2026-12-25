@@ -731,8 +731,11 @@ module Acp
     # The turn's end: what the mapper owes (the calls left open, the answer when
     # no round sent text) goes out first, then the stop reason.
     def finish(session_id, job, result, emit, updates)
-      updates.finish(result).each { |update| emit.call(update) }
       stop = stop_reason(session_id)
+      # A cancelled turn's open calls did not complete: the mapper closes them
+      # failed, not completed (#806).
+      updates.finish(result, cancelled: stop == "cancelled")
+        .each { |update| emit.call(update) }
       @logger.info("acp: job ##{job.id} turn done (#{stop})")
       stop
     end

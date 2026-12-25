@@ -68,6 +68,14 @@ RSpec.describe Acp::Updates do
         .to eq(%w[tool_call_update agent_message_chunk])
     end
 
+    it "closes a call the turn left open on a cancelled turn as failed" do
+      updates.feed(start_event)
+
+      closed = updates.finish("partial", cancelled: true).first
+
+      expect(closed[:status]).to eq("failed")
+    end
+
     it "names the kind from the tool, defaulting to other" do
       expect(updates.feed(start_event(name: "shell.run")).first[:kind])
         .to eq("execute")
