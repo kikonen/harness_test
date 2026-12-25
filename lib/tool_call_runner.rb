@@ -38,6 +38,20 @@ class ToolCallRunner
     @step_number = 0
   end
 
+  # The ids of the calls this runner began and has no result for (#813): an
+  # interrupt inside a tool leaves exactly one here, and the chain repair reads
+  # the record to tell the model which call actually ran. Frozen, so a reader
+  # cannot reach the runner's own.
+  def started_call_ids
+    (@started_calls || []).dup.freeze
+  end
+
+  # The record is spent once the chain has answered those calls, so a later round
+  # reusing a call id cannot inherit this batch's "it ran" (#813).
+  def clear_started_calls
+    @started_calls = nil
+  end
+
   # A parse failure on a truncated call is reported as truncation - the honest
   # cause - not a malformed call the model is invited to repeat.
   def execute(
@@ -75,12 +89,18 @@ class ToolCallRunner
     call_id = next_call_id
     emit_tool_call(:start, call_id, func_name)
 
+    # The MODEL's id, not the call-N above: the chain repair matches on it. Marked
+    # before the tool runs and unmarked when it returns or fails - an Interrupt (a
+    # StopSignal) unwinds past both on purpose, and the mark it leaves is the only
+    # record that this call really ran (#813).
+    mark_started(tool_call[:id])
     begin
       # Call-scoped options are a generic bag the batch owner fills per call (issue
       # #658 packs a dialog's batch slot into it). They are splatted into the call, so
       # a tool receives only the keywords it declares; an empty bag is no keyword at
       # all, leaving every non-participating tool called exactly as before.
       result = tool.execute(args, **options)
+      unmark_started(tool_call[:id])
       logger.info "tool #{func_name} → #{OutputBudget.log_excerpt(result)}"
       # A ToolResult is normalized where its text is built and carries raw image
       # bytes beside it; flattening the object to #to_s would lose the images.
@@ -88,6 +108,7 @@ class ToolCallRunner
       emit_tool_call(:end, call_id, func_name, succeeded: true, text:)
       budget_result(func_name, text, ports)
     rescue => e
+      unmark_started(tool_call[:id])
       logger.error ErrorText.detailed(e, "tool #{func_name} failed")
       emit_tool_call(:end, call_id, func_name, succeeded: false, text: ErrorText.label(e))
       "error: #{ErrorText.label(e)}"
@@ -314,6 +335,18 @@ class ToolCallRunner
   def next_call_id
     @call_seq = (@call_seq || 0) + 1
     "call-#{@call_seq}"
+  end
+
+  # On record from the moment its tool begins: an interrupt unwound leaves no
+  # result for it, and this mark is what says it ran (#813).
+  def mark_started(call_id)
+    return if call_id.nil?
+
+    (@started_calls ||= []) << call_id
+  end
+
+  def unmark_started(call_id)
+    @started_calls&.delete(call_id)
   end
 
   # The harness' spill plumbing is a port, not a back reference.

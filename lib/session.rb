@@ -54,8 +54,8 @@ class Session
   end
 
   # Close the calls an interrupted round left open. Returns how many were closed.
-  def close_unanswered_calls(note:)
-    @chain.close_unanswered_calls(note:)
+  def close_unanswered_calls(notes:, started: nil)
+    @chain.close_unanswered_calls(notes:, started:)
   end
 
   def add_user(content)
