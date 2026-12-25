@@ -139,7 +139,7 @@ class JobRegistry
       kind:, requested_by: requester, launch:, type:, mission:)
     # The job rides the call, not a captured local: the round can run the
     # instant it is posted, before spawn_job returns (issue #825).
-    job.worker&.submit_block(kind: :task, block: -> { task.call(job) })
+    job.worker.submit_block(kind: :task, block: -> { task.call(job) })
     job
   end
 
@@ -344,7 +344,7 @@ class JobRegistry
   end
 
   def foreground_buffer
-    foreground_job&.buffer
+    foreground_job.buffer
   end
 
   def any_job_has_session_state?
@@ -368,7 +368,7 @@ class JobRegistry
   def replay_tail_for_save
     return [] if @max_saved.zero?
 
-    Array(foreground_buffer&.replay_tail(@max_saved)).map(&:to_h)
+    Array(foreground_buffer.replay_tail(@max_saved)).map(&:to_h)
   end
 
   def replay_tail_for_job(job_id)
@@ -380,9 +380,11 @@ class JobRegistry
     return if @max_saved.zero?
 
     target = job.nil? ? foreground_job : self.job(job)
-    return unless target&.buffer&.replay_tail&.empty?
+    return if target.nil?
 
-    target&.buffer&.restore(entries)
+    return unless target.buffer.replay_tail.empty?
+
+    target.buffer.restore(entries)
   end
 
   # -- Inbox routing ----------------------------------------------------------
@@ -505,11 +507,13 @@ class JobRegistry
     return if @max_saved.zero?
 
     target = job || foreground_job
+    return if target.nil?
+
     # Written here because the caller is the main thread (the only writer of
     # every job buffer). Not the event queue: nothing drains that queue once the
     # turn that owns it has ended, so an entry posted from a command would never
     # reach a buffer or a save.
-    target&.buffer&.put(type:, origin:, content:)
-    target&.buffer&.keep_window
+    target.buffer.put(type:, origin:, content:)
+    target.buffer.keep_window
   end
 end

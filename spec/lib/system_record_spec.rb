@@ -97,11 +97,15 @@ RSpec.describe SystemRecord do
     main = registry.add_job(kind: :main)
     busy   = registry.add_job(kind: :sub_agent, requested_by: main)
     parked = registry.add_job(kind: :sub_agent, requested_by: main)
+    # attach_harness wires the manager to the job, so the stand-in answers one.
+    manager = Object.new
+    manager.define_singleton_method(:owner_job=) { |_job| nil }
     [busy, parked].each do |job|
       job.attach_harness(Object.new.tap do |h|
         h.define_singleton_method(:session) do
           Session.new('sys', file_cache: SessionFileCache.new)
         end
+        h.define_singleton_method(:session_manager) { manager }
       end)
     end
     parked_worker = Worker.new(registry: registry, job: parked, logger: Logger.new(File::NULL)).start

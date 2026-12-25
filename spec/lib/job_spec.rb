@@ -16,6 +16,17 @@ RSpec.describe Job do
     registry.add_job(kind: node_kind, **kwargs)
   end
 
+  # A harness answers its session manager: Job#attach_harness wires the manager
+  # to the job, so a stand-in has one to answer with.
+  def stand_in_harness
+    manager = double('manager')
+    allow(manager).to receive(:owner_job=)
+    Object.new.tap do |h|
+      h.define_singleton_method(:name) { 'harness' }
+      h.define_singleton_method(:session_manager) { manager }
+    end
+  end
+
   describe 'the node shape' do
     it 'has an id, a kind, a status, its own buffer and its own event queue' do
       job = add(:main)
@@ -261,10 +272,6 @@ RSpec.describe Job do
   # being restored) and receives its Harness afterwards. One harness per job -
   # two would be two LLM loops driven by one inbox.
   describe '#attach_harness (issue #548)' do
-    def stand_in_harness
-      Object.new.tap { |h| h.define_singleton_method(:name) { 'harness' } }
-    end
-
     it 'starts with no harness - a job is not its agent' do
       expect(add(:sub_agent).harness).to be_nil
     end
@@ -327,7 +334,7 @@ RSpec.describe Job do
   describe '#request_save (issue #548 F)' do
     it 'posts one :save event on the job queue (no flag, no direct call)' do
       job = add(:main)
-      job.attach_harness(Object.new)
+      job.attach_harness(stand_in_harness)
 
       job.request_save
 

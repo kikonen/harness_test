@@ -134,7 +134,7 @@ class CommandHandler
     # The harness.restart tool's request (issue #695) ends the run exactly
     # like /exit does - the loop breaks on exiting?, the normal save path
     # runs, and CLI#run maps the still-set flag to the relaunch status.
-    return true if @settings&.relaunch_requested?
+    return true if @settings.relaunch_requested?
 
     @exiting
   end
@@ -297,7 +297,7 @@ class CommandHandler
   # the turn is over, an event would be read by the next one, #567).
   def report_turn_error(job, error)
     emit_role(:error, error) if error
-    summary = job&.harness&.aborted_turn_stats_line(job.id)
+    summary = job.harness&.aborted_turn_stats_line(job.id)
     return if summary.nil?
 
     # The summary is note DATA, so it goes through the renderer like every other

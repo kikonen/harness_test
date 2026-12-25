@@ -2076,12 +2076,28 @@ RSpec.describe MainLoop do
   # queue at a fixed cadence. The main thread only posts; each job's worker
   # performs the write (worker_spec covers the write itself).
   describe 'the save heartbeat (issue #286)' do
+    # A harness light enough for the save path. A job wires its session manager
+    # when the harness attaches, so the stand-in answers one - the manager that
+    # reports nothing changed on disk.
+    def beat_harness
+      manager = Object.new
+      manager.define_singleton_method(:owner_job=) { |_job| nil }
+      manager.define_singleton_method(:save_job_session) { nil }
+      Class.new do
+        def initialize(manager)
+          @manager = manager
+        end
+
+        def session_manager = @manager
+      end.new(manager)
+    end
+
     def beat_loop(system_saver: LoopBeatSaver.new, settings: nil)
       registry = JobRegistry.new(logger:)
       main = registry.add_job(kind: :main)
-      main.attach_harness(Object.new)
+      main.attach_harness(beat_harness)
       background = registry.add_job(kind: :command, requested_by: main)
-      background.attach_harness(Object.new)
+      background.attach_harness(beat_harness)
       ui = UI::Console.new(stdout: StringIO.new, stdin: StringIO.new)
       loop_ = MainLoop.new(system_saver:, registry:, ui:, commands: Object.new,
                                   input_path: InputPath.new(ui:, logger:),

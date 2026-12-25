@@ -8,6 +8,17 @@ require 'ui/spinner'
 require 'stringio'
 
 RSpec.describe Worker do
+  # attach_harness wires the job's session manager, so a stand-in harness answers
+  # one. The specs below prepare the worker with a harness of their OWN (the one
+  # whose writes they assert); this is only the job's half of the wiring.
+  def bare_harness
+    manager = Object.new
+    manager.define_singleton_method(:owner_job=) { |_job| nil }
+    Object.new.tap do |h|
+      h.define_singleton_method(:session_manager) { manager }
+    end
+  end
+
   def drain_outbox(task)
     events = []
     loop do
@@ -1040,7 +1051,7 @@ RSpec.describe Worker do
     describe 'a :save event on the job queue (issue #548 F)' do
       def save_job(registry)
         job = registry.add_job(kind: :main)
-        job.attach_harness(Object.new)
+        job.attach_harness(bare_harness)
         job.request_save
         job
       end
@@ -1084,7 +1095,7 @@ RSpec.describe Worker do
       it 'a sweep of several asks performs one write, whatever the asks carry' do
         registry = JobRegistry.new(logger: Logger.new(File::NULL))
         job      = registry.add_job(kind: :main)
-        job.attach_harness(Object.new)
+        job.attach_harness(bare_harness)
         3.times do |i|
           job.event_queue.post(
             QueuedEvent.build(kind: :save, job_id: job.id, correlation: "beat#{i}"))
@@ -1129,7 +1140,7 @@ RSpec.describe Worker do
       def dispatch_one_save(log_io, returned)
         registry = JobRegistry.new(logger: Logger.new(File::NULL))
         job      = registry.add_job(kind: :main)
-        job.attach_harness(Object.new)
+        job.attach_harness(bare_harness)
         job.request_save
         manager = Object.new
         manager.define_singleton_method(:save_job_session) { returned }
@@ -1166,7 +1177,7 @@ RSpec.describe Worker do
     describe 'a control signal at the safe point (issue #716)' do
       def signal_job(registry)
         job = registry.add_job(kind: :main)
-        job.attach_harness(Object.new)
+        job.attach_harness(bare_harness)
         job
       end
 

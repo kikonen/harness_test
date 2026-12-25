@@ -57,7 +57,7 @@ module Commands
     private
 
     def set(name)
-      previous = @settings.output_palette&.name
+      previous = @settings.output_palette.name
       @settings.output_palette = name
       current = @settings.output_palette
 
@@ -109,7 +109,7 @@ module Commands
     def emit_roles(palette)
       items = ROLE_GROUPS.flat_map do |heading, roles|
         roles.map do |role|
-          { group: heading, role:, code: palette&.color_for(role) || TERMINAL }
+          { group: heading, role:, code: palette.color_for(role) || TERMINAL }
         end
       end
       emit_list(

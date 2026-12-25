@@ -244,7 +244,7 @@ class CLI
     # done. EXIT_RELAUNCH tells the bin/harness launcher to re-enter the
     # SAME session on the reloaded code; any other status - system errors
     # included - exits as before.
-    if @settings&.relaunch_requested?
+    if @settings.relaunch_requested?
       handoff_relaunch_id(id)
       return CLI::EXIT_RELAUNCH
     end
