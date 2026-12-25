@@ -241,6 +241,12 @@ leaves behind - the in-progress tool's result uncommitted, the assistant's
 `tool_calls` unanswered - is the run's own behaviour, not something the bridge
 adds. Repairing those calls is #792's work and would serve both paths.
 
+A round that ignores the abort - work blocked in a C call the interpreter
+cannot interrupt - is force-stopped (`Worker#stop` ends its thread) and the job
+gets a replacement worker, so the next prompt runs as a fresh turn instead of
+parking into the cancelled one (`Bridge#abort_round`; `MainLoop#abort_turn`
+escalates the same way for the console).
+
 ## Stdout discipline (the protocol's lifeline)
 
 Nothing that is not JSON-RPC touches stdout - the ACP writer owns it exclusively.

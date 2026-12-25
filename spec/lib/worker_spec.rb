@@ -689,6 +689,46 @@ RSpec.describe Worker do
       task.job.deliver('a late answer', from: 7)
       expect(task.job.take_value(0.5)).to eq('a late answer')
     end
+
+    # The kill leaves the signals stop posted to end the thread unread in the
+    # inbox, and a rebuilt worker would admit the stale :shutdown and end
+    # before any round runs - the job with no reader again, the exact shape the
+    # force-stop exists to end. The gone worker's control signals are purged,
+    # so the replacement starts clean and the next round runs on it.
+    it 'purges a killed worker\'s control signals so a rebuilt worker reads' do
+      registry = JobRegistry.new(logger: Logger.new(File::NULL))
+      main = registry.add_job(kind: :main)
+      task = Worker.new(registry:, job: main, logger: Logger.new(File::NULL))
+      task.start
+      # A round that ignores the abort's StopSignal: it rescues and keeps
+      # going, the way a round blocked in a C call never observes the raise.
+      task.submit_block(kind: :compact, block: -> {
+        loop do
+          begin
+            sleep 0.05
+          rescue Interrupt
+            sleep 0.05
+          end
+        end
+      })
+      expect(wait_for { main.running? }).to be true
+
+      task.abort(0.1)
+      expect(task.turn_live?).to be true # the round ignored the abort
+      main.stop_worker
+
+      expect(task.alive?).to be(false)
+      expect(main.event_queue.inbox_empty?).to be(true)
+
+      replacement = registry.worker_for(main)
+      expect(replacement.alive?).to be(true)
+      ran = Queue.new
+      replacement.submit_block(kind: :compact, block: -> { ran << :ran })
+      expect(wait_for { !ran.empty? }).to be true
+      expect(replacement.alive?).to be(true)
+    ensure
+      replacement&.stop(0.1)
+    end
   end
 
   # issue #286 step 4: a mid-run Ctrl+C aborts the TURN, not the worker. The
