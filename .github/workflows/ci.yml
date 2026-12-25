@@ -21,7 +21,9 @@ jobs:
           bundler-cache: true
 
       - name: Run tests
-        run: bundle exec rspec
+        # bin/rspec runs the WHOLE suite across processes (issue #874); bare
+        # `bundle exec rspec` is serial. Given spec paths it stays serial.
+        run: bin/rspec
 
       - name: Run rubocop
         run: bundle exec rubocop --format github
