@@ -813,6 +813,53 @@ RSpec.describe SessionManager do
     end
   end
 
+  # issue #822: the same two job files can be written by TWO threads - the run
+  # owner's save (SystemSaver#save_run, Job#save_finished_chain, exit, /save)
+  # and the job's own worker (:save ask, auto-save) - and the turn_live? guard
+  # between them is a sample, not a claim. The per-job save lock makes each
+  # save's read+write ONE critical section, so the writers can neither tear a
+  # file nor land a stale snapshot after a newer one.
+  describe 'the save lock serializes the two writers (issue #822)' do
+    # Both halves of a save are instrumented - the chain read (to_h) and the
+    # file write (write_own_job_session) - and nothing real is written. The
+    # recorded order pins that ONE thread's read+write completes before the
+    # other's begins: the whole save is the critical section, not just the
+    # write (a lock only around the write would still let a stale snapshot
+    # land last).
+    it "one thread's read+write completes before the other's begins" do
+      order = []
+      allow(session).to receive(:to_h) do |*|
+        order << [Thread.current[:tag], :read]
+        sleep 0.05
+        order << [Thread.current[:tag], :read_done]
+        {}
+      end
+      allow(manager).to receive(:write_own_job_session) do |_chain_h|
+        order << [Thread.current[:tag], :write]
+        sleep 0.05
+        order << [Thread.current[:tag], :write_done]
+        true
+      end
+
+      first = Thread.new do
+        Thread.current[:tag] = :first
+        manager.save_job_session
+      end
+      sleep 0.01
+      second = Thread.new do
+        Thread.current[:tag] = :second
+        manager.save_job_session
+      end
+      first.join
+      second.join
+
+      expect(order).to eq(
+        [[:first, :read], [:first, :read_done], [:first, :write], [:first, :write_done],
+         [:second, :read], [:second, :read_done], [:second, :write], [:second, :write_done]]
+      )
+    end
+  end
+
   # issue #286: the foreground job travels with the session as an ID (harness
   # state, like the postures). The save side is guarded by respond_to? so a
   # harness double with no injected registry still saves; the RESUME side is
