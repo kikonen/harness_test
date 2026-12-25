@@ -14,7 +14,8 @@ module Tools
     # session dir, which FileList blocks as harness state, so the owner answers
     # a spill read (issue #551).
     # byte_budget: the largest file returned whole; a bigger one comes back as a
-    # head+tail byte slice. nil = OutputBudget::DEFAULT_RESULT_BYTES.
+    # head+tail byte slice, and it also bounds an offset/limit line slice.
+    # nil = OutputBudget::DEFAULT_RESULT_BYTES.
     def initialize(file_list, file_cache, spill_reader: nil, byte_budget: nil, logger:)
       @file_list = file_list
       # issue #170: the digest cache - files read by the model are recorded in
@@ -117,9 +118,11 @@ module Tools
         OutputBudget.read_slice(path, offset:, limit:, byte_limit: @byte_budget)
       record_digest(path)
       if first.nil?
-        msg = "#{shown} (line #{offset.to_i} is past the end - file is #{total} bytes)"
-        status(:warn, msg)
-        return ""
+        past = "line #{offset.to_i} is past the end"
+        status(:warn, "#{shown} (#{past} - file is #{total} bytes)")
+        # status is owner-only; the model sees just this string, so it carries
+        # the explanation too rather than an opaque empty result.
+        return "error: #{past} - the file is #{total} bytes"
       end
 
       verdict = stopped ? :warn : :ok

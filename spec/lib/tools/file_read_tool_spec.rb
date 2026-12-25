@@ -161,7 +161,9 @@ RSpec.describe Tools::FileReadTool do
 
         out = tool.execute('path' => 'data.txt', 'offset' => 99)
 
-        expect(out).to eq('')
+        # The status line is owner-only; the model sees just this string, so the
+        # explanation must ride in the result rather than an opaque "".
+        expect(out).to eq('error: line 99 is past the end - the file is 4 bytes')
         expect(events.map { |e| e[:content] }.join).to include('line 99 is past the end')
       end
     end
