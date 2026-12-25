@@ -175,29 +175,6 @@ end
       )
     end
 
-    it '--continue resolves the newest saved session before constructing' do
-      older = '11111111-2222-3333-4444-555555555555'
-      newer = '66666666-7777-8888-9999-000000000000'
-      seed_saved_session(older)
-      seed_saved_session(newer)
-      File.utime(Time.now - 60, Time.now - 60,
-                 File.join(workdir, '.harness', 'sessions', older, 'session.json'))
-
-      cli = described_class.new(options.merge(continue: true), ui)
-      cli.setup
-
-      expect(cli.foreground_harness.locator.session_id).to eq(newer)
-      # Same single id for log, history and the session dir - and only the two
-      # REAL sessions exist (no third one minted for this run).
-      expect(session_dirs).to eq([older, newer])
-      expect(cli.locator.session_log_path)
-        .to eq(File.join(workdir, '.harness', 'logs', "#{newer}-harness.log"))
-      expect(File.file?(cli.locator.session_log_path)).to be true
-      expect(cli.history.history_file).to eq(
-        File.join(workdir, '.harness', 'sessions', newer, 'harness_history')
-      )
-    end
-
     it 'a typo in --resume raises BEFORE any session directory exists' do
       expect {
         cli = described_class.new(options.merge(resume: 'deadbeef'), ui)
@@ -313,7 +290,7 @@ end
   end
 
   # issue #282: the heavy construction lives in #setup. A resumed run is one
-  # built at STARTUP under an id resolved from --resume/--continue (#276): the
+  # built at STARTUP under an id resolved from --resume (#276): the
   # id is settled BEFORE Harness.new, so its conversation is restored during
   # construction. There is no mid-run resume - a live run never swaps identity.
   describe '#setup (issue #282)' do
@@ -1164,7 +1141,7 @@ end
 
   # issue #188: session saving was bound to "a prompt was sent". A run that
   # changed settings (e.g. /model) but sent no prompt saved nothing, so
-  # --continue/--resume could not recover them and the typed command was
+  # --resume could not recover them and the typed command was
   # orphaned under a throwaway id. The exit-save now also fires when the run
   # changed state (a new history entry is the evidence).
   describe 'exit-save on a state change with no conversation (issue #188)' do
@@ -1254,7 +1231,7 @@ end
       expect(lines[2]).to eq('continue the rebase of #42')
     end
 
-    it 'writes no handoff when nothing saved (the launcher must NOT --continue a stranger)' do
+    it 'writes no handoff when nothing saved (the launcher must not resume a stranger)' do
       handoff = File.join(workdir, "relaunch-handoff")
       cli = described_class.new(options.merge(relaunch_file: handoff), ui)
       # A pending history entry would make the run a settings-only change and
@@ -1343,7 +1320,7 @@ end
       expect(launcher).to include('-ne 75')
       # The FIRST run must carry the caller's arguments: the relaunch loop
       # nearly shipped with run_args=(--verbose), silently dropping every
-      # flag (--resume, --continue, -m, --list-sessions...) from EVERY
+      # flag (--resume, -m, --list-sessions...) from EVERY
       # launcher invocation, not just restarts.
       expect(launcher).to include('run_args=(--verbose "$@")')
       # The launcher consumes exactly what #run writes: pinned resume by the

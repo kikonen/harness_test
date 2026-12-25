@@ -147,17 +147,13 @@ class SessionLocator
 
   # The saved JSON that names each session directory: system.json for a layered system,
   # session.json for a flat session. Callers that need the directory take File.dirname.
-  # #find_session_file / #list / #search / #newest_* all derive from this so both layouts
+  # #find_session_file / #list / #search all derive from this so both layouts
   # are addressed the same way.
   def session_files
     session_dirs.map do |dir|
       sys_path = File.join(dir, SYSTEM_FILE)
       File.file?(sys_path) ? sys_path : File.join(dir, SESSION_FILE)
     end
-  end
-
-  def newest_session_path
-    session_files.max_by { |p| File.mtime(p) }
   end
 
   def find_session_file(id)
@@ -180,11 +176,10 @@ class SessionLocator
   # -- Identity resolution (the point of this class) -------------------------
 
   # The id THIS run must use, settled before anything is built from it: an existing session for
-  # --resume / --continue, a fresh UUID otherwise. Raises rather than silently falling back to a
+  # --resume, a fresh UUID otherwise. Raises rather than silently falling back to a
   # new id: a typo'd resume id must not quietly start an unrelated empty session the user thinks
   # is theirs, and raising here means NO directory was ever created for an unused id.
-  def resolve_id(resume: nil, newest: false)
-    return newest_id if newest
+  def resolve_id(resume: nil)
     return find_id!(resume) if resume
 
     fresh_id
@@ -226,15 +221,6 @@ class SessionLocator
 
   def valid_tag?(tag)
     tag&.match?(TAG_PATTERN) || false
-  end
-
-  def newest_id
-    path = newest_session_path
-    raise HarnessError,
-          "no saved sessions in #{sessions_dir} to continue (use /sessions)" \
-      unless path
-
-    File.basename(File.dirname(path))
   end
 
   # The saved conversation data of a session id (used to fill a session whose id is ALREADY

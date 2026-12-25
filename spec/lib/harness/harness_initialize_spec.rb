@@ -245,7 +245,7 @@ RSpec.describe Harness, 'startup and construction (issue #276)' do
     # issue #188: a run that changed postures but sent no prompt now saves a
     # session whose chain is JUST the system prompt. The resume side must
     # restore those postures (not choke on the empty conversation) so
-    # --continue/--resume recovers them - the whole point of saving it.
+    # --resume recovers them - the whole point of saving it.
     it 'restores the postures of a saved session that has no conversation yet' do
       id = 'f7931611-30b4-4b4b-aec6-f7083ef2942a'
       FileUtils.mkdir_p(File.dirname(session_path(id, SessionLocator::SESSION_FILE)))

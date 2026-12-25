@@ -39,7 +39,6 @@ Dir.chdir(workdir) do
   listed  = locator.session_dirs.map { |d| File.basename(d) }
   puts "visible to /sessions?    #{listed.include?(id)}"
   puts "visible to --resume?     #{(locator.find_session_file(id) rescue nil) != nil}"
-  puts "visible to --continue?   #{(locator.newest_id == id) rescue false}"
   puts "leftover session dirs:   #{Dir.glob('.harness/sessions/*').map { |d|
     File.basename(d)
   }.inspect}"

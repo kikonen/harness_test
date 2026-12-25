@@ -68,12 +68,6 @@ class CLIOptions
         "--resume ID",
         "Resume a saved session by id (see /sessions)") { |v| opts[:resume] = v }
       o.on(
-        "--continue",
-        "Resume the newest saved session for this workdir (issue #107). " \
-          "Equivalent to --resume <id> with the most recent id.") do
-        opts[:continue] = true
-      end
-      o.on(
         "--list-sessions",
         "List saved sessions and exit (no model needed)") { |v| opts[:list_sessions] = v }
       o.on(

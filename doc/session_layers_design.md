@@ -877,11 +877,11 @@ breaks no reader.
   `JobRegistry#replay_tail_for_save` returns the foreground buffer's replay tail, i.e. a
   system record currently stored in the job's conversation file.
 - `SessionLocator#session_files` globs `sessions/*/"session.json"` - exactly one level
-  deep - and `list`, `search`, `find_session_file` and `newest_session_path` all derive
-  from it. Nesting job directories under the run makes that glob return `[]`, breaking
-  `/sessions`, `--resume`, `--continue` and `--delete-session` unless the locator is
-  rewritten **in the same increment**. `valid_id?` accepts UUIDs only, and directory names
-  are matched by prefix.
+  deep - and `list`, `search` and `find_session_file` all derive from it. Nesting job
+  directories under the run makes that glob return `[]`, breaking `/sessions`,
+  `--resume` and `--delete-session` unless the locator is rewritten **in the same
+  increment**. `valid_id?` accepts UUIDs only, and directory names are matched by
+  prefix.
 - `Session#to_h` persists `@messages[1..]` - message 0 is implicit and rebuilt from the
   current `build_system_prompt`. A per-job chain inherits that convention.
 - Existing bug, fix while touching the locator: `SessionLocator#list` reads `data[:files]`
@@ -933,7 +933,7 @@ breaks no reader.
 - **Whether a sub-agent's harness session is auto-saved at all**, or only saved when a
   dependency needs it back (a read-only `agent.explore` may not need its transcript
   persisted; a write-capable sub-agent will).
-- **How `/sessions`, `--resume`, `--continue`, and `--delete-session` read a layered
+- **How `/sessions`, `--resume`, and `--delete-session` read a layered
   store** - list runs, list agent sessions, or both; which one `--resume` targets.
 - **Backward compatibility**: migrate existing one-file sessions into the layered shape
   (`StateMigrator`), or read them as the degenerate one-job case.
