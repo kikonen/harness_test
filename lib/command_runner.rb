@@ -392,6 +392,7 @@ class CommandRunner
     end
     elapsed = (Time.now - started).round(2)
     code    = shell_status.exitstatus
+    # A signal kill leaves exitstatus nil - a POSIX case; Windows reports a code.
     sig     = shell_status.termsig
 
     out = truncate(output, limit)[0]
