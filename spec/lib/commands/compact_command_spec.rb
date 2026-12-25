@@ -80,9 +80,12 @@ RSpec.describe Commands::CompactCommand do
   def drain_to(registry)
     job = registry.foreground_job
     deadline = Time.now + 5
-    until job.finished? || Time.now >= deadline
+    until Time.now >= deadline
       event = registry.tick(0.1)
-      next if event.nil? || event[:type] == :done
+      next if event.nil?
+      # The round's :done ends its TURN, not the job (main_loop_spec pins that),
+      # so waiting for job.finished? here ran every example to the deadline.
+      break if event[:type] == :done
 
       ui.puts(renderer.line(type: event[:type], content: event[:content],
                             origin: event[:origin]))
