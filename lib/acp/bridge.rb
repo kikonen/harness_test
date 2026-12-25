@@ -701,8 +701,9 @@ module Acp
     end
 
     # A client that cannot answer - no implementation, an error response, a
-    # connection that died - is a DECLINE, never a failed turn: the tool sees the
-    # "not allowed" it would see on the console's Cancel, and the run goes on.
+    # connection that died - is a CLIENT failure, never a failed turn: the nil
+    # result maps to CLIENT_FAILURE (a denial that is not a user decision), and
+    # the run goes on.
     def ask_client(method, params)
       @request.call(method, params)
     rescue StandardError => e

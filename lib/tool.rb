@@ -99,7 +99,13 @@ class Tool
   # user declines a grant dialog. If the user attached a short note to
   # their denial (e.g. "no, and because X") it is included verbatim so
   # the model can see the feedback and adapt instead of blindly retrying.
+  # A client failure (the front end could not answer) is worded so the model
+  # is not told the user decided anything.
   def self.denial_error(message, result = nil)
+    if result.is_a?(Hash) && result[:client_failure]
+      return "#{message} (the client could not answer - not a user decision)"
+    end
+
     note = result.is_a?(Hash) ? result[:note] : nil
     return "#{message} (user's note: \"#{note}\")" if note
 

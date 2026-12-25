@@ -33,6 +33,21 @@ RSpec.describe FileList do
       end
     end
 
+    it 'returns a client failure for a dialog the front end could not answer' do
+      Dir.mktmpdir do |dir|
+        list = FileList.new(workdir: dir, logger: Logger.new(File::NULL))
+        allow_any_instance_of(UI::Dialog).to receive(:show)
+          .and_return(UI::Dialog::CLIENT_FAILURE)
+
+        result = list.grant_access('secret.txt', :r)
+
+        expect(result).to eq({ status: :denied, client_failure: true })
+        expect(list.readable?('secret.txt')).to be(false)
+        expect(Tool.denial_error("error: access denied", result))
+          .to include('the client could not answer')
+      end
+    end
+
     it 'carries the user\'s note on a noted cancel' do
       Dir.mktmpdir do |dir|
         list = FileList.new(workdir: dir, logger: Logger.new(File::NULL))
