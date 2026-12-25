@@ -63,7 +63,7 @@ module Commands
 
       # Same shape as /yolo: the bare bracketed label is the ack.
       changed = current.name != previous
-      label   = changed ? "(was #{previous || 'none'})" : "(unchanged)"
+      label   = changed ? "(was #{previous})" : "(unchanged)"
       emit_role(:kind, label, origin: "palette: #{current.name}")
       emit_role(
         :note,
@@ -81,7 +81,7 @@ module Commands
 
     def report
       current = @settings.output_palette
-      emit_role(:note, "Output palette: #{current ? current.name : 'none'}")
+      emit_role(:note, "Output palette: #{current.name}")
       emit_roles(current)
       print_sample(current)
       available = UI::Palette.names.join(", ")
