@@ -197,9 +197,13 @@ module Commands
     # What the job is doing, from the status head its events already leave
     # behind: every round announces itself and command/compaction status
     # re-points the same :spinner_detail head the status line's spinner
-    # reads, so the newest message IS the job's latest status (issue #746).
-    # "-" until the job has emitted one.
+    # reads, so while a round is live the newest message IS the job's status
+    # (issue #746). A job with no live round shows "-": its head is the last
+    # round's announcement, and showing it read "now" as "last done"
+    # (issue #783).
     def now_cell(job)
+      return "-" unless job.running?
+
       content = job.buffer.latest_head(:spinner_detail)&.content
       head_cell(content.is_a?(Hash) ? content[:message] : content, NOW_CELL_WIDTH)
     end

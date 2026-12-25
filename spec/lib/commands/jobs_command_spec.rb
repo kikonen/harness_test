@@ -224,17 +224,33 @@ RSpec.describe Commands::JobsCommand do
     end
 
     # issue #746: the now column reads the head the job's events already
-    # leave behind - the latest :spinner_detail message the buffer holds.
+    # leave behind - the latest :spinner_detail message the buffer holds -
+    # but only while a round is live (issue #783).
     it 'shows each job its latest spinner status' do
       registry = JobRegistry.new(logger: Logger.new(File::NULL))
       main = registry.add_job(kind: :main)
+      main.mark_running
       main.buffer.put(
         type: :spinner_detail, origin: :worker,
         content: { message: "Running a job" })
 
       rows = data_rows(run('', registry)).map { |l| split_row(l)[0, 6] }
 
-      expect(rows).to eq([['*', '#0', 'main', '-', 'pending', 'Running a job']])
+      expect(rows).to eq([['*', '#0', 'main', '-', 'running', 'Running a job']])
+    end
+
+    # issue #783: a job with no live round shows "-", not its last round's
+    # announcement - the head is history once the turn ends.
+    it 'shows an idle job no last-done status' do
+      registry = JobRegistry.new(logger: Logger.new(File::NULL))
+      main = registry.add_job(kind: :main)
+      main.buffer.put(
+        type: :spinner_detail, origin: :worker,
+        content: { message: "Sending (strata / openai)" })
+
+      rows = data_rows(run('', registry)).map { |l| split_row(l)[0, 6] }
+
+      expect(rows).to eq([['*', '#0', 'main', '-', 'pending', '-']])
     end
 
     # A long status keeps the table one row per job: the first line only,
@@ -242,6 +258,7 @@ RSpec.describe Commands::JobsCommand do
     it 'clips a long status to the first line within the cell width' do
       registry = JobRegistry.new(logger: Logger.new(File::NULL))
       main = registry.add_job(kind: :main)
+      main.mark_running
       main.buffer.put(
         type: :spinner_detail, origin: :worker,
         content: { message: "cd .worktrees/feature-746 and bundle exec rspec " \
