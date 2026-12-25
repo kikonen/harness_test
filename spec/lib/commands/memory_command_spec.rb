@@ -245,6 +245,46 @@ RSpec.describe Commands::MemoryCommand do
     end
   end
 
+  # A word that names no note is a QUERY, not a wrong name (#863): the store this
+  # project runs at outgrew a listable one. The numbers stay the LISTING's, so a
+  # match opened by number still opens that note.
+  describe 'with a word that names no note (the search)' do
+    it 'searches names and bodies instead of failing on the name' do
+      Dir.mktmpdir do |dir|
+        write_note(dir, 'consent', 'YOLO skips the shell dialog.')
+        write_note(dir, 'build', 'run bundle exec rspec')
+
+        out = run_command(dir, 'shell')
+
+        expect(out).to include('No memory named "shell"')
+        expect(out).to include('consent')
+        expect(out).not_to include('run bundle exec rspec')
+      end
+    end
+
+    it 'numbers the matches with the LISTING numbers, not their place among them' do
+      Dir.mktmpdir do |dir|
+        write_note(dir, 'alpha', 'the needle is here')
+        write_note(dir, 'mid', 'unrelated')
+        write_note(dir, 'zeta', 'also the needle')
+
+        out = run_command(dir, 'needle')
+
+        expect(table_rows(out).map { |row| row[0] }).to eq(%w[1 3])
+        expect(run_command(dir, '3')).to include('also the needle')
+      end
+    end
+
+    it 'still reports the name when nothing matches it either' do
+      Dir.mktmpdir do |dir|
+        write_note(dir, 'real', 'text')
+
+        expect(run_command(dir, 'typo'))
+          .to eq("  [memory] ✗ no memory named 'typo' (real)\n")
+      end
+    end
+  end
+
   it 'reads the store memory.* writes, via its own FS instance (#286, issue #10)' do
     Dir.mktmpdir do |dir|
       Memories.new(dir).add('written-by-model', 'body')

@@ -3,11 +3,10 @@
 require_relative "../tool"
 require_relative "../plans"
 
-# Searches the project's stored plans by substring (issue #359: the model can
-# search plans - the capability memory.list deliberately omits, because a plan
-# store is expected to outgrow a listable one). Matches names AND bodies,
+# Searches the project's stored plans by substring (issue #359: a plan store is
+# expected to outgrow a listable one). Matches names AND bodies,
 # case-insensitively. No ranking: every match is returned, the model reads what
-# it finds.
+# it finds. memory.search follows this shape (issue #863).
 module Tools
   class PlanSearchTool < Tool
     def initialize(plans, logger:)

@@ -21,8 +21,9 @@ writes itself, that a later session in the same project can read back.**
 
 **A memory is never in the system prompt.** Nothing from `.harness/memories/` is
 injected, at startup or after a write. The model learns the feature exists from
-the tool descriptions (`memory.list`, `memory.read`, `memory.add`,
-`memory.delete`), and learns what was stored by calling `memory.list`.
+the tool descriptions (`memory.list`, `memory.read`, `memory.search`,
+`memory.add`, `memory.delete`), and learns what was stored by calling
+`memory.list`.
 
 This is the same rule skills already follow (doc/skills_design.md) for the same
 reason: a store the model can append to must not cost context on turns that never
@@ -36,9 +37,10 @@ issue #238 measured for a different cache-resetting feature).
 ## One reader, one directory, and a name - never a path
 
 `lib/memories.rb` (`Memories`) is the ONLY reader and writer of the store.
-`memory.list`, `memory.read`, `memory.add`, `memory.delete` and `/memory` all
-render through the one object `Harness#memories` hands them, so what the owner
-inspects and what the model reads cannot drift apart (the same shape as Skills).
+`memory.list`, `memory.read`, `memory.search`, `memory.add`, `memory.delete` and
+`/memory` all render through the one object `Harness#memories` hands them, so
+what the owner inspects and what the model reads cannot drift apart (the same
+shape as Skills).
 
 The load-bearing rule is that **a memory call names a note NAME, never a path**:
 
@@ -141,24 +143,35 @@ carries CRLF or an undecodable byte is stored as clean UTF-8 LF.
   store for #10). A project whose worktrees must share notes keeps them in
   `harness.md` or a skill instead - both are repo content and both are shared.
   The alternatives and what they would take: the "Deferred" section at the end.
-- **Not injected, not searched.** There is no relevance ranking and no keyword
-  search: `memory.list` returns every note's index line and the model decides what
-  to read. A store small enough to read in one glance stays affordable this way;
-  the default cap is set to that size, and once a store outgrows it the answer is
-  a smaller store or a real search, not a bigger cap.
+- **Not injected, and never ranked.** `memory.search` (issue #863) returns every
+  note whose NAME or body holds the query, in name order, and ranks nothing: a
+  score would imply a correctness claim the store cannot back, the rule
+  `plan.search` already set. What the search replaces is the assumption behind
+  "no search at all" - that a store stays small enough to read in one glance. The
+  cap is configurable (#435) and this project runs at four times the built-in
+  default, so `memory.list`'s full dump had become the always-paid-for context
+  the injection rule exists to avoid, reached through a tool call instead of the
+  prompt. A note is still matched on its FULL body, never on the truncated
+  description the index line shows.
 
 ## Where it surfaces
 
 - `memory.list` - `Memories (2/50), read one with memory.read:` then
   `name - description` per note; an empty store answers with the way to fill it.
 - `memory.read(name)` - the note body as an ordinary tool result.
+- `memory.search(query)` - `Memories matching "x" (2), read one with memory.read:`
+  then `name - description` per match. Name order, no ranking; an empty query is
+  refused and an empty store answers with the count.
 - `memory.add` / `memory.delete` - one status line, plus the harness' tool-call log
   line.
-- `/memory [name|N]` - the same body text, on the owner's side, reached by name or
-  by the listing number. The owner-side listing is a `:table` with a number column
-  (the model-side `memory.list` above stays plain `name - description` lines: a
-  tool result is never rendered, so an ordinal there would be a position the model
-  could misread - the number belongs to the owner-side listing).
+- `/memory [name|N|query]` - the same body text, on the owner's side, reached by
+  name or by the listing number; a word that names no note SEARCHES instead, and
+  its result is the same `:table` carrying the LISTING's numbers, so a match
+  opened by number still opens that note. The owner-side listing is a `:table`
+  with a number column (the model-side `memory.list` above stays plain
+  `name - description` lines: a tool result is never rendered, so an ordinal
+  there would be a position the model could misread - the number belongs to the
+  owner-side listing).
 - harness.log - `tool memory.add → ...` / `tool memory.delete → ...`.
 
 ## Deferred: a store that one project shares across its checkouts

@@ -352,8 +352,8 @@ RSpec.describe Plans do
     end
   end
 
-  # Search is the capability Memories deliberately omit (issue #359): a plan
-  # store is expected to outgrow a listable one. It matches names AND bodies,
+  # Search (issue #359): a plan store is expected to outgrow a listable one.
+  # It matches names AND bodies,
   # case-insensitively, with no ranking.
   describe '#search' do
     it 'matches a substring in a plan body' do

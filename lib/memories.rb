@@ -97,6 +97,26 @@ class Memories
     read_body(note.path)
   end
 
+  # Case-insensitive substring match over note NAMES and BODIES (issue #863):
+  # the cap is configurable (#435) and a store that outgrows a glanceable list
+  # needs the search doc/memory_design.md always pointed at. The match runs
+  # against the FULL body, not the truncated description the index line shows.
+  # No ranking - every match is returned, the model reads what it finds, the
+  # rule Plans#search already sets. An empty query matches nothing.
+  def search(query)
+    q = query.to_s.strip.downcase
+    return [] if q.empty?
+    return [] unless exist?
+
+    note_files.filter_map do |file|
+      path = File.join(@dir, file)
+      body = read_body(path)
+      next unless stem(file).downcase.include?(q) || body.downcase.include?(q)
+
+      note_at(stem(file), path)
+    end.sort_by(&:name)
+  end
+
   # Writes (or, when overwrite, replaces) one note and returns it. A name or a
   # text this store will not accept RAISES HarnessError: the message is written
   # for the model to act on, and the tools hand it back as an error line.

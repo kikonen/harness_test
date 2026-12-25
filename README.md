@@ -273,7 +273,7 @@ racc -o lib/shell_parser.rb lib/shell_parser.y
 | `/replay [n] [job <id>\|all]` | Print the last recorded lines of the run (the tail a resume redraws) - n lines, one job's own tail, or every retained job's |
 | `/reasoning [on\|off\|<lines>\|status]` | Show the reasoning text of the last response, or set how many lines of reasoning the console shows (saved with the session) |
 | `/skills [name]` | List the project's skills (`.harness/skills/`), or print one skill's body |
-| `/memory [name|N]` | List the project's memories (`.harness/memories/`), or print one note's body by name or number |
+| `/memory [name\|N\|query]` | List the project's memories (`.harness/memories/`), print one note's body by name or number, or search names and bodies for a word |
 | `/plans [name\|N]` | List the project's plans (`.harness/plans/`) numbered, or print one plan's body by name or number |
 | `/plan [on\|off\|status]` | Toggle planning mode: draft and iterate a stored plan before editing code |
 | `/yolo [on|off|status]` | Toggle the YOLO consent posture: shell commands and file access in the workdir (saved with the session) |
