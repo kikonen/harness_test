@@ -632,6 +632,66 @@ RSpec.describe Job do
          "#{described_class::PEER_MESSAGE_PREFIX} (job #8, answering: second question): answer b"])
     end
 
+    # A close is not an answer (#710): the nil delivery agent.close posts is
+    # dropped at the claim point when no ask stands - the old shape framed it
+    # as an empty reply to the peer's LAST ask and spent a parent turn on it.
+    it 'drops a nil close delivery when no ask is outstanding' do
+      peer = add(:sub_agent)
+      job = add(:main)
+      job.deliver(nil, from: peer.id)
+
+      expect(job.take_held_notes).to eq([])
+      expect(job.pending_peer_deliveries).to eq(0)
+    end
+
+    it 'injects a nil close as a close when its ask is still outstanding' do
+      peer = add(:sub_agent)
+      job = add(:main)
+      job.note_asked(peer.id, 'where is the parser')
+      job.deliver(nil, from: peer.id)
+
+      text, kind = job.take_held_notes.first
+      expect(kind).to eq(:peer)
+      expect(text).to eq("#{described_class::PEER_MESSAGE_PREFIX} " \
+                         "(job ##{peer.id}, closed without answering: where is the parser)")
+    end
+
+    # The bug's own shape (#710): the ask was answered, then the peer was
+    # closed. The close must not arrive as a second, empty answer to the ask
+    # already given.
+    it 'consumes the ask with the answer, so a later close is dropped' do
+      peer = add(:sub_agent)
+      job = add(:main)
+      job.note_asked(peer.id, 'ping')
+      job.deliver('pong', from: peer.id)
+      job.deliver(nil, from: peer.id)
+
+      texts = job.take_held_notes.map(&:first)
+      expect(texts).to eq(
+        ["#{described_class::PEER_MESSAGE_PREFIX} (job ##{peer.id}, answering: ping): pong"])
+    end
+
+    it 'the idle claim drops an unowed nil close the same way' do
+      peer = add(:sub_agent)
+      job = add(:main)
+      job.deliver(nil, from: peer.id)
+
+      expect(job.take_peer_messages).to eq([])
+      expect(job.pending_peer_deliveries).to eq(0)
+    end
+
+    it 'a delivery claimed through the await path consumes its ask too' do
+      peer = add(:sub_agent)
+      job = add(:main)
+      job.note_asked(peer.id, 'ping')
+      job.deliver('pong', from: peer.id)
+      job.deliver(nil, from: peer.id)
+
+      claimed = job.await_deliveries([peer.id], all: false, timeout: 0)
+      expect(claimed[:deliveries][peer.id].payload).to eq('pong')
+      expect(job.take_held_notes).to eq([])
+    end
+
     it 'claims a held submit and a held delivery in the order they arrived' do
       job = add(:main)
       job.deliver('first answer', from: 7)

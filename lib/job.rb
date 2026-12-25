@@ -126,7 +126,8 @@ class Job
     # What THIS job asked each peer it started, keyed by the peer's id, so a
     # peer's answer arrives in this conversation labelled with the ask it answers
     # (see #note_asked / #delivery_text). Written by the tool that starts the peer
-    # and read when this job claims the answer, both on this job's worker thread.
+    # and read and cleared when this job claims the answer, all on this job's
+    # worker thread.
     @peer_asks = {}
   end
 
@@ -334,8 +335,8 @@ class Job
     @deliveries_lock.synchronize do
       @peer_deliveries -= held.count { |event| event.kind == :deliver }
     end
-    notes = held.map do |event|
-      event.kind == :submit ? [event.payload, :note] : [delivery_text(event), :peer]
+    notes = held.filter_map do |event|
+      event.kind == :submit ? [event.payload, :note] : peer_message_for(event)
     end
     event_queue.drop_staged(held)
     notes
@@ -352,7 +353,7 @@ class Job
     return [] if held.empty?
 
     @deliveries_lock.synchronize { @peer_deliveries -= held.size }
-    texts = held.map { |event| [delivery_text(event), :peer] }
+    texts = held.filter_map { |event| peer_message_for(event) }
     event_queue.drop_staged(held)
     texts
   end
@@ -618,10 +619,12 @@ class Job
   end
 
   # Take the claimed event out of the window and out of the count - the pair
-  # #take_peer_messages performs for every delivery it claims.
+  # #take_peer_messages performs for every delivery it claims - and consume the
+  # ask it answers.
   def consume_delivery(event)
     event_queue.drop_staged([event])
     @deliveries_lock.synchronize { @peer_deliveries -= 1 }
+    @peer_asks.delete(event.from)
   end
 
   # The text a held delivery becomes in the receiving conversation: the sender
@@ -629,8 +632,34 @@ class Job
   def delivery_text(event)
     sender = event.from.nil? ? "unknown job" : "job ##{event.from}"
     ask = event.from.nil? ? nil : @peer_asks[event.from]
+    if event.payload.nil?
+      # A nil payload is a close or an empty round, never an answer: labelling
+      # it "answering" made an empty close read as a truncated reply (#710).
+      return "#{PEER_MESSAGE_PREFIX} (#{sender}, closed without answering: #{ask})"
+    end
+
     label = ask.nil? ? sender : "#{sender}, answering: #{ask}"
     "#{PEER_MESSAGE_PREFIX} (#{label}): #{event.payload}"
+  end
+
+  # A held delivery -> the [text, :peer] pair it is injected as, or nil when it
+  # is dropped. Claiming a delivery consumes the ask it answers, so a later
+  # close cannot borrow the stale label (#710).
+  def peer_message_for(event)
+    return nil unless delivery_owed?(event)
+
+    text = delivery_text(event)
+    @peer_asks.delete(event.from)
+    [text, :peer]
+  end
+
+  # Is this held delivery one the conversation is owed? A value always is; a
+  # nil payload is a close or an empty round, owed only while an ask stands -
+  # an unowed close injected spent a whole parent turn to say nothing (#710).
+  def delivery_owed?(event)
+    return true unless event.payload.nil?
+
+    !@peer_asks[event.from].nil?
   end
 
   # The value a queued event carries, or nil when it is not a value at all
