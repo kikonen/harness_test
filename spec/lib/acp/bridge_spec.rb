@@ -607,11 +607,15 @@ RSpec.describe Acp::Bridge do
     end
 
     it "declines when there is no client channel to ask" do
+      logger = double("logger", info: nil, warn: nil)
+      channelless = described_class.new(
+        registry:, harness_factory: factory, file_list:, logger:)
       expect(worker).to receive(:respond).with(UI::Dialog::CLIENT_FAILURE)
       events << request_event(grant)
       events << done_event
-      bridge.prompt(session_id: "s1", cwd: "/work", blocks:) { |_u| nil }
+      channelless.prompt(session_id: "s1", cwd: "/work", blocks:) { |_u| nil }
 
+      expect(logger).to have_received(:warn).with(/\(no client channel\)/)
       expect(asked).to be_empty
     end
 
@@ -740,11 +744,13 @@ RSpec.describe Acp::Bridge do
 
     it "logs whether the client advertised form-mode elicitation" do
       log = double("logger", info: nil, warn: nil)
-      described_class.new(
+      client = described_class.new(
         registry:, harness_factory: factory, file_list:, logger: log, request:)
-        .elicitation_form_supported = true
+      client.elicitation_form_supported = true
+      client.elicitation_form_supported = nil
 
       expect(log).to have_received(:info).with(/form-mode elicitation: true/)
+      expect(log).to have_received(:info).with(/form-mode elicitation: false/)
     end
   end
 

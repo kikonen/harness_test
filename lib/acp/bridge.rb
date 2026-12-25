@@ -26,7 +26,7 @@ module Acp
   # :done, and answers EVERY request - a worker blocked on one would hang the
   # turn forever. A dialog ACP can carry goes to the client as
   # `session/request_permission` and the client's decision becomes that
-  # dialog's answer; the rest is declined, as before.
+  # dialog's answer; the rest is declined.
   #
   # Turns are serialized: one prompt at a time across all sessions. The
   # registry inbox is ONE queue, and only one drain may serve it. A prompt
@@ -750,9 +750,10 @@ module Acp
       job.worker&.respond(UI::Dialog::CLIENT_FAILURE) if job.awaiting?
     end
 
-    # The reason names the gate that actually declined, in the order the two
-    # *_askable? checks test it: a channel, then several picks, then a typed
-    # answer this client cannot carry as a form.
+    # What blocked the dialog, named the way the gates block it: several picks stop
+    # BOTH surfaces, so they come first, and a typed answer reaching here means the
+    # client advertised no form mode to carry it. The last line guards a gate that
+    # changes shape.
     def decline_reason(dialog)
       return "not a dialog" unless dialog.is_a?(UI::Dialog)
       return "no client channel" if @request.nil?
