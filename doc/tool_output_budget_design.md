@@ -67,6 +67,13 @@ the session file by hand.
    in harness.log. Without this the fix would only move the overflow one step
    later: the model reads its own 4 MB spill whole.
 
+   Beside `read_capped`, `OutputBudget.read_slice` returns ONE range of LINES of
+   a file (`file.read` `offset`/`limit`, issue #865): lines, not bytes - the model
+   knows line numbers (search and grep report them), no byte offset into a UTF-8
+   file it could name, and a byte cut can land mid-character. The byte budget
+   still bounds the slice: collection stops between lines, so a range can never
+   become a huge string, and the digest stays whole-file.
+
 ## Why `OVERSIZED_LINE_BYTES` is below the byte budget
 
 `clamp_bytes` drops WHOLE lines. If every line is longer than the byte budget it
@@ -197,7 +204,9 @@ instead of falling through to the file tools and reading as "access denied".
 - **No pre-request `MAX_REQUEST_BYTES` gate.** It cannot shrink a chain that is
   already oversized, so it would brick the turn instead of preventing the overflow.
 - **No new output-slicing tool.** The cap, the spill pointer, and the existing
-  `file.search` / shell pipes cover the recovery path.
+  `file.search` / shell pipes cover most of the recovery path; #865 found the
+  middle-of-file gap and gave `file.read` a line-range slice instead of a new
+  tool (`OutputBudget.read_slice`, above).
 - **The cap still runs AFTER the tool produced its result.** A tool-side pre-check
   (`web.fetch` already caps what it fetches; `file.read` now caps what it loads) is
   a separate improvement per tool, not what this increment does.
