@@ -507,6 +507,7 @@ class JobRegistry
     return if @max_saved.zero?
 
     target = job || foreground_job
+    # An explicit +job+ may name an unretained id; the foreground never is.
     return if target.nil?
 
     # Written here because the caller is the main thread (the only writer of

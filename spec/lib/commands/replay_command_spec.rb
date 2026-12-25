@@ -11,23 +11,19 @@ require 'commands/replay_command'
 # between two block rules. The spec records through the registry and asserts the
 # lines that redraw produces - the record's own roles, not a flattened table.
 RSpec.describe Commands::ReplayCommand do
-  # The command reads its render posture off the run's settings. The palette
-  # stays nil: the console paints nothing here, and a palette - even an uncolored
-  # one - would draw the report as a bordered table instead of the plain lines
-  # these examples assert.
-  def render_settings
-    Class.new do
-      def markdown? = false
-      def markdown_max_width = nil
-      def reasoning_lines = nil
-      def output_palette = nil
-    end.new
+  # The console carries the run's palette ('none': uncolored, so the assertions
+  # stay about the lines and not about color). The command reads its render
+  # posture off the settings, so it gets a real one - a palette the settings do
+  # not carry would be a state no run can produce.
+  def settings_for(**options)
+    SystemSettings.from_options({ output_palette: 'none' }.merge(options))
   end
 
-  def run(args, registry, settings: render_settings)
+  def run(args, registry, settings: settings_for)
     io = StringIO.new
     described_class.new(registry:, file_list: nil, settings:,
-                        ui: UI::Console.new(stdout: io)).handle(args)
+                        ui: UI::Console.new(stdout: io,
+                                            palette: UI::Palette.fetch('none'))).handle(args)
     io.string
   end
 
@@ -209,7 +205,11 @@ RSpec.describe Commands::ReplayCommand do
     out = run('', registry)
 
     expect(out).to include('Jobs (foreground marked *)')
-    expect(out).to include('| #0')
+    # Laid out as a table: the header cells on one line and the data cells on
+    # another. A run always has a palette, so kramdown draws it - the raw
+    # markdown pipe fallback is a spec-only shape, not what a run shows.
+    expect(out.lines.grep(/job.*kind/)).not_to be_empty
+    expect(out.lines.grep(/#0.*main/)).not_to be_empty
   end
 
   # issue #784: the cap reaches the replay - the renderer draws the stored entry
@@ -226,7 +226,7 @@ RSpec.describe Commands::ReplayCommand do
     end
 
     it 'caps each reasoning entry at the saved count' do
-      settings = SystemSettings.from_options({ reasoning_lines: 4 })
+      settings = settings_for(reasoning_lines: 4)
 
       out = run('', plan_registry, settings: settings)
 
@@ -237,7 +237,7 @@ RSpec.describe Commands::ReplayCommand do
     end
 
     it 'draws no reasoning at a cap of 0, and keeps the block shape' do
-      settings = SystemSettings.from_options({ reasoning_lines: 0 })
+      settings = settings_for(reasoning_lines: 0)
 
       out = run('', plan_registry, settings: settings)
 
