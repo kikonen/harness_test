@@ -8,9 +8,14 @@ set -euo pipefail
 #
 #   bin/wt-list              all worktrees
 #   bin/wt-list 640          one worktree (path | branch | PR number | dir name)
+#   bin/wt-list docs         every worktree whose branch/dir/path CONTAINS docs
 #   bin/wt-list 'feat/*'     every worktree whose branch/dir/path matches a glob
 #   bin/wt-list --pr 640     also append the branch's PR state (needs gh)
 #   bin/wt-list --porcelain  raw machine-readable form (unchanged)
+#
+# A scope argument matches as a GLOB or as a case-insensitive SUBSTRING, so
+# both 'docs' and 'docs*' find docs/652-resume-cost. A scope that matches
+# nothing is reported on stderr and exits 1.
 
 # shellcheck source=wt-common
 source "$(dirname "${BASH_SOURCE[0]}")/wt-common"
@@ -34,6 +39,21 @@ if [ -n "$pattern" ]; then
     exact="$(wt_resolve_path "$pattern")"
 fi
 
+# Does a scope argument pick this worktree out? It matches as a glob OR as a
+# case-insensitive substring of the branch, the directory name or the path.
+wt_matches() {
+    local want="$1" branch="$2" base="$3" path="$4" lw
+    if [[ "$branch" == $want || "$base" == $want || "$path" == $want ]]; then
+        return 0
+    fi
+    lw="${want,,}"
+    if [[ "${branch,,}" == *"$lw"* || "${base,,}" == *"$lw"* ||
+          "${path,,}" == *"$lw"* ]]; then
+        return 0
+    fi
+    return 1
+}
+
 # Print one worktree's status row, unless the argument filters it out.
 wt_show() {
     local path="$1" branch="$2" head="$3"
@@ -44,7 +64,7 @@ wt_show() {
         hit=0
         if [ -n "$exact" ] && [ "$path" = "$exact" ]; then
             hit=1
-        elif [[ "$branch" == $pattern || "$base" == $pattern || "$path" == $pattern ]]; then
+        elif wt_matches "$pattern" "$branch" "$base" "$path"; then
             hit=1
         fi
         [ "$hit" = 1 ] || return 0
@@ -105,8 +125,10 @@ wt_show() {
         line+="  PR: $pr"
     fi
     echo "$line"
+    shown=$((shown + 1))
 }
 
+shown=0
 path=""
 branch="detached"
 head=""
@@ -128,4 +150,9 @@ while IFS= read -r line; do
 done < <(git -C "$WT_ROOT_DIR" worktree list --porcelain)
 if [ -n "$path" ]; then
     wt_show "$path" "$branch" "$head"
+fi
+
+if [ -n "$pattern" ] && [ "$shown" = 0 ]; then
+    echo "no worktree matches '$pattern' (branch, directory name and path)" >&2
+    exit 1
 fi
