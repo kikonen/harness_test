@@ -237,7 +237,7 @@ module Acp
 
       if hold.nil?
         @logger.info("acp: session #{session_id} cancel aborting job ##{job.id}")
-        job.worker.abort
+        abort_round(job)
         return
       end
 
@@ -285,11 +285,30 @@ module Acp
       return if job.nil?
 
       @logger.info("acp: session #{session_id} cancel window expired, aborting")
-      job.worker.abort
+      abort_round(job)
       # The flag goes down AFTER the abort: the round's :done is what the drain
       # serving it waits for, and a flag dropped before that would let the drain
       # leave the event in the inbox for the next turn to read as its own end.
       mark_turn_live(session_id, false)
+    end
+
+    # Abort a job's round and force-stop it when the abort did not end it: a
+    # round blocked in a C call never observes StopSignal, and a worker left
+    # mid-round PARKS the next prompt into the turn the user cancelled
+    # (Worker#dispatch). MainLoop#abort_turn force-stops for the console
+    # (#604); this is the same shape on the ACP route (#797). The force-stop
+    # ends the worker thread, so a replacement is built: the next prompt is a
+    # fresh turn the way the console's MainLoop#worker rebuild makes it one.
+    def abort_round(job)
+      worker = job.worker
+      return if worker.nil?
+
+      worker.abort
+      return unless worker.turn_live?
+
+      @logger.info("acp: job ##{job.id} round ignored the abort; force-stopping")
+      job.stop_worker
+      @registry.worker_for(job)
     end
 
     # The live turn of THIS session right now, else nil: its job, and how long
@@ -664,7 +683,9 @@ module Acp
 
     def answer(job, value)
       @logger.info("acp: job ##{job.id} client answered #{value.inspect}")
-      job.worker.respond(value) if job.awaiting?
+      # A force-stop can end the worker while the wait flag still reads: an
+      # answer to a dead worker has nowhere to go (#797).
+      job.worker&.respond(value) if job.awaiting?
     end
 
     # What was offered, in the log: a v1 PermissionOption carries no description,
@@ -717,7 +738,7 @@ module Acp
         "acp: job ##{job.id} request #{event[:kind]} declined " \
           "(#{decline_reason(dialog)})")
       # Cancel, never nil: downstream reads a nil answer as "not denied".
-      job.worker.respond(UI::Dialog::CANCEL_VALUE) if job.awaiting?
+      job.worker&.respond(UI::Dialog::CANCEL_VALUE) if job.awaiting?
     end
 
     def decline_reason(dialog)

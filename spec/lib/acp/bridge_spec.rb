@@ -12,7 +12,7 @@ require "ui/dialog"
 
 RSpec.describe Acp::Bridge do
   let(:logger) { Logger.new(File::NULL) }
-  let(:worker) { double("worker", abort: nil, respond: nil) }
+  let(:worker) { double("worker", abort: nil, respond: nil, turn_live?: false) }
   let(:session_manager) { double("session_manager", switch_profile: nil) }
   let(:model_config) { double("model_config", active_profile_id: nil) }
   let(:harness) { double("harness", session_manager:, model_config:) }
@@ -172,6 +172,49 @@ RSpec.describe Acp::Bridge do
     events << done_event
     sleep 0.1
     turn.join
+  end
+
+  # #797: a round that ignored the abort is force-stopped and its worker
+  # rebuilt, so the next prompt runs as a fresh turn instead of parking into
+  # the cancelled one (Worker#dispatch). MainLoop#abort_turn does the same for
+  # the console (#604).
+  it "force-stops a round that ignored the abort, on the no-hold path" do
+    stubborn = double("worker", abort: nil, turn_live?: true)
+    allow(job).to receive(:worker).and_return(stubborn)
+    allow(job).to receive(:stop_worker)
+    allow(registry).to receive(:worker_for)
+
+    events << done_event
+    bridge.prompt(session_id: "s1", cwd: "/work",
+                  blocks: [{ "type" => "text", "text" => "hello" }]) { |_update| nil }
+    bridge.cancel("s1") # the turn already ended: the cancel takes the no-hold path
+
+    expect(stubborn).to have_received(:abort)
+    expect(job).to have_received(:stop_worker)
+    expect(registry).to have_received(:worker_for).with(job)
+  end
+
+  it "force-stops the held round's worker when the window expires mid-round" do
+    stubborn = double("worker", abort: nil, turn_live?: true)
+    allow(job).to receive(:worker).and_return(stubborn)
+    allow(job).to receive(:stop_worker)
+    allow(registry).to receive(:worker_for)
+
+    bridge = held_cancel_bridge(0.01)
+    turn = Thread.new do
+      bridge.prompt(session_id: "s1", cwd: "/work",
+                    blocks: [{ "type" => "text", "text" => "hello" }]) { |_update| nil }
+    end
+    sleep 0.05
+    bridge.cancel("s1") # settles the turn and opens the cancel window
+    sleep 0.2           # the window expired: the abort landed, the round did not
+    events << done_event
+    sleep 0.1
+    turn.join
+
+    expect(stubborn).to have_received(:abort)
+    expect(job).to have_received(:stop_worker)
+    expect(registry).to have_received(:worker_for).with(job)
   end
 
   it "declines a request that would otherwise block the worker" do
