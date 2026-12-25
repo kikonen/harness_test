@@ -53,6 +53,14 @@ if [ "${PARALLEL:-parallel}" = "false" ]; then
     exec bundle exec rspec ${DEFAULTS[@]+"${DEFAULTS[@]}"} "$@"
 fi
 
+# The gem groups BY FILE SIZE unless a runtime log covers enough of the suite,
+# and size is a poor proxy here: the slowest group measured 2.30x a perfect
+# split at 6 workers (#844). Its RSpec runtime formatter records one
+# "path:seconds" line per file, into tmp/ (gitignored), and a later run then
+# groups by TIME instead - so the run that is slow today makes tomorrow's fast.
+RUNTIME_LOG="tmp/parallel_runtime_rspec.log"
+RSPEC_RUNTIME_ARGS=(--format ParallelTests::RSpec::RuntimeLogger --out "$RUNTIME_LOG")
+
 # The gem's own default is EVERY core (Parallel.processor_count), which on a box
 # that also runs the harness, an editor and other sessions' test runs leaves
 # nothing left to schedule. Keep two cores for that other work, unless the knob
@@ -70,4 +78,5 @@ fi
 # before rspec's, so rspec's go between the two `--`.
 echo "mode=PARALLEL jobs=$JOBS"
 export PARALLEL_TESTS_EXECUTABLE="bundle exec rspec"
-exec bundle exec parallel_rspec -n "$JOBS" -- ${DEFAULTS[@]+"${DEFAULTS[@]}"} "$@" -- spec
+exec bundle exec parallel_rspec -n "$JOBS" -- ${DEFAULTS[@]+"${DEFAULTS[@]}"} "$@" \
+    "${RSPEC_RUNTIME_ARGS[@]}" -- spec
