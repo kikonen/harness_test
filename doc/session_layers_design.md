@@ -637,11 +637,12 @@ is suspended inside that call, so there is nothing left behind the write. The bo
 case above is untouched - a long tool call still delays an ask until the tool returns,
 and main still may not read the chain to close that gap.
 
-Measured end to end against a real Harness, reading the job's `messages.json` back
-off disk: with the write in place a blocked worker's chain is there and carries the
-unanswered `ui.dialog` call; with `lib/worker.rb` reverted to HEAD no such file
-exists at all. The standing guard is the worker spec "writes the job session before
-it blocks on the reply", which proves the order through the `:__request__` event.
+`analysis/792/repro_spec.rb` proves it end to end against a real Harness, reading
+the job's `messages.json` back off disk: with the write in place a blocked worker's
+chain is there and carries the unanswered `ui.dialog` call; delete the one line in
+`lib/worker.rb` and no such file exists at all (measured). The guard that runs in
+the suite is the worker spec "writes the job session before it blocks on the
+reply", which proves the order through the `:__request__` event.
 
 This also fixed a latent write bug: the job record was previously *derived from the
 index entry* (`entry.reject(...)`), so making the index metadata-only would have
@@ -692,10 +693,11 @@ half already had (#725): `SessionManager#write_json_if_changed` compares each
 payload with the bytes already on disk and writes only a difference, and
 `save_job_session` answers whether either file was written. The log lines follow
 the write: the heartbeat's per-job ask drops to debug, `Worker#perform_save` logs
-"saved on request" only when a file was written (a debug "save skipped"
-otherwise), and `SystemSaver#save_run` logs a job's "run save" line only when
-that job was written. Comparing with DISK rather than an in-memory digest also
-repairs a file deleted or edited behind the run's back.
+its moment - "saved on request", or "saved before blocking" for the #792 write -
+only when a file was written (a debug "save skipped" otherwise), and
+`SystemSaver#save_run` logs a job's "run save" line only when that job was
+written. Comparing with DISK rather than an in-memory digest also repairs a file
+deleted or edited behind the run's back.
 
 ### Adding an agent to a run: `/jobs add` (issue #548 G)
 

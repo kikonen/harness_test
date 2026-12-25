@@ -1750,7 +1750,13 @@ RSpec.describe MainLoop do
       commands.define_singleton_method(:report_turn_error) { |_job, _error| nil }
       input_path = InputPath.new(ui:, logger:)
       loop_ = MainLoop.new(system_saver: LoopBeatSaver.new, registry:, ui:, commands:, input_path:, logger:)
-      loop_.worker.harness = Object.new
+      # A request writes the job's session before it blocks (#792), so the
+      # stand-in harness answers the one call a real SessionManager gets: a
+      # bare Object would raise NoMethodError there and surface as a spurious
+      # :error_ctrl the turn would carry.
+      loop_.worker.harness = Class.new do
+        def session_manager = Class.new { def save_job_session = nil }.new
+      end.new
       [loop_, registry, input_path]
     end
 
