@@ -41,18 +41,35 @@ RSpec.describe Tools::MemorySearchTool do
     end
   end
 
+  it 'matches a body a name does not carry' do
+    Dir.mktmpdir do |dir|
+      memories = Memories.new(dir)
+      memories.add('consent', 'the shell postures and their dialogs')
+      memories.add('build', 'run bundle exec rspec')
+
+      out = tool_with(dir).execute('query' => 'postures')
+
+      expect(out).to include('consent - the shell postures and their dialogs')
+      expect(out).not_to include('run bundle exec rspec')
+    end
+  end
+
   it 'reports no match with the count stored' do
     Dir.mktmpdir do |dir|
       Memories.new(dir).add('one', 'text')
 
-      expect(tool_with(dir).execute('query' => 'absent'))
+      tool = tool_with(dir)
+      expect(tool).to receive(:status).with(:info, 'no memories match "absent"')
+      expect(tool.execute('query' => 'absent'))
         .to eq('no memories match "absent" (1 stored)')
     end
   end
 
   it 'refuses an empty query and points at memory.list' do
     Dir.mktmpdir do |dir|
-      out = tool_with(dir).execute('query' => '   ')
+      tool = tool_with(dir)
+      expect(tool).to receive(:status).with(:fail, 'empty query')
+      out = tool.execute('query' => '   ')
 
       expect(out).to start_with('error:')
       expect(out).to include('non-empty query')

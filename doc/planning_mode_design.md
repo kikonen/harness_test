@@ -92,12 +92,11 @@ is readable, listable and searchable by any later session in the same workdir,
 and survives every compaction because it was never in the chain.
 
 **How this differs from a memory.** A memory is capped at a default of 50 notes /
-2000 chars and is deliberately *not searched* (doc/memory_design.md: the default
-store is small enough to list). Plans are expected to be longer (a real plan is
-more than one
-fact) and the owner wants search, so the plan store relaxes the memory rules in
-two ways: a larger body budget, and a real `plan.search`. It keeps the memory
-rules that matter: one reader, name-not-path, no grant, never injected.
+2000 chars. Plans are expected to be longer (a real plan is more than one fact),
+so the plan store relaxes the memory rules in one way: a larger body budget.
+Both stores substring-search now - `plan.search` first (#359), `memory.search`
+after it (#863) - and neither ranks. What the plan store keeps from the memory
+rules is the rest: one reader, name-not-path, no grant, never injected.
 
 ## The posture pattern (planning mode itself)
 
@@ -205,9 +204,9 @@ Yes - a `plan.*` tool set mirroring `memory.*` (which is `memory.list` /
   named plan, not a file delete, same as `memory.delete`).
 - `plan.search(query)` - substring/keyword match over plan names and bodies,
   returning the matching plans' index lines. No ranking (the same "no relevance
-  ranking" honesty as `memory.list`); the model reads what it finds. This is the
-  capability memories deliberately omit, added here because the owner asked for
-  it and a plan store is expected to outgrow a listable one.
+  ranking" honesty `memory.search` follows); the model reads what it finds.
+  Memories got the same search in #863, for the same reason: a plan store is
+  expected to outgrow a listable one.
 
 On the owner's side, `/plans [name|N]` lists the store numbered and prints one
 plan's body (the same listing and body `/memory` gives, apart from the two
@@ -331,9 +330,10 @@ independent.
 
 - **Not a replacement for `harness.md`.** harness.md is the owner's standing
   coding rules injected every turn; a plan is task-scoped and temporary.
-- **Not a memory.** A memory is a short durable *fact* (capped, not searched); a
-  plan is a longer durable *approach* (searchable). They share a store shape and
-  a consent model but are different kinds of knowledge, in different directories.
+- **Not a memory.** A memory is a short durable *fact* (50 notes / 2000 chars
+  each); a plan is a longer durable *approach*. Both are substring-searchable
+  and neither ranks; they share a store shape and a consent model but are
+  different kinds of knowledge, in different directories.
 - **Not a transcript or a scratch pad.** It is the agreed approach, not a log of
   what was tried.
 - **Not a guarantee in advisory mode.** Only hard mode actually prevents edits.
