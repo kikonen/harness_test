@@ -109,20 +109,20 @@ documentation format 32s (3057 output lines), parallel progress 26s (81 lines),
 file, so `task_spec` (~9s) sets a line no process count goes below. CI used to
 stay on serial `bundle exec rspec` - its runners have 2 cores, so the gain
 looked small.
-Issue #874 reversed that once the suite passed a minute: CI runs the same
-`bin/rspec`, printing `mode=PARALLEL jobs=N` like any other run - except that
-CI runs `bin/ci-test` instead, because a runner schedules one job with nothing
-else to starve (so EVERY core, not cores minus two) and its checkout is fresh
-every run (so no runtime log, below).
+Issue #874 reversed that once the suite passed a minute, but not through this
+script: CI runs `bin/ci-test` instead, because a runner schedules one job with
+nothing else to starve and so takes EVERY core rather than cores minus two.
 
 The gem balances groups automatically, but its FIRST-RUN proxy is file SIZE, not
 time. `bin/rspec` records a per-file runtime log (`tmp/parallel_runtime_rspec.log`,
 gitignored) through the gem's `RuntimeLogger` formatter, so a later run in the
 same checkout groups by TIME instead. That only ever helps a checkout that is
-REUSED: `tmp/` is never committed, so a fresh one - which is every CI run - has
-no log and groups by size, the weaker proxy (#844 measured the slowest group at
-2.30x a perfect split at 6 workers). `bin/ci-test` therefore does not pass the
-formatter at all: the log it would write could never be read back.
+REUSED, and `tmp/` is never committed, so a fresh CI checkout starts with none
+and pays the weaker proxy - #844 measured the slowest group at 2.30x a perfect
+split at 6 workers. Hence the workflow's cache step (issue #874), which carries
+that one file between runs and is what lets CI group by TIME at all. `bin/ci-test`
+and the workflow have to agree on the path; a run says `Using recorded test
+runtime` when it found one.
 
 Parallel runs expose examples that assume a machine-wide namespace. The first
 parallel run failed `external_editor_spec`'s "leaves no scratch directory
