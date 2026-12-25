@@ -29,11 +29,22 @@ module Tools
                      "Returns the full file content. A file larger than the " \
                      "byte budget returns its first and last bytes with the " \
                      "middle named - search it, or read a narrower file, for " \
-                     "the rest.",
+                     "the rest. To read one part of a large file, pass " \
+                     "offset (line number) and limit (line count) for it.",
         parameters: {
           type: "object",
           properties: {
-            path: { type: "string", description: "Path to the file to read (relative to the working directory)" }
+            path: { type: "string", description: "Path to the file to read (relative to the working directory)" },
+            offset: {
+              type: "integer",
+              description: "Optional 1-based line number to start reading at; " \
+                           "with limit, that line range is returned."
+            },
+            limit: {
+              type: "integer",
+              description: "Optional maximum number of lines to return from " \
+                           "the offset (the byte budget still bounds it)."
+            }
           },
           required: ["path"]
         },
@@ -63,6 +74,9 @@ module Tools
         return "error: file not found: #{shown}"
       end
 
+      # offset given: the model named a line range - return just that slice.
+      return read_slice(path, shown, args["offset"], args["limit"]) if args["offset"]
+
       # The pre-read size gate (issue #551): an oversized file is never loaded
       # whole, so one read cannot blow up this tool's string, harness.log, or
       # the chain. Same head+tail rule the byte budget uses, applied to BYTES.
@@ -91,6 +105,33 @@ module Tools
     end
 
     private
+
+    # Slice mode: never loading the file whole. The model names a LINE range:
+    # offset is the 1-based first line, limit the line count. Lines, not bytes
+    # - the model knows line numbers (search and grep report them) but no byte
+    # offset into a UTF-8 file it could name. The byte budget still bounds the
+    # slice; the digest stays the WHOLE file, so a later write/patch still
+    # detects external changes.
+    def read_slice(path, shown, offset, limit)
+      text, first, last, total, stopped =
+        OutputBudget.read_slice(path, offset:, limit:, byte_limit: @byte_budget)
+      record_digest(path)
+      if first.nil?
+        msg = "#{shown} (line #{offset.to_i} is past the end - file is #{total} bytes)"
+        status(:warn, msg)
+        return ""
+      end
+
+      verdict = stopped ? :warn : :ok
+      msg = "#{shown} (lines #{first}-#{last} of #{total} bytes)"
+      msg += " - stopped at the byte budget" if stopped
+      status(verdict, msg)
+      if stopped
+        text += "\n... (byte budget: stopped at line #{last} - request fewer " \
+                "lines for the rest) ..."
+      end
+      clean_text(text)
+    end
 
     # Normalization at the read boundary plus LF line endings (issue #257).
     def clean_text(text)
