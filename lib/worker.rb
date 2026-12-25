@@ -579,20 +579,31 @@ class Worker
   end
 
   def request(type, **payload)
-    # Create AND capture the channel under the lock: a teardown that nils
-    # @pending_reply between the create and the pop must not crash the pop.
-    queue = @reply_lock.synchronize { @pending_reply = Thread::Queue.new }
-    # The KIND rides along: the status line's action-needed marker is about
-    # DIALOGS, and this is the one place that knows what was asked (issue #753).
-    @job.mark_awaiting(true, kind: type)
+    # Create the channel AND mark the wait under ONE lock: a teardown that
+    # answers owed requests in between must not leave the flag set on a request
+    # it already answered. The channel is captured by a local: the synchronize
+    # block's value would be the mark_awaiting return, not the queue.
+    queue = Thread::Queue.new
+    @reply_lock.synchronize do
+      @pending_reply = queue
+      # The KIND rides along: the status line's action-needed marker is about
+      # DIALOGS, and this is the one place that knows what was asked (issue #753).
+      @job.mark_awaiting(true, kind: type)
+    end
     push_event(type: :__request__, kind: type, **payload)
     # The reply pop blocks the worker, so everything posted while the request
     # was outstanding waits in the queue. Unblocking here is what lets the
     # turn's NEXT request claim them.
-    reply = queue.pop
-    service_block_events
-    # Nil only OUR channel: a teardown may already have nil-ed it.
-    @reply_lock.synchronize { @pending_reply = nil if @pending_reply.equal?(queue) }
+    begin
+      reply = queue.pop
+      # Nil OUR channel right after the pop: between the pop and the nil-out a
+      # responder answers into a channel this worker never reads again, and a
+      # late StopSignal must not strand it. Nil only OUR channel: a teardown
+      # may already have nil-ed it.
+      @reply_lock.synchronize { @pending_reply = nil if @pending_reply.equal?(queue) }
+    ensure
+      service_block_events
+    end
     if reply.equal?(Job::INTERRUPTED_ANSWER)
       raise "the turn was stopped while waiting for response to '#{type}'"
     end
