@@ -379,10 +379,11 @@ class CLI
   end
 
   # The run's console. `stream` is what its lines land on: $stdout for a
-  # terminal, the session log under ACP (#827).
+  # terminal, the session log under ACP (#827). Under ACP $stdin IS the wire,
+  # so the console gets NO stdin there and #gets reads nothing (#836).
   def build_console(stream)
     UI::Console.new(
-      stdout: stream, stdin: $stdin,
+      stdout: stream, stdin: @acp ? nil : $stdin,
       palette: -> { @settings.output_palette })
   end
 

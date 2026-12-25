@@ -1404,4 +1404,24 @@ end
       expect($stderr.string).to be_empty
     end
   end
+
+  # issue #836: under ACP $stdin IS the protocol's wire (Acp::Connection#run
+  # reads it line by line). The console was handed that same $stdin, so a
+  # UI::Console#gets would read a JSON-RPC frame off it and desync the wire
+  # with no error on either side. The console now gets NO stdin under ACP:
+  # #gets short-circuits on a nil stdin, so a path that tried gets an
+  # immediate "no input" instead of stealing a frame.
+  describe 'the console stdin under ACP (issue #836)' do
+    it 'gives the console no stdin under ACP, so it cannot read the wire' do
+      cli = described_class.new(options.merge(acp: true))
+
+      expect(cli.ui.stdin).to be_nil
+    end
+
+    it 'hands the console the real stdin when ACP is off' do
+      cli = described_class.new(options)
+
+      expect(cli.ui.stdin).to eq($stdin)
+    end
+  end
 end
