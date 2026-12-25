@@ -110,6 +110,8 @@ class Memories
 
     note_files.filter_map do |file|
       path = File.join(@dir, file)
+      next unless File.file?(path)
+
       body = read_body(path)
       next unless stem(file).downcase.include?(q) || body.downcase.include?(q)
 

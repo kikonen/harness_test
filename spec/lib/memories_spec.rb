@@ -421,6 +421,17 @@ RSpec.describe Memories do
         expect(memories_in(File.join(dir, 'none')).search('text')).to eq([])
       end
     end
+
+    # #all and #find skip a *.md entry that is not a readable file; a scan that
+    # read every entry first would RAISE on a directory or a broken symlink.
+    it 'skips a *.md entry that is not a readable file' do
+      Dir.mktmpdir do |dir|
+        memories_in(dir).add('real', 'the needle is here')
+        FileUtils.mkdir_p(File.join(store_dir(dir), 'nested.md'))
+
+        expect(memories_in(dir).search('needle').map(&:name)).to eq(['real'])
+      end
+    end
   end
 
   describe '#delete' do

@@ -283,6 +283,19 @@ RSpec.describe Commands::MemoryCommand do
           .to eq("  [memory] ✗ no memory named 'typo' (real)\n")
       end
     end
+
+    # A word the NAME rule refuses is still a word: it searches, and only the
+    # name-rule complaint comes back when nothing matches it either.
+    it 'searches a word the name rule would have refused' do
+      Dir.mktmpdir do |dir|
+        write_note(dir, 'consent', 'YOLO skips the dialog?')
+
+        out = run_command(dir, 'dialog?')
+
+        expect(out).to include('No memory named "dialog?"')
+        expect(out).to include('consent')
+      end
+    end
   end
 
   it 'reads the store memory.* writes, via its own FS instance (#286, issue #10)' do
