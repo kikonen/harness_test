@@ -160,6 +160,46 @@ module OutputBudget
     end
   end
 
+  # Read a LINE slice of a file WITHOUT loading it whole: up to `limit` lines
+  # from line `offset` (1-based), stopping early when `byte_limit` bytes would
+  # be exceeded. Lines, not bytes: the model knows line numbers (search and
+  # grep report them) but no byte offset into a UTF-8 file it could name, and a
+  # byte cut can land mid-character. A huge line is clipped within itself and
+  # the first line of a slice always comes back. Returns [text, first_line,
+  # last_line, total_bytes, budget_stopped]; the line numbers are nil when
+  # nothing was read (offset past the end of the file).
+  def self.read_slice(path, offset:, limit: nil, byte_limit:)
+    start_line = [offset.to_i, 1].max
+    want       = limit.to_i
+    stop_after = want.positive? ? start_line + want - 1 : Float::INFINITY
+    lines     = []
+    bytes     = 0
+    last      = 0
+    stopped   = false
+    total     = File.size(path)
+    File.open(path, "rb") do |io|
+      io.each_line.with_index(1) do |line, n|
+        next if n < start_line
+        break if n > stop_after
+
+        line = clip_line(line) if line.bytesize > OVERSIZED_LINE_BYTES
+        cost = line.bytesize
+        if lines.empty? || bytes + cost <= byte_limit
+          lines << line
+          bytes += cost
+          last = n
+        else
+          stopped = true
+          break
+        end
+      end
+    end
+    [
+      lines.join, lines.empty? ? nil : start_line,
+      lines.empty? ? nil : last, total, stopped
+    ]
+  end
+
   # The line a capped result ends with: what went, and what to do about it.
   # `spill` is the workdir-relative path of the full text when it was saved.
   # Exactly ONE of these belongs on a capped result - see NOTICE_RESERVE.

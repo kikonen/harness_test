@@ -1,6 +1,7 @@
 # frozen_string_literal: true
 
 require 'spec_helper'
+require 'tmpdir'
 require 'output_budget'
 
 # The gate exists for ONE shape (issue #551): output with few newlines and huge
@@ -141,6 +142,84 @@ RSpec.describe OutputBudget do
 
       expect(fit.text).to eq('')
       expect(fit).not_to be_truncated
+    end
+  end
+
+  # A LINE slice, not a byte slice: the model knows line numbers (search and
+  # grep report them), no byte offset into a UTF-8 file it could name.
+  describe '.read_slice' do
+    def data_file(dir, content)
+      path = File.join(dir, 'data.txt')
+      File.binwrite(path, content)
+      path
+    end
+
+    it 'returns exactly the requested lines' do
+      Dir.mktmpdir do |dir|
+        path = data_file(dir, (1..10).map { |i| "line #{i}" }.join("\n") + "\n")
+
+        text, first, last, total, stopped =
+          described_class.read_slice(path, offset: 3, limit: 4, byte_limit: 100_000)
+
+        expect(text).to eq("line 3\nline 4\nline 5\nline 6\n")
+        expect([first, last]).to eq([3, 6])
+        expect(total).to eq(File.size(path))
+        expect(stopped).to be false
+      end
+    end
+
+    it 'reads from the offset to the end when no limit is given' do
+      Dir.mktmpdir do |dir|
+        path = data_file(dir, "a\nb\nc\n")
+
+        text, first, last =
+          described_class.read_slice(path, offset: 2, byte_limit: 100_000)
+
+        expect(text).to eq("b\nc\n")
+        expect([first, last]).to eq([2, 3])
+      end
+    end
+
+    it 'stops at the byte budget between lines' do
+      Dir.mktmpdir do |dir|
+        path = data_file(dir, "aaaa\nbbbb\ncccc\n")
+
+        text, first, last, total, stopped =
+          described_class.read_slice(path, offset: 1, limit: 3, byte_limit: 12)
+
+        expect(text).to eq("aaaa\nbbbb\n")
+        expect([first, last]).to eq([1, 2])
+        expect(total).to eq(15)
+        expect(stopped).to be true
+      end
+    end
+
+    it 'always returns the first line of a slice, clipped when huge' do
+      Dir.mktmpdir do |dir|
+        path = data_file(dir, "#{'x' * 60_000}\nsecond\n")
+
+        text, first, last =
+          described_class.read_slice(path, offset: 1, limit: 2, byte_limit: 100)
+
+        expect([first, last]).to eq([1, 1])
+        expect(text).to start_with('xxxx')
+        expect(text).to include('bytes of this line omitted')
+        expect(text.bytesize).to be < 60_000
+      end
+    end
+
+    it 'returns nothing when the offset is past the end of the file' do
+      Dir.mktmpdir do |dir|
+        path = data_file(dir, "a\nb\nc\n")
+
+        text, first, last, total, stopped =
+          described_class.read_slice(path, offset: 99, limit: 5, byte_limit: 100_000)
+
+        expect(text).to eq('')
+        expect([first, last]).to eq([nil, nil])
+        expect(total).to eq(File.size(path))
+        expect(stopped).to be false
+      end
     end
   end
 
