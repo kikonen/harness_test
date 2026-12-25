@@ -910,6 +910,23 @@ breaks no reader.
 - **Unreconstructible delimiters (DECIDED: no change)**: the per-thread stamp shipped; the
   owner declined any escape/length-prefix scheme for multi-line dumps ("logger works fine
   like that"). `harness.log` is write-only, so the ~89% unattributed figure is accepted.
+- **Absolute paths in the record (DECIDED: no change, #173)**: the record is already half
+  portable by design - `SessionFileCache` keys are workdir-relative (`f744d11`,
+  doc/session_file_cache_design.md), a job's own `session.json` carries no path at all
+  (`SessionManager#job_session_json` whitelists them out), and a session lives under its
+  workdir with the locator resolving from cwd. What stays absolute is `system.json`'s
+  `access` grants and its `workdir` - the latter read by `/sessions` and
+  `sessions.search`, so it is information about where a run happened, not a dependency.
+  Relativizing the grants was declined: the payoff is capped by the chain, which carries
+  the old absolute paths as TEXT (23 occurrences measured in one job's `messages.json`),
+  so a resumed model re-issues them and meets the same consent wall; a grant resolved
+  against a DIFFERENT workdir silently shifts what the resumed run may touch; and a path
+  outside the workdir needs a canonical key anyway, so the scheme is hybrid either way.
+  A moved project therefore re-prompts, which is the safe direction: `add_file`/`add_dir`
+  never check existence, so a stale grant matches nothing and nothing crashes, and under a
+  posture `FileList#posture_covers?` covers the tree without consulting grants at all.
+  Grants are per-location trust; making them follow the content is a policy change, not a
+  format fix.
 - **Log size control**: cap raw dumps, move dumps into `jobs/<id>/`, or rotate. Delimiters
   do not address this.
 - **Stamp channel mechanism**: a thread-local set explicitly at every `Thread.new` with a
