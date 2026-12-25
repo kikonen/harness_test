@@ -244,6 +244,11 @@ class CommandRunner
   # Returns :denied/:denial on cancel, or :saved (prefixes to persist). A bare
   # :allow, even mixed into a multi-select line, runs without saving.
   def handle_choice(choice)
+    # A client failure (the front end could not answer) is a DENIAL, never an
+    # approval: the user was never asked, so there is no choice to honor - and
+    # it must not read as "the user denied" either.
+    return client_failure_denial if choice == UI::Dialog::CLIENT_FAILURE
+
     # A [:cancelled, 'reason'] pair is a cancel with a one-line reason.
     if choice.is_a?(Array) && choice.size == 2 && choice[1].is_a?(String)
       return denial("user denied executing the command", note: choice[1]) \
@@ -376,6 +381,14 @@ class CommandRunner
     end
     { denied: true,
       denial: Tool.denial_error("error: #{message}", note ? { note: } : nil) }
+  end
+
+  # A consent the client could not deliver: a denial worded so neither the
+  # status nor the model-facing error claims the user decided anything.
+  def client_failure_denial
+    msg = "the command was not shown to the user (the client could not answer)"
+    status(:fail, "not shown to the user (client could not answer)")
+    { denied: true, denial: Tool.denial_error("error: #{msg}") }
   end
 
   # A run whose command was already printed earlier names it by handle; a plain

@@ -257,8 +257,15 @@ module Tools
     def format_answer(choice)
       ft = UI::Dialog::FREE_TEXT
       cv = UI::Dialog::CANCEL_VALUE
+      cf = UI::Dialog::CLIENT_FAILURE
 
-      if choice == cv
+      if choice == cf
+        # The front end could not answer: the user may never have seen the
+        # dialog, so this is NOT a user decision - say so, and never let the
+        # model read it as the user declining.
+        "not answered - the client could not present this dialog, so the user " \
+          "was never asked; this is not a user decision (treat as a denial)"
+      elsif choice == cv
         "cancelled (the user dismissed the dialog without choosing an option)"
       elsif choice.is_a?(Array) && choice.size == 2 &&
             choice[0] == cv && choice[1].is_a?(String)

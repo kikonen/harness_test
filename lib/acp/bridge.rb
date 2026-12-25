@@ -682,7 +682,11 @@ module Acp
     end
 
     def answer(job, value)
-      @logger.info("acp: job ##{job.id} client answered #{value.inspect}")
+      if value == UI::Dialog::CLIENT_FAILURE
+        @logger.warn("acp: job ##{job.id} dialog could not be answered (client failure)")
+      else
+        @logger.info("acp: job ##{job.id} client answered #{value.inspect}")
+      end
       # A force-stop can end the worker while the wait flag still reads: an
       # answer to a dead worker has nowhere to go (#797).
       job.worker&.respond(value) if job.awaiting?

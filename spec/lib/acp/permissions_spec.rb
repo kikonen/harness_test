@@ -137,20 +137,31 @@ RSpec.describe Acp::Permissions do
         .to eq(UI::Dialog::CANCEL_VALUE)
     end
 
-    it "reads an option we never offered as a cancel" do
+    # A client that cannot answer - a transport failure, an outcome we cannot map
+    # - is a CLIENT failure, distinct from a user cancel: the user may never have
+    # seen the dialog. Neither is an approval.
+    it "reads an option we never offered as a client failure, not a user cancel" do
       picked = result("outcome" => "selected", "optionId" => "option-9")
 
-      expect(described_class.value_for(plain, picked)).to eq(UI::Dialog::CANCEL_VALUE)
+      expect(described_class.value_for(plain, picked)).to eq(UI::Dialog::CLIENT_FAILURE)
     end
 
-    it "reads a malformed or missing outcome as a cancel" do
-      expect(described_class.value_for(plain, nil)).to eq(UI::Dialog::CANCEL_VALUE)
-      expect(described_class.value_for(plain, "selected")).to eq(UI::Dialog::CANCEL_VALUE)
+    it "reads a malformed or missing outcome as a client failure, not a user cancel" do
+      expect(described_class.value_for(plain, nil)).to eq(UI::Dialog::CLIENT_FAILURE)
+      expect(described_class.value_for(plain, "selected")).to eq(UI::Dialog::CLIENT_FAILURE)
       expect(described_class.value_for(plain, result("outcome" => "selected")))
-        .to eq(UI::Dialog::CANCEL_VALUE)
+        .to eq(UI::Dialog::CLIENT_FAILURE)
       expect(described_class.value_for(
         plain, result("outcome" => "selected", "optionId" => "option-0x")))
-        .to eq(UI::Dialog::CANCEL_VALUE)
+        .to eq(UI::Dialog::CLIENT_FAILURE)
+    end
+
+    it "keeps a client failure distinct from a cancel and from an approval" do
+      failure = described_class.value_for(plain, nil)
+
+      expect(failure).not_to eq(UI::Dialog::CANCEL_VALUE)
+      expect(failure).not_to eq(:allow)
+      expect(failure).not_to be_a(Hash)
     end
   end
 end

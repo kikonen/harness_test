@@ -166,6 +166,17 @@ module Tools
     # { saved: [...] }. An error String must not come out of here, because the
     # caller reads the decision as a Hash (a String would make that read raise).
     def handle_choice(choice, host)
+      # A client failure (the front end could not answer) is a DENIAL, never an
+      # approval: the user was never asked, so there is no choice to honor - and
+      # it must not read as "the user denied" either.
+      if choice == UI::Dialog::CLIENT_FAILURE
+        return {
+          denied: "the fetch was not shown to the user " \
+            "(the client could not answer)",
+          client_failure: true
+        }
+      end
+
       # A cancel with a one-line reason arrives as [CANCEL_VALUE, 'reason'].
       if noted_cancel?(choice)
         return { denied: "user denied fetching #{host}", note: choice[1] }
@@ -198,7 +209,11 @@ module Tools
 
     def denial(decision)
       note = decision[:note]
-      status(:fail, note ? "denied by user (note: \"#{note}\")" : "denied by user")
+      if decision[:client_failure]
+        status(:fail, "not shown to the user (client could not answer)")
+      else
+        status(:fail, note ? "denied by user (note: \"#{note}\")" : "denied by user")
+      end
       Tool.denial_error("error: #{decision[:denied]}", note ? { note: } : nil)
     end
 

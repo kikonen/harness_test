@@ -13,6 +13,12 @@ module UI
     # Returned when the user picks Cancel or dismisses the dialog with EOF.
     CANCEL_VALUE = :cancelled
 
+    # Returned when the dialog could not be ANSWERED at all - the front end
+    # errored, died, or returned something unmappable. A DENIAL for every
+    # consent consumer (never an approval), but NOT a user decision: the user
+    # may never have seen the dialog, so it must not read as a cancel.
+    CLIENT_FAILURE = :client_failure
+
     # Marker for the free-text answer: returned as [FREE_TEXT, text], so callers
     # can tell it apart from a plain option value or a cancel one-line reason.
     FREE_TEXT = :free_text
