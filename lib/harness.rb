@@ -141,6 +141,10 @@ class Harness
     resume_data: nil,
     # The job kind whose manifest (config/tool_manifests.yml) narrows this agent's tools.
     manifest: ToolManifest::FULL,
+    # This harness's job's registry id, wired at construction: a mid-loop save
+    # writes THIS job's session file and not the foreground's, and a resume
+    # trace names the job it restores (issue #842).
+    job_id: 0,
     # Whether this job may start peers under the nesting cap (HarnessFactory
     # computes JobRegistry#may_spawn?(job)) - gates the agent.* launcher tools.
     may_spawn: false,
@@ -203,6 +207,7 @@ class Harness
       self,
       file_list,
       logger:)
+    @session_manager.job_id = job_id
 
     # The planning posture is per-conversation Harness state, not run-wide
     # settings: a foreground [PLAN] toggle must not drag a sub-agent into planning.
@@ -576,15 +581,22 @@ class Harness
     # saved before the posture existed falls back to the default.
     @settings.restore_persisted(data)
 
-    logger.info "yolo posture restored: #{@settings.yolo? ? 'ON' : 'OFF'}"
-    logger.info "streaming posture restored: #{@settings.stream? ? 'ON' : 'OFF'}"
-    logger.info "markdown posture restored: #{@settings.markdown? ? 'ON' : 'OFF'}"
+    log_resume_trace("yolo posture restored: #{@settings.yolo? ? 'ON' : 'OFF'}")
+    log_resume_trace("streaming posture restored: #{@settings.stream? ? 'ON' : 'OFF'}")
+    log_resume_trace("markdown posture restored: #{@settings.markdown? ? 'ON' : 'OFF'}")
 
     # Server-measured, so a resumed session shows a rate immediately; a
     # client-timed one would need seconds it does not have.
     rate = @turn_stats.restore_rate(data.dig(:last_stats, :performance))
-    logger.info "recent generation rate restored: #{last_rate_segment}" if rate
-    logger.info "output palette restored: #{@settings.output_palette.name}"
+    log_resume_trace("recent generation rate restored: #{last_rate_segment}") if rate
+    log_resume_trace("output palette restored: #{@settings.output_palette.name}")
+  end
+
+  # Every restore trace names the job it restores in the message itself
+  # (issue #842): a resume rebuilds every saved job on one thread, and the
+  # traces used to arrive as N identical groups with no identification.
+  def log_resume_trace(text)
+    logger.info "job #{@session_manager.job_id}: #{text}"
   end
 
   # The profile id a saved session recorded. 'active_model' is the key sessions
