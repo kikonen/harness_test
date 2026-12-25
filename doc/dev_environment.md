@@ -110,7 +110,9 @@ file, so `task_spec` (~9s) sets a line no process count goes below. CI used to
 stay on serial `bundle exec rspec` - its runners have 2 cores, so the gain
 looked small.
 Issue #874 reversed that once the suite passed a minute: CI runs the same
-`bin/rspec`, printing `mode=PARALLEL jobs=N` like any other run.
+`bin/rspec`, printing `mode=PARALLEL jobs=N` like any other run. The workflow
+sets `PARALLEL_TEST_PROCESSORS` to `nproc`, because the cap above exists for a
+shared box and a runner schedules one job with nothing else to starve.
 
 The gem balances groups automatically, but its FIRST-RUN proxy is file SIZE, not
 time. `bin/rspec` records a per-file runtime log (`tmp/parallel_runtime_rspec.log`,
