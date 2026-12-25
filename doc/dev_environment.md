@@ -67,7 +67,7 @@ no global config touched).
 
 | command | what runs |
 |---|---|
-| `bin/rspec` | whole suite, in HALF the cores (`parallel_tests`, capped) |
+| `bin/rspec` | whole suite, in cores minus two (`parallel_tests`, capped) |
 | `bin/rspec spec/lib/worker_spec.rb -e "name"` | plain `bundle exec rspec`, exactly as typed |
 | `PARALLEL=false bin/rspec` | whole suite, serially |
 | `PARALLEL_TEST_PROCESSORS=4 bin/rspec` | whole suite, in 4 processes |
@@ -106,15 +106,19 @@ Measured 2026-10-31 on Windows (ruby 4.0.7, 8 cores), 2251 examples: serial in
 the documentation format 1m41s, serial `--format progress` 74s; parallel in the
 documentation format 32s (3057 output lines), parallel progress 26s (81 lines),
 `bin/rspec` piped 21-29s. The floor is the slowest SINGLE file - grouping is by
-file, so `task_spec` (~9s) sets a line no process count goes below. CI stays on
-serial `bundle exec rspec`: its runners have 2 cores, the gain is small, and one
-serial job reads more cleanly.
+file, so `task_spec` (~9s) sets a line no process count goes below. CI used to
+stay on serial `bundle exec rspec` - its runners have 2 cores, so the gain
+looked small.
+Issue #874 reversed that once the suite passed a minute: CI runs the same
+`bin/rspec`, printing `mode=PARALLEL jobs=N` like any other run.
 
-The gem balances groups automatically, but its proxy is file SIZE, not time:
-time-based grouping needs a recorded per-file runtime log, and for rspec that
-log only comes from the `RuntimeLogger` formatter, whose RSpec-2 interface
-RSpec 3.13 rejects without the deprecated `rspec-legacy_formatters` gem. Size
-already balances to within a couple of seconds here, so that gem is not added.
+The gem balances groups automatically, but its FIRST-RUN proxy is file SIZE, not
+time. `bin/rspec` records a per-file runtime log (`tmp/parallel_runtime_rspec.log`,
+gitignored) through the gem's `RuntimeLogger` formatter, so a later run in the
+same checkout groups by TIME instead. A fresh checkout has no log and so groups
+by size - which is every CI run, since `tmp/` is never committed: CI therefore
+never reaches the time-grouped balance. Size is the weaker of the two proxies -
+the slowest group measured 2.30x a perfect split at 6 workers (#844).
 
 Parallel runs expose examples that assume a machine-wide namespace. The first
 parallel run failed `external_editor_spec`'s "leaves no scratch directory

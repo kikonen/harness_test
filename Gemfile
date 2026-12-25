@@ -69,8 +69,8 @@ group :development do
   # has to remember. Opinionated cops are disabled in .rubocop.yml.
   gem "rubocop", "~> 1.92"
 
-  # Parallel test runner (issue #396): the whole suite across processes. Local-only
-  # - CI stays serial (its runners have 2 cores, so the gain there is small).
+  # Parallel test runner (issue #396): the whole suite across processes, locally
+  # and in CI (issue #874).
   # Reached through bare `bin/rspec`, not the raw executable: the gem assumes a
   # bin/rspec binstub is RUBY and ours is bash (bin/rspec sets
   # PARALLEL_TESTS_EXECUTABLE for that reason).
