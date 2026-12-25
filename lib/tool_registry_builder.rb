@@ -44,6 +44,7 @@ require_relative "tools/skills_read_tool"
 require_relative "tools/memory_list_tool"
 require_relative "tools/memory_read_tool"
 require_relative "tools/memory_add_tool"
+require_relative "tools/memory_search_tool"
 require_relative "tools/plan_list_tool"
 require_relative "tools/plan_read_tool"
 require_relative "tools/plan_add_tool"
@@ -178,6 +179,7 @@ class ToolRegistryBuilder
     registry.register(Tools::MemoryReadTool.new(memories, logger:))
     registry.register(Tools::MemoryAddTool.new(memories, logger:))
     registry.register(Tools::MemoryDeleteTool.new(memories, logger:))
+    registry.register(Tools::MemorySearchTool.new(memories, logger:))
     registry.register(Tools::PlanListTool.new(plans, logger:))
     registry.register(Tools::PlanReadTool.new(plans, logger:))
     registry.register(Tools::PlanAddTool.new(plans, logger:))

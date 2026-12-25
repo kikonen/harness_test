@@ -351,6 +351,78 @@ RSpec.describe Memories do
     end
   end
 
+  # Search (issue #863): the cap is configurable (#435) and a store this size
+  # outgrew a listable one. Names AND bodies, case-insensitively, no ranking -
+  # the shape Plans#search already set.
+  describe '#search' do
+    it 'matches a substring in a note body' do
+      Dir.mktmpdir do |dir|
+        m = memories_in(dir)
+        m.add('auth', 'split the authentication flow into steps')
+        m.add('build', 'run bundle exec rspec')
+
+        expect(m.search('authentication').map(&:name)).to eq(['auth'])
+      end
+    end
+
+    it 'matches a substring in a note name' do
+      Dir.mktmpdir do |dir|
+        m = memories_in(dir)
+        m.add('refactor-auth', 'text')
+        m.add('other', 'text')
+
+        expect(m.search('refactor').map(&:name)).to eq(['refactor-auth'])
+      end
+    end
+
+    it 'is case-insensitive' do
+      Dir.mktmpdir do |dir|
+        memories_in(dir).add('one', 'Authentication Flow here')
+
+        expect(memories_in(dir).search('AUTHENTICATION').map(&:name)).to eq(['one'])
+      end
+    end
+
+    it 'matches past the description the index line truncates' do
+      Dir.mktmpdir do |dir|
+        m = memories_in(dir)
+        m.add('one', "# heading\n\n#{'filler ' * 20}the needle")
+
+        expect(m.all.first.description).not_to include('needle')
+        expect(m.search('needle').map(&:name)).to eq(['one'])
+      end
+    end
+
+    it 'returns every match, sorted by name (no ranking)' do
+      Dir.mktmpdir do |dir|
+        m = memories_in(dir)
+        m.add('zeta', 'a shared keyword')
+        m.add('alpha', 'also a shared keyword')
+        m.add('unrelated', 'nothing here')
+
+        expect(m.search('shared keyword').map(&:name)).to eq(%w[alpha zeta])
+      end
+    end
+
+    it 'returns nothing for an empty query (a search must say something)' do
+      Dir.mktmpdir do |dir|
+        memories_in(dir).add('one', 'text')
+
+        expect(memories_in(dir).search('')).to eq([])
+        expect(memories_in(dir).search('   ')).to eq([])
+      end
+    end
+
+    it 'returns nothing when no note matches, and for a store that is not there' do
+      Dir.mktmpdir do |dir|
+        memories_in(dir).add('one', 'text')
+
+        expect(memories_in(dir).search('absent')).to eq([])
+        expect(memories_in(File.join(dir, 'none')).search('text')).to eq([])
+      end
+    end
+  end
+
   describe '#delete' do
     it 'removes the note and reports its name' do
       Dir.mktmpdir do |dir|

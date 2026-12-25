@@ -106,8 +106,8 @@ class Plans
     read_body(plan.path)
   end
 
-  # Case-insensitive substring match over plan NAMES and BODIES (issue #359:
-  # the model can search plans - the capability Memories deliberately omit).
+  # Case-insensitive substring match over plan NAMES and BODIES (issue #359).
+  # Memories#search follows this shape (issue #863).
   # No ranking: every match is returned, the model reads what it finds. An
   # empty query matches nothing (a search must say something).
   def search(query)
