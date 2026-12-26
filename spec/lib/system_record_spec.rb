@@ -8,10 +8,11 @@ require 'session'
 require 'system_settings'
 require 'worker'
 
-# #548 increment 1: SystemRecord is the system-owned persistence half the CLI injects
-# into SessionManager in place of the raw JobRegistry, so a per-Harness save
-# reads only the two system keys (foreground job, replay tail) and never the
-# scheduling registry itself.
+# SystemRecord is the system-owned half of a save (doc/session_layers_design.md):
+# the run owner's SystemSaver builds it with the JobRegistry it DESCRIBES and the
+# SystemSettings it writes, so a per-Harness SessionManager never reaches a
+# scheduling registry or the run's config. The layered WRITE shapes are asserted
+# here; the whole-run save is system_saver_spec.rb's.
 RSpec.describe SystemRecord do
   let(:settings) { SystemSettings.from_options({}) }
 

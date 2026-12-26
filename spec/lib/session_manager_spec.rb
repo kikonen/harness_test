@@ -440,8 +440,9 @@ RSpec.describe SessionManager do
   end
 
   # The system.json a save writes - and every SYSTEM key in it (postures,
-# palette, mcp, the job map) - is produced by the run owner's save_run over a
-# registry carrying the system settings, never by a job SessionManager.
+  # palette, mcp, the job map) - is produced by the run owner's save_run over
+  # the registry AND the settings its saver was built with, never by a job
+  # SessionManager.
   # save_system wires this harness as job #0 and drives that single write.
   def read_system_json(id)
     JSON.parse(File.read(SessionLocator.new(Dir.pwd, session_id: id).system_file_path))
