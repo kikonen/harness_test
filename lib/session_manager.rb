@@ -9,6 +9,7 @@ require_relative "param_overrides"
 require_relative "error_text"
 require_relative "chain"
 require_relative "harness_config"
+require_relative "atomic_write"
 require_relative "compactor"
 require_relative "compact_archive"
 
@@ -722,31 +723,8 @@ class SessionManager
     payload = JSON.generate(data)
     return false if File.file?(path) && File.binread(path) == payload.b
 
-    write_atomically(path, payload)
+    AtomicWrite.write(path, payload, logger:)
     true
-  end
-
-  # File.write truncates first, so a kill inside that window leaves a PARTIAL
-  # messages.json - and #chain_under reads the file whenever it exists, so resume
-  # RAISES (#881). A temp plus a rename is atomic, so the target is never partial
-  # nor absent (the four-step "move the old aside" gap leaves NO file, which reads
-  # as [] in silence). The name is deterministic: nothing prunes a file inside a
-  # job dir (#557 removes the dirs). Rationale: doc/session_layers_design.md.
-  def write_atomically(path, payload)
-    tmp = "#{path}.tmp"
-    File.write(tmp, payload)
-    # Only the rename is rescued. A temp write that failed has nothing to fall
-    # back to, and retrying it straight at the target is the non-atomic write
-    # this method exists to avoid - so that raise propagates as it always did.
-    begin
-      File.rename(tmp, path)
-    rescue SystemCallError => e
-      # Windows refuses a rename while another handle holds the destination.
-      # The wording claims no outcome: the direct write may be refused too.
-      logger.warn "atomic save: rename refused (#{ErrorText.label(e)}), writing directly"
-      FileUtils.rm_f(tmp)
-      File.write(path, payload)
-    end
   end
 
   # Carries NO session_id: a job is named by its directory plus the id

@@ -197,6 +197,37 @@ RSpec.describe SystemSaver do
       end
     end
 
+    # The write-back is a read-modify-write of the index, and #886 makes it atomic
+    # like every other record write: a kill mid-write used to leave a truncated
+    # system.json, which raises on resume and hides the session from /sessions.
+    it 'remove_job writes the index back through the atomic writer' do
+      Dir.mktmpdir do |dir|
+        id = 'c5c5c5c5-0000-0000-0000-000000000000'
+        locator = SessionLocator.new(dir, session_id: id)
+        saved_registry = JobRegistry.new(logger: Logger.new(File::NULL))
+        main = saved_registry.add_job(kind: :main)
+        child = saved_registry.add_job(kind: :sub_agent, requested_by: main)
+        child.finish('answer')
+        saved_registry.foreground = main.id
+        saved_system(dir, id, saved_registry)
+        File.write(locator.job_session_file_path(1), JSON.generate({ messages: [] }))
+
+        live = JobRegistry.new(logger: Logger.new(File::NULL))
+        live.add_job(kind: :main)
+        live.add_job(kind: :sub_agent, requested_by: live.job(0))
+        live.foreground = live.job(0).id
+        log = Logger.new(File::NULL)
+        saver = SystemSaver.new(locator, live, settings:, logger: log)
+
+        expect(AtomicWrite).to receive(:write)
+          .with(locator.system_file_path, a_kind_of(String), logger: log)
+          .and_call_original
+
+        expect(saver.remove_job(1)).to eq(1)
+        expect(locator.read_system[:jobs].map { |j| j[:id] }).to eq([0])
+      end
+    end
+
     it 'remove_job of a never-saved job just drops it from the live registry' do
       registry = JobRegistry.new(logger: Logger.new(File::NULL))
       registry.add_job(kind: :main)

@@ -4,6 +4,7 @@ require "json"
 require "fileutils"
 
 require_relative "session"
+require_relative "atomic_write"
 
 # The system's own persistence record - the system/world half of what a save
 # writes (issue #548). Built by the system's owner (the CLI, from the JobRegistry
@@ -19,9 +20,10 @@ require_relative "session"
 # registry, so a registry-less record is not a mode, and the postures it writes
 # come from the settings it was built with, never from the registry.
 class SystemRecord
-  def initialize(registry, settings:)
+  def initialize(registry, settings:, logger:)
     @registry = registry
     @settings = settings
+    @logger   = logger
     # What this record last wrote into system.json, so a periodic caller can
     # skip a beat that would change nothing (see #write_system_files).
     @last_system_payload = nil
@@ -75,6 +77,10 @@ class SystemRecord
   # skipped when system.json would come out byte-identical to what this record
   # last wrote: nothing this record owns changed, so a quiet beat costs no disk.
   # Answers the payload it wrote, nil when a deduped beat wrote nothing.
+  #
+  # Every file goes through AtomicWrite (#886): a truncated system.json makes the
+  # session VANISH from /sessions in silence and raises on resume, and a truncated
+  # job.json / replay.json raises on resume.
   def write_system_files(locator, session_h, dedupe: false)
     payload = JSON.generate(system_json(locator.session_id, locator.tag, session_h))
     return nil if dedupe && payload == @last_system_payload
@@ -82,7 +88,7 @@ class SystemRecord
     @last_system_payload = payload
     system_path = locator.system_file_path
     FileUtils.mkdir_p(File.dirname(system_path))
-    File.write(system_path, payload)
+    AtomicWrite.write(system_path, payload, logger: @logger)
 
     # Every retained job gets its own job.json (what it was, how it ended, its
     # edges as ids) and its own replay.json (its own main-owned buffer), so a
@@ -94,8 +100,10 @@ class SystemRecord
       job_path    = locator.job_file_path(job_id)
       replay_path = locator.job_replay_file_path(job_id)
       FileUtils.mkdir_p(File.dirname(job_path))
-      File.write(job_path, JSON.generate(job_record(job, job_id)))
-      File.write(replay_path, JSON.generate(replay_tail_for_job(job_id)))
+      record = JSON.generate(job_record(job, job_id))
+      tail   = JSON.generate(replay_tail_for_job(job_id))
+      AtomicWrite.write(job_path, record, logger: @logger)
+      AtomicWrite.write(replay_path, tail, logger: @logger)
     end
     payload
   end
