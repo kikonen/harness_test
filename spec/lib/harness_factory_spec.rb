@@ -407,7 +407,7 @@ RSpec.describe HarnessFactory do
   describe 'the system writer the factory holds' do
     it 'keeps the saver the caller passed over its own registry' do
       registry = registry_with(:main)
-      saver    = SystemSaver.new(SessionLocator.new(workdir, session_id: SESSION_ID), registry, logger: Logger.new(File::NULL))
+      saver    = SystemSaver.new(SessionLocator.new(workdir, session_id: SESSION_ID), registry, settings:, logger: Logger.new(File::NULL))
       built    = factory(registry: registry, system_saver: saver)
 
       expect(built.system_saver).to be(saver)
@@ -546,7 +546,7 @@ RSpec.describe HarnessFactory do
   describe 'the run system saver the factory holds' do
     it 'is the single saver the caller passed over the run registry' do
       registry = registry_with(:main)
-      saver    = SystemSaver.new(SessionLocator.new(workdir, session_id: SESSION_ID), registry, logger: Logger.new(File::NULL))
+      saver    = SystemSaver.new(SessionLocator.new(workdir, session_id: SESSION_ID), registry, settings:, logger: Logger.new(File::NULL))
       build    = factory(registry: registry, system_saver: saver)
       build.add_harness_job(kind: :main)
       build.add_harness_job(kind: :sub_agent)

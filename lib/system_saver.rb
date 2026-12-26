@@ -15,10 +15,11 @@ class SystemSaver
   def initialize(
     locator,
     registry,
+    settings:,
     logger:
   )
     @locator  = locator
-    @record   = SystemRecord.new(registry)
+    @record   = SystemRecord.new(registry, settings:)
     @registry = registry
     @logger   = logger
   end

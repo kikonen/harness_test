@@ -448,12 +448,12 @@ RSpec.describe SessionManager do
   end
 
   def save_system(manager, file_list, registry = nil)
-    registry ||= JobRegistry.new(settings: harness.settings, logger: Logger.new(File::NULL))
+    registry ||= JobRegistry.new(logger: Logger.new(File::NULL))
     job = registry.add_job(kind: :main, harness: harness)
     registry.foreground = job.id
     harness.file_list = file_list
     harness.session_manager = manager
-    SystemSaver.new(SessionLocator.new(Dir.pwd, session_id: SESSION_ID), registry, logger: Logger.new(File::NULL)).save_run
+    SystemSaver.new(SessionLocator.new(Dir.pwd, session_id: SESSION_ID), registry, settings: harness.settings, logger: Logger.new(File::NULL)).save_run
   end
 
   describe 'auto-save at prompt boundaries (issue #107)' do
@@ -666,7 +666,7 @@ RSpec.describe SessionManager do
       harness_double.session_manager = manager
       registry.foreground_buffer.restore(tail)
       session.add_user('hello')
-      SystemSaver.new(SessionLocator.new(Dir.pwd, session_id: SESSION_ID), registry, logger: Logger.new(File::NULL)).save_run
+      SystemSaver.new(SessionLocator.new(Dir.pwd, session_id: SESSION_ID), registry, settings: harness.settings, logger: Logger.new(File::NULL)).save_run
       JSON.parse(File.read(File.join(Dir.pwd, '.harness', 'sessions', SESSION_ID,
                                      'jobs', '0', 'replay.json')), symbolize_names: true)
     end
@@ -892,14 +892,14 @@ RSpec.describe SessionManager do
       # The manager is on the harness BEFORE the attach: Job#attach_harness wires
       # the manager to its job, exactly as the factory does for a real one.
       registry.foreground_job.attach_harness(double)
-      SystemSaver.new(SessionLocator.new(Dir.pwd, session_id: SESSION_ID), registry, logger: Logger.new(File::NULL)).save_run
+      SystemSaver.new(SessionLocator.new(Dir.pwd, session_id: SESSION_ID), registry, settings: harness.settings, logger: Logger.new(File::NULL)).save_run
       JSON.parse(File.read(File.join(Dir.pwd, '.harness', 'sessions', SESSION_ID,
                                      'system.json')), symbolize_names: true)
     end
 
     it 'writes the foreground as the retained job id' do
       Dir.mktmpdir do |dir|
-        registry = JobRegistry.new(settings: harness.settings, logger: Logger.new(File::NULL))
+        registry = JobRegistry.new(logger: Logger.new(File::NULL))
         registry.add_job(kind: :main)
         node = registry.add_job(kind: :command, requested_by: registry.jobs.first)
         registry.foreground = node.id

@@ -255,10 +255,10 @@ reach those directories.
 
 ### Who writes `system.json` - exactly one writer
 
-**`system.json` has exactly one writer: `SystemSaver#save_run` (or its standalone
-twin `save_standalone`), never a job's `SessionManager`.** `system.json` carries the
-**system's** `access` list and `file_cache` digest cache, and every job Harness builds
-its **own** `SessionFileCache` (`lib/harness.rb`). A per-job writer would rewrite those
+**`system.json` has exactly one writer: `SystemSaver#save_run`, never a job's
+`SessionManager`.** `system.json` carries the **system's** `access` list and
+`file_cache` digest cache, and every job Harness builds its **own**
+`SessionFileCache` (`lib/harness.rb`). A per-job writer would rewrite those
 system-wide keys with its own job's grants and digests on every auto-save (pre-send,
 post-turn, after in-loop compaction) - so `SessionManager#save_session` writes only its
 own `jobs/<id>/session.json`. The single system write happens once, by the run owner:
@@ -267,9 +267,9 @@ no worker thread is mutating (a worker parked with no round is not mutating
 anything), and posting a `:save` ask for each one whose worker has a round running
 (that job writes its own conversation, on its own thread) -
 and writes the system record over the registry it holds; the CLI (`auto_save_session`,
-`/save`) is its only caller. `save_standalone` is the one-job, registry-less form for a
-harness with no run - it writes the same two files and, because it has no registry,
-records default postures (the same shape as a session saved before a key existed).
+`/save`) is its only caller. The record is built with the registry it DESCRIBES and the
+run's `SystemSettings` (#682): there is no registry-less form, and the postures it writes
+are injected, not read back out of the registry.
 
 **Which jobs a save writes: every job with an agent, whatever its status.** A status
 is a registry fact, not a statement about the chain: a job that ran a turn and was

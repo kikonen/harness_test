@@ -63,13 +63,12 @@ class JobRegistry
   end
 
   attr_reader :max_memory, :max_saved, :tasks_kept, :jobs, :history, :next_id
-  attr_reader :settings, :logger
+  attr_reader :logger
 
   def initialize(
     max_memory: OutputBuffer::DEFAULT_MAX_MEMORY,
     max_saved: OutputBuffer::DEFAULT_MAX_SAVED,
     tasks_kept: nil,
-    settings: nil,
     next_id: 0,
     max_spawn_depth: DEFAULT_MAX_SPAWN_DEPTH,
     logger:
@@ -93,7 +92,6 @@ class JobRegistry
     @next_id    = next_id
     @logger = logger
     @foreground = nil
-    @settings = settings
     # The run's job builder (HarnessFactory), injected by its owner. A job that
     # starts another job asks the registry for it - the registry is the run's
     # job list, so it is the one place allowed to add one, and no tool ever
@@ -500,7 +498,7 @@ class JobRegistry
   def tail_snapshot(job)
     return [] if @max_saved.zero?
 
-    Array(job.buffer&.replay_tail(@max_saved)).map(&:to_h)
+    Array(job.buffer.replay_tail(@max_saved)).map(&:to_h)
   end
 
   def record_report(type:, origin:, content:, job: nil)

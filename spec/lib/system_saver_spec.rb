@@ -20,6 +20,8 @@ require 'worker'
 JOB_RUN_ID = 'a9a9a9a9-0000-0000-0000-000000000000'
 
 RSpec.describe SystemSaver do
+  let(:settings) { SystemSettings.from_options({}) }
+
   def harness_double(settings)
     Object.new.tap do |h|
       h.define_singleton_method(:settings) { settings }
@@ -40,7 +42,7 @@ RSpec.describe SystemSaver do
 
   # A locator that names the session these specs save and read under.
   def saver_for(dir, id, registry, logger:)
-    SystemSaver.new(SessionLocator.new(dir, session_id: id), registry, logger:)
+    SystemSaver.new(SessionLocator.new(dir, session_id: id), registry, settings:, logger:)
   end
 
   # A job agent bare enough to save: the real Session + SessionManager pair, which
@@ -74,7 +76,7 @@ RSpec.describe SystemSaver do
       registry = JobRegistry.new(logger: Logger.new(File::NULL))
       registry.add_job(kind: :main)
 
-      expect(SystemSaver.new(SessionLocator.new('dir'), registry, logger: Logger.new(File::NULL)).registry).to be(registry)
+      expect(SystemSaver.new(SessionLocator.new('dir'), registry, settings:, logger: Logger.new(File::NULL)).registry).to be(registry)
     end
 
     # The saved foreground is the registry's fact, read live: #548 moved it off a
@@ -83,7 +85,7 @@ RSpec.describe SystemSaver do
       registry = JobRegistry.new(logger: Logger.new(File::NULL))
       main = registry.add_job(kind: :main)
       other = registry.add_job(kind: :command, requested_by: main)
-      saver = SystemSaver.new(SessionLocator.new('dir'), registry, logger: Logger.new(File::NULL))
+      saver = SystemSaver.new(SessionLocator.new('dir'), registry, settings:, logger: Logger.new(File::NULL))
 
       expect(saver.foreground_job).to eq(main.id)
       registry.foreground = other.id
@@ -112,7 +114,7 @@ RSpec.describe SystemSaver do
                    JSON.generate({ messages: [{ role: 'user', content: 'main chain' }],
                                    active_profile_id: 'x' }))
 
-        saver = SystemSaver.new(locator, JobRegistry.new(logger: Logger.new(File::NULL)), logger: Logger.new(File::NULL))
+        saver = SystemSaver.new(locator, JobRegistry.new(logger: Logger.new(File::NULL)), settings:, logger: Logger.new(File::NULL))
         # The job half comes back through job_restores; the system half stays in
         # read_system. Nothing folds one into the other (#548).
         restore = saver.job_restores.first
@@ -141,7 +143,7 @@ RSpec.describe SystemSaver do
 
         resumed = JobRegistry.new(logger: Logger.new(File::NULL))
         resumed.add_job(kind: :main)
-        saver = SystemSaver.new(locator, resumed, logger: Logger.new(File::NULL))
+        saver = SystemSaver.new(locator, resumed, settings:, logger: Logger.new(File::NULL))
 
         expect(saver.dropped_job_ids).to eq([1])
       end
@@ -154,7 +156,7 @@ RSpec.describe SystemSaver do
         FileUtils.mkdir_p(File.dirname(locator.session_file_path))
         File.write(locator.session_file_path, JSON.generate({ session_id: id, messages: [] }))
 
-        expect(SystemSaver.new(locator, JobRegistry.new(logger: Logger.new(File::NULL)), logger: Logger.new(File::NULL)).job_restores).to eq([])
+        expect(SystemSaver.new(locator, JobRegistry.new(logger: Logger.new(File::NULL)), settings:, logger: Logger.new(File::NULL)).job_restores).to eq([])
       end
     end
 
@@ -184,7 +186,7 @@ RSpec.describe SystemSaver do
         live.add_job(kind: :main)
         live.add_job(kind: :sub_agent, requested_by: live.job(0))
         live.foreground = live.job(0).id
-        saver = SystemSaver.new(locator, live, logger: Logger.new(File::NULL))
+        saver = SystemSaver.new(locator, live, settings:, logger: Logger.new(File::NULL))
 
         expect(saver.remove_job(1)).to eq(1)
 
@@ -199,7 +201,7 @@ RSpec.describe SystemSaver do
       registry = JobRegistry.new(logger: Logger.new(File::NULL))
       registry.add_job(kind: :main)
       child = registry.add_job(kind: :sub_agent, requested_by: registry.job(0))
-      saver = SystemSaver.new(SessionLocator.new('no-such-dir', session_id: 'no-such-id'), registry, logger: Logger.new(File::NULL))
+      saver = SystemSaver.new(SessionLocator.new('no-such-dir', session_id: 'no-such-id'), registry, settings:, logger: Logger.new(File::NULL))
 
       expect(saver.remove_job(child.id)).to eq(child.id)
       expect(registry.job(child.id)).to be_nil
@@ -220,7 +222,7 @@ RSpec.describe SystemSaver do
         sub.attach_harness(job_agent(dir, 'sub-agent chain'))
         expect(sub.finished?).to be(false)
 
-        SystemSaver.new(locator, registry, logger: Logger.new(File::NULL)).save_run
+        SystemSaver.new(locator, registry, settings:, logger: Logger.new(File::NULL)).save_run
 
         # The chain of a run-level save lands in the job's own messages.json
         # (#650); session.json keeps the metadata.
@@ -240,7 +242,7 @@ RSpec.describe SystemSaver do
         main     = registry.add_job(kind: :main)
         main.attach_harness(job_agent(dir, 'main chain'))
         log   = StringIO.new
-        saver = SystemSaver.new(locator, registry, logger: Logger.new(log))
+        saver = SystemSaver.new(locator, registry, settings:, logger: Logger.new(log))
 
         saver.save_run
 
@@ -260,7 +262,7 @@ RSpec.describe SystemSaver do
         main     = registry.add_job(kind: :main)
         main.attach_harness(job_agent(dir, 'main chain'))
         log   = StringIO.new
-        saver = SystemSaver.new(locator, registry, logger: Logger.new(log))
+        saver = SystemSaver.new(locator, registry, settings:, logger: Logger.new(log))
 
         saver.save_run
         expect(log.string).to include('job 0 saved (run save)')
@@ -296,7 +298,7 @@ RSpec.describe SystemSaver do
         busy_worker.submit_block(kind: :compact, block: -> { sleep 2 })
         sleep 0.4
         begin
-          SystemSaver.new(locator, registry, logger: Logger.new(File::NULL)).save_run
+          SystemSaver.new(locator, registry, settings:, logger: Logger.new(File::NULL)).save_run
 
           # The busy job's own file was NOT written by main.
           expect(File.file?(locator.job_session_file_path(busy.id))).to be(false)
@@ -348,7 +350,7 @@ RSpec.describe SystemSaver do
         locator = SessionLocator.new(dir, session_id: id)
         FileUtils.mkdir_p(File.dirname(locator.session_file_path))
         File.write(locator.session_file_path, JSON.generate({ session_id: id, messages: [] }))
-        expect { SystemSaver.new(locator, JobRegistry.new(logger: Logger.new(File::NULL)), logger: Logger.new(File::NULL)).prune_stale_job_dirs }.not_to raise_error
+        expect { SystemSaver.new(locator, JobRegistry.new(logger: Logger.new(File::NULL)), settings:, logger: Logger.new(File::NULL)).prune_stale_job_dirs }.not_to raise_error
       end
     end
   end
@@ -374,7 +376,7 @@ RSpec.describe SystemSaver do
         registry = JobRegistry.new(logger: Logger.new(File::NULL))
         main     = registry.add_job(kind: :main)
         main.attach_harness(job_agent(dir, 'main chain'))
-        saver = SystemSaver.new(locator, registry, logger: Logger.new(File::NULL))
+        saver = SystemSaver.new(locator, registry, settings:, logger: Logger.new(File::NULL))
         saver.save_run
 
         # The run starts a job; only its own auto-save has reached it, so its chain
@@ -388,7 +390,7 @@ RSpec.describe SystemSaver do
         # A resume of a run killed here would not see the job at all: the index it
         # reads is the one that last full save wrote.
         reader = SystemSaver.new(locator, JobRegistry.new(logger: Logger.new(File::NULL)),
-                                 logger: Logger.new(File::NULL))
+                                 settings:, logger: Logger.new(File::NULL))
         expect(reader.job_restores.map { |r| r[:id] }).to eq([0])
 
         before = chain_bytes(locator, [0, child.id])
@@ -398,7 +400,7 @@ RSpec.describe SystemSaver do
         # writer put on disk.
         expect(locator.read_system[:jobs].map { |e| e[:id] }).to eq([0, child.id])
         restored = SystemSaver.new(locator, JobRegistry.new(logger: Logger.new(File::NULL)),
-                                   logger: Logger.new(File::NULL)).job_restores
+                                   settings:, logger: Logger.new(File::NULL)).job_restores
         expect(restored.map { |r| r[:id] }).to eq([0, child.id])
         expect(restored.last[:session][:messages].first[:content]).to eq('child chain')
         # And the beat wrote no chain: it asked the record half without the chain.
@@ -412,7 +414,7 @@ RSpec.describe SystemSaver do
         registry = JobRegistry.new(logger: Logger.new(File::NULL))
         main     = registry.add_job(kind: :main)
         main.attach_harness(job_agent(dir, 'main chain'))
-        saver = SystemSaver.new(locator, registry, logger: Logger.new(File::NULL))
+        saver = SystemSaver.new(locator, registry, settings:, logger: Logger.new(File::NULL))
         expect(saver.save_system_half).to eq(JOB_RUN_ID)
 
         File.write(locator.system_file_path, 'hand-written')
@@ -434,10 +436,10 @@ RSpec.describe SystemSaver do
                                     launch: :spawn, type: :sub_agent_writer)
         main.attach_harness(job_agent(dir, 'main chain'))
         writer.attach_harness(job_agent(dir, 'writer chain'))
-        SystemSaver.new(locator, registry, logger: Logger.new(File::NULL)).save_run
+        SystemSaver.new(locator, registry, settings:, logger: Logger.new(File::NULL)).save_run
 
         reader = SystemSaver.new(locator, JobRegistry.new(logger: Logger.new(File::NULL)),
-                                 logger: Logger.new(File::NULL))
+                                 settings:, logger: Logger.new(File::NULL))
         restored = reader.job_restores
         expect(restored.find { |r| r[:id] == writer.id }[:type]).to eq(:sub_agent_writer)
         expect(restored.find { |r| r[:id] == main.id }[:type]).to be_nil
