@@ -360,10 +360,27 @@ class CLI
     logger.info "acp: input closed (interrupt)"
     0
   ensure
+    acp_close_mcp
+    acp_save_session
+  end
+
+  # The ACP way out, ONE step per concern, and neither may raise: an exception
+  # thrown inside an `ensure` REPLACES the one already leaving #run_acp, so a
+  # stuck MCP subprocess or an unreadable history file would swallow the run's
+  # real error - and a close that fails must not cost the session its save. The
+  # log is the record of what did not happen.
+  def acp_close_mcp
     @harness_factory.close_mcp
+  rescue StandardError => e
+    logger.error ErrorText.detailed(e, "acp mcp close failed")
+  end
+
+  def acp_save_session
     settings_only_change = @history.has_pending_entries?
     @history.save
     auto_save_session(settings_only_change)
+  rescue StandardError => e
+    logger.error ErrorText.detailed(e, "acp session save failed")
   end
 
   # A --list-sessions / --delete-session run acts on saved sessions and exits: it
