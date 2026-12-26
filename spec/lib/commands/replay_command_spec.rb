@@ -83,14 +83,6 @@ RSpec.describe Commands::ReplayCommand do
       expect(run('', registry)).to include('nothing recorded')
     end
 
-    it 'says nothing to replay when there is no registry' do
-      io = StringIO.new
-      described_class.new(file_list: nil,
-                          ui: UI::Console.new(stdout: io)).handle('')
-
-      expect(io.string).to include('No registry')
-    end
-
     it 'honours limit 0 as print nothing' do
       expect(run('0', recorded_registry)).to include('limit 0 prints nothing')
     end

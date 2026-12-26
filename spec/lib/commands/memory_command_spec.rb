@@ -20,15 +20,16 @@ RSpec.describe Commands::MemoryCommand do
   # The run's settings carry the palette (issue #286): the main-thread renderer
   # paints with SystemSettings#output_palette, never with a Harness. A palette
   # renders the body as markdown (#474): the emitter states the RAW stored text,
-  # the markers are consumed by the render. 'none' renders structure with no ANSI;
-  # no palette (run_command) prints the body as stored.
+  # the markers are consumed by the render. 'none' keeps every line uncolored, so
+  # the pins below compare text, not ANSI runs.
   def settings_with_palette(name = 'default')
     SystemSettings.from_options({ output_palette: name })
   end
 
   def run_command(dir, args = '')
     stdout = StringIO.new
-    described_class.new(locator: locator_with(dir),
+    described_class.new(settings: settings_with_palette('none'),
+                        locator: locator_with(dir),
                         ui: UI::Console.new(stdout: stdout)).handle(args)
     stdout.string
   end
@@ -46,22 +47,19 @@ RSpec.describe Commands::MemoryCommand do
     File.write(File.join(dir, Memories::DIR, "#{name}.md"), content)
   end
 
-  # Split a markdown table row (`| a | b |`) into its cells (the same helper the
-  # other :table specs use). This sink has no palette, so the listing renders the
-  # raw markdown table - the field boundaries survive as real delimiters, which is
-  # the point of #474.
-  def split_row(line)
-    line.strip.sub(/\A\|/, '').sub(/\|\z/, '').split(/\s*\|\s*/).map(&:strip)
+  # A command always carries the run's settings, so the listing renders as
+  # kramdown's box table (the same shape models_command_spec reads): strip any
+  # ANSI runs and split a `│ a │ b │` row into cells - the field boundaries
+  # survive as real delimiters, which is the point of #474.
+  def box_rows(out)
+    out.gsub(/\e\[[0-9;]*m/, '').lines.map(&:chomp)
+       .grep(/\A\s*│/).map { |l| l.split('│', -1)[1..-2].map(&:strip) }
   end
 
-  # Data rows only: the markdown rule row and the header row are dropped so a pin
-  # compares one note to one row, whatever kramdown padded the columns to.
+  # Data rows only: the header row is dropped so a pin compares one note to one
+  # row, whatever kramdown padded the columns to.
   def table_rows(out)
-    out.lines.map(&:chomp)
-       .select { |l| l.start_with?('|') }
-       .reject { |l| l.match?(/\A\| [-| ]+\|\z/) }
-       .reject { |l| split_row(l)[0] == 'number' }
-       .map { |l| split_row(l) }
+    box_rows(out).drop(1)
   end
 
   describe 'the help entry (issue #323 contract)' do
@@ -97,10 +95,10 @@ RSpec.describe Commands::MemoryCommand do
       Dir.mktmpdir do |dir|
         write_note(dir, 'consent', 'YOLO skips the shell dialog.')
 
-        lines = run_command(dir).lines.map(&:chomp)
+        rows = box_rows(run_command(dir))
 
-        expect(lines).to include('| number | name | description | chars |')
-        expect(split_row(lines.find { |l| l.start_with?('| 1 |') })).to eq(
+        expect(rows.first).to eq(%w[number name description chars])
+        expect(rows[1]).to eq(
           ['1', 'consent', 'YOLO skips the shell dialog.', '28']
         )
       end
@@ -149,7 +147,8 @@ RSpec.describe Commands::MemoryCommand do
       Dir.mktmpdir do |dir|
         write_note(dir, 'sized', '12345')
 
-        expect(run_command(dir)).to include('| 1 | sized | 12345 | 5 |')
+        expect(table_rows(run_command(dir)))
+          .to eq([['1', 'sized', '12345', '5']])
       end
     end
   end

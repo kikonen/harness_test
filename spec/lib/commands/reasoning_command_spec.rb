@@ -128,15 +128,6 @@ RSpec.describe Commands::ReasoningCommand do
       expect(s.reasoning_lines).to be_nil
     end
 
-    it 'refuses to set the posture when the command has no settings' do
-      io = StringIO.new
-      registry = JobRegistry.new(logger: Logger.new(File::NULL))
-      registry.add_job(kind: :main, harness:)
-      described_class.new(registry:, file_list: nil,
-                          ui: UI::Console.new(stdout: io)).handle('off')
-
-      expect(io.string).to include('no settings')
-    end
   end
 
   # The /help copy: every form the handler accepts must be listed, and every

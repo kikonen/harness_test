@@ -41,7 +41,7 @@ module Commands
     private
 
     def memories
-      Memories.new(@locator.workdir, max_memories: @settings && @settings.max_memories)
+      Memories.new(@locator.workdir, max_memories: @settings.max_memories)
     end
 
     def list_memories

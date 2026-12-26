@@ -49,8 +49,6 @@ module Commands
     def self.mid_turn_safe? = true
 
     def handle(args)
-      return emit_role(:note, "No registry - nothing to list.") if registry.nil?
-
       # name is nil for empty args (split of "" is []), so every test below
       # goes through to_s.
       name, arg = args.to_s.strip.split(/\s+/, 2)
@@ -264,10 +262,6 @@ module Commands
       # new job with x, and the switch below re-records this very line into that
       # job's buffer, so keeping the word here would store the usage twice.
       prompt = "" if prompt == "sub_agent"
-      if @harness_factory.nil?
-        return emit_role(:error, "No HarnessFactory - this run adds no agents.")
-      end
-
       # No `dependencies`: those gate a job's START, and a foreground job the
       # user prompts has no gate to wait behind. `requested_by` is the link out.
       job = @harness_factory.add_harness_job(
@@ -308,9 +302,6 @@ module Commands
 
       if target.running?
         return emit_role(:error, "job ##{id} is running; it cannot be interrupted here")
-      end
-      if @locator.nil? || system_saver.nil?
-        return emit_role(:error, "No system id - a job is named by its directory.")
       end
 
       target.interrupt

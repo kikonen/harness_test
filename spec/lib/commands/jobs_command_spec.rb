@@ -431,13 +431,6 @@ RSpec.describe Commands::JobsCommand do
       expect(out).to include('not retained')
     end
 
-    it 'says nothing to list when there is no registry' do
-      io = StringIO.new
-      described_class.new(file_list: nil,
-                          ui: UI::Console.new(stdout: io)).handle('')
-
-      expect(io.string).to include('No registry')
-    end
   end
 
   # /jobs add (issue #548): the command builds the agent through the run's
