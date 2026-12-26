@@ -13,6 +13,8 @@ require 'worker'
 # reads only the two system keys (foreground job, replay tail) and never the
 # scheduling registry itself.
 RSpec.describe SystemRecord do
+  let(:settings) { SystemSettings.from_options({}) }
+
   def registry_with_tail(tail)
     registry = JobRegistry.new(logger: Logger.new(File::NULL))
     registry.add_job(kind: :main)
@@ -26,7 +28,7 @@ RSpec.describe SystemRecord do
     node = registry.add_job(kind: :command, requested_by: registry.jobs.first)
     registry.foreground = node.id
 
-    expect(described_class.new(registry).foreground_job).to eq(node.id)
+    expect(described_class.new(registry, settings:).foreground_job).to eq(node.id)
   end
 
   # The keys are read live, not snapshotted when SystemRecord is built: a system adds
@@ -35,7 +37,7 @@ RSpec.describe SystemRecord do
   it 'reads the registry live, not a snapshot taken at construction' do
     registry = JobRegistry.new(logger: Logger.new(File::NULL))
     registry.add_job(kind: :main)
-    record = described_class.new(registry)
+    record = described_class.new(registry, settings:)
 
     expect(record.foreground_job).to eq(0)
 
@@ -49,7 +51,7 @@ RSpec.describe SystemRecord do
     tail = [{ type: 'user', origin: 'user', content: 'do the thing' }]
     registry = registry_with_tail(tail)
 
-    expect(described_class.new(registry).replay_tail).to eq(
+    expect(described_class.new(registry, settings:).replay_tail).to eq(
       registry.replay_tail_for_save
     )
   end
@@ -58,7 +60,7 @@ RSpec.describe SystemRecord do
     registry = JobRegistry.new(max_saved: 0, logger: Logger.new(File::NULL))
     registry.add_job(kind: :main)
 
-    expect(described_class.new(registry).replay_tail).to eq([])
+    expect(described_class.new(registry, settings:).replay_tail).to eq([])
   end
   # issue #548 increment 2: the writer persists the system -> job map and the next
   # job id. next_id is read live so a resumed system continues numbering.
@@ -67,7 +69,7 @@ RSpec.describe SystemRecord do
     registry.add_job(kind: :main)
     registry.add_job(kind: :command)
 
-    expect(described_class.new(registry).next_id).to eq(2)
+    expect(described_class.new(registry, settings:).next_id).to eq(2)
   end
 
   # The system.json index is enumeration + size metadata only (issue #548 E): it
@@ -78,7 +80,7 @@ RSpec.describe SystemRecord do
     main = registry.add_job(kind: :main)
     registry.add_job(kind: :command, requested_by: main, dependencies: [main])
 
-    jobs = described_class.new(registry).jobs_for_save
+    jobs = described_class.new(registry, settings:).jobs_for_save
 
     expect(jobs.map { |j| j[:id] }).to eq([0, 1])
     expect(jobs[0][:kind]).to eq(:main)
@@ -114,8 +116,8 @@ RSpec.describe SystemRecord do
     sleep 0.4
 
     begin
-      expect(described_class.new(registry).jobs_for_save.map { |j| j[:messages] })
-        .to eq([0, nil, 0])
+      index = described_class.new(registry, settings:).jobs_for_save
+      expect(index.map { |j| j[:messages] }).to eq([0, nil, 0])
     ensure
       busy_worker.stop
       parked_worker&.stop
@@ -133,7 +135,7 @@ RSpec.describe SystemRecord do
       registry.add_job(kind: :command, requested_by: main, dependencies: [main])
       registry.add_job(kind: :timed, dependencies: [-> { true }])
 
-      described_class.new(registry).write_system_files(
+      described_class.new(registry, settings:).write_system_files(
         locator, session_h(id, dir))
 
       command = locator.read_job_record(1)
@@ -147,18 +149,22 @@ RSpec.describe SystemRecord do
   # locator like the id), and a later locator resolves the session by that tag.
   it 'writes the locator tag into system.json so it resolves on resume' do
     Dir.mktmpdir do |dir|
-      id      = 't1t1t1t1-0000-0000-0000-000000000000'
-      locator = SessionLocator.new(dir, session_id: id)
+      id       = 't1t1t1t1-0000-0000-0000-000000000000'
+      locator  = SessionLocator.new(dir, session_id: id)
       locator.tag = 'auth-refactor'
+      registry = JobRegistry.new(logger: Logger.new(File::NULL))
+      registry.add_job(kind: :main)
 
       # A realistic access shape (nested per-tier hashes), so SessionLocator#list
       # can count grants instead of dropping the entry on a malformed record.
-      described_class.new(nil).write_system_files(locator, {
-                                                    version: 1, session_id: id,
-                                                    created_at: '2026-01-01T00:00:00+00:00', workdir: dir,
-                                                    Session::FILE_CACHE_KEY => {},
-                                                    access: { both: { files: [], dirs: [], flat_dirs: [] } }
-                                                  })
+      sh = {
+        version: 1, session_id: id,
+        created_at: '2026-01-01T00:00:00+00:00', workdir: dir,
+        Session::FILE_CACHE_KEY => {},
+        access: { both: { files: [], dirs: [], flat_dirs: [] } }
+      }
+
+      described_class.new(registry, settings:).write_system_files(locator, sh)
 
       run = JSON.parse(File.read(locator.system_file_path), symbolize_names: true)
       expect(run[:tag]).to eq('auth-refactor')
@@ -181,7 +187,7 @@ RSpec.describe SystemRecord do
       locator = SessionLocator.new(dir, session_id: id)
       registry = JobRegistry.new(logger: Logger.new(File::NULL))
       main   = registry.add_job(kind: :main)
-      record = described_class.new(registry)
+      record = described_class.new(registry, settings:)
 
       expect(record.write_system_files(locator, session_h(id, dir), dedupe: true)).not_to be_nil
       # Nothing changed and the file was replaced by hand: a skipped write leaves
@@ -212,12 +218,14 @@ RSpec.describe SystemRecord do
     }
   end
 
-  it 'writes system.json + an empty replay.json for a registry-less (one-job) record' do
+  it 'writes system.json + an empty replay.json for a one-job system' do
     Dir.mktmpdir do |dir|
-      id      = 'aaaaaaaa-0000-0000-0000-000000000000'
-      locator = SessionLocator.new(dir, session_id: id)
+      id       = 'aaaaaaaa-0000-0000-0000-000000000000'
+      locator  = SessionLocator.new(dir, session_id: id)
+      registry = JobRegistry.new(logger: Logger.new(File::NULL))
+      registry.add_job(kind: :main)
 
-      described_class.new(nil).write_system_files(
+      described_class.new(registry, settings:).write_system_files(
         locator, session_h(id, dir))
 
       run = JSON.parse(File.read(locator.system_file_path), symbolize_names: true)
@@ -231,13 +239,14 @@ RSpec.describe SystemRecord do
 
   it 'records NO conversation in the system half - the seam SystemRecord enforces' do
     Dir.mktmpdir do |dir|
-      id      = 'bbbbbbbb-0000-0000-0000-000000000000'
-      locator = SessionLocator.new(dir, session_id: id)
-      sh      = session_h(id, dir)
+      id       = 'bbbbbbbb-0000-0000-0000-000000000000'
+      locator  = SessionLocator.new(dir, session_id: id)
+      registry = JobRegistry.new(logger: Logger.new(File::NULL))
+      registry.add_job(kind: :main)
+      sh       = session_h(id, dir)
       sh[:messages] = [{ role: 'user', content: 'secret chain' }]
 
-      described_class.new(nil).write_system_files(
-        locator, sh)
+      described_class.new(registry, settings:).write_system_files(locator, sh)
 
       run = JSON.parse(File.read(locator.system_file_path), symbolize_names: true)
       expect(run).not_to have_key(:messages)
@@ -257,7 +266,7 @@ RSpec.describe SystemRecord do
       child.buffer.keep_window
       registry.foreground = main.id
 
-      described_class.new(registry).write_system_files(
+      described_class.new(registry, settings:).write_system_files(
         locator, session_h(id, dir))
 
       fg = JSON.parse(File.read(locator.job_replay_file_path(0)), symbolize_names: true)
@@ -267,17 +276,17 @@ RSpec.describe SystemRecord do
     end
   end
 
-  it 'writes the system -> job map from a real registry, postures read off the registry settings' do
+  it 'writes the system -> job map from a real registry, postures off the settings' do
     Dir.mktmpdir do |dir|
       id       = 'cccccccc-0000-0000-0000-000000000000'
       locator  = SessionLocator.new(dir, session_id: id)
       settings = SystemSettings.from_options({ yolo: true })
-      registry = JobRegistry.new(settings: settings, logger: Logger.new(File::NULL))
+      registry = JobRegistry.new(logger: Logger.new(File::NULL))
       main = registry.add_job(kind: :main)
       registry.add_job(kind: :command, requested_by: main, dependencies: [main])
       registry.foreground_buffer.restore([{ type: 'user', origin: 'user', content: 'shown' }])
 
-      described_class.new(registry).write_system_files(
+      described_class.new(registry, settings:).write_system_files(
         locator, session_h(id, dir))
 
       run = JSON.parse(File.read(locator.system_file_path), symbolize_names: true)
@@ -295,15 +304,15 @@ RSpec.describe SystemRecord do
   # a boolean posture, so it is written straight (nil = no cap), never through
   # the posture? reader - and a session saved before the key existed simply has
   # no key, which restore_persisted reads as "keep the config value".
-  it 'saves the reasoning cap from the registry settings (issue #784)' do
+  it 'saves the reasoning cap from the settings it was built with (issue #784)' do
     Dir.mktmpdir do |dir|
       id       = 'aaaaaaaa-0000-0000-0000-000000000000'
       locator  = SessionLocator.new(dir, session_id: id)
       settings = SystemSettings.from_options({ reasoning_lines: 8 })
-      registry = JobRegistry.new(settings: settings, logger: Logger.new(File::NULL))
+      registry = JobRegistry.new(logger: Logger.new(File::NULL))
       registry.add_job(kind: :main)
 
-      described_class.new(registry).write_system_files(
+      described_class.new(registry, settings:).write_system_files(
         locator, session_h(id, dir))
 
       run = JSON.parse(File.read(locator.system_file_path), symbolize_names: true)
@@ -316,10 +325,10 @@ RSpec.describe SystemRecord do
       id       = 'bbbbbbbb-0000-0000-0000-000000000000'
       locator  = SessionLocator.new(dir, session_id: id)
       settings = SystemSettings.from_options({})
-      registry = JobRegistry.new(settings: settings, logger: Logger.new(File::NULL))
+      registry = JobRegistry.new(logger: Logger.new(File::NULL))
       registry.add_job(kind: :main)
 
-      described_class.new(registry).write_system_files(
+      described_class.new(registry, settings:).write_system_files(
         locator, session_h(id, dir))
 
       run = JSON.parse(File.read(locator.system_file_path), symbolize_names: true)
@@ -339,7 +348,7 @@ RSpec.describe SystemRecord do
       child = registry.add_job(kind: :sub_agent, requested_by: main, dependencies: [main])
       child.finish('child answer')
 
-      described_class.new(registry).write_system_files(
+      described_class.new(registry, settings:).write_system_files(
         locator, session_h(id, dir))
 
       job0 = locator.read_job_record(0)
@@ -370,7 +379,7 @@ RSpec.describe SystemRecord do
       child = registry.add_job(kind: :sub_agent, requested_by: main, launch: :spawn)
       registry.add_job(kind: :sub_agent, requested_by: main, id: child.id + 1)
 
-      described_class.new(registry).write_system_files(locator, session_h(id, dir))
+      described_class.new(registry, settings:).write_system_files(locator, session_h(id, dir))
 
       expect(locator.read_job_record(child.id)[:launch]).to eq('spawn') # raw JSON
       expect(locator.read_job_record(child.id + 1)[:launch]).to be_nil
@@ -395,7 +404,7 @@ RSpec.describe SystemRecord do
       child = registry.add_job(kind: :sub_agent, requested_by: main, launch: :spawn,
                                mission: 'find the parser in lib/x.rb')
 
-      described_class.new(registry).write_system_files(locator, session_h(id, dir))
+      described_class.new(registry, settings:).write_system_files(locator, session_h(id, dir))
 
       expect(locator.read_job_record(child.id)[:mission])
         .to eq('find the parser in lib/x.rb')
@@ -426,7 +435,7 @@ RSpec.describe SystemRecord do
       stale.mark_running
 
       begin
-        described_class.new(registry).write_system_files(locator, session_h(id, dir))
+        described_class.new(registry, settings:).write_system_files(locator, session_h(id, dir))
         expect(locator.read_job_record(0)[:status]).to eq('interrupted')
       ensure
         worker.stop
@@ -450,7 +459,7 @@ RSpec.describe SystemRecord do
       worker.stop
 
       begin
-        described_class.new(registry).write_system_files(locator, session_h(id, dir))
+        described_class.new(registry, settings:).write_system_files(locator, session_h(id, dir))
         expect(locator.read_job_record(0)[:status]).to eq('pending')
       ensure
         worker.stop
@@ -470,7 +479,7 @@ RSpec.describe SystemRecord do
       main  = registry.add_job(kind: :main)
       child = registry.add_job(kind: :sub_agent, requested_by: main)
       child.finish('findings')
-      described_class.new(registry).write_system_files(locator, session_h(id, dir))
+      described_class.new(registry, settings:).write_system_files(locator, session_h(id, dir))
 
       saved = JSON.parse(
         File.read(locator.job_file_path(child.id)), symbolize_names: true)
@@ -490,33 +499,10 @@ RSpec.describe SystemRecord do
       registry = JobRegistry.new(logger: Logger.new(File::NULL))
       registry.add_job(kind: :main).finish(->(x) { x })
 
-      described_class.new(registry).write_system_files(
+      described_class.new(registry, settings:).write_system_files(
         locator, session_h(id, dir))
 
       expect(locator.read_job_record(0)[:result]).to eq('(unserializable Proc)')
-    end
-  end
-
-  it 'writes the degenerate job.json when the record has no registry' do
-    Dir.mktmpdir do |dir|
-      id      = 'abababab-0000-0000-0000-000000000000'
-      locator = SessionLocator.new(dir, session_id: id)
-
-      described_class.new(nil).write_system_files(
-        locator, session_h(id, dir))
-
-      # A nil-registry save has no Job to take a result from, so it records an
-      # unfinished job with the fields a live Job would supply.
-      expect(locator.read_job_record(0)).to eq(
-        id: 0,
-        kind: 'main',
-        mission: nil,
-        status: 'pending',
-        result: nil,
-        requested_by: nil,
-        launch: nil,
-        dependencies: []
-      )
     end
   end
 end

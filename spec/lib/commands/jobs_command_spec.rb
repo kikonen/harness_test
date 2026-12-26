@@ -458,7 +458,7 @@ RSpec.describe Commands::JobsCommand do
         locator: SessionLocator.new(workdir, session_id: NAME_RUN_ID),
         settings: SystemSettings.from_options({}),
         file_list: FileList.new([], workdir: workdir, logger: Logger.new(File::NULL)),
-        system_saver: SystemSaver.new(SessionLocator.new(workdir, session_id: NAME_RUN_ID), registry, logger: Logger.new(File::NULL)),
+        system_saver: SystemSaver.new(SessionLocator.new(workdir, session_id: NAME_RUN_ID), registry, settings: SystemSettings.from_options({}), logger: Logger.new(File::NULL)),
         logger: Logger.new(File::NULL))
       main = factory.add_harness_job(kind: :main)
       io = StringIO.new
@@ -602,11 +602,11 @@ RSpec.describe Commands::JobsCommand do
         locator: SessionLocator.new(workdir, session_id: NAME_RUN_ID),
         settings: SystemSettings.from_options({}),
         file_list: FileList.new([], workdir: workdir, logger: Logger.new(File::NULL)),
-        system_saver: SystemSaver.new(SessionLocator.new(workdir, session_id: NAME_RUN_ID), registry, logger: Logger.new(File::NULL)),
+        system_saver: SystemSaver.new(SessionLocator.new(workdir, session_id: NAME_RUN_ID), registry, settings: SystemSettings.from_options({}), logger: Logger.new(File::NULL)),
         logger: Logger.new(File::NULL))
       main  = factory.add_harness_job(kind: :main)
       child = factory.add_harness_job(kind: :sub_agent, requested_by: main)
-      saver = SystemSaver.new(SessionLocator.new(workdir, session_id: NAME_RUN_ID), registry, logger: Logger.new(File::NULL))
+      saver = SystemSaver.new(SessionLocator.new(workdir, session_id: NAME_RUN_ID), registry, settings: SystemSettings.from_options({}), logger: Logger.new(File::NULL))
       registry.foreground = main.id
       saver.save_run if saved
       io = StringIO.new

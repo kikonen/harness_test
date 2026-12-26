@@ -15,41 +15,42 @@ require_relative "session"
 # writes system.json (identity, postures, access, the system -> job map) and the
 # foreground job's replay.json, reading the registry LIVE so a save records the
 # system as it is at save time. SessionManager keeps only its own job's
-# session.json - the conversation a single LLM loop owns. A record built without
-# a registry is the degenerate one-job system (its only job is 0, the main turn),
-# so a standalone save still produces a valid layered record.
+# session.json - the conversation a single LLM loop owns. The record DESCRIBES a
+# registry, so a registry-less record is not a mode, and the postures it writes
+# come from the settings it was built with, never from the registry.
 class SystemRecord
-  def initialize(registry)
+  def initialize(registry, settings:)
     @registry = registry
+    @settings = settings
     # What this record last wrote into system.json, so a periodic caller can
     # skip a beat that would change nothing (see #write_system_files).
     @last_system_payload = nil
   end
 
   # The job that was foreground at save (issue #286); a resumed system restores
-  # which buffer was active from this id. A registry-less record defaults to 0.
+  # which buffer was active from this id.
   def foreground_job
-    (@registry&.foreground) || 0
+    @registry.foreground
   end
 
   # The saved tail of the foreground job's buffer (issue #458), the shape
-  # JobRegistry#replay_tail_for_save produces. A registry-less record has none.
+  # JobRegistry#replay_tail_for_save produces.
   def replay_tail
-    @registry ? @registry.replay_tail_for_save : []
+    @registry.replay_tail_for_save
   end
 
   # issue #548 increment 4b: the saved tail of ANY retained job (its own buffer,
   # which the registry owns). Reading it is main-safe because the registry is the
-  # only buffer writer. A registry-less record or an unretained id has no tail.
+  # only buffer writer. An unretained id has no tail.
   def replay_tail_for_job(job_id)
-    @registry ? @registry.replay_tail_for_job(job_id) : []
+    @registry.replay_tail_for_job(job_id)
   end
 
   # The id the NEXT job will take (issue #548): persisted so a resumed system
   # continues numbering instead of reusing an id. Read live, not snapshotted at
-  # CLI#setup - a system adds jobs as it goes. A registry-less record starts at 1.
+  # CLI#setup - a system adds jobs as it goes.
   def next_id
-    (@registry&.next_id) || 1
+    @registry.next_id
   end
 
   # One system.json entry per retained job (issue #548): the system -> job map the
@@ -58,11 +59,8 @@ class SystemRecord
   # which jobs this system owns, what each was (kind/status), and its conversation
   # size - the fields a listing reads without opening a job file. The per-job DETAIL
   # (result, requested_by, dependencies) is written ONLY into the job's own job.json
-  # (see #job_record), so a fact has one source. A registry-less record writes the
-  # degenerate one-job system (job 0, the main turn).
+  # (see #job_record), so a fact has one source.
   def jobs_for_save
-    return degenerate_index if @registry.nil?
-
     @registry.jobs.map { |job| index_entry(job) }
   end
 
@@ -138,36 +136,27 @@ class SystemRecord
   # system record is about to describe, the same way conversation_size reads a
   # job's own harness - never off a harness handed to the writer.
   def mcp_connected_summary
-    Array(@registry&.foreground_job&.harness&.mcp_connected_summary)
+    Array(@registry.foreground_job&.harness&.mcp_connected_summary)
   end
 
-  # A record with no registry (or none carrying settings) records the default
-  # posture, exactly as a session saved before the key existed records nothing.
   def posture?(key)
-    @registry&.settings&.public_send(key) == true
+    @settings.public_send(key) == true
   end
 
   # A count, not a boolean, so it does not ride #posture?: nil (no cap) is a posture
   # of its own, and a session saved before the key existed simply has no key.
   def reasoning_lines
-    settings = @registry&.settings
-    settings ? settings.reasoning_lines : nil
+    @settings.reasoning_lines
   end
 
   def palette_name
-    settings = @registry&.settings
-    settings ? settings.output_palette.name : UI::Palette.fetch(nil).name
+    @settings.output_palette.name
   end
 
   # Yields [job, job_id] for every job a save records, so the index, the job.json
   # and the replay tail are all read off the SAME live job (issue #548 E: one
-  # source per fact). A registry-less record yields the degenerate one-job system.
+  # source per fact).
   def each_saved_job
-    if @registry.nil?
-      yield nil, 0
-      return
-    end
-
     @registry.jobs.each { |job| yield job, job.id }
   end
 
@@ -177,11 +166,8 @@ class SystemRecord
   # live job never carries: a :running job whose worker has NO round running was
   # left mid-turn when the run ended (the stuck-resume case), and a resume reads
   # that back as :pending - the saved status is the evidence the work can be
-  # re-run. The degenerate (registry-less) main turn is a job 0 :main/:pending
-  # with no conversation.
+  # re-run.
   def index_entry(job)
-    return degenerate_index.first if job.nil?
-
     {
       id: job.id,
       kind: job.kind,
@@ -201,8 +187,6 @@ class SystemRecord
   # Job#ready? callable) has no id to record and is omitted until the resume path
   # can restore it as a predicate.
   def job_record(job, job_id)
-    return degenerate_record if job.nil?
-
     {
       type: job.type,
       id: job_id,
@@ -231,25 +215,6 @@ class SystemRecord
     return job.result if JSON.parse(JSON.generate(job.result)) == job.result
 
     "(unserializable #{job.result.class})"
-  end
-
-  # A registry-less save records a system whose only job is 0 (the main turn): its
-  # index entry and its job record, both the degenerate one-job facts.
-  def degenerate_index
-    [{ id: 0, kind: :main, status: :pending, dir: "jobs/0", messages: 0 }]
-  end
-
-  def degenerate_record
-    {
-      id: 0,
-      kind: :main,
-      mission: nil,
-      status: :pending,
-      result: nil,
-      requested_by: nil,
-      launch: nil,
-      dependencies: []
-    }
   end
 
   # A dependency is a Job (edge with an id) OR a callable predicate. Only the

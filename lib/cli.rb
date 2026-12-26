@@ -84,6 +84,7 @@ class CLI
   end
 
   def foreground_harness
+    # Terminal mode builds no registry: `&.` guards ONE call, not the chain.
     @registry&.foreground_job&.harness
   end
 
@@ -110,10 +111,9 @@ class CLI
       max_spawn_depth: @settings.max_spawn_depth || JobRegistry::DEFAULT_MAX_SPAWN_DEPTH,
       max_saved: @settings.resume_replay_entries,
       tasks_kept: @settings.output_tasks_kept,
-      settings: @settings,
       logger:)
 
-    @system_saver = SystemSaver.new(@locator, @registry, logger:)
+    @system_saver = SystemSaver.new(@locator, @registry, settings: @settings, logger:)
 
     @harness_factory = HarnessFactory.new(
       registry: @registry,
