@@ -167,6 +167,40 @@ class Session
     self
   end
 
+  # Evict the tool-result bodies a caller named (issue #869): slot index ->
+  # replacement content. The rewrite and the measurement invalidation are ONE
+  # operation: a pruned chain no longer matches the last server measurement or
+  # the frozen token anchor, and leaving either would make context_current
+  # report the PRE-prune size - the compaction trigger would never see the
+  # reclaimed space. Every replaced entry keeps its tool_call_id, so each call
+  # stays answered and the chain stays sendable. Returns how many changed.
+  def prune_spilled_results(slots)
+    return 0 if slots.nil? || slots.empty?
+
+    entries = @chain.to_a[0..]
+    slots.each do |index, content|
+      msg = entries[index]
+      unless msg.is_a?(Chain::ToolResult)
+        raise ArgumentError, "chain slot #{index} is not a tool result"
+      end
+
+      entries[index] = Chain::ToolResult.new(tool_call_id: msg.tool_call_id, content:)
+    end
+    @chain.replace_with(entries)
+    invalidate_context_measurement
+    slots.size
+  end
+
+  # The last server measurement describes the chain as it was BEFORE a rewrite,
+  # so drop it and the anchor prefix frozen with it: the next estimate is built
+  # from the chain's current content. Narrower than reset_stats - the reasoning
+  # of the last turn is still valid display data, only the sizes are stale.
+  def invalidate_context_measurement
+    @last_stats   = nil
+    @token_anchor = nil
+    self
+  end
+
   # The LAST call's prompt_tokens is the true size: each call's prompt already
   # carries the history, so summing iterations would overcount.
   def context_used

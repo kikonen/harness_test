@@ -145,6 +145,36 @@ RSpec.describe OutputBudget do
     end
   end
 
+  # issue #869: the reclaimer finds evictable results by matching the notice
+  # prose .notice writes, so the two must stay in sync.
+  describe '.spill_path_in' do
+    it 'returns the spill path a notice names' do
+      text = "preview\n#{described_class.notice(9_999,
+        spill: '.harness/sessions/x/results/run-1.txt')}"
+
+      expect(described_class.spill_path_in(text))
+        .to eq('.harness/sessions/x/results/run-1.txt')
+    end
+
+    it 'returns nil for a notice with no spill path' do
+      expect(described_class.spill_path_in(described_class.notice(9_999)))
+        .to be_nil
+    end
+
+    it 'returns nil for text with no notice at all' do
+      expect(described_class.spill_path_in('just a result')).to be_nil
+    end
+
+    it 'round-trips a fit result capped with a spill' do
+      fit  = described_class.fit(blob(100_000), limit: 10_000)
+      full = fit.text + described_class.notice(fit.bytes_dropped,
+        spill: '.harness/sessions/x/results/run-9.txt')
+
+      expect(described_class.spill_path_in(full))
+        .to eq('.harness/sessions/x/results/run-9.txt')
+    end
+  end
+
   # A LINE slice, not a byte slice: the model knows line numbers (search and
   # grep report them), no byte offset into a UTF-8 file it could name.
   describe '.read_slice' do

@@ -11,6 +11,7 @@ require_relative "chain"
 require_relative "harness_config"
 require_relative "compactor"
 require_relative "compact_archive"
+require_relative "spill_reclaimer"
 
 # Manages all session-related logic: prompt flow, compaction, rules file,
 # model switching, and persistence (save/resume/list).
@@ -27,6 +28,14 @@ class SessionManager
   # without ever hitting pre-send or post-turn, so without this the whole loop's
   # work is unsaved until it ends.
   SAVE_DURING_LOOP_INTERVAL = 60.0
+
+  # The soft tier's skip gate (issue #869): the post-reclaim number is a chars/4
+  # ESTIMATE - the rewrite invalidates the server measurement - and chars/4 can
+  # read tens of percent LOW on code-heavy text. So the estimate must clear the
+  # trigger by this factor before the compaction is skipped: a wrongly skipped
+  # compaction rides on to the context-exceeded backstop, a wrongly compacted
+  # one costs only one summary request. doc/context_reclaim_design.md.
+  RECLAIM_SKIP_HEADROOM = 1.5
 
   # A save writes this job's OWN jobs/<id>/session.json, never the foreground's.
   # The run's owner sets it; the main turn is job 0 (the default).
@@ -322,6 +331,20 @@ class SessionManager
     # Guard an absurdly small window against a huge system prompt.
     return false if chain.size - 1 < 4
 
+    # The soft tier (issue #869): evict stale spilled previews before
+    # summarizing the whole world. This fires ONLY where the blunt compaction
+    # fires, and a mid-chain REPLACE breaks the server's prompt prefix from the
+    # evicted entry on - the same break the compaction it replaces would cause
+    # (which also pays a forked summary request), so the reclaim never ADDS a
+    # cache break. It skips the compaction only when the eviction got the chain
+    # under the trigger WITH HEADROOM: the post-reclaim number is an estimate,
+    # not a measurement, so it must clear the trigger by RECLAIM_SKIP_HEADROOM.
+    # doc/context_reclaim_design.md.
+    if reclaim_spilled_previews.positive?
+      used = @harness.session.context_used
+      return false if used && used[:tokens].to_i * RECLAIM_SKIP_HEADROOM < trigger
+    end
+
     Worker.emit(
       :compact,
       origin: :session_manager,
@@ -379,6 +402,28 @@ class SessionManager
       origin: :session_manager,
       content: "in-loop compaction failed: #{ErrorText.label(e)} - keeping the existing chain")
     false
+  end
+
+  # The soft tier of context management (issue #869): evict the bodies of
+  # stale tool results whose full text is already spilled to disk, so the
+  # chain carries a pointer instead of a ~100 KB preview. The blunt compaction
+  # stays the backstop and runs right after when the eviction does not get the
+  # chain under the trigger. Returns how many entries were evicted.
+  # Best-effort: a failure here must never break the turn that triggered it.
+  def reclaim_spilled_previews
+    reclaimer = SpillReclaimer.new(result_spill: @harness.result_spill)
+    slots     = reclaimer.slots(@harness.session.chain.to_a)
+    return 0 if slots.empty?
+
+    count   = @harness.session.prune_spilled_results(slots)
+    message = "context reclaim: evicted #{count} stale tool result(s) - " \
+      "their full text stays in the spill files"
+    logger.info message
+    Worker.emit(:compact, origin: :session_manager, content: { message: })
+    count
+  rescue StandardError => e
+    logger.warn "context reclaim failed: #{ErrorText.label(e)}"
+    0
   end
 
   # Only the API TYPE is named here: the endpoint path is already in the

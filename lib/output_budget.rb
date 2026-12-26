@@ -35,6 +35,12 @@ module OutputBudget
   # output it came from (issue #606).
   NOTICE_RESERVE = 320
 
+  # The spill path a capped result's notice names, or nil (#869). The notice
+  # prose is fixed by .notice, so the reclaimer finds evictable results by
+  # matching it; a stray match is harmless because ResultSpill#covers? refuses
+  # any path outside this job's spill dir before the body is evicted.
+  SPILL_NOTICE_RE = /read the full text saved to (\S+)\)/
+
   Result = Struct.new(:text, :lines_dropped, :lines_clipped, :bytes_dropped) do
     def truncated?
       lines_dropped.positive? || lines_clipped.positive? || bytes_dropped.positive?
@@ -208,6 +214,12 @@ module OutputBudget
       "command through head or tail to see more"
     head += ", or read the full text saved to #{spill}" if spill
     "#{head})"
+  end
+
+  # The spill path .notice wrote into a capped result, or nil when the text
+  # carries no spill notice.
+  def self.spill_path_in(text)
+    text.to_s[SPILL_NOTICE_RE, 1]
   end
 
   # Byte-slices a line on CHARACTER boundaries (never mid-character).
