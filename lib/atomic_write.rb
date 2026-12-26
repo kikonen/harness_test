@@ -5,20 +5,26 @@ require_relative "error_text"
 
 # How this harness writes a SESSION record file: a job's messages.json /
 # session.json (#881) and the system's system.json / job.json / replay.json
-# (#886). Not yet every JSON the harness writes - a compaction trace still goes
-# out with a bare File.write. `File.write` TRUNCATES before it writes, so a kill
-# inside that window leaves a PARTIAL file, and the readers parse whatever exists
-# (#chain_under, #read_system, #parse_json): a partial record is a raise on resume,
-# or a session that vanishes from /sessions in silence. A temp beside the target
+# (#886), and the consent lists allowed_commands.yml / shell_commands.yml /
+# allowed_hosts.yml (#893). Not yet every file the harness writes - a compaction
+# trace still goes out with a bare File.write. `File.write` TRUNCATES before it
+# writes, so a kill inside that window leaves a PARTIAL file, and the readers
+# parse whatever exists (#chain_under, #read_system, #parse_json): a partial
+# record is a raise on resume, or a session that vanishes from /sessions in
+# silence, or a consent list that reads as "no grants". A temp beside the target
 # plus one rename has no such window: the target is always complete, never absent.
 #
-# The temp name is DETERMINISTIC because nothing prunes a file inside a session or
-# job dir (#557 removes job DIRS), so a unique name per write would leave strays
-# nothing collects; a fixed name means the next write overwrites the one a kill
-# left. It also assumes ONE owner per path: every writer of these files is the main
-# thread or a single SessionManager's @save_lock (#822), and nothing here flocks.
-# A stray is invisible to every reader: the locators name their files explicitly and
-# glob directories, not `*`. No fsync - this buys a process kill, not a power loss.
+# The temp name is DETERMINISTIC because nothing prunes a stray where these live
+# (a session or job dir, or .harness/), so a unique name per write would leave
+# strays nothing collects; a fixed name means the next write overwrites the one a
+# kill left. That assumes ONE owner per path, and nothing here flocks: the session
+# files have it by construction (the main thread, or one SessionManager's
+# @save_lock, #822), while two allowlist instances can share a path - the same
+# residual as their read-modify-write, not a new one.
+#
+# A stray is invisible to every reader: each names its own file exactly, and
+# nothing globs `*` over a session, job or .harness/ dir. No fsync - this buys a
+# process kill, not a power loss.
 # Rationale and the measured states: doc/session_layers_design.md.
 module AtomicWrite
   # `logger` gets one line when the atomic path is unavailable; nil says nothing.

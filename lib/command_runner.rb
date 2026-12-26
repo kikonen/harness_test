@@ -67,7 +67,8 @@ class CommandRunner
     @auto_approve_all = auto_approve_all
     @allowlist = CommandAllowlist.new(
       file_list.workdir,
-      file: LISTS.fetch(list.to_sym))
+      file: LISTS.fetch(list.to_sym),
+      logger: @logger)
   end
 
   # Run a command after any required user consent. Returns the formatted

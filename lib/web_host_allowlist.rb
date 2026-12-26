@@ -4,6 +4,7 @@ require "fileutils"
 require "yaml"
 
 require_relative "text_normalizer"
+require_relative "atomic_write"
 
 # The persisted host grants for web.fetch (issue #33) - the network equivalent of
 # the command allowlist, and deliberately NOT the same shape.
@@ -21,9 +22,11 @@ require_relative "text_normalizer"
 class WebHostAllowlist
   FILENAME = "allowed_hosts.yml"
 
-  def initialize(workdir, file: FILENAME)
+  # +logger+ is optional: only the rename-refused fallback warns through it.
+  def initialize(workdir, file: FILENAME, logger: nil)
     @workdir  = workdir
     @path     = File.join(workdir, ".harness", file)
+    @logger   = logger
     @hosts    = load
   end
 
@@ -124,8 +127,13 @@ class WebHostAllowlist
     []
   end
 
+  # The read-modify-write is NOT atomic end to end: two writers can still
+  # interleave load/save. Same residual as SystemSaver#remove_job after #886.
   def save
     FileUtils.mkdir_p(File.dirname(@path))
-    File.write(@path, YAML.dump(@hosts))
+    # Atomic (#893): a truncated file reads as "no grants" and every host the
+    # user granted is gone. Unlike the command list this one cannot WIDEN - the
+    # match is exact - so a partial file only ever costs grants.
+    AtomicWrite.write(@path, YAML.dump(@hosts), logger: @logger)
   end
 end

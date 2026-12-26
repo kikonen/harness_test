@@ -53,7 +53,7 @@ module Tools
       @settings  = settings
       @logger    = logger
       @fetcher   = WebFetcher.new(guard: build_guard)
-      @allowlist = WebHostAllowlist.new(@workdir)
+      @allowlist = WebHostAllowlist.new(@workdir, logger: @logger)
       super(
         name: "web.fetch",
         description: DESCRIPTION,
