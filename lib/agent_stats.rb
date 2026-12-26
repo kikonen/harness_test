@@ -5,8 +5,8 @@
 # not drift apart - the human /jobs live list, the /jobs history (snapshotted at
 # trim by JobRegistry::HistoryEntry), and the model-facing agent.list (issue #617).
 # Callers pass Job#harness: a real Harness - which always carries the source - or
-# nil for a retired job (the job detaches its harness), so a nil harness yields ""
-# and no view fabricates a value it cannot read.
+# nil for a job that never attached one, so a nil harness yields "" and no view
+# fabricates a value it cannot read.
 module AgentStats
   module_function
 
