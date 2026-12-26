@@ -49,15 +49,13 @@ class MainLoop
     commands:,
     input_path:,
     system_saver:,
-    settings: nil,
-    renderer: nil,
+    settings:,
     logger:
   )
     @registry    = registry
     # The loop is the run's ONLY writer of console output, so the renderer it
     # paints with belongs here and not on a worker.
     @settings    = settings
-    @injected_renderer = renderer
     @ui          = ui
     @commands    = commands
     @input_path  = input_path
@@ -258,7 +256,7 @@ class MainLoop
   def write_system_half
     # --no-auto-save (or 'auto_save: false') means no periodic writing, this
     # included; /save and the exit save stay the explicit ones.
-    return if @settings && !@settings.auto_save_enabled?
+    return unless @settings.auto_save_enabled?
 
     logger.info("system half saved (heartbeat)") if @system_saver.save_system_half
   rescue StandardError => e
@@ -656,10 +654,13 @@ class MainLoop
   end
 
   def self.mode_badge(harness)
+    return nil if harness.nil?
+
+    settings = harness.settings
     tags = []
-    tags << "[#{harness&.settings&.command_mode_label}]" if harness&.settings&.command_mode_label
-    tags << "[#{harness&.settings&.stream_mode_label}]" if harness&.settings&.stream_mode_label
-    tags << "[#{harness&.plan_mode_label}]" if harness&.plan_mode_label
+    tags << "[#{settings.command_mode_label}]" if settings.command_mode_label
+    tags << "[#{settings.stream_mode_label}]" if settings.stream_mode_label
+    tags << "[#{harness.plan_mode_label}]" if harness.plan_mode_label
     tags.empty? ? nil : tags.join(" ")
   end
 
@@ -1095,13 +1096,11 @@ class MainLoop
   # UI::Palette, not the callable. The markdown posture is read live too, so a
   # mid-session /markdown switch reaches the next answer.
   def renderer
-    return @injected_renderer if @injected_renderer
-
     UI::Renderer.new(
       palette: UI::Renderer.palette_for(ui:, settings: @settings),
       ui:,
-      markdown: @settings&.markdown?,
-      markdown_max_width: @settings&.markdown_max_width,
-      reasoning_lines: @settings&.reasoning_lines)
+      markdown: @settings.markdown?,
+      markdown_max_width: @settings.markdown_max_width,
+      reasoning_lines: @settings.reasoning_lines)
   end
 end

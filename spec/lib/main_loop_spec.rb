@@ -33,17 +33,25 @@ end
 RSpec.describe MainLoop do
 
   let(:logger) { Logger.new(File::NULL) }
+  # The save beat and the renderer posture are read off settings, so every loop
+  # gets a real one; 'none' matches these specs' palette-less console.
+  let(:settings) do
+    SystemSettings.from_options({ auto_save: true, output_palette: 'none' })
+  end
+
   # The loop holds no worker (#286): it acts on the shown job's own worker, so
   # these specs build the smallest real registry (a single main job) and the
   # loop builds the worker lazily. The commands double answers what the loop
   # dispatches.
-  def spec_loop(input_path: nil, ui: nil, system_saver: LoopBeatSaver.new, **kwargs)
+  def spec_loop(input_path: nil, ui: nil, system_saver: LoopBeatSaver.new,
+                settings: self.settings, **kwargs)
     registry = JobRegistry.new(logger:)
     registry.add_job(kind: :main)
     ui ||= UI::Console.new(stdout: StringIO.new, stdin: StringIO.new)
     commands = kwargs.delete(:commands) { Object.new }
     MainLoop.new(system_saver:, registry:, ui:, commands:,
-                        input_path: input_path || InputPath.new(ui:, logger:), **kwargs, logger:)
+                        input_path: input_path || InputPath.new(ui:, logger:),
+                        settings:, **kwargs, logger:)
   end
 
   # A loop over a registry whose foreground job ALREADY has a live worker
@@ -58,7 +66,7 @@ RSpec.describe MainLoop do
     # worker has to actually be started, the way registry#worker_for starts it.
     worker.start unless worker.alive?
     [MainLoop.new(system_saver:, registry:, ui:, commands:,
-                         input_path: input_path || InputPath.new(ui:, logger:), logger:), worker]
+                         input_path: input_path || InputPath.new(ui:, logger:), settings:, logger:), worker]
   end
 
   # The dialog specs: a loop over a main job plus one BACKGROUND job, the shown
@@ -74,7 +82,7 @@ RSpec.describe MainLoop do
     commands = Object.new
     def commands.dispatch(_text, **) = :text
     loop_ = MainLoop.new(system_saver: LoopBeatSaver.new, registry:, ui:, commands:,
-                                input_path: InputPath.new(ui:, logger:), logger:)
+                                input_path: InputPath.new(ui:, logger:), settings:, logger:)
     [loop_, background]
   end
 
@@ -250,7 +258,7 @@ RSpec.describe MainLoop do
         registry.add_job(kind: kind)
         ui = UI::Console.new(stdout: StringIO.new, stdin: StringIO.new)
         loop_ = MainLoop.new(system_saver: LoopBeatSaver.new, registry:, ui:, commands: Object.new,
-                                    input_path: InputPath.new(ui:, logger:), logger:)
+                                    input_path: InputPath.new(ui:, logger:), settings:, logger:)
         loop_.worker.harness = harness
         loop_
       end
@@ -419,7 +427,7 @@ RSpec.describe MainLoop do
       background = registry.add_job(kind: :command, requested_by: main)
       ui = UI::Console.new(stdout: frame_sink, stdin: StringIO.new)
       loop_ = MainLoop.new(system_saver: LoopBeatSaver.new, registry:, ui:, commands: Object.new,
-                                  input_path: InputPath.new(ui:, logger:), logger:)
+                                  input_path: InputPath.new(ui:, logger:), settings:, logger:)
       [loop_, main, background]
     end
 
@@ -533,7 +541,7 @@ RSpec.describe MainLoop do
       background = registry.add_job(kind: :command, requested_by: main)
       ui = UI::Console.new(stdout: shared_sink, stdin: StringIO.new)
       loop_ = MainLoop.new(system_saver: LoopBeatSaver.new, registry:, ui:, commands: Object.new,
-                                  input_path: InputPath.new(ui:, logger:), logger:)
+                                  input_path: InputPath.new(ui:, logger:), settings:, logger:)
       [loop_, main, background]
     end
 
@@ -1001,7 +1009,7 @@ RSpec.describe MainLoop do
 
     def loop_for(registry, _job, commands: Object.new)
       ui = UI::Console.new(stdout: StringIO.new, stdin: StringIO.new)
-      MainLoop.new(system_saver: LoopBeatSaver.new, registry:, ui:, commands:, input_path: InputPath.new(ui:, logger:), logger:)
+      MainLoop.new(system_saver: LoopBeatSaver.new, registry:, ui:, commands:, input_path: InputPath.new(ui:, logger:), settings:, logger:)
     end
 
     # A finished drain hands the turn's error (nil when there was none) to the
@@ -1069,7 +1077,7 @@ RSpec.describe MainLoop do
       main_worker = registry.worker_for(main)
       other_worker = registry.worker_for(other)
       loop_ = MainLoop.new(system_saver: LoopBeatSaver.new, registry:, ui:, commands: Object.new,
-                                  input_path: InputPath.new(ui:, logger:), logger:)
+                                  input_path: InputPath.new(ui:, logger:), settings:, logger:)
 
       registry.foreground = other.id
 
@@ -1246,7 +1254,7 @@ RSpec.describe MainLoop do
       main = registry.add_job(kind: :main)
       ui = UI::Console.new(stdout: StringIO.new, stdin: StringIO.new)
       loop_ = MainLoop.new(system_saver: LoopBeatSaver.new, registry:, ui:, commands: Object.new,
-                                  input_path: InputPath.new(ui:, logger:), logger:)
+                                  input_path: InputPath.new(ui:, logger:), settings:, logger:)
       worker = loop_.worker # live, as in a real run
       main.mark_running
       main.mark_awaiting
@@ -1406,7 +1414,7 @@ RSpec.describe MainLoop do
       ui = UI::Console.new(stdout: StringIO.new, stdin: StringIO.new)
       commands = Object.new
       def commands.report_turn_error(_job, _error); end
-      MainLoop.new(system_saver: LoopBeatSaver.new, registry:, ui:, commands:, input_path: InputPath.new(ui:, logger:), logger:)
+      MainLoop.new(system_saver: LoopBeatSaver.new, registry:, ui:, commands:, input_path: InputPath.new(ui:, logger:), settings:, logger:)
     end
 
     # The drain state as a spec drives it: submit, tick until the followed
@@ -1444,7 +1452,7 @@ RSpec.describe MainLoop do
       commands.define_singleton_method(:report_turn_error) do |job_, error|
         reported = [job_.id, error]
       end
-      loop_ = MainLoop.new(system_saver: LoopBeatSaver.new, registry:, ui:, commands:, input_path: InputPath.new(ui:, logger:), logger:)
+      loop_ = MainLoop.new(system_saver: LoopBeatSaver.new, registry:, ui:, commands:, input_path: InputPath.new(ui:, logger:), settings:, logger:)
 
       drain_to(loop_, loop_.begin_turn(
         QueuedEvent.build(kind: :compact, job_id: 0, block: -> { raise 'boom' })))
@@ -1570,7 +1578,7 @@ RSpec.describe MainLoop do
       commands.define_singleton_method(:report_turn_error) { |_job, error| errors << error }
       input_path = InputPath.new(ui:, logger:)
       reads = 0
-      loop_ = MainLoop.new(system_saver: LoopBeatSaver.new, registry:, ui:, commands:, input_path:, logger:)
+      loop_ = MainLoop.new(system_saver: LoopBeatSaver.new, registry:, ui:, commands:, input_path:, settings:, logger:)
       commands.define_singleton_method(:handle) do |_text|
         # The loop builds the shown job's worker lazily; give it a real turn
         # whose block raises Interrupt, the way a SIGINT landing on the worker
@@ -1634,7 +1642,7 @@ RSpec.describe MainLoop do
       def commands.exiting? = false
       commands.define_singleton_method(:report_turn_error) { |_job, error| errors << error }
       input_path = InputPath.new(ui:, logger:)
-      loop_ = MainLoop.new(system_saver: LoopBeatSaver.new, registry:, ui:, commands:, input_path:, logger:)
+      loop_ = MainLoop.new(system_saver: LoopBeatSaver.new, registry:, ui:, commands:, input_path:, settings:, logger:)
       # read_pending_note? only reads for a worker that HAS a harness; the real CLI
       # always builds one, so give the unit loop one too.
       loop_.worker.harness = Object.new
@@ -1695,7 +1703,7 @@ RSpec.describe MainLoop do
       def commands.exiting? = false
       def commands.report_turn_error(_job, _error); end
       loop_ = MainLoop.new(system_saver: LoopBeatSaver.new, registry:, ui:, commands:,
-                                  input_path: InputPath.new(ui:, logger:), logger:)
+                                  input_path: InputPath.new(ui:, logger:), settings:, logger:)
       worker = loop_.worker
       # Swallow the StopSignal Thread#raise sends, so the round never unwinds -
       # the spec's stand-in for work that cannot be interrupted cooperatively.
@@ -1749,7 +1757,7 @@ RSpec.describe MainLoop do
       def commands.dispatch(_text, **) = :text
       commands.define_singleton_method(:report_turn_error) { |_job, _error| nil }
       input_path = InputPath.new(ui:, logger:)
-      loop_ = MainLoop.new(system_saver: LoopBeatSaver.new, registry:, ui:, commands:, input_path:, logger:)
+      loop_ = MainLoop.new(system_saver: LoopBeatSaver.new, registry:, ui:, commands:, input_path:, settings:, logger:)
       # A request writes the job's session before it blocks (#792), so the
       # stand-in harness answers the one call a real SessionManager gets: a
       # bare Object would raise NoMethodError there and surface as a spurious
@@ -1813,7 +1821,7 @@ RSpec.describe MainLoop do
       commands.define_singleton_method(:report_turn_error) { |job, error| [job, error] }
       reads = 0
       loop_ = MainLoop.new(system_saver: LoopBeatSaver.new, registry:, ui:, commands:,
-                                  input_path: InputPath.new(ui:, logger:), logger:)
+                                  input_path: InputPath.new(ui:, logger:), settings:, logger:)
       commands.define_singleton_method(:handle) do |_text|
         reads += 1
         if exiting_after.nil? || reads >= exiting_after
@@ -1854,7 +1862,7 @@ RSpec.describe MainLoop do
       def commands.exiting? = false
       def commands.report_turn_error(_job, _error); end
       loop_ = MainLoop.new(system_saver: LoopBeatSaver.new, registry:, ui:, commands:,
-                                  input_path: InputPath.new(ui:, logger:), logger:)
+                                  input_path: InputPath.new(ui:, logger:), settings:, logger:)
       commands.define_singleton_method(:handle) do |_text|
         # The command's own route: post the round through the loop, return nil.
         loop_.begin_turn(
@@ -1922,7 +1930,7 @@ RSpec.describe MainLoop do
       def commands.exiting? = false
       def commands.report_turn_error(_job, _error); end
       MainLoop.new(system_saver: LoopBeatSaver.new, registry:, ui:, commands:,
-                          input_path: InputPath.new(ui:, logger:), logger:)
+                          input_path: InputPath.new(ui:, logger:), settings:, logger:)
     end
 
     # A stdin that answers the peek (a raw-held tty, or a test double): the tick
@@ -2098,7 +2106,7 @@ RSpec.describe MainLoop do
       end.new(manager)
     end
 
-    def beat_loop(system_saver: LoopBeatSaver.new, settings: nil)
+    def beat_loop(system_saver: LoopBeatSaver.new, settings: self.settings)
       registry = JobRegistry.new(logger:)
       main = registry.add_job(kind: :main)
       main.attach_harness(beat_harness)
@@ -2285,7 +2293,7 @@ RSpec.describe MainLoop do
       job.mark_running if status == :running
       ui = UI::Console.new(stdout: StringIO.new, stdin: StringIO.new)
       MainLoop.new(system_saver: LoopBeatSaver.new, registry:, ui:, commands: Object.new,
-                          input_path: InputPath.new(ui:, logger:), logger:)
+                          input_path: InputPath.new(ui:, logger:), settings:, logger:)
     end
 
     def shown_job(pending, status: nil)
@@ -2342,7 +2350,7 @@ RSpec.describe MainLoop do
     def peer_loop(registry)
       ui = UI::Console.new(stdout: StringIO.new, stdin: StringIO.new)
       MainLoop.new(system_saver: LoopBeatSaver.new, registry:, ui:, commands: Object.new,
-                          input_path: InputPath.new(ui:, logger:), logger:)
+                          input_path: InputPath.new(ui:, logger:), settings:, logger:)
     end
 
     it 'job_tag carries +N inside the brackets and nothing at zero' do
