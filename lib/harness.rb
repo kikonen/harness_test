@@ -503,9 +503,7 @@ class Harness
 
   # A spill is harness state: the model tells the user where it is, not reads it.
   def result_spill
-    return @result_spill if defined?(@result_spill)
-
-    @result_spill = ResultSpill.new(
+    @result_spill ||= ResultSpill.new(
       @locator,
       job_id: @session_manager.job_id,
       keep: settings.output_spill_keep || ResultSpill::DEFAULT_KEEP)
@@ -515,9 +513,7 @@ class Harness
   # #611). Same per-job, newest-window shape as the spill dir: the model is
   # told the path, it does not read it back.
   def compact_archive
-    return @compact_archive if defined?(@compact_archive)
-
-    @compact_archive = CompactArchive.new(
+    @compact_archive ||= CompactArchive.new(
       @locator,
       job_id: @session_manager.job_id,
       keep: settings.compact_traces_keep || CompactArchive::DEFAULT_KEEP)
