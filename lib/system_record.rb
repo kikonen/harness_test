@@ -81,11 +81,14 @@ class SystemRecord
   # Every file goes through AtomicWrite (#886): a truncated system.json makes the
   # session VANISH from /sessions in silence and raises on resume, and a truncated
   # job.json / replay.json raises on resume.
+  #
+  # The dedupe state is recorded only AFTER every file is on disk: a beat that
+  # failed part-way must not be remembered as done, or the next identical beat
+  # skips and the missing job files stay missing.
   def write_system_files(locator, session_h, dedupe: false)
     payload = JSON.generate(system_json(locator.session_id, locator.tag, session_h))
     return nil if dedupe && payload == @last_system_payload
 
-    @last_system_payload = payload
     system_path = locator.system_file_path
     FileUtils.mkdir_p(File.dirname(system_path))
     AtomicWrite.write(system_path, payload, logger: @logger)
@@ -105,6 +108,7 @@ class SystemRecord
       AtomicWrite.write(job_path, record, logger: @logger)
       AtomicWrite.write(replay_path, tail, logger: @logger)
     end
+    @last_system_payload = payload
     payload
   end
 

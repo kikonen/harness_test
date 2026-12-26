@@ -229,7 +229,7 @@ metadata in `session.json` (which no longer carries a `messages` key). The chain
 written FIRST: an interrupted save then leaves the newer chain with metadata no older
 than it, which is recoverable, where the reverse would resume a stale chain.
 
-**Every record write is atomic (#881, #886).** `File.write` truncates before it
+**Every session record write is atomic (#881, #886).** `File.write` truncates before it
 writes, so a kill inside that window left a PARTIAL file - and the readers parse
 whatever exists, so the damage is per file: a partial `messages.json` RAISES on
 resume (`#chain_under` reads it whenever it is there), and a partial `system.json`
@@ -240,8 +240,10 @@ target is always complete and never absent - which is also why the four-step "mo
 the old aside" is not the fix: its gap leaves the file ABSENT, and a missing chain
 reads as `[]` in silence. A refused rename (Windows holds the destination) falls
 back to a direct write and logs. The temp name is deterministic: nothing prunes a
-file inside a session or job dir, #557 removes the dirs. No fsync: this buys a
-process kill, not a power loss. Evidence: `analysis/881/`, `analysis/886/`.
+file inside a session or job dir, #557 removes the dirs; it also assumes ONE owner
+per path, which the main thread and #822's save lock give. Not every JSON the
+harness writes goes through it - a compaction trace still does not. No fsync: this
+buys a process kill, not a power loss. Evidence: `analysis/881/`, `analysis/886/`.
 
 **Reading is non-destructive and stays that way.** `SessionLocator` owns the layout, so it
 owns the one fallback rule (`#chain_under`): `messages.json` when the dir has it, else the
