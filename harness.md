@@ -146,6 +146,7 @@ Keep this in mind:
   user test the changes first - merge only after the user explicitly
   says to.
 - The PR body should state that it will be merged with rebase.
+- After creating PR run pr-review.
 - After a merge, delete the local feature branch (the remote ref is already
   removed by GitHub on merge, so `git fetch --prune` clears the stale
   `remotes/origin/...`). No dialog needed - this is the standing habit.

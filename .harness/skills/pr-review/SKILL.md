@@ -27,4 +27,5 @@ Launch all 3 sub-agents in parallel in a single turn. Structure every sub-agent 
 
 ## 4. Merge & Optional Simplifier Pass
 - Deduplicate findings by `file:line`, sort by severity (`BLOCKING` -> `IMPORTANT` -> `NIT`), and present a unified report.
+- Do not blindly trust results from workers.
 - Only spawn a 4th **Simplifier** sub-agent if the user asks for refactoring suggestions or the diff has high cyclomatic complexity.
