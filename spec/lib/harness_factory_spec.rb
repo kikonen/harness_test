@@ -537,9 +537,10 @@ RSpec.describe HarnessFactory do
   end
 
   # The one writer every job delegates its system half to. Built over the run's
-  # registry so a job harness cannot write a one-job system.json: with no
-  # registry the record falls back to a degenerate single job, and a resume of a
-  # multi-job run would rebuild only job 0.
+  # registry so a job harness cannot write a one-job system.json: the record
+  # DESCRIBES the registry it is handed, so any other registry writes an index
+  # that is not the run's, and a resume of a multi-job run rebuilds the wrong
+  # jobs.
   # The run owner (the CLI) builds the ONE SystemSaver over its registry and
   # hands it to every factory, so the factory is the sole system writer - it
   # never builds a second saver and a job manager never holds one (#548).
