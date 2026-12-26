@@ -996,6 +996,130 @@ RSpec.describe SessionManager do
   end
 end
 
+# issue #869: the soft tier. When in-loop compaction is due, evicting stale
+# spilled previews is cheaper than summarizing the whole world - and when the
+# eviction alone gets the chain under the trigger WITH HEADROOM, the blunt
+# compaction is skipped for that iteration (the next request re-measures the
+# reclaimed chain).
+# A mid-chain REPLACE breaks the server's prompt prefix, so the tier fires ONLY
+# where compaction would and batches every eligible entry into ONE replace.
+RSpec.describe SessionManager, 'context reclaim soft tier (issue #869)' do
+  let(:log_io) { StringIO.new }
+  let(:logger) { Logger.new(log_io) }
+  let(:session) { Session.new('system prompt', file_cache: SessionFileCache.new) }
+  let(:client) { double('client', chat: { choices: [{ message: { content: 'HANDOFF' } }] }) }
+
+  def with_reclaim_spills(trigger: 2000)
+    Dir.mktmpdir do |dir|
+      spill = ResultSpill.new(SessionLocator.new(dir, session_id: SESSION_ID))
+      harness = double('harness', session: session, client: client, logger: logger,
+                       settings: SystemSettings.from_options({ auto_save: false }),
+                       tools_payload: nil, context_indicator: nil,
+                       model_config: ModelConfig.new({ num_ctx: 1000 }),
+                       compact_trigger_tokens: trigger,
+                       result_spill: spill,
+                       locator: SessionLocator.new(dir, session_id: SESSION_ID))
+      manager = described_class.new(harness,
+                                    FileList.new([], workdir: dir, logger: Logger.new(File::NULL)),
+                                    logger: logger)
+      yield manager, spill, dir
+    end
+  end
+
+  # A chain of +count+ spilled tool results: each is a capped result whose
+  # notice names a real spill file (ResultSpill#write). +preview_bytes+ sizes
+  # the preview that stays in the chain while the entry is kept.
+  def seed_spilled_chain(spill, count, preview_bytes: 20)
+    messages = [
+      { role: 'system', content: 'system prompt' },
+      { role: 'user', content: 'read ten files' }
+    ]
+    count.times do |i|
+      messages << { role: 'assistant', content: nil,
+                    tool_calls: [{ id: "t#{i}", function: { name: 'file.read', arguments: '{}' } }] }
+      path = spill.write('file.read', i + 1, "full output #{i}")
+      messages << { role: 'tool', tool_call_id: "t#{i}",
+                    content: "#{'x' * preview_bytes}\n#{OutputBudget.notice(50_000, spill: path)}" }
+    end
+    session.chain.replace_with(messages)
+  end
+
+  def evicted_notes
+    session.chain.filter_map do |m|
+      m.content if m.is_a?(Chain::ToolResult) && m.content.include?('context reclaimed')
+    end
+  end
+
+  it 'evicts the stale previews and skips the summary when that gets under the trigger' do
+    with_reclaim_spills(trigger: 2000) do |manager, spill, _dir|
+      seed_spilled_chain(spill, 8, preview_bytes: 20)
+
+      expect(manager.check_inloop_compaction(2000)).to be(false)
+
+      # No summary call: the reclaim bought enough headroom on its own.
+      expect(client).not_to have_received(:chat)
+      # 3 oldest evicted (keep newest 5); their bodies are pointer notes.
+      expect(evicted_notes.size).to eq(3)
+      expect(log_io.string).to include('context reclaim: evicted 3')
+    end
+  end
+
+  it 'compacts as before when no result is evictable' do
+    with_reclaim_spills do |manager, spill, _dir|
+      # 3 spilled results sit inside the keep window: nothing to evict.
+      seed_spilled_chain(spill, 3, preview_bytes: 20)
+
+      expect(manager.check_inloop_compaction(2000)).to be(true)
+      expect(session.chain.map(&:role)).to eq(%w[system user assistant user])
+    end
+  end
+
+  it 'still compacts when the eviction leaves the chain over the trigger' do
+    with_reclaim_spills(trigger: 2000) do |manager, spill, _dir|
+      # Big previews: evicting the 3 oldest still leaves the chain over 2000.
+      seed_spilled_chain(spill, 8, preview_bytes: 2000)
+
+      expect(manager.check_inloop_compaction(2000)).to be(true)
+      # The reclaim ran (3 evicted) AND the compaction ran after it.
+      expect(log_io.string).to include('context reclaim: evicted 3')
+      expect(session.chain.map(&:role)).to eq(%w[system user assistant user])
+    end
+  end
+
+  it 'still compacts when the estimate clears the trigger by less than the headroom' do
+    with_reclaim_spills(trigger: 2000) do |manager, spill, _dir|
+      # Post-reclaim estimate (~1600) sits under the trigger, but within the
+      # headroom a chars/4 estimate must clear before the skip is trusted.
+      seed_spilled_chain(spill, 8, preview_bytes: 1000)
+
+      expect(manager.check_inloop_compaction(2000)).to be(true)
+      expect(log_io.string).to include('context reclaim: evicted 3')
+      expect(session.chain.map(&:role)).to eq(%w[system user assistant user])
+    end
+  end
+
+  it 'reclaim_spilled_previews reports how many bodies it evicted' do
+    with_reclaim_spills do |manager, spill, _dir|
+      seed_spilled_chain(spill, 8, preview_bytes: 20)
+
+      expect(manager.reclaim_spilled_previews).to eq(3)
+      expect(evicted_notes.size).to eq(3)
+      # Every evicted entry keeps its call answered.
+      expect(session.unanswered_tool_calls).to be_empty
+    end
+  end
+
+  it 'a failed reclaim does not break the compaction that follows' do
+    with_reclaim_spills do |manager, spill, _dir|
+      seed_spilled_chain(spill, 8, preview_bytes: 20)
+      allow(spill).to receive(:covers?).and_raise(Errno::EACCES, 'read-only file system')
+
+      expect(manager.check_inloop_compaction(2000)).to be(true)
+      expect(log_io.string).to include('context reclaim failed')
+    end
+  end
+end
+
 RSpec.describe SessionManager, 'session-level param overrides (issue #219)' do
   let(:session) { Session.new('system prompt', file_cache: SessionFileCache.new) }
   let(:file_list) { FileList.new([], workdir: Dir.pwd, logger: Logger.new(File::NULL)) }
@@ -1089,6 +1213,7 @@ RSpec.describe SessionManager, 'in-loop compaction (issue #108)' do
   let(:file_list) { FileList.new([], workdir: Dir.pwd, logger: Logger.new(File::NULL)) }
   let(:backend) { double('backend', api_type: :openai, endpoint_path: '/chat/completions') }
   let(:client) { double('client', chat: nil, backend: backend) }
+  let(:result_spill) { double('result_spill', covers?: false, pruned?: false, prune: []) }
 
   def emit_task
     registry = JobRegistry.new(logger: Logger.new(File::NULL))
@@ -1099,11 +1224,13 @@ RSpec.describe SessionManager, 'in-loop compaction (issue #108)' do
   let(:harness) do
     Class.new do
       attr_accessor :session, :locator, :client
+      attr_reader :result_spill
 
-      def initialize(session, client)
+      def initialize(session, client, result_spill)
         @session = session
         @locator = SessionLocator.new(Dir.pwd, session_id: SESSION_ID)
         @client  = client
+        @result_spill = result_spill
         @logger  = Logger.new(File::NULL)
         @settings = SystemSettings.from_options({ auto_save: false })
         @model_config = ModelConfig.new({ num_ctx: 1000, auto_save: false })
@@ -1145,7 +1272,7 @@ RSpec.describe SessionManager, 'in-loop compaction (issue #108)' do
       def context_indicator_live(_messages = nil)
         '🧠 ~0% (1K)'
       end
-    end.new(session, client)
+    end.new(session, client, result_spill)
   end
   let(:manager) { described_class.new(harness, file_list, logger: Logger.new(File::NULL)) }
 
@@ -1413,11 +1540,12 @@ RSpec.describe SessionManager, 'retained-window logging (issue #139)' do
     let(:client) { double('client', chat: { choices: [{ message: { content: 'HANDOFF' } }] }) }
     let(:model_config) { ModelConfig.new({ num_ctx: 1000 }) }
     let(:settings) { SystemSettings.from_options({ auto_save: false }) }
+    let(:result_spill) { double('result_spill', covers?: false, pruned?: false, prune: []) }
     let(:harness) do
       double('harness', session: session, client: client, logger: logger,
              model_config: model_config, settings: settings,
              compact_trigger_tokens: 1, compact_max_size: SystemSettings::DEFAULT_COMPACT_MAX_SIZE,
-             tools_payload: nil,
+             tools_payload: nil, result_spill:,
              locator: SessionLocator.new(Dir.pwd, session_id: SESSION_ID))
     end
     let(:manager) { described_class.new(harness, FileList.new([], workdir: Dir.pwd, logger: Logger.new(File::NULL)), logger: logger) }
@@ -1815,13 +1943,14 @@ RSpec.describe SessionManager, 'compaction-trace archiving (issue #611)' do
     Dir.mktmpdir do |dir|
       archive = CompactArchive.new(SessionLocator.new(dir, session_id: SESSION_ID), keep:)
       count.times { |i| archive.write([{ role: 'user', content: "old #{i}" }]) }
+      result_spill = double('result_spill', covers?: false, pruned?: false, prune: [])
       harness = double('harness', session: session, client: client, logger: logger,
                        settings: SystemSettings.from_options({ compact_recent: 2 }),
                        tools_payload: nil, context_indicator: nil,
                        model_config: ModelConfig.new({ num_ctx: 1000 }),
                        compact_trigger_tokens: 1,
                        compact_archive: archive,
-                       locator: SessionLocator.new(dir, session_id: SESSION_ID))
+                       result_spill:, locator: SessionLocator.new(dir, session_id: SESSION_ID))
       yield described_class.new(harness, FileList.new([], workdir: dir, logger: Logger.new(File::NULL)), logger: logger), archive, dir
     end
   end

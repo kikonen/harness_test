@@ -179,6 +179,62 @@ RSpec.describe Session do
     end
   end
 
+  # issue #869: the soft tier's mechanism half. Evicting a stale spilled body
+  # is a REPLACE (entries are frozen), and the rewrite and the measurement
+  # invalidation are ONE operation: the last server measurement and the frozen
+  # anchor both describe the PRE-prune chain, and leaving either would make
+  # context_current report the size the reclaim was supposed to drop.
+  describe '#prune_spilled_results (issue #869)' do
+    def tool_round(id, content)
+      session.add_assistant_message(
+        { role: 'assistant', content: nil,
+          tool_calls: [{ id:, function: { name: 'file.read', arguments: '{}' } }] }
+      )
+      session.chain.tool_result({ role: 'tool', tool_call_id: id, content: })
+    end
+
+    it 'replaces the named bodies and keeps every call answered' do
+      session.add_user('go')
+      tool_round('t1', 'huge preview')
+
+      count = session.prune_spilled_results(3 => 'pointer note')
+
+      expect(count).to eq(1)
+      expect(session.chain[3].tool_call_id).to eq('t1')
+      expect(session.chain[3].content).to eq('pointer note')
+      expect(session.unanswered_tool_calls).to be_empty
+    end
+
+    it 'drops the pre-prune measurement so the trigger sees the reclaimed size' do
+      session.add_user('a' * 400)
+      tool_round('t1', 'x' * 4000)
+      session.record_stats(prompt_tokens: 50_000)
+      session.record_prompt_tokens(50_000, session.chain.size)
+
+      session.prune_spilled_results(3 => 'note')
+
+      expect(session.context_used[:estimated]).to be(true)
+      expect(session.context_used[:tokens]).to be < 50_000
+      expect(session.context_current[:tokens]).to be < 50_000
+    end
+
+    it 'changes nothing when no slot was named' do
+      session.add_user('go')
+      session.record_stats(prompt_tokens: 100)
+
+      expect(session.prune_spilled_results({})).to eq(0)
+      expect(session.chain.size).to eq(2)
+      expect(session.context_used).to eq(tokens: 100, estimated: false)
+    end
+
+    it 'refuses a slot that names a non-tool-result entry' do
+      session.add_user('go')
+
+      expect { session.prune_spilled_results(1 => 'x') }
+        .to raise_error(ArgumentError, /not a tool result/)
+    end
+  end
+
   describe '#reset_stats (issue #108)' do
     it 'clears the last stats and reasoning' do
       session.add_user('hello')
