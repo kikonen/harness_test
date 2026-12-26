@@ -284,4 +284,47 @@ RSpec.describe WebHostAllowlist do
       end
     end
   end
+
+  # issue #893: the list is written atomically. Unlike the command list this one
+  # cannot WIDEN on a truncation - the match is exact - so a partial file only
+  # ever costs grants, reading back as "no grants".
+  describe '#save writes through AtomicWrite (issue #893)' do
+    it 'routes the whole list through the atomic write' do
+      Dir.mktmpdir do |dir|
+        list = allowlist_in(dir)
+        list.add('api.example.com')
+        allow(AtomicWrite).to receive(:write).and_call_original
+
+        list.add('docs.example.org')
+
+        expect(AtomicWrite).to have_received(:write).with(
+          satisfy { |p| File.basename(p) == 'allowed_hosts.yml' },
+          satisfy { |y| YAML.safe_load(y) == ['api.example.com', 'docs.example.org'] },
+          logger: nil
+        )
+      end
+    end
+
+    it 'hands a logger it was given to the atomic write' do
+      Dir.mktmpdir do |dir|
+        logger = double('logger', warn: nil)
+        list = described_class.new(dir, logger: logger)
+        allow(AtomicWrite).to receive(:write).and_call_original
+
+        list.add('api.example.com')
+
+        expect(AtomicWrite).to have_received(:write)
+          .with(anything, anything, logger: logger)
+      end
+    end
+
+    it 'leaves the list whole and no stray temp beside it' do
+      Dir.mktmpdir do |dir|
+        allowlist_in(dir).add('api.example.com')
+
+        expect(Dir.glob(File.join(dir, '.harness', '*'))).to eq([path_in(dir)])
+        expect(allowlist_in(dir).hosts).to eq(['api.example.com'])
+      end
+    end
+  end
 end

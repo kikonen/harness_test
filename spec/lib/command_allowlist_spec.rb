@@ -928,4 +928,53 @@ RSpec.describe CommandAllowlist do
       end
     end
   end
+
+  # issue #893: the list is written atomically. A truncated list does not merely
+  # LOSE grants - a grant is a token prefix, so a cut at a token boundary shortens
+  # it and silently authorizes MORE commands than the user approved.
+  describe '#save writes through AtomicWrite (issue #893)' do
+    def list_path(dir)
+      File.join(dir, '.harness', 'allowed_commands.yml')
+    end
+
+    it 'routes the whole list through the atomic write' do
+      Dir.mktmpdir do |dir|
+        list = described_class.new(dir)
+        list.add('git log')
+        allow(AtomicWrite).to receive(:write).and_call_original
+
+        list.add('git status')
+
+        # The payload is the WHOLE list, not the one add that triggered the write.
+        expect(AtomicWrite).to have_received(:write).with(
+          satisfy { |p| File.basename(p) == 'allowed_commands.yml' },
+          satisfy { |y| YAML.safe_load(y) == ['git log', 'git status'] },
+          logger: nil
+        )
+      end
+    end
+
+    it 'hands a logger it was given to the atomic write' do
+      Dir.mktmpdir do |dir|
+        logger = double('logger', warn: nil)
+        list = described_class.new(dir, logger: logger)
+        allow(AtomicWrite).to receive(:write).and_call_original
+
+        list.add('git log')
+
+        expect(AtomicWrite).to have_received(:write)
+          .with(anything, anything, logger: logger)
+      end
+    end
+
+    it 'leaves the list whole and no stray temp beside it' do
+      Dir.mktmpdir do |dir|
+        described_class.new(dir).add('git log')
+
+        expect(Dir.glob(File.join(dir, '.harness', '*')))
+          .to eq([list_path(dir)])
+        expect(described_class.new(dir).prefixes).to eq(['git log'])
+      end
+    end
+  end
 end

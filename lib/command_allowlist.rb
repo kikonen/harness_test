@@ -6,6 +6,7 @@ require "fileutils"
 require_relative "shell_tokenizer"
 require_relative "shell_parser"
 require_relative "text_normalizer"
+require_relative "atomic_write"
 
 # Persists user-approved command prefixes and decides which commands may run
 # without a dialog. Security model and candidate-prefix generation:
@@ -294,9 +295,13 @@ class CommandAllowlist
 
   attr_reader :prefixes
 
-  def initialize(workdir, file: TOOL_FILENAME)
+  # +logger+ is optional: only the rename-refused fallback warns through it. Two
+  # of the five builders have no logger - ClearCommand saves without one (its
+  # fallback is merely silent), GrantCommand only reads.
+  def initialize(workdir, file: TOOL_FILENAME, logger: nil)
     @workdir  = workdir
     @path     = File.join(workdir, ".harness", file)
+    @logger   = logger
     @prefixes = load
   end
 
@@ -437,9 +442,15 @@ class CommandAllowlist
     []
   end
 
+  # The read-modify-write is NOT atomic end to end: two writers can still
+  # interleave load/save. Same residual as SystemSaver#remove_job after #886.
   def save
     dir = File.dirname(@path)
     FileUtils.mkdir_p(dir)
-    File.write(@path, YAML.dump(@prefixes))
+    # Atomic (#893): File.write truncates first, and a kill in that window leaves
+    # a partial list. Truncation here does not merely LOSE grants - a grant is a
+    # token prefix, so a cut at a token boundary SHORTENS it and silently
+    # authorizes MORE commands than the user approved.
+    AtomicWrite.write(@path, YAML.dump(@prefixes), logger: @logger)
   end
 end

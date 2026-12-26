@@ -410,7 +410,10 @@ class ToolCallRunner
 
   # Must match the runner's auto-approve exactly: same list, same matching.
   def tool_allowlist(ports)
-    CommandAllowlist.new(ports.file_list.workdir, file: CommandAllowlist::TOOL_FILENAME)
+    CommandAllowlist.new(
+      ports.file_list.workdir,
+      file: CommandAllowlist::TOOL_FILENAME,
+      logger: @logger)
   end
 
   # Duplicates stay: the batch order must remain intact.
