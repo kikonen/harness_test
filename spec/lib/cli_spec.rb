@@ -1401,4 +1401,36 @@ end
       expect(cli.ui.stdin).to eq($stdin)
     end
   end
+
+  # The ACP way out runs in an `ensure`, where a raise REPLACES the exception
+  # already leaving the method. A stuck MCP subprocess or an unreadable history
+  # file must not swallow the run's real error - and a close that fails must not
+  # cost the session its save.
+  describe 'the ACP shutdown (issue #756)' do
+    let(:wire_error) { RuntimeError.new('acp wire died') }
+    let(:saves) { [] }
+
+    # The wire dies mid-run AND the run's MCP close fails on the way out: only
+    # the wire's error may reach the caller, and the save still has to happen.
+    def cli_with_a_dying_wire
+      allow_any_instance_of(Acp::Connection).to receive(:run).and_raise(wire_error)
+      allow_any_instance_of(HarnessFactory).to receive(:close_mcp)
+        .and_raise(IOError, 'stuck server')
+      allow_any_instance_of(HistoryManager).to receive(:save) { saves << :save }
+      described_class.new(options.merge(acp: true))
+    end
+
+    it 'lets the wire error out when the cleanup raises too' do
+      cli = cli_with_a_dying_wire
+
+      expect { cli.run }.to raise_error(RuntimeError, 'acp wire died')
+    end
+
+    it 'still saves the session after a close that raised' do
+      cli = cli_with_a_dying_wire
+
+      expect { cli.run }.to raise_error(RuntimeError, 'acp wire died')
+      expect(saves).to eq([:save])
+    end
+  end
 end
