@@ -336,7 +336,8 @@ class CLI
 
   # The ACP run (issue #756): the connection loop IS the run loop - no banner,
   # no prompt, no goodbye, nothing else on stdout. The session saves on the way
-  # out like any other run.
+  # out like any other run, and that save is best-effort: a failure is logged,
+  # never raised over the run's own error (the ensure below).
   def run_acp
     connection = nil
     bridge = Acp::Bridge.new(
@@ -364,11 +365,12 @@ class CLI
     acp_save_session
   end
 
-  # The ACP way out, ONE step per concern, and neither may raise: an exception
-  # thrown inside an `ensure` REPLACES the one already leaving #run_acp, so a
-  # stuck MCP subprocess or an unreadable history file would swallow the run's
-  # real error - and a close that fails must not cost the session its save. The
-  # log is the record of what did not happen.
+  # The ACP way out, ONE step per concern: an exception thrown inside an
+  # `ensure` REPLACES the one already leaving #run_acp, so a step that raises
+  # would swallow the run's real error (an Interrupt still propagates, as it
+  # does everywhere). Each step is guarded on its own, so one failure cannot
+  # cost the session its save. The log is the record of what did not happen:
+  # under ACP $stdout IS the wire, so nothing here may print.
   def acp_close_mcp
     @harness_factory.close_mcp
   rescue StandardError => e
@@ -376,11 +378,22 @@ class CLI
   end
 
   def acp_save_session
-    settings_only_change = @history.has_pending_entries?
+    settings_only_change = acp_history_pending?
     @history.save
     auto_save_session(settings_only_change)
   rescue StandardError => e
     logger.error ErrorText.detailed(e, "acp session save failed")
+  end
+
+  # The one read in the save path that is not already best-effort:
+  # HistoryManager#save and CLI#auto_save_session each rescue internally, but
+  # this compares the Reline buffer against the history file through a bare
+  # File.foreach. An unreadable file degrades the FLAG, not the save.
+  def acp_history_pending?
+    @history.has_pending_entries?
+  rescue StandardError => e
+    logger.error ErrorText.detailed(e, "acp history read failed")
+    false
   end
 
   # A --list-sessions / --delete-session run acts on saved sessions and exits: it
