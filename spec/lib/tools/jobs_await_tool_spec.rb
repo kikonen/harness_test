@@ -70,6 +70,22 @@ RSpec.describe Tools::JobsAwaitTool do
     @tool ||= Tools::JobsAwaitTool.new(main_job.harness, logger: Logger.new(File::NULL))
   end
 
+  # issue #885: actions fire from INSIDE the tool's wait - await_deliveries
+  # calls dead_split on every poll, so each map entry lands while the wait is
+  # live on any load, where a Thread { sleep } raced the deadline. A delivery
+  # for a "delivered after" expectation sits on poll 2, so the first
+  # admit_next has blocked a full poll before it lands.
+  def fire_on_poll(actions)
+    job   = main_job
+    real  = job.method(:dead_split)
+    calls = 0
+    allow(job).to receive(:dead_split) do |missing|
+      calls += 1
+      Array(actions[calls]).each(&:call)
+      real.call(missing)
+    end
+  end
+
   describe 'the contract' do
     it 'is jobs.await, waits for one job or a set, and tells the ladder apart' do
       expect(tool.name).to eq('jobs.await')
@@ -102,10 +118,7 @@ RSpec.describe Tools::JobsAwaitTool do
     end
 
     it 'waits for a delivery that arrives after the call' do
-      Thread.new do
-        sleep 0.2
-        peer.deliver_to_requester('late answer')
-      end
+      fire_on_poll(2 => -> { peer.deliver_to_requester('late answer') })
 
       out = tool.execute('job_id' => peer.id, 'timeout' => 5)
 
@@ -127,10 +140,7 @@ RSpec.describe Tools::JobsAwaitTool do
     end
 
     it 'notes the cap when an over-cap wait clamped but still delivered' do
-      Thread.new do
-        sleep 0.2
-        peer.deliver_to_requester('answer')
-      end
+      fire_on_poll(2 => -> { peer.deliver_to_requester('answer') })
 
       out = tool.execute('job_id' => peer.id, 'timeout' => 600)
 
@@ -154,10 +164,7 @@ RSpec.describe Tools::JobsAwaitTool do
     end
 
     it 'waits for any one job of the set to deliver late' do
-      Thread.new do
-        sleep 0.2
-        other_peer.deliver_to_requester('late answer')
-      end
+      fire_on_poll(2 => -> { other_peer.deliver_to_requester('late answer') })
 
       out = tool.execute('job_id' => [peer.id, other_peer.id], 'timeout' => 5)
 
@@ -176,12 +183,12 @@ RSpec.describe Tools::JobsAwaitTool do
     end
 
     it 'waits for EVERY job when all is true, one delivery each' do
-      Thread.new do
-        sleep 0.1
-        peer.deliver_to_requester('first answer')
-        sleep 0.1
-        other_peer.deliver_to_requester('second answer')
-      end
+      fire_on_poll(
+        1 => [
+          -> { peer.deliver_to_requester('first answer') },
+          -> { other_peer.deliver_to_requester('second answer') }
+        ]
+      )
 
       out = tool.execute(
         'job_id' => [peer.id, other_peer.id], 'all' => true, 'timeout' => 5)
@@ -234,10 +241,7 @@ RSpec.describe Tools::JobsAwaitTool do
     end
 
     it 'notes the cap when an over-cap set wait clamped but delivered' do
-      Thread.new do
-        sleep 0.2
-        other_peer.deliver_to_requester('answer')
-      end
+      fire_on_poll(2 => -> { other_peer.deliver_to_requester('answer') })
 
       out = tool.execute('job_id' => [peer.id, other_peer.id], 'timeout' => 600)
 
@@ -252,10 +256,7 @@ RSpec.describe Tools::JobsAwaitTool do
   # receives, a close finishes with a delivery.)
   describe 'a job gone from the run' do
     it 'stops waiting and says so when a single job is removed mid-wait' do
-      Thread.new do
-        sleep 0.2
-        registry.remove_job(peer)
-      end
+      fire_on_poll(1 => -> { registry.remove_job(peer) })
 
       out = tool.execute('job_id' => peer.id, 'timeout' => 3)
 
@@ -266,11 +267,12 @@ RSpec.describe Tools::JobsAwaitTool do
     end
 
     it 'says none of the set delivered when every job is removed mid-wait' do
-      Thread.new do
-        sleep 0.2
-        registry.remove_job(peer)
-        registry.remove_job(other_peer)
-      end
+      fire_on_poll(
+        1 => [
+          -> { registry.remove_job(peer) },
+          -> { registry.remove_job(other_peer) }
+        ]
+      )
 
       out = tool.execute('job_id' => [peer.id, other_peer.id], 'timeout' => 3)
 
@@ -282,14 +284,10 @@ RSpec.describe Tools::JobsAwaitTool do
     end
 
     it 'still waits for the live job when one of the set is gone' do
-      Thread.new do
-        sleep 0.1
-        registry.remove_job(peer)
-      end
-      Thread.new do
-        sleep 0.3
-        other_peer.deliver_to_requester('the answer')
-      end
+      fire_on_poll(
+        1 => -> { registry.remove_job(peer) },
+        2 => -> { other_peer.deliver_to_requester('the answer') }
+      )
 
       out = tool.execute('job_id' => [peer.id, other_peer.id], 'timeout' => 5)
 
@@ -299,10 +297,7 @@ RSpec.describe Tools::JobsAwaitTool do
 
     it 'names a gone job in an all-wait instead of timing out' do
       peer.deliver_to_requester('first answer')
-      Thread.new do
-        sleep 0.2
-        registry.remove_job(other_peer)
-      end
+      fire_on_poll(1 => -> { registry.remove_job(other_peer) })
 
       out = tool.execute(
         'job_id' => [peer.id, other_peer.id], 'all' => true, 'timeout' => 3)
@@ -342,10 +337,7 @@ RSpec.describe Tools::JobsAwaitTool do
     it 'waits for the live job when one of the set already finished' do
       other_peer.finish('the answer')
       main_job.take_held_notes
-      Thread.new do
-        sleep 0.2
-        peer.deliver_to_requester('late answer')
-      end
+      fire_on_poll(2 => -> { peer.deliver_to_requester('late answer') })
 
       out = tool.execute('job_id' => [other_peer.id, peer.id], 'timeout' => 3)
 
@@ -399,10 +391,7 @@ RSpec.describe Tools::JobsAwaitTool do
     it 'names the mix when a set is gone and finished together' do
       other_peer.finish('the answer')
       main_job.take_held_notes
-      Thread.new do
-        sleep 0.1
-        registry.remove_job(peer)
-      end
+      fire_on_poll(1 => -> { registry.remove_job(peer) })
 
       out = tool.execute('job_id' => [peer.id, other_peer.id], 'timeout' => 2)
 
