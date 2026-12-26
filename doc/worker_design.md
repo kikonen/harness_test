@@ -233,8 +233,6 @@ StringIO-backed console. A worker never receives it - `Worker#prepare` takes the
 harness and nothing else. The loop's renderer is resolved per render from the
 SINK's palette (so a mid-session /palette switch reaches the next line) plus the
 run settings' markdown knobs.
-(so a mid-session /palette switch keeps working) plus the run settings'
-markdown knobs.
 
 ## Ctrl+C
 
