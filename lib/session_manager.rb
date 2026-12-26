@@ -735,13 +735,18 @@ class SessionManager
   def write_atomically(path, payload)
     tmp = "#{path}.tmp"
     File.write(tmp, payload)
-    File.rename(tmp, path)
-  rescue SystemCallError => e
-    # Windows refuses a rename while another handle holds the destination, so
-    # fall back to the non-atomic write rather than lose the save - and say so.
-    logger.warn "atomic save fell back to a direct write: #{ErrorText.label(e)}"
-    FileUtils.rm_f(tmp)
-    File.write(path, payload)
+    # Only the rename is rescued. A temp write that failed has nothing to fall
+    # back to, and retrying it straight at the target is the non-atomic write
+    # this method exists to avoid - so that raise propagates as it always did.
+    begin
+      File.rename(tmp, path)
+    rescue SystemCallError => e
+      # Windows refuses a rename while another handle holds the destination.
+      # The wording claims no outcome: the direct write may be refused too.
+      logger.warn "atomic save: rename refused (#{ErrorText.label(e)}), writing directly"
+      FileUtils.rm_f(tmp)
+      File.write(path, payload)
+    end
   end
 
   # Carries NO session_id: a job is named by its directory plus the id

@@ -896,7 +896,25 @@ RSpec.describe SessionManager do
         chain = JSON.parse(File.read(messages_file(dir)), symbolize_names: true)
         expect(chain.map { |m| m[:content] }).to include('hello')
         expect(temps_in(dir)).to be_empty
-        expect(log_io.string).to include('fell back')
+        expect(log_io.string).to include('rename refused')
+      end
+    end
+
+    # The fallback is for the RENAME being refused. A temp write that fails has
+    # nothing to fall back to, and retrying it straight at the target is the
+    # non-atomic write this method exists to avoid - so it must propagate.
+    it 'a temp write that fails propagates instead of writing the target directly' do
+      tmp_job_manager do |mgr, dir|
+        target = messages_file(dir)
+        allow(File).to receive(:write).and_wrap_original do |original, path, *rest|
+          raise Errno::ENOSPC, path if path.end_with?('.tmp')
+
+          original.call(path, *rest)
+        end
+
+        expect { mgr.save_job_session }.to raise_error(Errno::ENOSPC)
+        expect(File.file?(target)).to be(false)
+        expect(log_io.string).to be_empty
       end
     end
   end
