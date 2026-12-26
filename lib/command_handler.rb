@@ -91,11 +91,11 @@ class CommandHandler
   def initialize(
     file_list:,
     ui:,
-    settings: nil,
-    registry: nil,
-    system_saver: nil,
-    harness_factory: nil,
-    locator: nil,
+    settings:,
+    registry:,
+    system_saver:,
+    harness_factory:,
+    locator:,
     logger:
   )
     @file_list = file_list

@@ -7,6 +7,9 @@ require 'command_handler'
 require 'command_runner'
 require 'system_settings'
 require 'job_registry'
+require 'harness_factory'
+require 'session_locator'
+require 'system_saver'
 
 RSpec.describe CommandHandler do
   # A main job carrying a harness light enough for the bang path (which only
@@ -32,14 +35,30 @@ RSpec.describe CommandHandler do
     JobRegistry.new(logger: Logger.new(File::NULL)).tap { |r| r.add_job(kind: :main, harness: bang_harness) }
   end
 
-  def make_handler(dir, console, options: {})
+  # The dispatcher's run collaborators: CLI#setup builds a locator, a
+  # SystemSaver and a HarnessFactory before it builds the handler, so these
+  # build the real ones too - a handler without them is a state the app cannot
+  # reach, and every one of them is inert until a command acts on it.
+  def handler_for(dir, console, settings, registry)
+    locator = SessionLocator.new(dir)
+    system_saver = SystemSaver.new(locator, registry, settings:,
+                                   logger: Logger.new(File::NULL))
+    file_list = FileList.new([], workdir: dir, logger: Logger.new(File::NULL))
     described_class.new(
-logger: Logger.new(File::NULL),
-      file_list: FileList.new([], workdir: dir, logger: Logger.new(File::NULL)),
-      settings: SystemSettings.from_options(options),
+      logger: Logger.new(File::NULL),
+      file_list:,
+      settings:,
       ui: console,
-      registry: bang_registry
-    )
+      registry:,
+      system_saver:,
+      harness_factory: HarnessFactory.new(registry:, locator:, settings:,
+                                          file_list:, system_saver:,
+                                          logger: Logger.new(File::NULL)),
+      locator:)
+  end
+
+  def make_handler(dir, console, options: {})
+    handler_for(dir, console, SystemSettings.from_options(options), bang_registry)
   end
 
   def drive_bang(dir, *dialog_lines)
@@ -303,13 +322,10 @@ logger: Logger.new(File::NULL),
     end
 
     def mid_handler(stdout)
-      CommandHandler.new(
-        file_list: FileList.new([], workdir: Dir.pwd, logger: Logger.new(File::NULL)),
-        settings: SystemSettings.from_options({}),
-        registry: (JobRegistry.new(logger: Logger.new(File::NULL)).tap { |r| r.add_job(kind: :main, harness: ctx_harness) }),
-        ui: UI::Console.new(stdout: stdout, stdin: StringIO.new('')),
-        logger: Logger.new(File::NULL)
-      )
+      registry = JobRegistry.new(logger: Logger.new(File::NULL))
+      registry.add_job(kind: :main, harness: ctx_harness)
+      handler_for(Dir.pwd, UI::Console.new(stdout: stdout, stdin: StringIO.new('')),
+                  SystemSettings.from_options({}), registry)
     end
 
     # A bare line is NOT owned by the dispatcher (#661): it returns :text so the
