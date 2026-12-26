@@ -197,10 +197,10 @@ class SessionManager
     send_session
   end
 
-  # A save with no saver saves nothing: a saver-less write would replace a
-  # real multi-job system.json with a degenerate one-job record. The interval
-  # only de-dups saves that repeat the same state; a caller that says NOW means
-  # it (a compaction, which rewrites the whole chain) always writes.
+  # A job's save writes only its OWN chain: the system half belongs to the run
+  # owner, written by its SystemSaver over the registry. The interval only
+  # de-dups saves that repeat the same state; a caller that says NOW means it
+  # (a compaction, which rewrites the whole chain) always writes.
   def maybe_auto_save(tag, force: false)
     return unless @harness.settings.auto_save_enabled?
     return if @harness.session.empty?
