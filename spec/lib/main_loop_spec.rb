@@ -2359,6 +2359,11 @@ RSpec.describe MainLoop do
       expect(described_class.job_tag(main)).to eq('[job 0 main]')
     end
 
+    it 'mode_badge is nil for a job with no harness yet' do
+      expect(described_class.mode_badge(nil)).to be_nil
+      expect(described_class.turn_badge(job: nil, harness: nil)).to be_nil
+    end
+
     it 'turn_badge carries the marker through to the spinner' do
       _, main = peer_registry
       expect(described_class.turn_badge(job: main, peers: 1)).to eq('[job 0 main +1]')
