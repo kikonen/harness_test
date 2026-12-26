@@ -21,6 +21,11 @@ RSpec.describe JobRegistry do
     end
     h.define_singleton_method(:logger) { nil }
     h.define_singleton_method(:plan_mode_label) { nil }
+    # AgentStats reads these off a job's harness when it snapshots a retired
+    # job; this stub carries no source, so each reader yields "".
+    h.define_singleton_method(:model_config) { nil }
+    h.define_singleton_method(:session) { nil }
+    h.define_singleton_method(:session_manager) { nil }
     h
   end
 

@@ -140,7 +140,7 @@ module Commands
         ui.puts line unless line.empty?
       end
       ui.puts rule
-      ui.flush if ui.respond_to?(:flush)
+      ui.flush
     end
 
     def tail_of(entries)

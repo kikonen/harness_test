@@ -73,7 +73,7 @@ class FreezeWatchdog
     [
       "frozen-input dump #{Time.now.utc.iso8601}",
       "host_os=#{host} MSYSTEM=#{ENV['MSYSTEM']} TERM=#{ENV['TERM']}",
-      "stdin=#{@stdin.class} tty=#{@stdin.respond_to?(:tty?) && @stdin.tty?}",
+      "stdin=#{@stdin.class} tty=#{@stdin.tty?}",
       "reline_io_gate=#{gate}"
     ].join("\n")
   end

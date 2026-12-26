@@ -32,8 +32,6 @@ class KeepAliveHTTP < Net::HTTP
   private
 
   def apply_keepalive(socket)
-    return unless socket.respond_to?(:setsockopt)
-
     socket.setsockopt(Socket::SOL_SOCKET, Socket::SO_KEEPALIVE, 1)
     begin
       socket.setsockopt(Socket::IPPROTO_TCP, Socket::TCP_KEEPIDLE,  KEEPALIVE_IDLE)

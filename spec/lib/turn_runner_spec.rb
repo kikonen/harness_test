@@ -145,6 +145,8 @@ RSpec.describe TurnRunner do
         @responses = responses
       end
 
+      def backend = nil
+
       def chat(_messages, tools: nil, timeout: nil, stream: false, on_delta: nil)
         @responses.shift
       end
@@ -403,6 +405,7 @@ RSpec.describe TurnRunner do
         @responses = responses
         @chats = 0
       end
+      def backend = nil
       def chat(messages, tools: nil, timeout: nil, stream: false, on_delta: nil)
         @chats += 1
         r = @responses.shift || { content: 'done', prompt_tokens: 100 }
@@ -558,6 +561,8 @@ RSpec.describe TurnRunner do
       def initialize(responses)
         @responses = responses
       end
+
+      def backend = nil
 
       def chat(_messages, tools: nil, timeout: nil, stream: false, on_delta: nil)
         @responses.shift

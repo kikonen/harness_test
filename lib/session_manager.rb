@@ -502,10 +502,10 @@ class SessionManager
   # Compaction is when a spill stops being reachable: the tool result that named
   # its path leaves the chain, and only the summary's prose may still cite it.
   # So the job's spill dir is trimmed to its newest window here and nowhere else
-  # (issue #595). Best-effort: a harness double without a spill, or a failed
-  # remove, must not fail the compaction that already succeeded.
+  # (issue #595). Best-effort: a failed remove must not fail the compaction that
+  # already succeeded.
   def prune_spills
-    removed = @harness.result_spill.prune if @harness.respond_to?(:result_spill)
+    removed = @harness.result_spill.prune
     return if removed.nil? || removed.empty?
 
     logger.info "spill files pruned: #{removed.size} (kept the newest " \
@@ -517,12 +517,11 @@ class SessionManager
   # Park the messages a compaction drops from the chain in the job's trace dir,
   # then trim that dir to its newest window (issue #611). The path is reported so
   # the user can open the old chain; only the harness' save path writes it, the
-  # model never reads it back. Best-effort: a harness without an archive, or a
-  # failed write, must not fail a compaction that already succeeded. Returns the
-  # saved path, or nil when nothing was written.
+  # model never reads it back. Best-effort: a failed write must not fail a
+  # compaction that already succeeded. Returns the saved path, or nil when
+  # nothing was written.
   def archive_compacted(conversation)
     return nil if conversation.nil? || conversation.empty?
-    return nil unless @harness.respond_to?(:compact_archive)
 
     archive = @harness.compact_archive
     path    = archive.write(conversation)
@@ -745,10 +744,7 @@ class SessionManager
     }
   end
 
-  # '' when the client has no backend (a stub).
   def api_type_label
-    return "" unless @harness.client.respond_to?(:backend)
-
-    (@harness.client.backend&.api_type).to_s.strip
+    @harness.client.backend&.api_type.to_s.strip
   end
 end

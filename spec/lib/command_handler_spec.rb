@@ -287,13 +287,18 @@ logger: Logger.new(File::NULL),
   describe '#dispatch with live: true (issue #286 mid-turn command dispatch)' do
     # A harness double light enough for a read-only safe command (/ctx): it
     # answers no conversation, so /ctx reports and renders without an LLM.
-    # The /jobs list reads each job's chain pending state (issue #742); this
-    # double's conversation is always answered, so no job is retryable.
+    # The /jobs list reads each job's chain pending state (issue #742) and its
+    # AgentStats cells; this double carries no model source, so those read "".
     def ctx_harness
       Class.new do
         def context_usage = nil
         def markdown_max_width = nil
-        def session = Class.new { def pending? = false }.new
+        def model_config = nil
+        def session_manager = nil
+        def session = Class.new do
+          def pending? = false
+          def context_used = nil
+        end.new
       end.new
     end
 
