@@ -229,15 +229,19 @@ metadata in `session.json` (which no longer carries a `messages` key). The chain
 written FIRST: an interrupted save then leaves the newer chain with metadata no older
 than it, which is recoverable, where the reverse would resume a stale chain.
 
-**Both writes are atomic (#881).** `File.write` truncates before it writes, so a kill
-inside that window left a PARTIAL `messages.json` - and because `#chain_under` reads
-the file whenever it exists, resume RAISED on it rather than degrading.
-`#write_atomically` writes `messages.json.tmp` beside the target and renames it, so
-the target is always complete and never absent (a four-step "move the old aside"
-has a gap where the file is ABSENT, and a missing chain reads as `[]` in silence).
-A refused rename - Windows holds the destination - falls back to a direct write and
-logs. The temp name is deterministic: nothing prunes a file inside a job dir, #557
-removes the dirs. No fsync: this buys a process kill, not a power loss.
+**Every record write is atomic (#881, #886).** `File.write` truncates before it
+writes, so a kill inside that window left a PARTIAL file - and the readers parse
+whatever exists, so the damage is per file: a partial `messages.json` RAISES on
+resume (`#chain_under` reads it whenever it is there), and a partial `system.json`
+raises on resume AND makes the session vanish from `/sessions` in silence, because
+`#list` and `#search` rescue the entry away and compact it. `AtomicWrite`
+(`lib/atomic_write.rb`) writes `<name>.tmp` beside the target and renames it, so the
+target is always complete and never absent - which is also why the four-step "move
+the old aside" is not the fix: its gap leaves the file ABSENT, and a missing chain
+reads as `[]` in silence. A refused rename (Windows holds the destination) falls
+back to a direct write and logs. The temp name is deterministic: nothing prunes a
+file inside a session or job dir, #557 removes the dirs. No fsync: this buys a
+process kill, not a power loss. Evidence: `analysis/881/`, `analysis/886/`.
 
 **Reading is non-destructive and stays that way.** `SessionLocator` owns the layout, so it
 owns the one fallback rule (`#chain_under`): `messages.json` when the dir has it, else the

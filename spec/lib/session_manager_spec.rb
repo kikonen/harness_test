@@ -814,111 +814,36 @@ RSpec.describe SessionManager do
     end
   end
 
-  # issue #881: File.write truncates before it writes, so a kill inside that
-  # window leaves a PARTIAL messages.json - and #chain_under reads the file
-  # whenever it exists, so a resume RAISES on it instead of degrading. The save
-  # writes a temp beside the target and renames it, so the target is always the
-  # whole payload. (The four-step "move the old aside" shape has a gap where the
-  # file is ABSENT, and a missing chain reads as [] in silence - worse.)
-  describe 'the chain write is atomic (issue #881)' do
-    let(:log_io) { StringIO.new }
-
-    # An isolated locator per example, and job 78 is nobody else's id: the save
-    # must never touch the real project state.
-    def tmp_job_manager
+  # issue #881/#886: a save writes through AtomicWrite, the one way this harness
+  # puts a record on disk. File.write truncates first and every reader parses
+  # whatever exists, so a kill mid-write used to leave a PARTIAL messages.json that
+  # raised on resume. The mechanism's own claims are atomic_write_spec.rb's; this is
+  # SessionManager's half of the contract - it hands the writer both job targets, the
+  # payload and its own logger, and a logger it dropped would silence the fallback's
+  # one warning.
+  describe 'the save writes through AtomicWrite (issue #881)' do
+    it 'gives the atomic writer both job files and its own logger' do
       Dir.mktmpdir do |dir|
-        harness.locator = SessionLocator.new(dir, session_id: SESSION_ID)
+        locator = SessionLocator.new(dir, session_id: SESSION_ID)
+        harness.locator = locator
         file_list = FileList.new([], workdir: dir, logger: Logger.new(File::NULL))
-        mgr = described_class.new(harness, file_list, logger: Logger.new(log_io))
+        mgr = described_class.new(harness, file_list, logger:)
         mgr.job_id = 78
-        yield mgr, dir
-      end
-    end
-
-    def messages_file(dir)
-      SessionLocator.new(dir, session_id: SESSION_ID).job_messages_file_path(78)
-    end
-
-    def temps_in(dir)
-      Dir.glob(File.join(File.dirname(messages_file(dir)), '*.tmp'))
-    end
-
-    it 'the temp already holds the whole chain when it is renamed' do
-      tmp_job_manager do |mgr, dir|
         session.add_user('hello')
-        session.add_user('more work')
-        target = messages_file(dir)
-        seen = []
-        allow(File).to receive(:rename).and_wrap_original do |original, from, to|
-          seen << [from, File.binread(from)] if to == target
-          original.call(from, to)
-        end
+        chain = locator.job_messages_file_path(78)
+        meta  = locator.job_session_file_path(78)
+
+        expect(AtomicWrite).to receive(:write)
+          .with(chain, a_kind_of(String), logger:).and_call_original
+        expect(AtomicWrite).to receive(:write)
+          .with(meta, a_kind_of(String), logger:).and_call_original
 
         mgr.save_job_session
 
-        expect(seen.map(&:first)).to eq(["#{target}.tmp"])
-        expect(seen.first.last).to eq(File.binread(target))
-        expect(seen.first.last).to include('more work')
-      end
-    end
-
-    # A kill between the write and the rename leaves the temp on disk. The name
-    # is deterministic on purpose, so the claim is that the next save REUSES it
-    # instead of leaving one more stray per interrupted save.
-    it 'an interrupted save leaves one stray the next save reuses' do
-      tmp_job_manager do |mgr, dir|
-        target = messages_file(dir)
-        allow(File).to receive(:rename).and_raise(Interrupt)
-        begin
-          mgr.save_job_session
-        rescue Interrupt
-          nil
-        end
-        expect(temps_in(dir)).to eq(["#{target}.tmp"])
-
-        allow(File).to receive(:rename).and_call_original
-        mgr.save_job_session
-
-        expect(File.file?(target)).to be(true)
-        expect(temps_in(dir)).to be_empty
-      end
-    end
-
-    # Windows refuses a rename while another handle holds the destination, and
-    # /sessions reads job files off the main thread, so the fallback is not
-    # hypothetical: it has to land the chain, and say it did.
-    it 'still lands the chain when the rename is refused' do
-      tmp_job_manager do |mgr, dir|
-        session.add_user('hello')
-        allow(File).to receive(:rename).and_raise(Errno::EACCES)
-
-        expect(mgr.save_job_session).to be(true)
-        chain = JSON.parse(File.read(messages_file(dir)), symbolize_names: true)
-        expect(chain.map { |m| m[:content] }).to include('hello')
-        expect(temps_in(dir)).to be_empty
-        expect(log_io.string).to include('rename refused')
-      end
-    end
-
-    # The fallback is for the RENAME being refused. A temp write that fails has
-    # nothing to fall back to, and retrying it straight at the target is the
-    # non-atomic write this method exists to avoid - so it must propagate.
-    it 'a temp write that fails propagates instead of writing the target directly' do
-      tmp_job_manager do |mgr, dir|
-        target = messages_file(dir)
-        allow(File).to receive(:write).and_wrap_original do |original, path, *rest|
-          raise Errno::ENOSPC, path if path.end_with?('.tmp')
-
-          original.call(path, *rest)
-        end
-
-        expect { mgr.save_job_session }.to raise_error(Errno::ENOSPC)
-        expect(File.file?(target)).to be(false)
-        expect(log_io.string).to be_empty
+        expect(JSON.parse(File.read(chain))).to be_an(Array)
       end
     end
   end
-
   # issue #822: the same two job files can be written by TWO threads - the run
   # owner's save (SystemSaver#save_run, Job#save_finished_chain, exit, /save)
   # and the job's own worker (:save ask, auto-save) - and the turn_live? guard

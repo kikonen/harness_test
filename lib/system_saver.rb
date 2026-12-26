@@ -3,6 +3,7 @@
 require "json"
 require "fileutils"
 require_relative "system_record"
+require_relative "atomic_write"
 
 # Writes a whole layered system once - each job's conversation, system.json and
 # each job's replay.json - from the registry the system's owner holds, so a
@@ -19,7 +20,7 @@ class SystemSaver
     logger:
   )
     @locator  = locator
-    @record   = SystemRecord.new(registry, settings:)
+    @record   = SystemRecord.new(registry, settings:, logger:)
     @registry = registry
     @logger   = logger
   end
@@ -61,6 +62,10 @@ class SystemSaver
   # Remove ONE job from a saved system: unlink the index entry before rm_rf so
   # a crash between the two leaves a recoverable orphan dir, never a dangling
   # id a resume tries to rebuild ("The drop rule", doc/session_layers_design.md).
+  #
+  # The write-back is atomic like every other record write (#886). It is still a
+  # read-modify-write: two saves racing here can lose an index entry, which
+  # per-file atomicity does not promise to prevent.
   def remove_job(job_id)
     path = @locator.system_file_path
     if File.file?(path)
@@ -68,7 +73,7 @@ class SystemSaver
       system[:jobs] = Array(system[:jobs]).reject do |entry|
         (entry[:id] || entry["id"]) == job_id
       end
-      File.write(path, JSON.generate(system))
+      AtomicWrite.write(path, JSON.generate(system), logger:)
     end
 
     FileUtils.rm_rf(@locator.job_dir(job_id))
