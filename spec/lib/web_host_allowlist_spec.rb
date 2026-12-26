@@ -318,6 +318,8 @@ RSpec.describe WebHostAllowlist do
       end
     end
 
+    # Smoke test of the REAL path, not a regression guard: this one also passes
+    # under a bare File.write, which leaves no temp either.
     it 'leaves the list whole and no stray temp beside it' do
       Dir.mktmpdir do |dir|
         allowlist_in(dir).add('api.example.com')

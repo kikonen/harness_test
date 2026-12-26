@@ -25,7 +25,8 @@ require_relative "error_text"
 # A stray is invisible to every reader: each names its own file exactly, and
 # nothing globs `*` over a session, job or .harness/ dir. No fsync - this buys a
 # process kill, not a power loss.
-# Rationale and the measured states: doc/session_layers_design.md.
+# Rationale and the measured states, for the SESSION records:
+# doc/session_layers_design.md. The consent lists have no measured states.
 module AtomicWrite
   # `logger` gets one line when the atomic path is unavailable; nil says nothing.
   def self.write(path, payload, logger: nil)
