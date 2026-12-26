@@ -35,8 +35,6 @@ module Commands
     DEFAULT_LIMIT = 10
 
     def handle(args)
-      return emit_role(:note, "No registry - nothing recorded.") if registry.nil?
-
       parts = args.to_s.strip.split(/\s+/)
       return if limit_for(parts).nil?
 

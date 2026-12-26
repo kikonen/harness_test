@@ -35,9 +35,6 @@ module Commands
       word = args.to_s.strip.downcase
       return dump if word.empty?
       return render_usage unless posture?(word)
-      if settings.nil?
-        return emit_role(:error, "no settings - the reasoning display cannot be set")
-      end
 
       word == "status" ? report : set(word)
     end

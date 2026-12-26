@@ -361,11 +361,9 @@ class CLI
     0
   ensure
     @harness_factory.close_mcp
-    if @history
-      settings_only_change = @history.has_pending_entries?
-      @history.save
-      auto_save_session(settings_only_change)
-    end
+    settings_only_change = @history.has_pending_entries?
+    @history.save
+    auto_save_session(settings_only_change)
   end
 
   # A --list-sessions / --delete-session run acts on saved sessions and exits: it
