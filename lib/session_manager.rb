@@ -722,8 +722,26 @@ class SessionManager
     payload = JSON.generate(data)
     return false if File.file?(path) && File.binread(path) == payload.b
 
-    File.write(path, payload)
+    write_atomically(path, payload)
     true
+  end
+
+  # File.write truncates first, so a kill inside that window leaves a PARTIAL
+  # messages.json - and #chain_under reads the file whenever it exists, so resume
+  # RAISES (#881). A temp plus a rename is atomic, so the target is never partial
+  # nor absent (the four-step "move the old aside" gap leaves NO file, which reads
+  # as [] in silence). The name is deterministic: nothing prunes a file inside a
+  # job dir (#557 removes the dirs). Rationale: doc/session_layers_design.md.
+  def write_atomically(path, payload)
+    tmp = "#{path}.tmp"
+    File.write(tmp, payload)
+    File.rename(tmp, path)
+  rescue SystemCallError => e
+    # Windows refuses a rename while another handle holds the destination, so
+    # fall back to the non-atomic write rather than lose the save - and say so.
+    logger.warn "atomic save fell back to a direct write: #{ErrorText.label(e)}"
+    FileUtils.rm_f(tmp)
+    File.write(path, payload)
   end
 
   # Carries NO session_id: a job is named by its directory plus the id
