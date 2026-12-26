@@ -248,6 +248,34 @@ RSpec.describe SystemRecord do
     end
   end
 
+  # The dedupe state must not claim a payload that never fully landed. Setting
+  # @last_system_payload BEFORE the writes (as it was) meant a beat that failed on
+  # a job file was remembered as done, so the next identical heartbeat beat skipped
+  # and those job files stayed missing.
+  it 'a write that fails part-way is not remembered as done' do
+    Dir.mktmpdir do |dir|
+      id       = 'e2e2e2e2-0000-0000-0000-000000000000'
+      locator  = SessionLocator.new(dir, session_id: id)
+      registry = JobRegistry.new(logger: Logger.new(File::NULL))
+      job = registry.add_job(kind: :main)
+      record = described_class.new(registry, settings:, logger:)
+      replay = locator.job_replay_file_path(job.id)
+
+      allow(AtomicWrite).to receive(:write).and_call_original
+      allow(AtomicWrite).to receive(:write)
+        .with(replay, a_kind_of(String), logger: logger).and_raise(Errno::EACCES)
+
+      expect { record.write_system_files(locator, session_h(id, dir), dedupe: true) }
+        .to raise_error(Errno::EACCES)
+
+      allow(AtomicWrite).to receive(:write).and_call_original
+      # Same payload, next beat: it must WRITE again, not dedupe away.
+      expect(record.write_system_files(locator, session_h(id, dir), dedupe: true))
+        .not_to be_nil
+      expect(File.file?(replay)).to be(true)
+    end
+  end
+
   it 'writes system.json + an empty replay.json for a one-job system' do
     Dir.mktmpdir do |dir|
       id       = 'aaaaaaaa-0000-0000-0000-000000000000'

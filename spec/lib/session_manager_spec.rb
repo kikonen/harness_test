@@ -819,8 +819,8 @@ RSpec.describe SessionManager do
   # whatever exists, so a kill mid-write used to leave a PARTIAL messages.json that
   # raised on resume. The mechanism's own claims are atomic_write_spec.rb's; this is
   # SessionManager's half of the contract - it hands the writer both job targets, the
-  # payload and its own logger, and a logger it dropped would silence the fallback's
-  # one warning.
+  # payload and its own logger. The logger is asserted because AtomicWrite's fallback
+  # is the only place it is used: pass none and a refused rename goes out silently.
   describe 'the save writes through AtomicWrite (issue #881)' do
     it 'gives the atomic writer both job files and its own logger' do
       Dir.mktmpdir do |dir|
@@ -844,6 +844,7 @@ RSpec.describe SessionManager do
       end
     end
   end
+
   # issue #822: the same two job files can be written by TWO threads - the run
   # owner's save (SystemSaver#save_run, Job#save_finished_chain, exit, /save)
   # and the job's own worker (:save ask, auto-save) - and the turn_live? guard

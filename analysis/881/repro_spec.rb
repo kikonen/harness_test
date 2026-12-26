@@ -13,9 +13,10 @@
 # is not the fix: its gap is the MISSING row, the silent one. Writing <path>.tmp
 # and renaming it into place makes only the first and third reachable.
 #
-# The fix's own behaviour is covered in spec/lib/session_manager_spec.rb under
-# 'the chain write is atomic (issue #881)'. This file is the hazard it prevents -
-# the claim the whole change rests on, measured against SessionLocator itself.
+# The fix's mechanism is spec/lib/atomic_write_spec.rb and its routing through a
+# save is spec/lib/session_manager_spec.rb ('the save writes through AtomicWrite
+# (issue #881)'). This file is the hazard it prevents - the claim the whole change
+# rests on, measured against SessionLocator itself.
 #
 # Run from a fresh clone (rspec, not the suite - bin/rspec runs spec/ only):
 #   bundle exec rspec analysis/881/repro_spec.rb

@@ -3,16 +3,20 @@
 require "fileutils"
 require_relative "error_text"
 
-# The one way this harness writes a record file. `File.write` TRUNCATES before it
-# writes, so a kill inside that window leaves a PARTIAL file - and every reader here
-# parses whatever exists (#chain_under, #read_system, #parse_json), so a partial
-# record is a raise on resume, or a session that vanishes from /sessions in silence
-# (#881, #886). A temp beside the target plus one rename has no such window: the
-# target is always complete and never absent.
+# How this harness writes a SESSION record file: a job's messages.json /
+# session.json (#881) and the system's system.json / job.json / replay.json
+# (#886). Not yet every JSON the harness writes - a compaction trace still goes
+# out with a bare File.write. `File.write` TRUNCATES before it writes, so a kill
+# inside that window leaves a PARTIAL file, and the readers parse whatever exists
+# (#chain_under, #read_system, #parse_json): a partial record is a raise on resume,
+# or a session that vanishes from /sessions in silence. A temp beside the target
+# plus one rename has no such window: the target is always complete, never absent.
 #
 # The temp name is DETERMINISTIC because nothing prunes a file inside a session or
 # job dir (#557 removes job DIRS), so a unique name per write would leave strays
-# nothing collects; a fixed name means the next write overwrites the one a kill left.
+# nothing collects; a fixed name means the next write overwrites the one a kill
+# left. It also assumes ONE owner per path: every writer of these files is the main
+# thread or a single SessionManager's @save_lock (#822), and nothing here flocks.
 # A stray is invisible to every reader: the locators name their files explicitly and
 # glob directories, not `*`. No fsync - this buys a process kill, not a power loss.
 # Rationale and the measured states: doc/session_layers_design.md.
