@@ -89,15 +89,5 @@ RSpec.describe KeepAliveHTTP do
       expect(logger).to have_received(:debug)
         .with(a_string_including('TCP_KEEP* keepalive options not applied'))
     end
-
-    it 'does nothing when the reached object has no setsockopt' do
-      allow(logger).to receive(:debug)
-      http = described_class.new('127.0.0.1', 1)
-      http.logger = logger
-
-      http.send(:apply_keepalive, Object.new)
-
-      expect(logger).not_to have_received(:debug)
-    end
   end
 end

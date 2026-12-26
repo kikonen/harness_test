@@ -4,28 +4,28 @@
 # runs, its reasoning effort, and its context use. Three views read these and must
 # not drift apart - the human /jobs live list, the /jobs history (snapshotted at
 # trim by JobRegistry::HistoryEntry), and the model-facing agent.list (issue #617).
-# Each reader works only from a harness that actually carries the source - a real
-# Harness does; a retired job or a read-only stand-in double may not - so a light
-# harness yields "" rather than raising, and no view fabricates a value it cannot
-# read.
+# Callers pass Job#harness: a real Harness - which always carries the source - or
+# nil for a retired job (the job detaches its harness), so a nil harness yields ""
+# and no view fabricates a value it cannot read.
 module AgentStats
   module_function
 
   def model_of(harness)
-    return "" unless harness.respond_to?(:model_config) && harness.model_config
+    config = harness&.model_config
+    return "" if config.nil?
 
-    harness.model_config.active_profile_name.to_s
+    config.active_profile_name.to_s
   end
 
   def reason_of(harness)
-    return "" unless harness.respond_to?(:session_manager) && harness.session_manager
-    return "" unless harness.session_manager.respond_to?(:param_overrides)
+    manager = harness&.session_manager
+    return "" if manager.nil?
 
-    harness.session_manager.param_overrides.reasoning_effort_display.to_s
+    manager.param_overrides.reasoning_effort_display.to_s
   end
 
   def ctx_of(harness)
-    return "" unless harness.respond_to?(:session) && harness.respond_to?(:model_config)
+    return "" if harness.nil?
 
     used = harness.session&.context_used
     return "" if used.nil?

@@ -41,6 +41,9 @@ module HarnessSpecSupport
     # BETWEEN the requests of one turn (e.g. a mid-turn /stream toggle).
     attr_accessor :after_call
 
+    # No backend object: the fake scripts chat only, so the spinner names no api type.
+    def backend = nil
+
     def initialize(responses = [{ content: 'done', reasoning: nil }])
       @calls        = []
       @stream_flags = []

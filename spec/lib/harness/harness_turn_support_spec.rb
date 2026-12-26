@@ -84,6 +84,7 @@ RSpec.describe Harness, 'turn support: waits, stores, web.fetch, MCP wiring' do
     # could not trace): the callback must hold THIS request's preview object.
     it 'a delta delivered after the request ended cannot raise, and shows no tail' do
       client = instance_double('client')
+      allow(client).to receive(:backend)
       captured = nil
       allow(client).to receive(:chat) do |_messages, **kwargs|
         captured = kwargs[:on_delta]
@@ -107,6 +108,7 @@ RSpec.describe Harness, 'turn support: waits, stores, web.fetch, MCP wiring' do
     # completed.
     it 'clears the live preview when the request fails' do
       client = instance_double('client')
+      allow(client).to receive(:backend)
       # The block signature must accept every keyword the harness passes
       # (tools: too) - a narrow one raises ArgumentError inside the stub.
       allow(client).to receive(:chat) do |_messages, **kwargs|
@@ -126,6 +128,7 @@ RSpec.describe Harness, 'turn support: waits, stores, web.fetch, MCP wiring' do
       h = build_harness(stream: true)
       seen = nil
       client = instance_double('client')
+      allow(client).to receive(:backend)
       allow(client).to receive(:chat) do |_messages, **kwargs|
         kwargs[:on_delta].call({ content: 'arriving text' })
         seen = h.request_wait_suffix.call
@@ -145,6 +148,7 @@ RSpec.describe Harness, 'turn support: waits, stores, web.fetch, MCP wiring' do
       h = build_harness(stream: true)
       seen = nil
       client = instance_double('client')
+      allow(client).to receive(:backend)
       allow(client).to receive(:chat) do |_messages, **kwargs|
         kwargs[:on_delta].call({ content: 'I will write the file' })
         kwargs[:on_delta].call({ tool_call_names: ['file.write'] })
@@ -168,6 +172,7 @@ RSpec.describe Harness, 'turn support: waits, stores, web.fetch, MCP wiring' do
       h = build_harness(stream: true)
       seen = nil
       client = instance_double('client')
+      allow(client).to receive(:backend)
       allow(client).to receive(:chat) do |_messages, **kwargs|
         kwargs[:on_delta].call({ content: 'x' * 80 })
         sleep 0.2
@@ -206,6 +211,7 @@ RSpec.describe Harness, 'turn support: waits, stores, web.fetch, MCP wiring' do
     # (see the slow client below).
     def rate_client(usage)
       client = instance_double('client')
+      allow(client).to receive(:backend)
       allow(client).to receive(:chat)
         .and_return({ choices: [{ message: { content: 'done', reasoning: nil } }], usage: })
       client
@@ -259,6 +265,7 @@ RSpec.describe Harness, 'turn support: waits, stores, web.fetch, MCP wiring' do
       h = build_harness(stream: true)
       seen = nil
       client = instance_double('client')
+      allow(client).to receive(:backend)
       allow(client).to receive(:chat) do |_messages, **kwargs|
         # Two short deltas with a real gap between them: 25 characters is 7
         # estimated tokens over ~0.35s, just above the noise floor - and short
@@ -287,6 +294,7 @@ RSpec.describe Harness, 'turn support: waits, stores, web.fetch, MCP wiring' do
       h = build_harness(stream: true)
       seen = nil
       client = instance_double('client')
+      allow(client).to receive(:backend)
       allow(client).to receive(:chat) do |_messages, **kwargs|
         kwargs[:on_delta].call({ content: 'hi' })
         seen = h.request_wait_suffix.call

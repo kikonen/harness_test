@@ -104,6 +104,7 @@ RSpec.describe MainLoop do
     d.define_singleton_method(:perform_direct) { |_ui| answer }
     d.define_singleton_method(:render_header) { |_ui| nil }
     d.define_singleton_method(:resolve_choice) { |_res, _ui| [true, answer] }
+    d.define_singleton_method(:source=) { |_v| nil }
     d
   end
 
@@ -1740,6 +1741,7 @@ RSpec.describe MainLoop do
   describe "MainLoop#handle_request and a live turn's dialog (#286)" do
     def loop_dialog
       Class.new do
+        attr_accessor :source
         def grant? = true
         def title = 'Allow?'
         def perform_direct(_ui) = 'allow'

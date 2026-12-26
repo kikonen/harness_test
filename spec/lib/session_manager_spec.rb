@@ -20,6 +20,18 @@ require 'compact_archive'
 # the session directory name), so a spec naming one names it here.
 SESSION_ID = 'aaaaaaaa-0000-0000-0000-000000000000'
 
+# Inert stand-ins for Harness#result_spill / Harness#compact_archive. The real
+# harness answers both unconditionally, so a stub that reaches compaction
+# answers too; these specs never exercise the spill or trace I/O itself.
+class FakeResultSpill
+  def prune = []
+end
+
+class FakeCompactArchive
+  def write(_messages) = nil
+  def prune = []
+end
+
 # Regression coverage for issue #64: auto-compact must run BEFORE the LLM
 # call (at the start of the next prompt), never after the response, where it
 # would race with a pending dialog (ui.dialog / grant prompt) for stdin and
@@ -101,6 +113,16 @@ RSpec.describe SessionManager do
 
       def compact_max_size
         SystemSettings::DEFAULT_COMPACT_MAX_SIZE
+      end
+
+      # Mirror Harness#result_spill / #compact_archive (unconditional there);
+      # inert - no spec here exercises spill or trace I/O.
+      def result_spill
+        @result_spill ||= FakeResultSpill.new
+      end
+
+      def compact_archive
+        @compact_archive ||= FakeCompactArchive.new
       end
 
       # Mirrors Harness#tools_payload: the summary call sends the SAME tool
@@ -229,14 +251,6 @@ RSpec.describe SessionManager do
       expect(events.first[:content][:message])
         .to eq('Sending (qwen2.5-coder:32b / openai)')
       expect(events.first[:content][:suffix]).to respond_to(:call)
-    end
-
-    it 'names the api type only when the client reports a backend' do
-      harness.model_config.active_profile_id = 'raw-model'
-      harness.model_config.active_profile_name = 'raw-model'
-      harness.client = Class.new { def chat(*) = nil; }.new
-
-      expect(emitted_details.first[:content][:message]).to eq('Sending (raw-model)')
     end
 
     it 'still emits a bare Sending line when no model is configured' do
@@ -1150,6 +1164,16 @@ RSpec.describe SessionManager, 'in-loop compaction (issue #108)' do
         SystemSettings::DEFAULT_COMPACT_MAX_SIZE
       end
 
+      # Mirror Harness#result_spill / #compact_archive (unconditional there);
+      # inert - no spec here exercises spill or trace I/O.
+      def result_spill
+        @result_spill ||= FakeResultSpill.new
+      end
+
+      def compact_archive
+        @compact_archive ||= FakeCompactArchive.new
+      end
+
       def compact_auto_threshold
         88
       end
@@ -1350,8 +1374,9 @@ RSpec.describe SessionManager, 'in-loop compaction (issue #108)' do
         expect(result).to be(true)
         # One info line, then exactly ONE detail event - no start/stop pair:
         # the runner's spinner is always visible while waiting and the detail
-        # only re-points what it displays.
-        expect(types).to eq(%i[compact spinner_detail])
+        # only re-points what it displays. The trailing :compact is the #611
+        # trace note (the parked work trail).
+        expect(types).to eq(%i[compact spinner_detail compact])
       ensure
         Thread.current[:harness_worker] = old_current
       end
@@ -1369,7 +1394,7 @@ RSpec.describe SessionManager, 'in-loop compaction (issue #108)' do
         types = drain_outbox(task).map { |m| m[:type] }
 
         expect(result).to be(true)
-        expect(types).to eq(%i[compact spinner_detail])
+        expect(types).to eq(%i[compact spinner_detail compact])
       ensure
         Thread.current[:harness_worker] = old_current
       end
@@ -1420,6 +1445,8 @@ RSpec.describe SessionManager, 'retained-window logging (issue #139)' do
              settings: SystemSettings.from_options({ compact_recent: 2 }),
              tools_payload: nil,
              context_indicator: 'ctx 1/65536 (0%)',
+             result_spill: FakeResultSpill.new,
+             compact_archive: FakeCompactArchive.new,
              locator: SessionLocator.new(Dir.pwd, session_id: SESSION_ID))
     end
     let(:manager) { described_class.new(harness, FileList.new([], workdir: Dir.pwd, logger: Logger.new(File::NULL)), logger: logger) }
@@ -1450,6 +1477,8 @@ RSpec.describe SessionManager, 'retained-window logging (issue #139)' do
              model_config: model_config, settings: settings,
              compact_trigger_tokens: 1, compact_max_size: SystemSettings::DEFAULT_COMPACT_MAX_SIZE,
              tools_payload: nil,
+             result_spill: FakeResultSpill.new,
+             compact_archive: FakeCompactArchive.new,
              locator: SessionLocator.new(Dir.pwd, session_id: SESSION_ID))
     end
     let(:manager) { described_class.new(harness, FileList.new([], workdir: Dir.pwd, logger: Logger.new(File::NULL)), logger: logger) }
@@ -1738,6 +1767,7 @@ RSpec.describe SessionManager, 'spill-window pruning (issue #595)' do
   def with_spills(keep:, count:)
     Dir.mktmpdir do |dir|
       spill = ResultSpill.new(SessionLocator.new(dir, session_id: SESSION_ID), keep:)
+      archive = CompactArchive.new(SessionLocator.new(dir, session_id: SESSION_ID))
       count.times { |i| spill.write('shell.run', i + 1, "output #{i}") }
       harness = double('harness', session: session, client: client, logger: logger,
                        settings: SystemSettings.from_options({ compact_recent: 2 }),
@@ -1745,6 +1775,7 @@ RSpec.describe SessionManager, 'spill-window pruning (issue #595)' do
                        model_config: ModelConfig.new({ num_ctx: 1000 }),
                        compact_trigger_tokens: 1,
                        result_spill: spill,
+                       compact_archive: archive,
                        locator: SessionLocator.new(dir, session_id: SESSION_ID))
       yield described_class.new(harness, FileList.new([], workdir: dir, logger: Logger.new(File::NULL)), logger: logger), spill, dir
     end
@@ -1793,19 +1824,6 @@ RSpec.describe SessionManager, 'spill-window pruning (issue #595)' do
     end
   end
 
-  # A harness double (or a sub-agent harness) with no spill must still compact.
-  it 'compacts normally when the harness exposes no spill' do
-    harness = double('harness', session: session, client: client, logger: logger,
-                     settings: SystemSettings.from_options({ compact_recent: 2 }),
-                     tools_payload: nil, context_indicator: nil,
-                     locator: SessionLocator.new(Dir.pwd, session_id: SESSION_ID))
-    manager = described_class.new(harness, FileList.new([], workdir: Dir.pwd, logger: Logger.new(File::NULL)), logger: logger)
-    4.times { |i| session.add_user("msg #{i}") }
-
-    expect { manager.compact_session }.not_to raise_error
-    expect(session.chain.size).to be < 9
-  end
-
   it 'a failed prune does not fail the compaction' do
     with_spills(keep: 1, count: 3) do |manager, spill, _dir|
       allow(spill).to receive(:prune).and_raise(Errno::EACCES, 'read-only file system')
@@ -1846,6 +1864,7 @@ RSpec.describe SessionManager, 'compaction-trace archiving (issue #611)' do
   def with_traces(keep:, count:)
     Dir.mktmpdir do |dir|
       archive = CompactArchive.new(SessionLocator.new(dir, session_id: SESSION_ID), keep:)
+      spill = ResultSpill.new(SessionLocator.new(dir, session_id: SESSION_ID))
       count.times { |i| archive.write([{ role: 'user', content: "old #{i}" }]) }
       harness = double('harness', session: session, client: client, logger: logger,
                        settings: SystemSettings.from_options({ compact_recent: 2 }),
@@ -1853,6 +1872,7 @@ RSpec.describe SessionManager, 'compaction-trace archiving (issue #611)' do
                        model_config: ModelConfig.new({ num_ctx: 1000 }),
                        compact_trigger_tokens: 1,
                        compact_archive: archive,
+                       result_spill: spill,
                        locator: SessionLocator.new(dir, session_id: SESSION_ID))
       yield described_class.new(harness, FileList.new([], workdir: dir, logger: Logger.new(File::NULL)), logger: logger), archive, dir
     end
@@ -1940,19 +1960,5 @@ RSpec.describe SessionManager, 'compaction-trace archiving (issue #611)' do
       expect { manager.compact_session }.not_to raise_error
       expect(session.chain.size).to be < 9
     end
-  end
-
-  # A harness double (or a sub-agent harness) without an archive still compacts -
-  # the archive call is guarded by respond_to?, so the gate is that check alone.
-  it 'compacts without a trace when the harness exposes no archive' do
-    harness = double('harness', session: session, client: client, logger: logger,
-                     settings: SystemSettings.from_options({ compact_recent: 2 }),
-                     tools_payload: nil, context_indicator: nil,
-                     locator: SessionLocator.new(Dir.pwd, session_id: SESSION_ID))
-    manager = described_class.new(harness, FileList.new([], workdir: Dir.pwd, logger: Logger.new(File::NULL)), logger: logger)
-    4.times { |i| session.add_user("msg #{i}") }
-
-    expect { manager.compact_session }.not_to raise_error
-    expect(session.chain.size).to be < 9
   end
 end

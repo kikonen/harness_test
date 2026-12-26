@@ -197,12 +197,24 @@ RSpec.describe Commands::JobsCommand do
       expect(run('switch', registry)).to include('jobs switch <id>')
     end
 
+    # The roster reads AgentStats off every job's harness. A real Harness always
+    # carries the cells' sources; the double does too (#884 - the readers call
+    # them straight through, a nil harness aside).
+    def roster_harness
+      double('harness',
+             session: double('session', pending?: true, context_used: nil),
+             model_config: double('model_config', active_profile_name: nil, num_ctx: 0),
+             session_manager: double('session_manager',
+                                     param_overrides: double('param_overrides',
+                                                             reasoning_effort_display: nil)))
+    end
+
     # issue #742: an idle job whose chain ends unanswered is the one /retry
     # heals, and a bare "pending" reads the same as a healthy idle job - the
     # status cell says so, so the roster names the retryable jobs.
     it 'marks an idle job with an unanswered chain as retryable' do
       registry = JobRegistry.new(logger: Logger.new(File::NULL))
-      harness = double('harness', session: double('session', pending?: true))
+      harness = roster_harness
       registry.add_job(kind: :main, harness:)
 
       rows = data_rows(run('', registry)).map { |l| split_row(l)[0, 5] }
@@ -214,7 +226,7 @@ RSpec.describe Commands::JobsCommand do
     # its in-flight request commits or fails the chain, and /retry skips it.
     it 'leaves a mid-round job reading running with an unanswered chain' do
       registry = JobRegistry.new(logger: Logger.new(File::NULL))
-      harness = double('harness', session: double('session', pending?: true))
+      harness = roster_harness
       job = registry.add_job(kind: :main, harness:)
       job.mark_running
 
