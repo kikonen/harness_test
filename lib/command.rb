@@ -74,8 +74,9 @@ class Command
     @main_loop = main_loop
     # The run's HarnessFactory and SessionLocator (#548): a command that adds
     # an agent builds through the factory; a command that names where a session
-    # lives reads the locator. Commands that need neither ignore them, so they
-    # stay optional keyword args.
+    # lives reads the locator. The dispatcher hands both to EVERY command it
+    # builds, so the commands that use them read them directly - the defaults
+    # are for CLI's terminal-mode SessionsCommand, which needs neither.
     @harness_factory = harness_factory
     @locator         = locator
   end
@@ -110,9 +111,9 @@ class Command
 
   # A command reaches the Harness through the FOREGROUND job it acts on (#286),
   # never a global: a Harness lives INSIDE a Job, so this reads the one on the
-  # job the run's registry marks foreground. A command built without a registry
-  # (a unit-test double for a read-only command) gets nil. Named for the job it
-  # reads off, so a later background/sub-agent harness reads the same way.
+  # job the run's registry marks foreground. The `&.` covers a job whose harness
+  # is not attached yet. Named for the job it reads off, so a later
+  # background/sub-agent harness reads the same way.
   def foreground_harness
     registry.foreground_job&.harness
   end
