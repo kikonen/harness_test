@@ -36,14 +36,19 @@ RSpec.describe CommandHandler do
   end
 
   # The dispatcher's run collaborators: CLI#setup builds a locator, a
-  # SystemSaver and a HarnessFactory before it builds the handler, so these
-  # build the real ones too - a handler without them is a state the app cannot
-  # reach, and every one of them is inert until a command acts on it.
+  # SystemSaver and a HarnessFactory, wires the factory into the registry as
+  # the run's job factory, and only then builds the handler. This mirrors that
+  # order with the real objects - a handler without them is a state the app
+  # cannot reach, and each is inert until a command acts on it.
   def handler_for(dir, console, settings, registry)
     locator = SessionLocator.new(dir)
     system_saver = SystemSaver.new(locator, registry, settings:,
                                    logger: Logger.new(File::NULL))
     file_list = FileList.new([], workdir: dir, logger: Logger.new(File::NULL))
+    harness_factory = HarnessFactory.new(registry:, locator:, settings:,
+                                         file_list:, system_saver:,
+                                         logger: Logger.new(File::NULL))
+    registry.job_factory = harness_factory
     described_class.new(
       logger: Logger.new(File::NULL),
       file_list:,
@@ -51,9 +56,7 @@ RSpec.describe CommandHandler do
       ui: console,
       registry:,
       system_saver:,
-      harness_factory: HarnessFactory.new(registry:, locator:, settings:,
-                                          file_list:, system_saver:,
-                                          logger: Logger.new(File::NULL)),
+      harness_factory:,
       locator:)
   end
 
@@ -400,14 +403,11 @@ RSpec.describe CommandHandler do
         end
       end
       handler = make_handler(Dir.mktmpdir, UI::Console.new(stdout: StringIO.new))
-      factory = Struct.new(:tag).new('factory')
-      handler.instance_variable_set(:@harness_factory, factory)
-      handler.instance_variable_set(:@locator, 'locator-1')
 
       handler.send(:build_command, probe).tap { |c| c.instance_variable_set(:@seen, seen) }.handle('')
 
-      expect(seen[:factory]).to be(factory)
-      expect(seen[:locator]).to eq('locator-1')
+      expect(seen[:factory]).to be(handler.instance_variable_get(:@harness_factory))
+      expect(seen[:locator]).to be(handler.instance_variable_get(:@locator))
     end
   end
 end
