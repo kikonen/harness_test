@@ -13,8 +13,7 @@ require 'stringio'
 # The MainLoop is the run's ONE main loop (issue #286 increment 3): the idle
 # prompt read and a turn's event drain are two modes of it. These specs drive
 # those methods the way the loop calls them: the instance methods through a
-# MainLoop built around a live worker, the posture-badge helper as a class
-# method.
+# MainLoop built around a live worker.
 # The loop's system-half writer (#725): MainLoop#post_save_beat calls it on every
 # save beat. Most specs only need something that takes the call; the beat's own
 # specs pass one in and read #calls.
