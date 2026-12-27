@@ -76,10 +76,10 @@ RSpec.describe Tools::JobsAwaitTool do
   # for a "delivered after" expectation sits on poll 2, so the first
   # admit_next has blocked a full poll before it lands.
   def fire_on_poll(actions)
-    job   = main_job
-    real  = job.method(:dead_split)
-    calls = 0
-    allow(job).to receive(:dead_split) do |missing|
+    delivery = main_job.delivery
+    real     = delivery.method(:dead_split)
+    calls    = 0
+    allow(delivery).to receive(:dead_split) do |missing|
       calls += 1
       Array(actions[calls]).each(&:call)
       real.call(missing)
