@@ -213,6 +213,19 @@ RSpec.describe MainLoop::DialogQueue do
       loop_.service_active_dialog
       expect(loop_.dialog_waiting?).to be false
     end
+
+    it 'drops a stale head whose worker is alive but no longer awaiting' do
+      loop_ = build_loop
+      worker = Object.new
+      allow(worker).to receive(:alive?).and_return(true)
+      background.worker = worker
+      allow(loop_.input_path).to receive(:read)
+      loop_.start_dialog(background.id, dialog_double('x'))
+
+      loop_.service_active_dialog
+      expect(loop_.dialog_waiting?).to be false
+      expect(loop_.input_path).not_to have_received(:read)
+    end
   end
 
   describe '#escalate_background_dialog' do
