@@ -788,9 +788,9 @@ would give the registry a per-job task handle and let a running job be interrupt
 
 A run that has several jobs cannot be read from the spinner alone: two jobs can be
 waiting at the same moment and the console says only "Sending (model)". The tag is
-`MainLoop.job_tag(job)` -> `[job <id> <kind>]`, and it is on **every** line that names
-a job - the spinner badge (`MainLoop.turn_badge`) and the modeline
-(MainLoop#modeline_text via `MainLoop.job_tag`, the same builder) - so a prompt line
+`Badges.job_tag(job)` -> `[job <id> <kind>]`, and it is on **every** line that names
+a job - the spinner badge (`Badges.turn_badge`) and the modeline
+(MainLoop#modeline_text via `Badges.job_tag`, the same builder) - so a prompt line
 reads `[model] [MANUAL] [job 0 main] > `. The idle status line is that SAME text drawn
 as a frame, so it cannot drift from the line the user then types into.
 

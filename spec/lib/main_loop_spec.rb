@@ -269,21 +269,6 @@ RSpec.describe MainLoop do
         loop_.ensure_spinner_running
         expect(loop_.visible_spinner.badge.call).to eq('[job 0 sub_agent]')
       end
-
-      it 'names the job and the posture on the same badge' do
-        loop_ = job_loop(:command, harness: mode_harness('YOLO'))
-        expect(described_class.turn_badge(job: loop_.shown_job, harness: loop_.worker.harness))
-          .to eq('[job 0 command] [YOLO]')
-      end
-
-      it 'names the main job too (every job reads the same way)' do
-        expect(described_class.job_tag(JobRegistry.new(logger:).add_job(kind: :main)))
-          .to eq('[job 0 main]')
-      end
-    end
-
-    it 'mode_badge is nil when the label is nil (safety check off)' do
-      expect(described_class.mode_badge(mode_harness(nil))).to be_nil
     end
 
     def posture_harness(consent, stream, plan = nil)
@@ -294,39 +279,6 @@ RSpec.describe MainLoop do
       h.define_singleton_method(:settings) { settings }
       h.define_singleton_method(:plan_mode_label) { plan }
       h
-    end
-
-    it 'mode_badge brackets the bare label for display' do
-      expect(described_class.mode_badge(mode_harness('MANUAL')))
-        .to eq('[MANUAL]')
-      expect(described_class.mode_badge(mode_harness('AUTO-APPROVE')))
-        .to eq('[AUTO-APPROVE]')
-      expect(described_class.mode_badge(mode_harness('YOLO'))).to eq('[YOLO]')
-    end
-
-    it 'mode_badge adds the stream tag alongside the consent tag' do
-      harness = posture_harness('MANUAL', 'STREAM')
-      expect(described_class.mode_badge(harness)).to eq('[MANUAL] [STREAM]')
-    end
-
-    it 'mode_badge shows only the stream tag when the consent label is nil' do
-      expect(described_class.mode_badge(posture_harness(nil, 'STREAM')))
-        .to eq('[STREAM]')
-    end
-
-    it 'mode_badge shows no stream tag when streaming is off' do
-      expect(described_class.mode_badge(posture_harness('MANUAL', nil)))
-        .to eq('[MANUAL]')
-    end
-
-    it 'mode_badge adds the plan tag alongside the consent and stream tags' do
-      harness = posture_harness('MANUAL', 'STREAM', 'PLAN')
-      expect(described_class.mode_badge(harness)).to eq('[MANUAL] [STREAM] [PLAN]')
-    end
-
-    it 'mode_badge shows no plan tag when planning is off' do
-      expect(described_class.mode_badge(posture_harness('MANUAL', nil, nil)))
-        .to eq('[MANUAL]')
     end
 
     it 'installs a badge when the harness only exposes the plan label' do
@@ -2298,22 +2250,6 @@ RSpec.describe MainLoop do
                           input_path: InputPath.new(ui:, logger:), settings:, logger:)
     end
 
-    def shown_job(pending, status: nil)
-      loop_with_pending_shown(pending, status:).send(:shown_job)
-    end
-
-    it 'retry_badge flags a session left mid-turn' do
-      expect(described_class.retry_badge(shown_job(true))).to eq('[retry?]')
-    end
-
-    it 'retry_badge is nil when the session ends on an answered reply' do
-      expect(described_class.retry_badge(shown_job(false))).to be_nil
-    end
-
-    it 'retry_badge is nil with no session at all' do
-      expect(described_class.retry_badge(nil)).to be_nil
-    end
-
     it 'the idle modeline carries the retry hint when a retry is possible' do
       expect(loop_with_pending_shown(true).modeline_text).to include('[retry?]')
     end
@@ -2353,22 +2289,6 @@ RSpec.describe MainLoop do
       ui = UI::Console.new(stdout: StringIO.new, stdin: StringIO.new)
       MainLoop.new(system_saver: LoopBeatSaver.new, registry:, ui:, commands: Object.new,
                           input_path: InputPath.new(ui:, logger:), settings:, logger:)
-    end
-
-    it 'job_tag carries +N inside the brackets and nothing at zero' do
-      _, main = peer_registry
-      expect(described_class.job_tag(main, peers: 2)).to eq('[job 0 main +2]')
-      expect(described_class.job_tag(main)).to eq('[job 0 main]')
-    end
-
-    it 'mode_badge is nil for a job with no harness yet' do
-      expect(described_class.mode_badge(nil)).to be_nil
-      expect(described_class.turn_badge(job: nil, harness: nil)).to be_nil
-    end
-
-    it 'turn_badge carries the marker through to the spinner' do
-      _, main = peer_registry
-      expect(described_class.turn_badge(job: main, peers: 1)).to eq('[job 0 main +1]')
     end
 
     it 'active_agent_count counts every live job but no finished one' do
