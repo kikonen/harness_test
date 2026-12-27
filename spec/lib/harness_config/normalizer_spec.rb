@@ -1,0 +1,200 @@
+# frozen_string_literal: true
+
+require 'spec_helper'
+require 'harness_config'
+
+RSpec.describe HarnessConfig::Normalizer do
+  def profile(id)
+    { id:, model: "#{id}-model", url: 'http://host.test/v1' }
+  end
+
+  describe '.tasks_kept_or_default' do
+    it 'falls back to the built-in default when the key is absent' do
+      expect(described_class.tasks_kept_or_default(nil))
+        .to eq(HarnessConfig::TASKS_KEPT_DEFAULT)
+    end
+
+    it 'reads 0 as a real value: keep every finished job' do
+      expect(described_class.tasks_kept_or_default(0)).to eq(0)
+    end
+  end
+
+  describe '.normalize_models' do
+    it 'builds one validated profile per entry' do
+      profiles = described_class.normalize_models([profile('a'), profile('b')])
+      expect(profiles.map(&:id)).to eq(%w[a b])
+    end
+
+    it 'raises on a duplicate id - a selection would be ambiguous' do
+      expect { described_class.normalize_models([profile('a'), profile('a')]) }
+        .to raise_error(HarnessError, /used by more than one entry/)
+    end
+
+    it 'raises when an entry is not a valid profile' do
+      expect { described_class.normalize_models([{ id: 'x' }]) }
+        .to raise_error(HarnessError, /needs a 'model'/)
+    end
+  end
+
+  describe '.normalize_mcp_servers' do
+    it 'normalizes a command entry' do
+      entry = { name: ' fs ', command: 'mcp-fs', args: [:sym] }
+      expect(described_class.normalize_mcp_servers([entry])).to eq(
+        [{ name: 'fs', command: 'mcp-fs', args: ['sym'], env: {} }]
+      )
+    end
+
+    it 'normalizes a url entry' do
+      entry = { name: 'r', url: 'https://x.test/mcp' }
+      result = described_class.normalize_mcp_servers([entry]).first
+      expect(result).to eq(name: 'r', url: 'https://x.test/mcp', headers: {})
+    end
+
+    it 'refuses an entry with no name' do
+      expect { described_class.normalize_mcp_servers([{ command: 'x' }]) }
+        .to raise_error(HarnessError, /needs a 'name'/)
+    end
+
+    it 'refuses an entry with neither transport' do
+      expect { described_class.normalize_mcp_servers([{ name: 'n' }]) }
+        .to raise_error(HarnessError, /one of 'command' or 'url'/)
+    end
+
+    it 'refuses an entry with both transports' do
+      entry = { name: 'n', command: 'c', url: 'https://x.test/mcp' }
+      expect { described_class.normalize_mcp_servers([entry]) }
+        .to raise_error(HarnessError, /both 'command' and 'url'/)
+    end
+
+    it 'refuses a non-mapping entry' do
+      expect { described_class.normalize_mcp_servers(['nope']) }
+        .to raise_error(HarnessError, /must be a mapping/)
+    end
+
+    it 'stringifies env keys and values' do
+      entry = { name: 'n', command: 'c', env: { TOKEN: 42 } }
+      env = described_class.normalize_mcp_servers([entry]).first[:env]
+      expect(env).to eq('TOKEN' => '42')
+    end
+
+    it 'raises when an env value references an unset variable' do
+      entry = { name: 'n', command: 'c', env: { T: '${HARNESS_SPEC_NOT_SET_VAR}' } }
+      expect { described_class.normalize_mcp_servers([entry]) }
+        .to raise_error(HarnessError, /HARNESS_SPEC_NOT_SET_VAR/)
+    end
+  end
+
+  describe '.normalize_mcp_images' do
+    it 'fills every absent key with the built-in default' do
+      expect(described_class.normalize_mcp_images(nil))
+        .to eq(HarnessConfig::MCP_IMAGE_LIMIT_DEFAULTS)
+    end
+
+    it 'keeps the typed keys and fills the rest' do
+      defaults = HarnessConfig::MCP_IMAGE_LIMIT_DEFAULTS
+      result = described_class.normalize_mcp_images(inline_max_images: 2)
+      expect(result[:inline_max_images]).to eq(2)
+      expect(result[:inline_max_bytes]).to eq(defaults[:inline_max_bytes])
+    end
+
+    it 'refuses a zero limit - a budget of 0 is a typo' do
+      expect { described_class.normalize_mcp_images(inline_max_images: 0) }
+        .to raise_error(HarnessError, /positive integer/)
+    end
+  end
+
+  describe '.normalize_protected_dirs' do
+    it 'drops blanks and trims a trailing slash' do
+      list = [' local/ ', '', 'data']
+      expect(described_class.normalize_protected_dirs(list)).to eq(%w[local data])
+    end
+  end
+
+  describe '.normalize_sub_agent_models' do
+    it 'returns an empty map when nothing is configured' do
+      expect(described_class.normalize_sub_agent_models(nil)).to eq({})
+    end
+
+    it 'keys the configured types and drops blank ids' do
+      result = described_class.normalize_sub_agent_models(
+        { explore: 'cheap', spawn: '  ', default: 'main' }
+      )
+      expect(result).to eq(explore: 'cheap', default: 'main')
+    end
+
+    it 'refuses an unknown type rather than routing nothing silently' do
+      expect { described_class.normalize_sub_agent_models(research: 'x') }
+        .to raise_error(HarnessError, /unknown sub-agent type 'research'/)
+    end
+
+    it 'refuses a value that is not a mapping' do
+      expect { described_class.normalize_sub_agent_models('cheap') }
+        .to raise_error(HarnessError, /must be a mapping/)
+    end
+  end
+
+  describe '.normalize_sub_agent_limits' do
+    it 'returns an empty map when nothing is configured' do
+      expect(described_class.normalize_sub_agent_limits(nil)).to eq({})
+    end
+
+    it 'normalizes the round budget and drops an empty one' do
+      result = described_class.normalize_sub_agent_limits(
+        { explore: { max_iterations: 5 }, spawn: {} }
+      )
+      expect(result).to eq(explore: { max_iterations: 5 })
+    end
+
+    it 'refuses an entry that is not a mapping' do
+      expect { described_class.normalize_sub_agent_limits(explore: 5) }
+        .to raise_error(HarnessError, /must be a mapping/)
+    end
+
+    it 'refuses an unknown type' do
+      entry = { research: { max_iterations: 1 } }
+      expect { described_class.normalize_sub_agent_limits(entry) }
+        .to raise_error(HarnessError, /unknown sub-agent type 'research'/)
+    end
+  end
+
+  describe '.normalize_sub_agent_params' do
+    it 'returns an empty map when nothing is configured' do
+      expect(described_class.normalize_sub_agent_params(nil)).to eq({})
+    end
+
+    it 'keeps the typed parameter overrides' do
+      result = described_class.normalize_sub_agent_params(explore: { num_ctx: 32_768 })
+      expect(result).to eq(explore: { num_ctx: 32_768 })
+    end
+
+    it 'refuses an unknown parameter name' do
+      expect { described_class.normalize_sub_agent_params(explore: { nope: 1 }) }
+        .to raise_error(HarnessError, /unknown parameter 'nope'/)
+    end
+
+    it 'refuses a non-scalar value' do
+      expect { described_class.normalize_sub_agent_params(explore: { num_ctx: [1] }) }
+        .to raise_error(HarnessError, /must be a scalar value/)
+    end
+  end
+
+  describe '.command_safety_mode' do
+    let(:modes) { HarnessConfig::SAFETY_MODES }
+
+    it 'maps nil and false to manual, true to safe' do
+      expect(described_class.command_safety_mode(nil)).to eq(modes['manual'])
+      expect(described_class.command_safety_mode(false)).to eq(modes['manual'])
+      expect(described_class.command_safety_mode(true)).to eq(modes['safe'])
+    end
+
+    it 'reads the enum, ignoring case and padding' do
+      expect(described_class.command_safety_mode(' SAFE_Denylist '))
+        .to eq(modes['safe_denylist'])
+    end
+
+    it 'refuses an unknown mode rather than silently relaxing' do
+      expect { described_class.command_safety_mode('yolo') }
+        .to raise_error(HarnessError, /must be one of/)
+    end
+  end
+end
