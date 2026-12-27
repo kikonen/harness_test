@@ -10,7 +10,8 @@ require_relative "../param_overrides"
 # The normalizations HarnessConfig#initialize performs on the raw config
 # hash: defaults filled, blanks dropped, bad values raised as a HarnessError
 # naming the key. The constants they read stay on HarnessConfig (several are
-# public API); this module reopens the class so it resolves them lexically.
+# public API); this file reopens the class and nests the module inside it,
+# so they resolve by lexical nesting.
 class HarnessConfig
   module Normalizer
     module_function

@@ -34,6 +34,13 @@ RSpec.describe HarnessConfig::Normalizer do
       expect { described_class.normalize_models([{ id: 'x' }]) }
         .to raise_error(HarnessError, /needs a 'model'/)
     end
+
+    it 'fills a profile-declared mcp_images block with the defaults' do
+      defaults = HarnessConfig::MCP_IMAGE_LIMIT_DEFAULTS
+      entry = profile('img').merge(mcp_images: { inline_max_tokens: 2000 })
+      limits = described_class.normalize_models([entry]).first[:mcp_images]
+      expect(limits).to eq(defaults.merge(inline_max_tokens: 2000))
+    end
   end
 
   describe '.normalize_mcp_servers' do
@@ -175,6 +182,11 @@ RSpec.describe HarnessConfig::Normalizer do
     it 'refuses a non-scalar value' do
       expect { described_class.normalize_sub_agent_params(explore: { num_ctx: [1] }) }
         .to raise_error(HarnessError, /must be a scalar value/)
+    end
+
+    it 'refuses a value that is not a mapping' do
+      expect { described_class.normalize_sub_agent_params('cheap') }
+        .to raise_error(HarnessError, /must be a mapping/)
     end
   end
 

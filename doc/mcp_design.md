@@ -56,7 +56,7 @@ mcp_servers:
     headers: { Authorization: "Bearer ..." }   # optional request headers
 ```
 
-`HarnessConfig#normalize_mcp_servers` requires a `name` and **exactly one of
+`HarnessConfig::Normalizer.normalize_mcp_servers` requires a `name` and **exactly one of
 `command` or `url`** per entry (an entry missing them, or carrying both, is a
 config error rather than a silently degraded server - a server the user typed
 but that quietly did not load would read as "my tools are there" when they are
