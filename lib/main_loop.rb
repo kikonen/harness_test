@@ -4,6 +4,7 @@ require "io/console"
 require_relative "input_path"
 require_relative "freeze_watchdog"
 require_relative "error_text"
+require_relative "badges"
 require_relative "worker"
 require_relative "queued_event"
 require_relative "ui/renderer"
@@ -452,16 +453,16 @@ class MainLoop
   # the job has a harness yet - it names WHICH job the next prompt goes to.
   def modeline_text
     harness = shown_job&.harness
-    tags = [self.class.job_tag(shown_job, peers: active_agent_count)].compact
+    tags = [Badges.job_tag(shown_job, peers: active_agent_count)].compact
 
     if harness
       manager = harness.session_manager
       profile = manager&.active_profile_name
       effort  = manager&.param_overrides&.reasoning_effort_display
       tags.unshift("[#{profile ? "#{profile} (#{effort})" : effort}]")
-      badge   = self.class.mode_badge(harness)
+      badge   = Badges.mode_badge(harness)
       tags   << badge if badge
-      retry_tag = self.class.retry_badge(shown_job)
+      retry_tag = Badges.retry_badge(shown_job)
       tags     << retry_tag if retry_tag
     end
 
@@ -487,7 +488,7 @@ class MainLoop
       detail[:suffix],
       ui:)
     spinner.badge = lambda do
-      self.class.turn_badge(
+      Badges.turn_badge(
         job: shown_job,
         harness: worker.harness,
         peers: active_agent_count)
@@ -546,7 +547,7 @@ class MainLoop
     visible_spinner.alert = nil
     visible_spinner.update_detail(
       message: dialog_spinner_message,
-      suffix: self.class.job_tag(shown_job, peers: active_agent_count))
+      suffix: Badges.job_tag(shown_job, peers: active_agent_count))
   end
 
   def dialog_spinner_message
@@ -635,43 +636,6 @@ class MainLoop
   # the line once the output is through, so the animation does not restart.
   def erase_status_line
     visible_spinner&.clear_line
-  end
-
-  # The spinner's badge: the job that is working then the posture tags.
-  def self.turn_badge(job:, harness: nil, peers: 0)
-    tags = [job_tag(job, peers:), mode_badge(harness)].compact
-    tags.empty? ? nil : tags.join(" ")
-  end
-
-  # Which job a turn belongs to. EVERY job is named, main included. +N
-  # (issue #680) marks how many OTHER live agents the run has, read live so
-  # a peer starting or finishing reaches the next frame.
-  def self.job_tag(job, peers: 0)
-    return nil if job.nil?
-
-    marker = peers.positive? ? " +#{peers}" : ""
-    "[job #{job.id} #{job.kind}#{marker}]"
-  end
-
-  def self.mode_badge(harness)
-    return nil if harness.nil?
-
-    settings = harness.settings
-    tags = []
-    tags << "[#{settings.command_mode_label}]" if settings.command_mode_label
-    tags << "[#{settings.stream_mode_label}]" if settings.stream_mode_label
-    tags << "[#{harness.plan_mode_label}]" if harness.plan_mode_label
-    tags.empty? ? nil : tags.join(" ")
-  end
-
-  # A shown job left mid-turn - a round that failed (a lost LLM connection), an
-  # interrupted turn, or a resumed job saved as interrupted - is replayable with
-  # /retry. Flag it on the idle line so the user sees the retry is possible
-  # instead of having to try /retry blindly (issue #671). It asks the JOB, which
-  # is the one predicate /retry itself gates on (Job#retryable?): a finished or
-  # mid-round job shows no hint, because the command refuses those (#751).
-  def self.retry_badge(job)
-    job&.retryable? ? "[retry?]" : nil
   end
 
   # The rule is the SHOWN JOB's state, not the queue's: a shown job whose worker
@@ -993,7 +957,7 @@ class MainLoop
       job = registry.job(pending[:job_id])
       next if job.nil?
 
-      tag = self.class.job_tag(job)
+      tag = Badges.job_tag(job)
       ui.puts("             (waiting: #{tag} #{dialog_title(pending[:dialog])})")
     end
   end

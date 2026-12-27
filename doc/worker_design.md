@@ -220,7 +220,7 @@ The spinner's own segments (elapsed turn time, posture badge) come from
 the runner too, always as callables: the drain loop rebuilds the spinner
 whenever a wait goes quiet again, so anything the spinner computed itself
 would restart on every rebuild. Only the runner knows how long the turn has
-been running (issue #277). The badge is `MainLoop.mode_badge` - one bracket per
+been running (issue #277). The badge is `Badges.mode_badge` - one bracket per
 NON-default posture - and it is the SAME builder the idle prompt line uses, so a
 posture cannot read differently in the spinner and the prompt (issue #387).
 
