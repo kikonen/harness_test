@@ -293,7 +293,7 @@ round - and never because of what an event queue happens to hold. The first vers
 gated the frame on an empty registry inbox, which failed twice: a submitted
 `/compact` or `/retry` spends its whole wait with its own round still queued, so it
 got no spinner; and a BACKGROUND job's events fill that inbox constantly, so an idle
-shown job got a spinner flashing on and off. `MainLoop#show_spinner_if_waiting`
+shown job got a spinner flashing on and off. `UI::StatusLine#show_spinner_if_waiting`
 reads the SHOWN JOB and nothing else - but `running?` alone is not enough: a resumed
 job carries its SAVED status and can come back `:running` with no worker, so the
 rule is `MainLoop#turn_busy?` (status AND a worker the job owns). A job the factory
@@ -330,12 +330,12 @@ goes through `#idle_read_eof?` -> `#dispatch_idle_read` -> `CommandHandler#handl
 **The run is always in spinner mode.** Every tick draws one status line, an idle
 foreground included. While the shown job is in a round the line is that turn's own
 spinner (animation glyph, elapsed clock, `turn_badge`). While it idles the line IS
-the prompt line: `MainLoop#modeline_text` drawn as a bare frame - fixed glyph, no
+the prompt line: `UI::StatusLine#modeline_text` drawn as a bare frame - fixed glyph, no
 elapsed clock, no badge (the modeline text already carries the job and posture tags,
 so a badge would print them twice) and no "..." decoration. The idle line is
 therefore the same text the user then types into, and it can never drift from it.
 
-**The modeline moved into MainLoop** (`#modeline_text`, built with the same
+**The modeline lives in `UI::StatusLine`** (`#modeline_text`, built with the same
 `mode_badge`/`job_tag` builders the spinner badge uses). CLI no longer owns it and no
 longer passes a `modeline:` callable. The text is RETURNED, never printed by the
 builder: the loop draws it as a frame, and prints it only when the editor takes the

@@ -104,6 +104,6 @@ owns the record's shape.
 
 A fix that re-presented the pending dialog from the saved chain (PR #788, for #772) was
 built and dropped: a dialog with no `@awaiting` wait behind it is invisible to every reader
-of "is this job waiting on a human" (`MainLoop#outstanding_dialog_count`,
+of "is this job waiting on a human" (`UI::StatusLine#outstanding_dialog_count`,
 `Worker#answer_owed_requests`, `JobRegistry#live_peer?`, `Acp::Bridge#answer`), so it was a
 console-only second answer path with no real waiting cycle. The diagnosis is on #772.

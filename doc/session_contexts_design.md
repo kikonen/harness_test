@@ -194,10 +194,12 @@ Applied to the increments:
 What this wave must NOT pre-extract, because it re-homes those later and
 moving them early means moving twice: SessionManager's identity/wiring
 fields (job_id, locator, save target, logger - INC 2 owns them) and
-compaction's chain mutation. The status-line/spinner cluster waits for
-INC 4's UI split: badge methods are shared vocabulary across loop and
-commands, and extracting now bakes console assumptions into a module the
-ACP-only frontend will not use.
+compaction's chain mutation. The status-line/spinner cluster was the one
+exception, extracted ahead of INC 4's UI split on the owner's call: the badge
+vocabulary became its own module (Badges, shared across loop and commands)
+and the frames became UI::StatusLine - console-only by design, behind a
+duck-typed owner seam, so an ACP-only frontend gets its own line and
+StatusLine is one place to re-home.
 
 ## Increments
 

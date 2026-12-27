@@ -323,9 +323,9 @@ On the harness side: `stream?` / `stream=` / `toggle_stream` /
 per-request clock) / `streaming_wait_line` / `waiting_line` own the posture, the
 live tail and the recent rate; `Badges.mode_badge` renders the `[STREAM]` tag next
 to the consent-mode tag, both re-read per frame. It is also the builder the IDLE
-prompt line uses (`MainLoop#modeline_text`), so the two places a posture is shown cannot
-read differently: the prompt once hand-built only the consent tag and never showed
-`[STREAM]` at all (issue #387).
+prompt line uses (`UI::StatusLine#modeline_text`), so the two places a posture
+is shown cannot read differently: the prompt once hand-built only the consent
+tag and never showed `[STREAM]` at all (issue #387).
 
 ## Known limits
 
