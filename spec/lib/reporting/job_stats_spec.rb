@@ -1,7 +1,7 @@
 # frozen_string_literal: true
 
 require 'spec_helper'
-require 'reporting'
+require 'reporting/job_stats'
 
 # Reporting::JobStats (#588): the harness stats surface is stateless over its
 # owner - every verb routes LIVE to TurnStats / RequestLog / ContextLines - so
