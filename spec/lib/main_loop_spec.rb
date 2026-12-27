@@ -118,7 +118,7 @@ RSpec.describe MainLoop do
   # served (#778). The specs read it through these two, so nothing can pin a
   # second "active" variable that might disagree with the queue.
   def dialog_queue(loop_)
-    loop_.instance_variable_get(:@dialogs)
+    loop_.dialogs
   end
 
   def served_dialog(loop_)

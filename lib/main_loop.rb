@@ -10,6 +10,7 @@ require_relative "queued_event"
 require_relative "ui/renderer"
 require_relative "ui/dialog"
 require_relative "ui/status_line"
+require_relative "main_loop/dialog_queue"
 
 # MainLoop: the run's ONE main loop on the MAIN thread (issue #286 increment 3).
 # It replaces CLI#run's idle loop and the per-turn drain loop: the idle prompt
@@ -35,7 +36,7 @@ class MainLoop
   # escalated to the user, so they can see WHY it asked before answering.
   CONTEXT_REPLAY = 8
 
-  attr_reader :registry, :ui, :commands, :input_path, :logger, :dialogs
+  attr_reader :registry, :ui, :commands, :input_path, :logger
 
   def initialize(
     registry:, ui:,
@@ -62,11 +63,9 @@ class MainLoop
     @status_line = UI::StatusLine.new(owner: self, ui:, settings:, registry:)
     @draft       = nil
     @raw_stdin   = nil
-    # The run's dialogs in ONE priority list (issue #778): the head is the
-    # dialog being served - its header is on screen and its answer is collected
-    # across ticks so other jobs keep draining (issue #639) - and the rest wait
-    # behind it.
-    @dialogs = []
+    # The dialog queue is a collaborator: its state (the priority list, the
+    # served head) and rules live in MainLoop::DialogQueue.
+    @dialog_queue = DialogQueue.new(self)
     @next_save_beat = Process.clock_gettime(Process::CLOCK_MONOTONIC) + SAVE_HEARTBEAT_INTERVAL
   end
 
@@ -584,211 +583,61 @@ class MainLoop
     end
   end
 
-  # Queue a dialog BEHIND the one being served AND SAY SO. The queue is loop
-  # state the user cannot see, and a held ask that surfaces later - the moment
-  # the dialog in front of it closes - reads as a different dialog entirely.
+  # The dialog queue proper lives in MainLoop::DialogQueue; these delegations
+  # keep the surface the tick, the abort, the /dialog command and the status
+  # line already use. The queue state (the priority list, the served head) is
+  # per loop and lives there.
   def hold_dialog(job, dialog)
-    @dialogs << dialog_entry(job.id, dialog)
-    print_line(
-      renderer.line(
-        type: :note,
-        origin: "dialog",
-        content: "job ##{job.id} (#{job.kind}) is waiting for your answer - " \
-          "held behind the open dialog; /dialog reaches it"))
+    @dialog_queue.hold_dialog(job, dialog)
   end
 
-  # Take an ask as the head of the queue and put it on screen. The answer is
-  # collected on later ticks by #service_active_dialog.
   def start_dialog(job_id, dialog)
-    @dialogs.unshift(dialog_entry(job_id, dialog))
-    present_head
+    @dialog_queue.start_dialog(job_id, dialog)
   end
 
-  # The dialog being served: the head of the queue (#dialogs), nil when none is.
   def active_dialog
-    @dialogs.first
+    @dialog_queue.active_dialog
   end
 
-  # Put the queue's head on screen: what the asking job was doing - unless it is
-  # the SHOWN job, whose own work the user is already reading - then the ask's
-  # header. EVERY change of head goes through here (a new ask, an answered one,
-  # a rotated one, an interrupted one), so the ONE dialog on screen is always
-  # the head and there is no state where asks wait with nothing presented (#778).
-  def present_head
-    state = active_dialog
-    return if state.nil?
-
-    job = registry.job(state[:job_id])
-    erase_status_line
-    render_sub_agent_context(job) if job && !registry.foreground?(job.id)
-    state[:dialog].render_header(ui)
-  end
-
-  # Take the dialog being served off the screen and hand it to the next ask
-  # waiting behind it.
   def drop_head
-    @dialogs.shift
-    present_head
+    @dialog_queue.drop_head
   end
 
-  # The queue's ONE entry shape (issue #778): who asked and what it asked, plus
-  # the two bits of state a SERVED dialog carries - the editor's draft and the
-  # request for the next tick to read it. Every entry has all four, which is
-  # what lets a dialog rotated off the head keep its draft.
-  def dialog_entry(job_id, dialog)
-    { job_id:, dialog:, draft: nil, read_now: false }
-  end
-
-  # Service the active dialog: when input is available (peek-gated like the
-  # idle read), read ONE block through the run's ONE input path and route it
-  # the way the mode routes every line: a "/command" or "!cmd" goes to the
-  # dispatcher and the dialog STAYS open, a bare line is the answer, an editor
-  # round-trip keeps its text as the draft, and EOF cancels the dialog - never
-  # the run. When the dialog completes, answer the requesting job and present
-  # the ask waiting behind it.
   def service_active_dialog
-    return unless dialog_input_ready?
-
-    state = active_dialog
-    state[:read_now] = false
-    job = registry.job(state[:job_id])
-    # The worker is alive but no longer awaiting: the request was answered from
-    # elsewhere (abort/stop sent INTERRUPTED_ANSWER). The active dialog is stale.
-    if job.nil? || (job.worker&.alive? && !job.awaiting?)
-      drop_head
-      return
-    end
-
-    clear_spinner
-    result = input_path.read(prefill: state[:draft], prompt: UI::Editor::DIALOG_PROMPT)
-    case result.status
-    when :eof
-      # Ctrl+D dismisses the dialog as a cancel (the note-read rule): the
-      # asking job learns the user declined, and the run keeps looping.
-      finish_dialog(state[:job_id], UI::Dialog::CANCEL_VALUE)
-    when *InputPath::ROUND_TRIP
-      state[:draft] = result.text
-    when :submitted
-      # The dispatcher owns "/command" and "!cmd" lines here too: they run and
-      # the dialog stays open. Only a bare line is the answer.
-      return if commands.dispatch(result.text.to_s, live: turn_busy?) != :text
-
-      done, value = state[:dialog].resolve_choice(result, ui)
-      if done
-        finish_dialog(state[:job_id], value)
-      else
-        state[:draft] = value
-      end
-    end
+    @dialog_queue.service_active_dialog
   end
 
-  # The peek gate for the active dialog: on hosts where stdin can be peeked
-  # (raw mode), wait for a keypress before entering the editor read. Elsewhere
-  # (tests, Windows) read immediately - same as the idle read on those hosts.
-  # An explicit /dialog BYPASSES the gate (#request_dialog_read): waiting for a
-  # keypress is what left the user typing at a spinner while their console
-  # scrolled, and the ask they came to answer sat behind it.
-  def dialog_input_ready?
-    return true if dialog_read_requested?
-
-    !idle_read_peek_gated? || input_path.pending?
-  end
-
-  # A dialog resolved: route the answer to the job that asked, then take it off
-  # the screen and present the ask waiting behind it.
-  def finish_dialog(job_id, value)
-    target = registry.job(job_id)
-    answer_request(target, value) if target
-    drop_head
-  end
-
-  # True while the loop holds a dialog - the one being served or one waiting
-  # behind it: the state the dialog mode is in, and what /dialog can report.
   def dialog_waiting?
-    !@dialogs.empty?
+    @dialog_queue.dialog_waiting?
   end
 
-  # /dialog: BRING THE ASK TO THE USER. It re-prints the header of the dialog
-  # being served (the dialog's state is LOOP state, so output scrolling the
-  # header away never loses the ask) and lists the ones waiting behind it. That
-  # is the route from the status line's action-needed marker to an answer: the
-  # marker said a dialog waited and there was no way to reach it (#753).
   def redraw_dialog
-    state = active_dialog
-    return if state.nil?
-
-    clear_spinner
-    state[:dialog].render_header(ui)
-    list_waiting_dialogs
-    request_dialog_read
+    @dialog_queue.redraw_dialog
   end
 
-  # /dialog next|prev: WALK the queue. A positive step sends the dialog being
-  # served to the BACK and the next one takes the head; a negative one takes the
-  # last and puts it at the front. The list ROTATES, so the order never shifts
-  # under the user the way a number would (#778) - and the dialog it displaces
-  # keeps its place and its draft. Answers the entry now served, so the command
-  # can say so when there is nothing to walk to.
   def rotate_dialog(step)
-    return nil if @dialogs.size < 2
-
-    if step.positive?
-      @dialogs.push(@dialogs.shift)
-    else
-      @dialogs.unshift(@dialogs.pop)
-    end
-    present_head
-    list_waiting_dialogs
-    request_dialog_read
-    @dialogs.first
+    @dialog_queue.rotate_dialog(step)
   end
 
-  # The user asked to answer, so the next tick reads: the dialog stops being a
-  # frame the loop draws and becomes the line the user types into. Without it
-  # the peek gate holds the loop in spinner mode until a stray keypress lands -
-  # and the foreground keeps printing over the console while they look for it.
   def request_dialog_read
-    state = active_dialog
-    return if state.nil?
-
-    state[:read_now] = true
+    @dialog_queue.request_dialog_read
   end
 
-  # The request belongs to the DIALOG it was made for, so it dies with it: a
-  # dialog answered or abandoned never leaves a read waiting for a later one.
   def dialog_read_requested?
-    state = active_dialog
-    !state.nil? && state[:read_now]
+    @dialog_queue.dialog_read_requested?
   end
 
-  # The dialogs waiting BEHIND the one being served, each named by the job that
-  # asked AND by what it asked: a bare job tag does not tell the user whether
-  # they can answer it.
-  def list_waiting_dialogs
-    @dialogs.drop(1).each do |pending|
-      job = registry.job(pending[:job_id])
-      next if job.nil?
-
-      tag = Badges.job_tag(job)
-      ui.puts("             (waiting: #{tag} #{dialog_title(pending[:dialog])})")
-    end
-  end
-
-  # A dialog's title trimmed to its first line - the same trim the dialog frame
-  # uses, so the frame and the list name an ask the same way.
   def dialog_title(dialog)
-    dialog.title.to_s.split("\n").first.to_s.strip
+    @dialog_queue.dialog_title(dialog)
   end
 
-  # Serve a background job's dialog (blocking path for callers that need it):
-  # replay what it was doing, then ask the user and route the answer back.
   def escalate_background_dialog(job, dialog)
-    job = registry.job(job) if job.is_a?(Integer)
-    return if job.nil? || job.finished?
+    @dialog_queue.escalate_background_dialog(job, dialog)
+  end
 
-    erase_status_line
-    render_sub_agent_context(job)
-    answer_request(job, dialog.perform_direct(ui:))
+  # The status line reads the queue through this seam.
+  def dialogs
+    @dialog_queue.dialogs
   end
 
   # The ask is only answerable if the user can see why the sub-agent asked: a
@@ -856,6 +705,21 @@ class MainLoop
     end
   end
 
+  # Resolved PER RENDER, not once per run: the palette is the SINK's live reader,
+  # so a mid-session /palette switch reaches the loop's own lines - the same
+  # reason Reporting#main_thread_renderer rebuilds. A Renderer needs a resolved
+  # UI::Palette, not the callable. The markdown posture is read live too, so a
+  # mid-session /markdown switch reaches the next answer. It is public because
+  # MainLoop::DialogQueue builds its note lines through it.
+  def renderer
+    UI::Renderer.new(
+      palette: UI::Renderer.palette_for(ui:, settings: @settings),
+      ui:,
+      markdown: @settings.markdown?,
+      markdown_max_width: @settings.markdown_max_width,
+      reasoning_lines: @settings.reasoning_lines)
+  end
+
   private
 
   # The one input path is shared by the idle read and a note read; the loop
@@ -864,19 +728,5 @@ class MainLoop
   def wire_input_path_routing
     input_path.registry = -> { registry }
     input_path.target   = -> { shown_job }
-  end
-
-  # Resolved PER RENDER, not once per run: the palette is the SINK's live reader,
-  # so a mid-session /palette switch reaches the loop's own lines - the same
-  # reason Reporting#main_thread_renderer rebuilds. A Renderer needs a resolved
-  # UI::Palette, not the callable. The markdown posture is read live too, so a
-  # mid-session /markdown switch reaches the next answer.
-  def renderer
-    UI::Renderer.new(
-      palette: UI::Renderer.palette_for(ui:, settings: @settings),
-      ui:,
-      markdown: @settings.markdown?,
-      markdown_max_width: @settings.markdown_max_width,
-      reasoning_lines: @settings.reasoning_lines)
   end
 end
