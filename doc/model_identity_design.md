@@ -81,7 +81,7 @@ name and model into a fresh job's `ModelConfig`.
 
 ## What is checked, and where
 
-1. **Reading the config** (`HarnessConfig#normalize_models`): each entry becomes a
+1. **Reading the config** (`HarnessConfig::Normalizer.normalize_models`): each entry becomes a
    `ModelProfile`, which validates its own `id`/`model`/`url` (url must be `http(s)`)
    through `#valid!`; `HarnessConfig` then enforces the one cross-entry rule - no
    two profiles share an id - and that `default_profile_id` names a configured
