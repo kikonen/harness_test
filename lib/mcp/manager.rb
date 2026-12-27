@@ -208,9 +208,10 @@ module Mcp
         env: server[:env],
         url: server[:url],
         headers: server[:headers])
+      # LoadError beside StandardError: a lazy mcp gem dependency raises it.
       begin
         mcp_tools = connection.connect
-      rescue StandardError => e
+      rescue StandardError, LoadError => e
         connection.close
         error = ErrorText.label(e)
         @servers << server_state(server, connected: false, tool_names: [], error:)

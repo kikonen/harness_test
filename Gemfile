@@ -60,6 +60,14 @@ gem "base64"
 # it costs one entry in the bundle, not a startup path.
 gem "faraday", ">= 2.0"
 
+# A THIRD lazy dependency of that same HTTP transport: the SSE parser.
+# MCP::Client::HTTP::SSEStream#parser requires event_stream_parser and re-raises
+# LoadError when it is absent, and mcp declares it nowhere. Without this line a
+# url entry that falls back to the legacy SSE path dies with a LoadError, which
+# is not a StandardError, so the connect rescue in Mcp::Manager misses it and
+# the run dies instead of degrading to a status note. Stdio never loads it.
+gem "event_stream_parser", ">= 1.0"
+
 group :development do
   gem "rspec"
 

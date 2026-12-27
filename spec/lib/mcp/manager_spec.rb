@@ -159,6 +159,22 @@ RSpec.describe Mcp::Manager do
       expect(registry.names).not_to include(a_string_matching(/^down\./))
     end
 
+    it 'degrades when a lazy gem dependency of the mcp gem is missing' do
+      conn = instance_double('Mcp::ServerConnection')
+      allow(conn).to receive(:connect).and_raise(LoadError, 'event_stream_parser')
+      allow(conn).to receive(:close)
+      allow(Mcp::ServerConnection).to receive(:new).and_return(conn)
+      registry = ToolRegistry.new
+      manager  = build_manager
+
+      expect { manager.load(registry, [server_entry(name: 'sse')]) }
+        .not_to raise_error
+
+      expect(manager.status_notes.first).to include("MCP server 'sse' failed to start")
+      expect(manager.status_notes.first).to include('LoadError')
+      expect(registry.names).not_to include(a_string_matching(/^sse\./))
+    end
+
     it 'does not build a pool for a server that failed to connect' do
       conn = instance_double('Mcp::ServerConnection')
       allow(conn).to receive(:connect).and_raise(Errno::ENOENT)
