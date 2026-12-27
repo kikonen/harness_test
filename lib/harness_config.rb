@@ -8,6 +8,7 @@ require_relative "image_store"
 require_relative "model_profile"
 require_relative "config_scalar"
 require_relative "param_overrides"
+require_relative "harness_config/normalizer"
 
 # Central configuration loaded from a YAML file. Precedence for every setting is
 # CLI flag > config file > built-in default. Sampling/generation values are owned
@@ -69,7 +70,7 @@ class HarnessConfig
   def initialize(data = {})
     data          = {} if data.nil?
     @raw          = data
-    @models       = normalize_models(Array(data[:models]))
+    @models       = Normalizer.normalize_models(Array(data[:models]))
     # 'default_profile_id' names what it is: the profile a new run uses. 'default_model:'
     # is the historical key and is still read.
     @default_profile_id = nonblank(data[:default_profile_id]) || nonblank(data[:default_model])
@@ -82,7 +83,7 @@ class HarnessConfig
 
     # The two safety relaxations fold into ONE enum key; the separate denylist boolean ORs
     # in when both keys are given.
-    mode = command_safety_mode(data[:command_safety_auto_approve])
+    mode = Normalizer.command_safety_mode(data[:command_safety_auto_approve])
 
     @command_safety_auto_approve = mode[:approve]
     @command_safety_denylist_safe_approve =
@@ -97,18 +98,18 @@ class HarnessConfig
     # max_depth lives under sub_agents; the top-level max_spawn_depth is still read
     # as a legacy spelling, with the nested key winning when both are present.
     sub_agents = data[:sub_agents].is_a?(Hash) ? data[:sub_agents] : {}
-    @sub_agent_models = normalize_sub_agent_models(sub_agents[:models])
+    @sub_agent_models = Normalizer.normalize_sub_agent_models(sub_agents[:models])
     @max_spawn_depth =
       int_or_nil(sub_agents[:max_depth]) || int_or_nil(data[:max_spawn_depth])
     # The per-round sub-agent budget (issue #622), keyed by sub-agent type like
     # 'models': how many tool-loop rounds one round may run, and the size of
     # what it hands back. A kind with no entry falls to SubAgent's built-in
     # default; bounds a fixating peer that repeats one search forever.
-    @sub_agent_limits = normalize_sub_agent_limits(sub_agents[:limits])
+    @sub_agent_limits = Normalizer.normalize_sub_agent_limits(sub_agents[:limits])
     # Per-type LLM parameter overrides (issue #714), keyed on the SAME type
     # axis as 'models': the lightweight alternative to duplicating a whole
     # profile just to move e.g. num_ctx for sub-agents.
-    @sub_agent_params = normalize_sub_agent_params(sub_agents[:params])
+    @sub_agent_params = Normalizer.normalize_sub_agent_params(sub_agents[:params])
     # Master switch (issue #622): false turns the whole sub-agent subsystem off -
     # no job is offered the agent.* launcher tools and no peer can be started,
     # regardless of depth. Default on; only an explicit false disables it, and
@@ -139,18 +140,18 @@ class HarnessConfig
 
     # External MCP servers. Opt-in: an empty list means no MCP code path runs at all. Each
     # entry is normalized to { name:, command:, args:, env: }.
-    @mcp_servers = normalize_mcp_servers(Array(data[:mcp_servers]))
+    @mcp_servers = Normalizer.normalize_mcp_servers(Array(data[:mcp_servers]))
 
     # Tool-result image limits. Read whether or not a vision profile exists: the values
     # describe the rule. nil = the built-in default.
-    @mcp_image_limits = normalize_mcp_images(data[:mcp_images])
+    @mcp_image_limits = Normalizer.normalize_mcp_images(data[:mcp_images])
     @mcp_images_dir   = nonblank(data.dig(:mcp_images, :dir)) || ImageStore::DEFAULT_DIR
 
     # Workdir-relative dirs the YOLO posture never auto-covers. nil (key absent) = FileList's
     # default (the owner's space, local/); an explicit list replaces it, an empty list protects nothing.
     @protected_dirs =
       if data.key?(:protected_dirs)
-        normalize_protected_dirs(Array(data[:protected_dirs]))
+        Normalizer.normalize_protected_dirs(Array(data[:protected_dirs]))
       end
 
     # Rendered-output palette name (nil = the default). Validated by UI::Palette.validate!
@@ -199,7 +200,7 @@ class HarnessConfig
     # not pile up worker threads forever; 0 means keep every finished job.
     @output = {
       tail_memory: int_or_nil(data.dig(:output, :tail_memory)),
-      tasks_kept:    tasks_kept_or_default(data.dig(:output, :tasks_kept))
+      tasks_kept:    Normalizer.tasks_kept_or_default(data.dig(:output, :tasks_kept))
     }
 
     @retry = {
@@ -518,208 +519,5 @@ class HarnessConfig
   # The raw (parsed) config hash.
   def to_h
     @raw
-  end
-
-  private
-
-  # The output.tasks_kept read: nil (key absent) means the built-in default;
-  # 0 is a real value: keep every finished job.
-  def tasks_kept_or_default(val)
-    val.nil? ? TASKS_KEPT_DEFAULT : int_or_nil(val)
-  end
-
-  # Each entry becomes a ModelProfile (which validates its own fields); the only cross-entry
-  # rule is that ids are unique - a duplicate makes a selection and a resumed run silently ambiguous.
-  def normalize_models(list)
-    profiles = list.map { |entry| ModelProfile.new(entry) }
-    # Each profile answers its own validity; a config error names the profile.
-    profiles.each(&:valid!)
-    # A profile that declares an mcp_images: block owns a full budget (the same defaults fill
-    # a half-typed block as the global key uses).
-    profiles.each { |p| p.normalize_image_limits(MCP_IMAGE_LIMIT_DEFAULTS) }
-
-    duplicate = profiles.map(&:id).tally.find { |_, count| count > 1 }&.first
-    raise HarnessError,
-      "model profile id '#{duplicate}' is used by more than one entry " \
-        "(an id selects exactly one profile)" if duplicate
-
-    profiles
-  end
-
-  # Normalize each mcp_servers entry. A server needs a name (the tool namespace) and exactly
-  # ONE way to reach it: a command to spawn (stdio) or a url to connect to (HTTP/SSE). args/env
-  # belong to a command entry, headers to a url entry; both optional. Every mismatch is a config
-  # error rather than a silently degraded server: a server that quietly did not load reads as
-  # "my MCP tools are there" when they are not. An entry with BOTH transports is refused too -
-  # they reach different trust boundaries (a local program vs. a remote host).
-  def normalize_mcp_servers(list)
-    list.map do |entry|
-      raise HarnessError, "each entry in 'mcp_servers' must be a mapping" unless entry.is_a?(Hash)
-
-      name    = require_name(entry)
-      command = nonblank(entry[:command])
-      url     = nonblank(entry[:url])
-
-      if command.nil? && url.nil?
-        raise HarnessError,
-          "an mcp_servers entry needs a 'name' and one of 'command' or 'url' " \
-            "(got: #{entry.keys.inspect})"
-      end
-      raise HarnessError, "mcp_servers entry '#{name}' has both 'command' and 'url'" if command && url
-
-      if command
-        # An env value must be a string when it reaches the subprocess spawn.
-        {
-          name:,
-          command:,
-          args: Array(entry[:args]).map(&:to_s),
-          env: stringified(entry[:env])
-        }
-      else
-        {
-          name:,
-          url: ConfigScalar.require_http_url("mcp_servers entry '#{name}'", url),
-          headers: stringified(entry[:headers])
-        }
-      end
-    end
-  end
-
-  def normalize_mcp_images(val)
-    ConfigScalar.normalize_mcp_images(val, MCP_IMAGE_LIMIT_DEFAULTS)
-  end
-
-  def require_name(entry)
-    name = nonblank(entry[:name])
-    raise HarnessError, "an mcp_servers entry needs a 'name'" if name.nil?
-
-    name
-  end
-
-  # A non-Hash is treated as empty; keys and values are stringified because they reach HTTP
-  # headers / the subprocess environment, which hold strings.
-  def stringified(val)
-    return {} unless val.is_a?(Hash)
-
-    val.transform_keys(&:to_s).transform_values { |v| expand_env(v.to_s, "an mcp_servers value") }
-  end
-
-  # Normalize each protected_dirs entry to a workdir-relative dir. A blank entry is dropped;
-  # a trailing slash is trimmed so a config 'local/' still matches the exact-prefix shape FileList applies.
-  def normalize_protected_dirs(list)
-    list.map { |entry| nonblank(entry)&.sub(%r{/\z}, "") }.compact
-  end
-
-  # The 'sub_agents.models' map (#630): normalize to a symbol-keyed hash of the
-  # types actually configured, dropping blank ids. An unknown TYPE key raises - a
-  # typo there would silently route nothing and read as "my cheap explore model is
-  # set" when it is not. The profile id VALUE is not checked here; it is resolved
-  # where the sub-agent is built (and falls back to the run profile with a warning
-  # when it names no configured profile).
-  def normalize_sub_agent_models(val)
-    return {} if val.nil?
-    raise HarnessError, "'sub_agents.models' must be a mapping of sub-agent type to profile id" unless
-      val.is_a?(Hash)
-
-    models = {}
-    val.each do |key, id|
-      type = key.to_sym
-      unless SUB_AGENT_MODEL_TYPES.include?(type)
-        raise HarnessError,
-          "unknown sub-agent type '#{key}' in 'sub_agents.models' " \
-            "(known: #{SUB_AGENT_MODEL_TYPES.join(', ')})"
-      end
-      ident = nonblank(id)
-      models[type] = ident unless ident.nil?
-    end
-    models
-  end
-
-  # The 'sub_agents.limits' map (issue #622): per-type round budget, keyed on the
-  # SAME type axis as 'models' (explore / spawn / default). Each value is a small
-  # mapping of max_iterations / max_findings. An unknown TYPE key raises (a typo
-  # would silently bound nothing). A kind with no entry, or a missing key within
-  # one, is left nil and falls through to SubAgent's built-in default at build
-  # time - the limits are a cap, not a thing that must be named to work.
-  def normalize_sub_agent_limits(val)
-    return {} if val.nil?
-    raise HarnessError,
-      "'sub_agents.limits' must be a mapping of sub-agent type to its limits" unless
-      val.is_a?(Hash)
-
-    limits = {}
-    val.each do |key, entry|
-      type = key.to_sym
-      unless SUB_AGENT_MODEL_TYPES.include?(type)
-        raise HarnessError,
-          "unknown sub-agent type '#{key}' in 'sub_agents.limits' " \
-            "(known: #{SUB_AGENT_MODEL_TYPES.join(', ')})"
-      end
-      raise HarnessError, "'sub_agents.limits.#{key}' must be a mapping" unless entry.is_a?(Hash)
-
-      budget = {
-        max_iterations: int_or_nil(entry[:max_iterations]),
-        max_findings:   int_or_nil(entry[:max_findings])
-      }.compact
-      limits[type] = budget unless budget.empty?
-    end
-    limits
-  end
-
-  # The 'sub_agents.params' map (issue #714): per-type LLM parameter overrides
-  # on the SAME type axis as 'models' (explore / spawn / default). Each value
-  # is a small parameter mapping keyed by the /param names; an unknown TYPE key
-  # or an unknown PARAMETER key raises (either typo would silently change
-  # nothing). Values stay as written (scalars); ParamOverrides parses and
-  # validates them where the sub-agent is built.
-  def normalize_sub_agent_params(val)
-    return {} if val.nil?
-    raise HarnessError,
-      "'sub_agents.params' must be a mapping of sub-agent type to its parameter overrides" unless
-      val.is_a?(Hash)
-
-    params = {}
-    val.each do |key, entry|
-      type = key.to_sym
-      unless SUB_AGENT_MODEL_TYPES.include?(type)
-        raise HarnessError,
-          "unknown sub-agent type '#{key}' in 'sub_agents.params' " \
-            "(known: #{SUB_AGENT_MODEL_TYPES.join(', ')})"
-      end
-      raise HarnessError, "'sub_agents.params.#{key}' must be a mapping" unless entry.is_a?(Hash)
-
-      overrides = {}
-      entry.each do |param, value|
-        name = param.to_sym
-        unless ParamOverrides::PARAM_KEYS.key?(name)
-          raise HarnessError,
-            "unknown parameter '#{param}' in 'sub_agents.params.#{key}' " \
-              "(adjustable: #{ParamOverrides::PARAM_KEYS.keys.join(', ')})"
-        end
-        next if value.nil?
-        unless value.is_a?(String) || value.is_a?(Numeric)
-          raise HarnessError,
-            "'sub_agents.params.#{key}.#{name}' must be a scalar value"
-        end
-        overrides[name] = value
-      end
-      params[type] = overrides unless overrides.empty?
-    end
-    params
-  end
-
-  # command_safety_auto_approve accepts the enum or a legacy boolean. An unrecognised value is
-  # a config error rather than a silent fallback: a posture that quietly became manual would
-  # read as "my relaxation is on", and the reverse would quietly relax the disaster floor.
-  def command_safety_mode(val)
-    return SAFETY_MODES["manual"] if val.nil? || val == false
-    return SAFETY_MODES["safe"] if val == true
-
-    mode = SAFETY_MODES[val.to_s.strip.downcase]
-    return mode if mode
-
-    raise HarnessError,
-      "command_safety_auto_approve must be one of " \
-        "#{SAFETY_MODES.keys.join(', ')} (or true/false), got: #{val.inspect}"
   end
 end
