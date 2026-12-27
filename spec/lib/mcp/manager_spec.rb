@@ -170,6 +170,7 @@ RSpec.describe Mcp::Manager do
       expect { manager.load(registry, [server_entry(name: 'sse')]) }
         .not_to raise_error
 
+      expect(conn).to have_received(:close)
       expect(manager.status_notes.first).to include("MCP server 'sse' failed to start")
       expect(manager.status_notes.first).to include('LoadError')
       expect(registry.names).not_to include(a_string_matching(/^sse\./))

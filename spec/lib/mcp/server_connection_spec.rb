@@ -202,6 +202,12 @@ RSpec.describe Mcp::ServerConnection do
         transport.close
       end
     end
+
+    # Removing event_stream_parser from the Gemfile must fail HERE, not in a run.
+    it 'has the SSE parser gem the legacy path lazily requires' do
+      expect { require 'event_stream_parser' }.not_to raise_error
+      expect(defined?(EventStreamParser::Parser)).to eq('constant')
+    end
   end
 
   describe '#call_tool (round-trip error mapping)' do

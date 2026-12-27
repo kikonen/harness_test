@@ -75,9 +75,10 @@ module Mcp
       "error: MCP tool '#{tool_name}' failed (#{ErrorText.label(e)})"
     end
 
+    # LoadError beside StandardError: close runs inside a connect rescue handler.
     def close
       @transport&.close
-    rescue StandardError
+    rescue StandardError, LoadError
       nil
     end
 
