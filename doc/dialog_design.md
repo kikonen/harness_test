@@ -68,9 +68,9 @@ input path the idle prompt and the steering note use (`InputPath#read`, the
 shared multi-line editor). The frame's job tag is the SHOWN job's, like every
 frame's: the status line's tag names the shown job, and the asking job is
 named on the dialog head and by `/dialog`. The mode's state is loop state - the
-`@dialogs` queue, whose HEAD is the dialog being served (#778) - so output
-scrolling the header away never loses the ask: `/dialog` re-prints it and lists
-what waits behind it.
+dialog queue, `MainLoop::DialogQueue`, owns it - and its HEAD is the dialog
+being served (#778) - so output scrolling the header away never loses the ask:
+`/dialog` re-prints it and lists what waits behind it.
 
 While the mode is open, one submitted block is routed like every other line:
 
@@ -121,8 +121,9 @@ uses), rather than cancelling it in silence as it once did.
 A live foreground turn is NOT a reason to hold one: the ask belongs to a PERSON,
 and holding it behind a turn is what left a sub-agent parked with nothing on the
 status line while its parent looked normal (#753). ONE ask is on screen at a
-time and the rest wait behind it, in ONE priority list - `@dialogs`, whose head
-is the dialog being served (#778). Every change of head presents the new ask
+time and the rest wait behind it, in ONE priority list - the dialog queue,
+`MainLoop::DialogQueue`, whose head is the dialog being served (#778). Every
+change of head presents the new ask
 (context replay when the asker is not the shown job, then its header), so no ask
 waits with nothing on screen. Before asking, the loop prints a short replay of
 that sub-agent's own recent work (its buffer tail) so the ask is answerable
