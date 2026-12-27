@@ -116,6 +116,43 @@ RSpec.describe HarnessConfig::Normalizer do
       expect { described_class.normalize_mcp_servers([entry]) }
         .to raise_error(HarnessError, /HARNESS_SPEC_NOT_SET_VAR/)
     end
+    # The point of 'enabled: false': the server is off, and "off for now" usually
+    # means its credential is not configured either. Requiring the variable made a
+    # DISABLED entry kill the whole run at startup.
+    it 'does not require an unset variable on a disabled entry' do
+      entry = { name: 'n', url: 'https://x.test/mcp', enabled: false,
+                headers: { 'A' => 'Bearer ${HARNESS_SPEC_NOT_SET_VAR}' } }
+
+      expect { described_class.normalize_mcp_servers([entry]) }.not_to raise_error
+    end
+
+    it 'keeps the reference literal on a disabled entry instead of resolving it' do
+      entry = { name: 'n', url: 'https://x.test/mcp', enabled: false,
+                headers: { 'A' => 'Bearer ${HARNESS_SPEC_NOT_SET_VAR}' } }
+
+      # The value is never sent while disabled, so the raw template is harmless -
+      # and it re-expands on the config load that turns the entry back on.
+      headers = described_class.normalize_mcp_servers([entry]).first[:headers]
+      expect(headers).to eq('A' => 'Bearer ${HARNESS_SPEC_NOT_SET_VAR}')
+    end
+
+    # The enabled path keeps #422's behaviour: a typo'd or missing variable is a
+    # config error, not a silently empty Authorization header.
+    it 'still raises for an ENABLED entry that references an unset variable' do
+      entry = { name: 'n', url: 'https://x.test/mcp',
+                headers: { 'A' => 'Bearer ${HARNESS_SPEC_NOT_SET_VAR}' } }
+
+      expect { described_class.normalize_mcp_servers([entry]) }
+        .to raise_error(HarnessError, /HARNESS_SPEC_NOT_SET_VAR/)
+    end
+
+    # Disabling switches the server off; it does not excuse a broken entry.
+    it 'still validates a disabled entry\'s transport' do
+      entry = { name: 'n', enabled: false, url: 'ws://x.test/mcp' }
+      expect { described_class.normalize_mcp_servers([entry]) }
+        .to raise_error(HarnessError, /must start with http/)
+    end
+
   end
 
   describe '.normalize_mcp_images' do

@@ -304,6 +304,9 @@ auto_save: true
 #   - name: paused
 #     enabled: false        # declared, kept, not connected
 #     command: npx
+#                               # a disabled entry's ${NAME} is NOT resolved, so
+#                               # its credential may be unset without failing the
+#                               # run; the transport is still validated.
 
 # Automatic retries for transient network errors.
 retry:

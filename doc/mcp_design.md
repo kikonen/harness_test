@@ -78,6 +78,15 @@ value when it reaches the HTTP request).
 `enabled` defaults to true and is the only way to switch a server off: `false`
 keeps the entry - and its args/env/headers, which deleting it would lose - while
 `Mcp::Manager#load` skips it entirely, so nothing is spawned and no handshake
+
+A disabled entry's `${VAR}` references are NOT resolved (issue #422's expansion
+applies to an entry that will actually run). "Off for now" usually means the
+credential is not configured either, and requiring the variable made a disabled
+entry kill the whole run at startup. The reference is kept literal - harmless,
+since the value is never sent - and re-expands on the config load that turns the
+entry back on. A disabled entry's TRANSPORT is still validated: switching a
+server off is not an excuse for a broken entry.
+
 happens. It is still recorded as a `ServerState`, so `/mcp` reports it as
 **disabled** rather than DOWN: the two read differently on purpose, since DOWN
 means it tried and failed and sending someone to debug a server that was never
