@@ -158,7 +158,8 @@ module Reporting
       Worker.emit(:stats, origin: :harness, content: line)
     end
 
-    # The CLI reads an aborted turn through the TurnStats object the turn wrote.
+    # CommandHandler#report_turn_error reads an aborted turn through the
+    # TurnStats object the turn wrote.
     def aborted_turn_stats
       @owner.turn_stats.aborted(@owner.session_manager.job_id)
     end
