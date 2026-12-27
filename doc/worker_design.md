@@ -162,11 +162,11 @@ while the job is still working.
 
 **An IDLE job draws a line too** (issue #286, "always spinner mode"): the run's tick
 renders a status line every time, so an idle foreground is not a blank console. That
-idle frame is the PROMPT line re-drawn (`MainLoop#modeline_text` as a bare frame: fixed
-glyph, no elapsed clock, no badge, no "...") rather than a separate "Idle" message - two
-different lines would have to be kept in sync by hand, and the turn's spinner is a
-different object built fresh when a turn starts. A line drawn IN PLACE is erased before
-the read that replaces it. See `doc/unified_loop_design.md`.
+idle frame is the PROMPT line re-drawn (`UI::StatusLine#modeline_text` as a bare
+frame: fixed glyph, no elapsed clock, no badge, no "...") rather than a separate
+"Idle" message - two different lines would have to be kept in sync by hand, and the
+turn's spinner is a different object built fresh when a turn starts. A line drawn IN
+PLACE is erased before the read that replaces it. See `doc/unified_loop_design.md`.
 
 A re-point describes ONE wait. The runner remembers it only so a spinner
 rebuilt inside that same wait keeps its message instead of falling back to the
@@ -179,8 +179,8 @@ The re-point is the spinner's live state, and the head cell holds it (issue
 lands in the buffer HEAD first, and the spinner content is then built FROM that
 head cell - not from the event. The head is the single source of the live state,
 so the spinner and any refreshed remote sink read the same object. The rebuild
-path (`ensure_spinner_running`) reads the newest spinner head cell, so the head
-is both the live view and the memory a rebuilt spinner replays.
+path (`UI::StatusLine#ensure_spinner_running`) reads the newest spinner head cell,
+so the head is both the live view and the memory a rebuilt spinner replays.
 
 Harness code never starts or stops spinners - it just emits `:spinner_detail`
 (or nothing at all) and is done. Tool execution renders output, it does not

@@ -1304,7 +1304,7 @@ RSpec.describe MainLoop do
 
       loop_.render_status_line(false) # would be the idle line
       frame = loop_.visible_spinner.frame_line
-      expect(frame).to start_with(MainLoop::DIALOG_SPINNER_GLYPH)
+      expect(frame).to start_with(UI::StatusLine::DIALOG_GLYPH)
       expect(frame).to include('dialog: Pick one')
       # The frame's job tag is the SHOWN job's - the status line's tag names the
       # shown job in every frame; the asking job is named on the dialog head.
@@ -1313,7 +1313,7 @@ RSpec.describe MainLoop do
 
       loop_.render_status_line(true) # a live turn: the dialog still wins
       expect(loop_.visible_spinner.frame_line)
-        .to start_with(MainLoop::DIALOG_SPINNER_GLYPH)
+        .to start_with(UI::StatusLine::DIALOG_GLYPH)
     end
 
     it 'the dialog frame counts the dialogs held behind it' do
@@ -1906,7 +1906,7 @@ RSpec.describe MainLoop do
       line = loop_.visible_spinner&.frame_line
       # The idle frame IS the prompt line: the modeline text, no "..." decoration,
       # no animation glyph and no turn clock.
-      expect(line).to start_with(MainLoop::IDLE_SPINNER_GLYPH)
+      expect(line).to start_with(UI::StatusLine::IDLE_GLYPH)
       expect(line).to include(loop_.modeline_text.rstrip)
       expect(line).not_to include('...')
       expect(line).not_to match(/\d+s/)
