@@ -47,6 +47,46 @@ RSpec.describe Mcp::Manager do
       expect(Mcp::ServerConnection).not_to have_received(:new)
     end
 
+    # The flag's whole point: the entry stays in the config with its args/env, but
+    # nothing is spawned or connected for it.
+    it 'never reaches a server the config disabled' do
+      allow(Mcp::ServerConnection).to receive(:new)
+      manager = build_manager
+      off = server_entry(name: 'off').merge(enabled: false)
+
+      manager.load(ToolRegistry.new, [off])
+
+      expect(Mcp::ServerConnection).not_to have_received(:new)
+      expect(manager.status_notes).to eq([])
+    end
+
+    it 'still records a disabled server, so /mcp can say so' do
+      allow(Mcp::ServerConnection).to receive(:new)
+      manager = build_manager
+
+      manager.load(ToolRegistry.new, [server_entry(name: 'off').merge(enabled: false)])
+
+      state = manager.servers.find { |s| s.name == 'off' }
+      expect(state).not_to be_nil
+      expect(state.enabled).to be false
+      expect(state.connected).to be false
+      # Not a failure: a disabled server did not try and fail.
+      expect(state.error).to be_nil
+    end
+
+    it 'connects the enabled ones and records the disabled one beside them' do
+      tools = [fake_tool('read_file')]
+      allow(Mcp::ServerConnection).to receive(:new).and_return(fake_connection(tools))
+      registry = ToolRegistry.new
+      manager  = build_manager
+
+      manager.load(registry, [server_entry, server_entry(name: 'off').merge(enabled: false)])
+
+      expect(registry.get('fs.read_file')).to be_a(Mcp::ToolAdapter)
+      expect(manager.servers.map { |s| [s.name, s.enabled] })
+        .to contain_exactly(['fs', true], ['off', false])
+    end
+
     it 'registers a server\'s tools under the "<server>.<tool>" namespace' do
       tools = [fake_tool('read_file', 'Read a file')]
       allow(Mcp::ServerConnection).to receive(:new).and_return(fake_connection(tools))
@@ -267,6 +307,23 @@ RSpec.describe Mcp::Manager do
 
       expect(logger).to have_received(:warn)
         .with(a_string_including('fs.gone'))
+    end
+
+    # Disabled is not a failure to reach: the server was never tried, so the
+    # "could not reach" line would send the user to debug something off on purpose.
+    it 'says disabled, not unreachable, for a server the config turned off' do
+      logger = instance_double('Logger')
+      allow(logger).to receive(:warn)
+      allow(logger).to receive(:info)
+      allow(Mcp::ServerConnection).to receive(:new)
+      manager = described_class.new(logger: logger)
+      manager.load(ToolRegistry.new, [server_entry(name: 'fs').merge(enabled: false)])
+
+      manager.report_saved_session([saved_entry('fs', ['fs.ping'])])
+
+      expect(logger).to have_received(:warn)
+        .with(a_string_including("fs (1 tool(s) in the saved session) is disabled in this run's config"))
+      expect(Mcp::ServerConnection).not_to have_received(:new)
     end
   end
 

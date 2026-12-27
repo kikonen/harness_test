@@ -46,12 +46,16 @@ class HarnessConfig
     # error rather than a silently degraded server: a server that quietly did not load reads as
     # "my MCP tools are there" when they are not. An entry with BOTH transports is refused too -
     # they reach different trust boundaries (a local program vs. a remote host).
+    #
+    # 'enabled' (default true) keeps an entry in the config without reaching it: the point is to
+    # keep its args/env/headers and turn the server off, which deleting the entry would lose.
     def normalize_mcp_servers(list)
       list.map do |entry|
         raise HarnessError,
           "each entry in 'mcp_servers' must be a mapping" unless entry.is_a?(Hash)
 
         name    = require_name(entry)
+        enabled = require_enabled(entry, name)
         command = ConfigScalar.nonblank(entry[:command])
         url     = ConfigScalar.nonblank(entry[:url])
 
@@ -67,6 +71,7 @@ class HarnessConfig
           # An env value must be a string when it reaches the subprocess spawn.
           {
             name:,
+            enabled:,
             command:,
             args: Array(entry[:args]).map(&:to_s),
             env: stringified(entry[:env])
@@ -74,6 +79,7 @@ class HarnessConfig
         else
           {
             name:,
+            enabled:,
             url: ConfigScalar.require_http_url("mcp_servers entry '#{name}'", url),
             headers: stringified(entry[:headers])
           }
@@ -90,6 +96,20 @@ class HarnessConfig
       raise HarnessError, "an mcp_servers entry needs a 'name'" if name.nil?
 
       name
+    end
+
+    # A quoted "false" is refused rather than coerced. !!-style coercion would read
+    # the STRING "false" as true, so the one direction a mistake matters - the user
+    # believes a server is off and it runs anyway - would fail silently.
+    def require_enabled(entry, name)
+      return true unless entry.key?(:enabled)
+
+      value = entry[:enabled]
+      return value if value == true || value == false
+
+      raise HarnessError,
+        "mcp_servers entry '#{name}' has an 'enabled' that is not true or false " \
+          "(got: #{value.inspect})"
     end
 
     # A non-Hash is treated as empty; keys and values are stringified because they reach HTTP

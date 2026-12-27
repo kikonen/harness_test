@@ -31,6 +31,7 @@ module Mcp
       :connected,
       :tool_names,
       :error,
+      :enabled,
       keyword_init: true)
 
     attr_reader :status_notes, :servers
@@ -63,6 +64,24 @@ module Mcp
       servers = Array(servers)
       return if servers.empty?
 
+      # A server the config disabled is never reached: no spawn, no handshake. It
+      # is still RECORDED, so /mcp can say "disabled" instead of the server
+      # simply not existing - and the gem is not loaded when nothing is left.
+      active, disabled = servers.partition { |server| server[:enabled] != false }
+      disabled.each do |server|
+        # One state per name: a second registry of this run calls load again
+        # (#687) and must not record the same disabled server twice.
+        next if state_for(server[:name])
+
+        @servers << server_state(
+          server,
+          connected: false,
+          tool_names: [],
+          error: nil,
+          enabled: false)
+      end
+      return if active.empty?
+
       begin
         require("mcp")
       rescue LoadError => e
@@ -70,14 +89,14 @@ module Mcp
         # per-server report stays complete: "why is my server missing" has one
         # answer here rather than an empty list the reader must interpret.
         error = "mcp gem could not be loaded (#{e.message})"
-        servers.each do |server|
+        active.each do |server|
           @servers << server_state(server, connected: false, tool_names: [], error:)
         end
         note("mcp gem could not be loaded (#{e.message}) - no MCP tools", :warn)
         return
       end
 
-      servers.each { |server| load_server(registry, server) }
+      active.each { |server| load_server(registry, server) }
     end
 
     # What the session stores (issue #405): the servers THIS run connected and
@@ -152,6 +171,13 @@ module Mcp
 
       if state.nil?
         note("MCP server #{label} is not declared in this run's config", :warn)
+        return
+      end
+      # Disabled is not a failure to reach: the server was never tried, so saying
+      # "could not reach" would send the user to debug something that is off on
+      # purpose.
+      unless state.enabled
+        note("MCP server #{label} is disabled in this run's config", :warn)
         return
       end
       unless state.connected
@@ -230,14 +256,15 @@ module Mcp
       registered
     end
 
-    def server_state(server, connected:, tool_names:, error:)
+    def server_state(server, connected:, tool_names:, error:, enabled: true)
       ServerState.new(
         name: server[:name],
         transport: server[:url] ? "http" : "stdio",
         target: server[:url] || [server[:command], *Array(server[:args])].join(" "),
         connected:,
         tool_names:,
-        error:)
+        error:,
+        enabled:)
     end
 
     # Every note is BOTH a banner line (status_notes) and a log line, so a

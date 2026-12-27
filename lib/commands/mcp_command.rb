@@ -43,13 +43,19 @@ module Commands
     end
 
     def report(states)
+      # A disabled server is never connected, so the two counts cannot overlap.
       connected  = states.count(&:connected)
+      disabled   = states.count { |s| !s.enabled }
       tool_count = states.sum { |s| s.tool_names.size }
+
+      # The disabled clause appears only when there is one to report: "0 disabled"
+      # on every run is noise in the one line a reader scans for.
+      counts = "#{states.size} declared, #{connected} connected"
+      counts += ", #{disabled} disabled" if disabled.positive?
 
       emit_role(
         :note,
-        "MCP servers: #{states.size} declared, #{connected} connected " \
-          "(#{tool_count} tool(s) available)")
+        "MCP servers: #{counts} (#{tool_count} tool(s) available)")
       emit_list(
         title: nil,
         kind: :table,
@@ -67,6 +73,8 @@ module Commands
             "together with the built-ins.",
           "No live toggle: a server comes from the config and its tool " \
             "definitions are sent with every request, so they stay fixed for the run.",
+          "To turn one off without losing its args/env/headers, set 'enabled: false' " \
+            "on its entry; it is then never spawned or connected.",
           "What connected is saved with the session; a resumed run names a saved " \
             "server it can no longer reach."
         ])
@@ -76,8 +84,10 @@ module Commands
     # the two do not share a schema, so the status IS a named field, not a
     # sub-line the emitter bakes.
     def server_item(state)
-      status = state.connected ? "connected (#{state.tool_names.size} tool(s))" \
-                               : "DOWN (#{state.error})"
+      status = if !state.enabled then "disabled (enabled: false in config)"
+               elsif state.connected then "connected (#{state.tool_names.size} tool(s))"
+               else "DOWN (#{state.error})"
+               end
       { name: state.name, transport: state.transport, target: state.target, status: }
     end
 
