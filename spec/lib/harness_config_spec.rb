@@ -680,6 +680,81 @@ RSpec.describe HarnessConfig do
     end
   end
 
+  # 'enabled: false' keeps a profile in the config and takes it out of selection -
+  # the same rule an mcp_servers entry follows.
+  describe 'model profile enabled flag' do
+    def profile_entry(**extra)
+      { id: 'off', url: 'http://host.test/v1', model: 'off-m' }.merge(extra)
+    end
+
+    # The token is the one value whose ${VAR} expansion can kill the whole load,
+    # so only the examples about that carry the reference.
+    def ref_entry(**extra)
+      profile_entry(token: 'Bearer ${MISSING_ENABLED_TOKEN}', **extra)
+    end
+
+    it 'defaults to enabled' do
+      cfg = described_class.new(models: [profile_entry])
+      expect(cfg.models.first.enabled).to be(true)
+    end
+
+    it 'reads the key as a real boolean' do
+      expect(described_class.new(models: [profile_entry(enabled: true)])
+        .models.first.enabled).to be(true)
+      expect(described_class.new(models: [profile_entry(enabled: false)])
+        .models.first.enabled).to be(false)
+    end
+
+    # The point of the flag: a profile switched off usually has its credential
+    # switched off too, so a ${VAR} that need not resolve must not kill the run.
+    it 'does not require a disabled profile token to resolve' do
+      ENV.delete('MISSING_ENABLED_TOKEN')
+      expect { described_class.new(models: [ref_entry(enabled: false)]) }
+        .not_to raise_error
+    end
+
+    it 'keeps a disabled profile token literal' do
+      cfg = described_class.new(models: [ref_entry(enabled: false)])
+      expect(cfg.models.first[:token]).to eq('Bearer ${MISSING_ENABLED_TOKEN}')
+    end
+
+    it 'still requires an enabled profile token to resolve' do
+      ENV.delete('MISSING_ENABLED_TOKEN')
+      expect { described_class.new(models: [ref_entry]) }
+        .to raise_error(HarnessError, /references \$\{MISSING_ENABLED_TOKEN\}/)
+    end
+
+    # A quoted "false" is refused rather than coerced: !!-style coercion reads the
+    # STRING as true, so the one direction a mistake matters - the user believes
+    # the profile is off and a run selects it anyway - would be silent.
+    it 'refuses an enabled that is not true or false' do
+      expect { described_class.new(models: [profile_entry(enabled: 'false')]) }
+        .to raise_error(HarnessError, /model profile 'off' has an 'enabled' that is not/)
+      expect { described_class.new(models: [profile_entry(enabled: nil)]) }
+        .to raise_error(HarnessError, /has an 'enabled' that is not true or false/)
+    end
+
+    it 'refuses to select a disabled profile' do
+      cfg = described_class.new(models: [profile_entry(enabled: false)])
+      expect { cfg.resolve_profile('off') }
+        .to raise_error(HarnessError, "model profile 'off' is disabled in the config")
+    end
+
+    it 'still selects an enabled one' do
+      cfg = described_class.new(models: [profile_entry(enabled: true)])
+      expect(cfg.resolve_profile('off')[:id]).to eq('off')
+    end
+
+    # A default that is switched off cannot be what a new run uses; saying so at
+    # load beats "unknown profile" for an id that IS configured.
+    it 'refuses a disabled default_profile_id' do
+      expect { described_class.new(default_profile_id: 'off',
+                                   models: [profile_entry(enabled: false)]) }
+        .to raise_error(HarnessError,
+          /'default_profile_id' names a disabled model profile 'off'/)
+    end
+  end
+
   # issue #221: the two consent-posture keys. YOLO is opt-in (default OFF -
   # the harness never assumes the user wants consent removed); bang
   # confirmation defaults to ON (today's behavior) and is turned off

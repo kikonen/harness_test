@@ -95,6 +95,19 @@ RSpec.describe Commands::ModelsCommand do
     expect(rows[2]).to eq(['plain', 'plain', 'plain-model', '', 'openai', 'active'])
   end
 
+  # A profile switched off is still CONFIGURED, so it keeps its row and says so:
+  # a row that simply vanished reads as a config that lost the entry.
+  it 'marks a disabled profile instead of hiding it' do
+    out = run_command(settings(
+      profiles: [{ name: 'off', id: 'off', model: 'off-model', enabled: false },
+                 { name: 'on', id: 'on', model: 'on-model' }],
+      active: 'on'))
+
+    rows = table_rows(out)
+    expect(rows[1]).to eq(['off', 'off', 'off-model', '', 'openai', 'disabled'])
+    expect(rows[2]).to eq(['on', 'on', 'on-model', '', 'openai', 'active'])
+  end
+
   # A profile with no url in a run that has other profiles lists with no
   # endpoint, not a fabricated default host.
   it 'lists a profile with no url without inventing an endpoint' do

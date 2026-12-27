@@ -20,6 +20,15 @@ models:
     model: qwen2.5-coder:7b  # the model this endpoint is asked for (#572)
     url: http://localhost:11434/v1
     api: openai            # endpoint type: openai (default) | ollama (issue #197)
+    # enabled: true        # switch THIS profile off without deleting it (default
+    #                      # true). False keeps the entry - its url, token and
+    #                      # sampling, which deleting would lose - and takes it
+    #                      # out of selection: -m and /model refuse it, /models
+    #                      # lists it as disabled, and a disabled
+    #                      # 'default_profile_id' is a startup error. A disabled
+    #                      # profile's token ${VAR} then need not resolve. Only
+    #                      # true or false: a quoted "false" is a config error,
+    #                      # never "on".
     # token: sk-...        # optional bearer token. To keep the secret out of
     #                      # this file (so opening or screen-capturing it cannot
     #                      # leak it - issue #422), reference an ENV var instead:

@@ -37,6 +37,7 @@ class ModelProfile
     :url,
     :api,
     :token,
+    :enabled,
     :vision,
     :streaming,
     :mcp_images
@@ -49,7 +50,15 @@ class ModelProfile
     @url        = nonblank(entry[:url])
     @name       = nonblank(entry[:name]) || @id
     @api        = nonblank(entry[:api])
-    @token      = expand_env(nonblank(entry[:token]), "a model token")
+    # Raw value kept for #problems, which refuses an 'enabled' that is neither
+    # true nor false; the reader is always a real boolean.
+    @enabled_raw = entry.key?(:enabled) ? entry[:enabled] : true
+    @enabled     = @enabled_raw == true
+    # Read by #token below, so it must be assigned first: a disabled profile is
+    # never used, so its ${VAR} must not have to resolve ("off for now" usually
+    # means the credential is not configured either).
+    @token      = enabled ? expand_env(nonblank(entry[:token]), "a model token") \
+                          : nonblank(entry[:token])
     @vision     = entry[:vision] == true
     @streaming  = bool_or_nil(entry[:streaming])
     @mcp_images = entry[:mcp_images].is_a?(Hash) ? entry[:mcp_images] : nil
@@ -89,6 +98,14 @@ class ModelProfile
     elsif !url_present?
       reasons << "model profile '#{id}' url must start with http(s) (got: #{url})"
     end
+    # The RAW value, never the coerced reader: !!-style coercion reads the STRING
+    # "false" as true, so the one direction a mistake matters - the user believes
+    # the profile is off and a run selects it anyway - would be silent. Same rule
+    # as mcp_servers' require_enabled.
+    unless @enabled_raw == true || @enabled_raw == false
+      reasons << "model profile '#{id}' has an 'enabled' that is not true or false " \
+        "(got: #{@enabled_raw.inspect})"
+    end
     reasons
   end
 
@@ -112,6 +129,7 @@ class ModelProfile
       url:,
       api:,
       token:,
+      enabled:,
       vision:,
       streaming:,
       mcp_images:

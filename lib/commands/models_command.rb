@@ -8,7 +8,7 @@ module Commands
     HELP = CommandHelp.new(
       usage: "models",
       summary: "List the configured model profiles (model, endpoint, API " \
-        "type), marking the default and the active one",
+        "type), marking the default, the active and any disabled one",
       group: :model,
       see_also: %w[model param])
 
@@ -50,6 +50,9 @@ module Commands
         api = p.api || "openai"
         flags = marks.dup
         flags << "vision" if p.vision
+        # Listed, not hidden: a profile that is off is still configured, and a row
+        # that simply vanished reads as a config that lost it.
+        flags << "disabled" unless p.enabled
         { name: p.name, id: p.id, model: p.model, url: p.url, api:, flags: flags.join(", ") }
       end
       emit_list(
