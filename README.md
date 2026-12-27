@@ -265,7 +265,7 @@ racc -o lib/shell_parser.rb lib/shell_parser.y
 | `/tag [label\|default]` | Show, set or clear this session's short unique label (usable with `--resume <tag>`) |
 | `/tools` | List available tools |
 | `/mcp` | List the MCP servers this run declared: whether each connected, the tools each contributed, and any startup problem |
-| `/models` | Show configured models (default and active marked) |
+| `/models` | Show configured models (default, active and disabled marked) |
 | `/model [id]` | Show or switch the active model (by profile id) |
 | `/param [key [value]]` | Show, override or reset a model parameter |
 | `/ctx` | Show context usage (tokens, %, headroom, auto-compact status) |

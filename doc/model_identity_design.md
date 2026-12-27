@@ -40,6 +40,32 @@ and `default_model:` is still read as the startup profile. `model:` is a require
 key, so a name-only config still needs it; no value is ever inferred from an id
 or a name.
 
+## Switching a profile off
+
+`enabled:` (default true) is the only way to retire a profile without deleting
+it - the same rule an `mcp_servers` entry follows. `false` keeps the entry, with
+the url / token / sampling that took work to write, and takes it out of
+selection:
+
+- `HarnessConfig#resolve_profile` refuses it, so `-m`, `/model <id>` and a saved
+  session naming it are a config error rather than a run that starts and fails at
+  the first request.
+- A `default_profile_id` naming a disabled profile is refused at load: it cannot
+  be what a new run uses, and saying so beats "unknown profile" for an id that IS
+  configured.
+- `/models` still lists it, flagged `disabled`. A row that simply vanished reads
+  as a config that lost the entry.
+- Its `token` is the one value NOT expanded: a disabled profile is never called,
+  so a `${VAR}` that no longer resolves is not an error. "Off for now" usually
+  means the credential is not configured either, and raising there killed the
+  whole run for a profile nothing would select. The reference stays literal and
+  re-expands on the config load that turns the profile back on.
+
+Only `true` / `false` are accepted; a quoted `"false"` is a config error rather
+than being coerced, because `!!`-style coercion reads the string as true and the
+one direction a mistake matters - the user believes the profile is off and a run
+selects it anyway - would then be silent.
+
 ## The bug #556 fell into
 
 `model:` beside `name:` let a run hold *a name with no model* or *a model with
@@ -84,10 +110,11 @@ name and model into a fresh job's `ModelConfig`.
 1. **Reading the config** (`HarnessConfig::Normalizer.normalize_models`): each entry becomes a
    `ModelProfile`, which validates its own `id`/`model`/`url` (url must be `http(s)`)
    through `#valid!`; `HarnessConfig` then enforces the one cross-entry rule - no
-   two profiles share an id - and that `default_profile_id` names a configured
-   profile. Each failure is a `HarnessError` at startup. The scalar coercions
-   (`nonblank`, int/float/bool coercion, `require_http_url`, `${ENV}` expansion)
-   live in `ConfigScalar` (`lib/config_scalar.rb`), shared with `mcp_servers`.
+   two profiles share an id - and that `default_profile_id` names a configured,
+   enabled profile. Each failure is a `HarnessError` at startup. The scalar
+   coercions (`nonblank`, int/float/bool coercion, `require_http_url`, `${ENV}`
+   expansion) live in `ConfigScalar` (`lib/config_scalar.rb`), shared with
+   `mcp_servers`.
 2. **Building the request** (`LLM::BaseBackend#build_uri`): a `ModelConfig` can
    still be built by hand (a spec), so the transport re-checks only the endpoint -
    no `base_url` names the profile and says which key is missing; a url with no

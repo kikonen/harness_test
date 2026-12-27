@@ -74,8 +74,16 @@ class HarnessConfig
     # 'default_profile_id' names what it is: the profile a new run uses. 'default_model:'
     # is the historical key and is still read.
     @default_profile_id = nonblank(data[:default_profile_id]) || nonblank(data[:default_model])
-    raise HarnessError, "'default_profile_id' must name a configured model profile" if
-      @default_profile_id && @models.none? { |m| m[:id] == @default_profile_id }
+    if @default_profile_id
+      default = @models.find { |m| m[:id] == @default_profile_id }
+      raise HarnessError, "'default_profile_id' must name a configured model profile" if
+        default.nil?
+      # A default that is switched off cannot be what a new run uses, and saying so
+      # here beats failing later with "unknown profile" for an id that IS configured.
+      raise HarnessError,
+        "'default_profile_id' names a disabled model profile '#{@default_profile_id}'" unless
+        default.enabled
+    end
 
     @system_prompt_file = nonblank(data[:system_prompt_file])
     @auto_save = data[:auto_save].nil? ? true : data[:auto_save]
@@ -510,8 +518,13 @@ class HarnessConfig
     raise HarnessError, "no model profiles configured to select one from" if @models.empty?
 
     match = @models.find { |m| m[:id] == key }
-    raise HarnessError,
-      "unknown profile '#{key}'. Available: #{@models.map { |m| m[:id] }.join(', ')}" unless match
+    if match.nil?
+      raise HarnessError,
+        "unknown profile '#{key}'. Available: #{@models.map { |m| m[:id] }.join(', ')}"
+    end
+    # 'enabled: false' keeps the entry but takes it out of selection, so naming it
+    # is a config error rather than a run that starts and fails at the first call.
+    raise HarnessError, "model profile '#{key}' is disabled in the config" unless match.enabled
 
     match
   end
