@@ -631,10 +631,6 @@ class MainLoop
     @dialog_queue.dialog_title(dialog)
   end
 
-  def escalate_background_dialog(job, dialog)
-    @dialog_queue.escalate_background_dialog(job, dialog)
-  end
-
   # The status line reads the queue through this seam.
   def dialogs
     @dialog_queue.dialogs

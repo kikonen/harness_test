@@ -172,17 +172,6 @@ class MainLoop
       dialog.title.to_s.split("\n").first.to_s.strip
     end
 
-    # Serve a background job's dialog (blocking path for callers that need it):
-    # replay what it was doing, then ask the user and route the answer back.
-    def escalate_background_dialog(job, dialog)
-      job = @registry.job(job) if job.is_a?(Integer)
-      return if job.nil? || job.finished?
-
-      @owner.erase_status_line
-      @owner.render_sub_agent_context(job)
-      @owner.answer_request(job, dialog.perform_direct(ui: @ui))
-    end
-
     private
 
     # Put the queue's head on screen: what the asking job was doing - unless it is
