@@ -32,7 +32,7 @@ class StatusLineWorkerStub
   attr_accessor :harness
 
   def elapsed_label
-    nil
+    '3s'
   end
 end
 
@@ -98,12 +98,21 @@ RSpec.describe UI::StatusLine do
     expect(line.modeline_text).to eq('[job 0 main] > ')
   end
 
+  it 'the modeline carries the stream, plan and retry tags' do
+    harness = harness_stub(profile: 'opus', effort: 'high', stream: 'STREAM',
+                           plan: 'PLAN', retry_pending: true)
+    line, = build(harness:)
+
+    expect(line.modeline_text)
+      .to eq('[opus (high)] [job 0 main] [STREAM] [PLAN] [retry?] > ')
+  end
+
   it 'the turn frame carries the job badge and a live clock' do
     line, = build
     line.ensure_spinner_running
 
     expect(line.visible_spinner.badge.call).to eq('[job 0 main]')
-    expect(line.visible_spinner.elapsed).to respond_to(:call)
+    expect(line.visible_spinner.elapsed.call).to eq('3s')
   end
 
   it 're-reads the owner live: peers and the shown job are not snapshots' do
@@ -192,6 +201,26 @@ RSpec.describe UI::StatusLine do
     line.clear_spinner
     expect(line.spinner).to be_nil
     expect(line.visible_spinner).to be_nil
+  end
+
+  it 'draws the turn frame while the shown job owns its worker' do
+    line, _owner, _registry, shown = build
+    shown.mark_running
+    shown.worker = Object.new
+
+    line.show_spinner_if_waiting
+
+    expect(line.visible_spinner.frame_line).to include('Working...')
+  end
+
+  it 'draws nothing for a live job with no worker (the resumed run)' do
+    line, _owner, _registry, shown = build
+    shown.mark_running
+
+    line.show_spinner_if_waiting
+
+    expect(line.spinner).to be_nil
+    expect(ui.stdout.string).to be_empty
   end
 
   it 'render_status_line picks the frame: dialog wins, then turn, then idle' do
