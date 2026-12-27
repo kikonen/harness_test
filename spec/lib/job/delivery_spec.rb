@@ -31,6 +31,13 @@ RSpec.describe Job::Delivery do
       found = delivery.peek_deliveries_from([parent.id])
       expect(found[parent.id].payload).to eq('result')
     end
+
+    it 'rides the correlation through to the held event' do
+      delivery = add(:main).delivery
+      delivery.deliver('answer', from: 7, correlation: 'ask-1')
+      found = delivery.peek_deliveries_from([7])
+      expect(found[7].correlation).to eq('ask-1')
+    end
   end
 
   describe '#take_held_notes' do
@@ -81,6 +88,25 @@ RSpec.describe Job::Delivery do
       result = delivery.await_deliveries([peer.id], all: true, timeout: 0.2)
       expect(result[:deliveries][peer.id].payload).to eq('answer')
       expect(delivery.pending_peer_deliveries).to eq(0)
+    end
+
+    it 'with all false claims only the first delivery, leaving the rest staged' do
+      delivery = add(:main).delivery
+      peer = add(:sub_agent)
+      delivery.deliver('first', from: peer.id)
+      delivery.deliver('second', from: peer.id)
+      result = delivery.await_deliveries([peer.id], all: false, timeout: 0.2)
+      expect(result[:deliveries][peer.id].payload).to eq('first')
+      expect(delivery.pending_peer_deliveries).to eq(1)
+    end
+
+    it 'times out carrying no dead lists when nothing arrives' do
+      delivery = add(:main).delivery
+      peer = add(:sub_agent)
+      result = delivery.await_deliveries([peer.id], all: true, timeout: 0.1)
+      expect(result[:deliveries]).to eq({})
+      expect(result[:gone]).to eq([])
+      expect(result[:finished]).to eq([])
     end
 
     it 'does not wait to the deadline for a member that is finished' do

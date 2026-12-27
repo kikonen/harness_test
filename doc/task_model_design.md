@@ -355,6 +355,8 @@ takes the job's own `@deliveries_lock`. Only the counter is wrapped: the queue
 `post` is already a thread-safe `Thread::Queue`, and the staged-window steps
 (`admit_arrived`/`snapshot`/`drop_staged`) stay on the worker's own thread, where
 `EventQueue#claim_worker_step` already enforces single-thread ownership.
+The counter, its lock and the ask ledger (`@peer_asks`) live on the job's
+`Job::Delivery` (one instance per job); the `Job#` verbs above delegate there.
 
 ### The two scalars left unguarded, knowingly (#615)
 
