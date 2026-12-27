@@ -74,14 +74,17 @@ class HarnessConfig
             enabled:,
             command:,
             args: Array(entry[:args]).map(&:to_s),
-            env: stringified(entry[:env])
+            # A disabled server's env never reaches a spawn, so its ${VAR} must
+            # not have to resolve: "off for now" usually means the credential is
+            # not configured either, and raising here killed the whole run.
+            env: stringified(entry[:env], expand: enabled)
           }
         else
           {
             name:,
             enabled:,
             url: ConfigScalar.require_http_url("mcp_servers entry '#{name}'", url),
-            headers: stringified(entry[:headers])
+            headers: stringified(entry[:headers], expand: enabled)
           }
         end
       end
@@ -114,11 +117,14 @@ class HarnessConfig
 
     # A non-Hash is treated as empty; keys and values are stringified because they reach HTTP
     # headers / the subprocess environment, which hold strings.
-    def stringified(val)
+    # expand: false keeps ${VAR} literal. Only a DISABLED entry asks for that -
+    # its values are never sent, so a missing variable is not an error, and the
+    # entry re-expands on the config load that turns it back on.
+    def stringified(val, expand: true)
       return {} unless val.is_a?(Hash)
 
       val.transform_keys(&:to_s).transform_values do |v|
-        ConfigScalar.expand_env(v.to_s, "an mcp_servers value")
+        expand ? ConfigScalar.expand_env(v.to_s, "an mcp_servers value") : v.to_s
       end
     end
 
