@@ -187,7 +187,7 @@ RSpec.describe CLIOptions do
       YAML
       opts = resolve(['-m', 'test-model', '-d', workdir, '-c', path])
       expect(opts[:mcp_servers]).to eq(
-        [{ name: 'fs', command: 'ruby', args: ['srv.rb'], env: {} }]
+        [{ name: 'fs', enabled: true, command: 'ruby', args: ['srv.rb'], env: {} }]
       )
     end
   end

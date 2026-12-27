@@ -936,14 +936,15 @@ RSpec.describe HarnessConfig do
         { name: 'fs', command: 'npx', args: ['-y', 'srv'], env: { 'KEY' => 'v' } }
       ])
       expect(cfg.mcp_servers).to eq(
-        [{ name: 'fs', command: 'npx', args: ['-y', 'srv'], env: { 'KEY' => 'v' } }]
+        [{ name: 'fs', enabled: true, command: 'npx', args: ['-y', 'srv'],
+           env: { 'KEY' => 'v' } }]
       )
     end
 
     it 'defaults args to [] and env to {} when they are omitted' do
       cfg = described_class.new(mcp_servers: [{ name: 'fs', command: 'ruby' }])
       expect(cfg.mcp_servers).to eq(
-        [{ name: 'fs', command: 'ruby', args: [], env: {} }]
+        [{ name: 'fs', enabled: true, command: 'ruby', args: [], env: {} }]
       )
     end
 
@@ -974,7 +975,7 @@ RSpec.describe HarnessConfig do
           headers: { 'Authorization' => 'Bearer t' } }
       ])
       expect(cfg.mcp_servers).to eq(
-        [{ name: 'remote', url: 'https://example.com/mcp',
+        [{ name: 'remote', enabled: true, url: 'https://example.com/mcp',
            headers: { 'Authorization' => 'Bearer t' } }]
       )
     end
@@ -983,7 +984,7 @@ RSpec.describe HarnessConfig do
       cfg = described_class.new(mcp_servers: [{ name: 'remote', url: 'http://localhost:8080/mcp' }])
 
       expect(cfg.mcp_servers).to eq(
-        [{ name: 'remote', url: 'http://localhost:8080/mcp', headers: {} }]
+        [{ name: 'remote', enabled: true, url: 'http://localhost:8080/mcp', headers: {} }]
       )
     end
 
@@ -1015,7 +1016,7 @@ RSpec.describe HarnessConfig do
       ])
 
       expect(cfg.mcp_servers.map { |e| e.keys }).to eq(
-        [[:name, :command, :args, :env], [:name, :url, :headers]]
+        [[:name, :enabled, :command, :args, :env], [:name, :enabled, :url, :headers]]
       )
     end
 

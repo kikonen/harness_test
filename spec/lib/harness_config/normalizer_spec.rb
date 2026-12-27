@@ -47,14 +47,41 @@ RSpec.describe HarnessConfig::Normalizer do
     it 'normalizes a command entry' do
       entry = { name: ' fs ', command: 'mcp-fs', args: [:sym] }
       expect(described_class.normalize_mcp_servers([entry])).to eq(
-        [{ name: 'fs', command: 'mcp-fs', args: ['sym'], env: {} }]
+        [{ name: 'fs', enabled: true, command: 'mcp-fs', args: ['sym'], env: {} }]
       )
     end
 
     it 'normalizes a url entry' do
       entry = { name: 'r', url: 'https://x.test/mcp' }
       result = described_class.normalize_mcp_servers([entry]).first
-      expect(result).to eq(name: 'r', url: 'https://x.test/mcp', headers: {})
+      expect(result).to eq(
+        name: 'r', enabled: true, url: 'https://x.test/mcp', headers: {}
+      )
+    end
+
+    # The flag exists to keep an entry (and its args/env/headers) while the server
+    # stays off, so both transports have to carry it.
+    it 'defaults enabled to true and honours an explicit false on either transport' do
+      command = described_class.normalize_mcp_servers(
+        [{ name: 'c', command: 'x', enabled: false }]
+      ).first
+      url = described_class.normalize_mcp_servers(
+        [{ name: 'u', url: 'https://x.test/mcp', enabled: false }]
+      ).first
+
+      expect(command[:enabled]).to be false
+      expect(url[:enabled]).to be false
+      # The entry survives WITH its transport, which is the point of the flag.
+      expect(command[:command]).to eq('x')
+      expect(url[:url]).to eq('https://x.test/mcp')
+    end
+
+    # !!-coercion would read the STRING "false" as true: the user believes the
+    # server is off and it runs anyway, silently.
+    it 'refuses an enabled that is not true or false' do
+      entry = { name: 'n', command: 'c', enabled: 'false' }
+      expect { described_class.normalize_mcp_servers([entry]) }
+        .to raise_error(HarnessError, /not true or false/)
     end
 
     it 'refuses an entry with no name' do

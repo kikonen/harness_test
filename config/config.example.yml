@@ -284,6 +284,12 @@ auto_save: true
 # different trust boundaries (a program you can inspect locally vs. a remote
 # host). args/env belong to a command entry, headers to a url entry; all are
 # optional. A url must start with http:// or https://.
+#
+# 'enabled' (default true) keeps an entry in the config WITHOUT reaching it: the
+# server is never spawned or connected, and /mcp lists it as disabled. The point
+# is to switch one off and back on without deleting its args/env/headers. Only
+# true or false are accepted - a quoted "false" is a config error rather than
+# being read as "on".
 # mcp_servers:
 #   - name: filesystem
 #     command: npx
@@ -295,6 +301,9 @@ auto_save: true
 #     headers: { Authorization: "Bearer ..." }   # a value may embed ENV as
 #                               # "Bearer ${API_KEY}" so the secret lives only in
 #                               # the environment, never in this file (#422).
+#   - name: paused
+#     enabled: false        # declared, kept, not connected
+#     command: npx
 
 # Automatic retries for transient network errors.
 retry:

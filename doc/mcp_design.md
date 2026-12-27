@@ -51,6 +51,7 @@ mcp_servers:
     command: npx              # program to spawn (required)
     args: ["-y", "@modelcontextprotocol/server-filesystem", "/path"]
     env: { KEY: value }       # optional extra environment for the server
+    enabled: true             # optional; false keeps the entry, reaches nothing
   - name: remote              # HTTP/SSE transport instead of a subprocess
     url: https://example.com/mcp
     headers: { Authorization: "Bearer ..." }   # optional request headers
@@ -66,6 +67,21 @@ fail deep inside `connect` and surface as a broken server rather than as bad
 config. `args` defaults to `[]`, `env` and `headers` to `{}`; all are stringified
 (an env value must be a string when it reaches the subprocess spawn, a header
 value when it reaches the HTTP request).
+
+`enabled` defaults to true and is the only way to switch a server off: `false`
+keeps the entry - and its args/env/headers, which deleting it would lose - while
+`Mcp::Manager#load` skips it entirely, so nothing is spawned and no handshake
+happens. It is still recorded as a `ServerState`, so `/mcp` reports it as
+**disabled** rather than DOWN: the two read differently on purpose, since DOWN
+means it tried and failed and sending someone to debug a server that was never
+tried wastes their time. Only `true`/`false` are accepted; a quoted `"false"` is
+a config error rather than being coerced, because `!!`-style coercion reads the
+string as true and the one direction a mistake matters - the user believes the
+server is off and it runs anyway - would then be silent.
+
+The flag is config-only, like the rest of the entry: a server's tool definitions
+go into the payload sent with EVERY request, so they stay fixed for the run
+(issue #246). There is deliberately no live toggle.
 
 ## Wiring
 

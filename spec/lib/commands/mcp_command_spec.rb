@@ -124,6 +124,36 @@ RSpec.describe Commands::McpCommand do
     end
   end
 
+  describe 'a server the config disabled' do
+    def off_entry(name: 'off')
+      stdio_entry(name: name).merge(enabled: false)
+    end
+
+    # The distinction that matters: DOWN means it tried and failed, disabled means
+    # it was never tried. Reading one as the other sends the user to debug a
+    # server that is working fine.
+    it 'says DISABLED, not DOWN, and never tries to connect it' do
+      out = report([off_entry, stdio_entry], 'fs' => ['read_file'])
+
+      expect(out).to include('| off | stdio | npx -y srv | disabled')
+      expect(out).not_to include('DOWN')
+    end
+
+    it 'counts it separately from the connected and the failed' do
+      out = report([off_entry, stdio_entry], 'fs' => ['read_file'])
+
+      expect(out).to include('MCP servers: 2 declared, 1 connected, 1 disabled')
+    end
+
+    # "0 disabled" on every run is noise in the one line a reader scans for.
+    it 'leaves the disabled clause out when nothing is disabled' do
+      out = report([stdio_entry], 'fs' => ['read_file'])
+
+      expect(out).not_to include('disabled')
+      expect(out).to include('MCP servers: 1 declared, 1 connected (1 tool(s) available)')
+    end
+  end
+
   describe 'name collisions' do
     it 'reports a tool skipped because a built-in holds the name' do
       registry = ToolRegistry.new
