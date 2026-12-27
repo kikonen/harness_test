@@ -40,6 +40,7 @@ require_relative "tool_call_runner"
 require_relative "tool_call_ports"
 require_relative "turn_context"
 require_relative "context_lines"
+require_relative "reporting"
 
 require_relative "text_tool_call_parser"
 # -- Harness --------------------------------------------------------------
@@ -218,6 +219,11 @@ class Harness
       @locator.workdir,
       dir: @locator.image_content_dir(settings.mcp_images_dir || ImageStore::DEFAULT_DIR))
 
+    # The job's reported stats surface (turn report, rate, context) (#588):
+    # stateless over its owner, so it exists before the ports read it; the
+    # stats verbs below delegate here.
+    @job_stats = Reporting::JobStats.new(self)
+
     # The tool-call half of a turn (issue #582): it sees the ports below and
     # never reads back into Harness.
     @tool_call_runner = ToolCallRunner.new(logger:)
@@ -340,31 +346,6 @@ class Harness
     @session_manager.vision?
   end
 
-  # A live rate is '~' (estimated from stream chars); a "(last)" rate is the
-  # previous request's own measurement, never the in-flight request's number.
-  def request_wait_suffix
-    -> { @request_log.wait_line(->(pad: false) { last_rate_segment(pad:) }) }
-  end
-
-  # A tool wait carries NO rate: nothing is in flight, so there is no speed.
-  def tool_wait_suffix
-    -> { @request_log.tool_wait_line }
-  end
-
-  # pad gives the spinner a width-stable number; a log line reads it unpadded.
-  def last_rate_segment(pad: false)
-    @turn_stats.rate_segment(pad:)
-  end
-
-  def record_last_rate(usage, seconds)
-    @turn_stats.record_rate(usage, seconds)
-  end
-
-  # A model switch changes the server, so the old rate describes nothing here.
-  def forget_last_rate
-    @turn_stats.forget_rate
-  end
-
   # THE single auto-compact trigger for every consumer (SessionManager, /ctx).
   def compact_trigger_tokens
     window = model_config.num_ctx || LLMClient::NUM_CTX
@@ -416,75 +397,53 @@ class Harness
     )
   end
 
-  # A turn that died mid-loop still reports what it did. The report is the DATA of a
-  # :stats note ({ label:, message: }); rendering it is the sink's job.
+  # The job's reported stats surface lives in Reporting::JobStats (#588): the
+  # turn-stats report, the generation rate and the context indicator. These
+  # delegations keep the surface the spinner, SessionManager, /ctx and the
+  # aborted-turn report already use; the state is the collaborators' (TurnStats,
+  # RequestLog, ContextLines), which JobStats reads live.
   def aborted_turn_stats_line(job_id)
-    snapshot = aborted_turn_stats
-    return nil if snapshot.nil? || snapshot[:job_id] != job_id
-
-    stats_line(snapshot)
+    @job_stats.aborted_turn_stats_line(job_id)
   end
 
   def emit_stats(stats)
-    line = stats_line(stats)
-    return nil if line.nil?
-
-    Worker.emit(:stats, origin: :harness, content: line)
-  end
-
-  # An aborted turn reports answered-over-sent iterations only: token and
-  # performance figures would describe requests that never returned.
-  # The note is stated as DATA ({ label:, message: }): the bracket and the leading
-  # indent are UI::Renderer's pattern, not this string's (issue #146 - a sink that is
-  # not a fixed-width terminal cannot recover them from a baked "  [..]").
-  def stats_line(stats)
-    return nil if stats.nil?
-
-    elapsed = stats[:elapsed_seconds]
-    usage   = stats[:usage]
-    aborted = stats[:pending_iteration]
-    iters   = stats[:iterations]
-    iteration_part =
-      if aborted
-        "🔄 #{iters} of #{aborted} iterations answered"
-      else
-        "🔄 #{iters} iteration#{'s' if iters != 1}"
-      end
-
-    parts = ["⏱ #{format_elapsed(elapsed)}", iteration_part]
-    unless aborted
-      parts << "📊 #{usage[:prompt_tokens]}→#{usage[:completion_tokens]} tokens (#{usage[:total_tokens]} total)"
-      perf = LLM::UsageStats.performance_parts(stats[:performance])
-      parts << "⚡ #{perf.join(' | ')}" unless perf.empty?
-    end
-
-    ctx = context_indicator
-    parts << ctx if ctx
-
-    { label: "turn", message: parts.join(" | ") }
+    @job_stats.emit_stats(stats)
   end
 
   def format_elapsed(seconds)
-    s = seconds.to_f
-    return "#{s.round(2)}s" if s < 60
-
-    mins = (s / 60).floor
-    secs = format("%05.2f", s - mins * 60).sub(".", ",")
-    "#{mins}m #{secs}s"
+    @job_stats.format_elapsed(seconds)
   end
 
-  # The context text is ContextLines' (issue #582); these are the delegators
-  # the UI, the stats line and SessionManager already call.
+  def request_wait_suffix
+    @job_stats.request_wait_suffix
+  end
+
+  def tool_wait_suffix
+    @job_stats.tool_wait_suffix
+  end
+
+  def last_rate_segment(pad: false)
+    @job_stats.last_rate_segment(pad:)
+  end
+
+  def record_last_rate(usage, seconds)
+    @job_stats.record_last_rate(usage, seconds)
+  end
+
+  def forget_last_rate
+    @job_stats.forget_last_rate
+  end
+
   def context_indicator
-    @context_lines.indicator
+    @job_stats.context_indicator
   end
 
   def context_indicator_live(messages = nil)
-    @context_lines.live(messages)
+    @job_stats.context_indicator_live(messages)
   end
 
   def context_usage
-    @context_lines.usage(compact_trigger_tokens)
+    @job_stats.context_usage
   end
 
   # The machinery lives in Mcp::Manager; these are its thin delegators.
@@ -540,11 +499,6 @@ class Harness
       text_tool_call_parser: @text_tool_call_parser,
       tool_wait_suffix:,
     )
-  end
-
-  # The CLI reads an aborted turn through the TurnStats object the turn wrote.
-  def aborted_turn_stats
-    @turn_stats.aborted(@session_manager.job_id)
   end
 
   # A read boundary: it is the first message of every chain, so an unnormalized
