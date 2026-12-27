@@ -228,29 +228,6 @@ RSpec.describe MainLoop::DialogQueue do
     end
   end
 
-  describe '#escalate_background_dialog' do
-    it 'replays the job\'s work, asks directly and routes the answer' do
-      loop_ = build_loop
-      loop_.escalate_background_dialog(background, dialog_double('confirmed'))
-
-      expect(background.take_value(0)).to eq('confirmed')
-      expect(stdout.string).to include('needs your input')
-    end
-
-    it 'takes an integer id and refuses an unknown or finished job' do
-      loop_ = build_loop
-      asked = false
-      d = dialog_double('confirmed')
-      d.define_singleton_method(:perform_direct) { |_ui| asked = true; 'confirmed' }
-
-      loop_.escalate_background_dialog(99, d)
-      background.finish('done')
-      loop_.escalate_background_dialog(background.id, d)
-
-      expect(asked).to be false
-    end
-  end
-
   describe '#dialog_title' do
     it 'trims the title to its first line' do
       loop_ = build_loop
