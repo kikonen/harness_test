@@ -40,7 +40,7 @@ require_relative "tool_call_runner"
 require_relative "tool_call_ports"
 require_relative "turn_context"
 require_relative "context_lines"
-require_relative "reporting"
+require_relative "reporting/job_stats"
 
 require_relative "text_tool_call_parser"
 # -- Harness --------------------------------------------------------------
