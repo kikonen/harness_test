@@ -10,6 +10,7 @@ GEM
       reline (>= 0.3.8)
     diff-lcs (1.6.2)
     erb (6.1.0)
+    event_stream_parser (1.0.2)
     faraday (2.16.0)
       faraday-net_http (>= 2.0, < 3.6)
       json
@@ -150,6 +151,7 @@ DEPENDENCIES
   amazing_print
   base64
   debug
+  event_stream_parser (>= 1.0)
   faraday (>= 2.0)
   fiddle (= 1.1.9)
   kramdown

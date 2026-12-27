@@ -36,6 +36,13 @@ clauses fires first, which is what the failure looks like in the banner
 (measured on mcp 1.8.2 / ruby 4.0.7). Only the HTTP half pays for it - a stdio
 setup never loads faraday.
 
+The SSE parser is a **third** lazy dependency of that transport: `SSEStream#parser`
+requires `event_stream_parser`, which mcp declares nowhere, so it is in the
+Gemfile too. Absent, it raises `LoadError` - which is **not** a `StandardError` -
+so `Mcp::Manager#connect_server` names it beside `StandardError`. Without that
+naming, one server on the legacy SSE path killed the whole run (measured on
+mcp 1.14.0: `--resume` died at `CLI#restore_jobs` instead of noting a DOWN server).
+
 Runnable examples of both transports: `examples/mcp/` (its own bundle - its
 HTTP example serves too, which needs `rack`, and the harness never serves).
 
@@ -103,7 +110,8 @@ go into the payload sent with EVERY request, so they stay fixed for the run
   (or register a stored tool set - see below), and register each tool. A tool whose
   name collides with a built-in is skipped (the built-in wins) and reported. A
   server that fails to start degrades to a status note rather than crashing the
-  run.
+  run - the connect rescue names `LoadError` beside `StandardError`, because a
+  missing lazy gem dependency of the mcp gem raises one.
 - `Harness#mcp_status_notes` records what startup had to report (a connected
   server's tool count, a failed start, a name collision). The CLI prints each in
   the startup banner, so a run never silently pretends its MCP tools are
