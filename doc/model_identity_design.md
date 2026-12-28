@@ -45,11 +45,10 @@ or a name.
 `enabled:` (default true) is the only way to retire a profile without deleting
 it - the same rule an `mcp_servers` entry follows. `false` keeps the entry, with
 the url / token / sampling that took work to write, and takes it out of
-selection:
+the selection `HarnessConfig#resolve_profile` owns:
 
-- `HarnessConfig#resolve_profile` refuses it, so `-m`, `/model <id>` and a saved
-  session naming it are a config error rather than a run that starts and fails at
-  the first request.
+- `resolve_profile` refuses it, so `-m <id>` and the config default are a config
+  error rather than a run that starts and fails at the first request.
 - A `default_profile_id` naming a disabled profile is refused at load: it cannot
   be what a new run uses, and saying so beats "unknown profile" for an id that IS
   configured.
@@ -60,6 +59,15 @@ selection:
   means the credential is not configured either, and raising there killed the
   whole run for a profile nothing would select. The reference stays literal and
   re-expands on the config load that turns the profile back on.
+
+**The guard is at `resolve_profile` only.** The other ways a profile gets
+selected - `/model <id>` (`SessionManager#switch_profile`), a resumed session
+(`restore_active_profile`), an ACP `set_model`, and `sub_agents.models` - all go
+through `SystemSettings#find_profile`, a catalogue READ that returns a disabled
+entry like any other, so those paths still land on it. `find_profile` cannot
+simply gate on `enabled`: it is also how the CURRENT profile's facts are read
+(`SessionManager#active_profile` for `vision?` and `mcp_images`, the
+`param_overrides` lambda), where refusing would be wrong.
 
 Only `true` / `false` are accepted; a quoted `"false"` is a config error rather
 than being coerced, because `!!`-style coercion reads the string as true and the

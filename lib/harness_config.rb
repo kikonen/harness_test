@@ -509,8 +509,9 @@ class HarnessConfig
   end
 
   # Resolve the selected model profile: selection is the value of -m (a profile id) or nil (the
-  # config default). Raises unless a configured profile matches - a model is selected from
-  # 'models:' only, with no raw-id fallback.
+  # config default). Raises unless a configured profile matches AND is enabled - a model is
+  # selected from 'models:' only, with no raw-id fallback. This is the ONE guarded selection:
+  # SystemSettings#find_profile is a catalogue read and does not check 'enabled'.
   def resolve_profile(selection)
     return nil if selection.nil? && @default_profile_id.nil?
 

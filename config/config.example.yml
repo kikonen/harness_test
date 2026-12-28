@@ -23,12 +23,13 @@ models:
     # enabled: true        # switch THIS profile off without deleting it (default
     #                      # true). False keeps the entry - its url, token and
     #                      # sampling, which deleting would lose - and takes it
-    #                      # out of selection: -m and /model refuse it, /models
-    #                      # lists it as disabled, and a disabled
-    #                      # 'default_profile_id' is a startup error. A disabled
-    #                      # profile's token ${VAR} then need not resolve. Only
-    #                      # true or false: a quoted "false" is a config error,
-    #                      # never "on".
+    #                      # out of the selection -m and the config default use;
+    #                      # a disabled 'default_profile_id' is a startup error
+    #                      # and /models lists the profile as disabled. Its token
+    #                      # ${VAR} then need not resolve. Only true or false: a
+    #                      # quoted "false" is a config error, never "on".
+    #                      # /model <id>, a resumed session and sub_agents.models
+    #                      # still reach it - doc/model_identity_design.md.
     # token: sk-...        # optional bearer token. To keep the secret out of
     #                      # this file (so opening or screen-capturing it cannot
     #                      # leak it - issue #422), reference an ENV var instead:

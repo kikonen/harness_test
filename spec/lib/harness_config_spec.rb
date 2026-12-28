@@ -705,6 +705,14 @@ RSpec.describe HarnessConfig do
         .models.first.enabled).to be(false)
     end
 
+    # to_h is the normalized-profile surface other consumers read, so the new key
+    # belongs in it - and bracket access has to reach it too.
+    it 'exposes the flag through to_h and bracket access' do
+      profile = described_class.new(models: [profile_entry(enabled: false)]).models.first
+      expect(profile.to_h[:enabled]).to be(false)
+      expect(profile[:enabled]).to be(false)
+    end
+
     # The point of the flag: a profile switched off usually has its credential
     # switched off too, so a ${VAR} that need not resolve must not kill the run.
     it 'does not require a disabled profile token to resolve' do
