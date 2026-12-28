@@ -41,24 +41,17 @@ RSpec.describe Harness, 'system prompt and async job self-save (issues #223, #34
 
 
   describe '#read_system_prompt (issue #223)' do
-    it 'reads the built-in default file when no system_file option is set' do
-      harness = build_harness(system_file: nil)
-
-      expect(harness.send(:read_system_prompt))
-        .to eq(File.read(Harness::DEFAULT_SYSTEM_PROMPT_FILE))
-    end
-
     # issue #342: a prompt file is the first message of every chain, so it is a
-    # read boundary. The assertion that catches the CLASS is the chain-level one
-    # below it - a prompt-encoding assertion alone would still pass if the bad
-    # string were rebuilt somewhere else.
+    # read boundary. The read-level examples (default file, custom file,
+    # missing-file fallback, byte normalization) live with the builder in
+    # spec/lib/system_prompt_builder_spec.rb. The assertion that catches the
+    # CLASS is the chain-level one below - a prompt-encoding assertion alone
+    # would still pass if the bad string were rebuilt somewhere else.
     it 'normalizes a configured system_file whose bytes are not valid UTF-8' do
       path = File.join(workdir, 'sys.txt')
       File.binwrite(path, "You are a caf\xe9 helper\n")
       harness = build_harness(system_file: path)
 
-      prompt = harness.send(:read_system_prompt)
-      expect(prompt.valid_encoding?).to be(true)
       expect(harness.session.system_prompt.valid_encoding?).to be(true)
     end
 
@@ -71,21 +64,6 @@ RSpec.describe Harness, 'system prompt and async job self-save (issues #223, #34
       # JSON.generate is both the request body and the session save: this is
       # where the unnormalized read used to raise (JSON::GeneratorError).
       expect { JSON.generate(harness.session.chain.to_a) }.not_to raise_error
-    end
-
-    it 'reads the configured system_file when it exists' do
-      path = File.join(workdir, 'my_prompt.txt')
-      File.write(path, "custom prompt #{path}")
-      harness = build_harness(system_file: path)
-
-      expect(harness.send(:read_system_prompt)).to eq("custom prompt #{path}")
-    end
-
-    it 'falls back to the built-in default when the configured file is missing' do
-      harness = build_harness(system_file: File.join(workdir, 'does_not_exist.txt'))
-
-      expect(harness.send(:read_system_prompt))
-        .to eq(File.read(Harness::DEFAULT_SYSTEM_PROMPT_FILE))
     end
   end
 
