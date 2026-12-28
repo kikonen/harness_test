@@ -471,64 +471,44 @@ RSpec.describe SessionManager do
     SystemSaver.new(SessionLocator.new(Dir.pwd, session_id: SESSION_ID), registry, settings: harness.settings, logger: Logger.new(File::NULL)).save_run
   end
 
-  describe 'auto-save at prompt boundaries (issue #107)' do
-    # Each spec builds its own manager bound to a tmp workdir so the auto-
-    # save writes land in an isolated .harness/sessions/ and never in the
-    # real project state.
-    def with_tmp_manager(auto_save: true)
+  # The save verbs on the manager are delegators to its SessionSaver (#588):
+  # the interval gates, the two job files and the #822 lock live there (their
+  # specs: spec/lib/session_saver_spec.rb). These two pin that a call on the
+  # manager still reaches the files.
+  describe 'the save verbs delegate to the saver' do
+    def tmp_saver
       Dir.mktmpdir do |dir|
+        harness.locator = SessionLocator.new(dir, session_id: SESSION_ID)
         file_list = FileList.new([], workdir: dir, logger: Logger.new(File::NULL))
-        manager   = described_class.new(harness, file_list, logger: Logger.new(File::NULL))
-        harness.settings = SystemSettings.from_options({ num_ctx: 65_536, auto_save: auto_save })
-        yield manager, file_list, dir
+        # The saver reads settings and locator when the manager is built, so
+        # the harness must carry both BEFORE the manager exists.
+        harness.settings =
+          SystemSettings.from_options({ num_ctx: 65_536, auto_save: true })
+        mgr = described_class.new(harness, file_list, logger: Logger.new(File::NULL))
+        yield mgr, harness.locator
       end
     end
 
-    it 'does not save when auto_save is disabled' do
-      with_tmp_manager(auto_save: false) do |manager, _, _|
+    it 'maybe_auto_save writes the job files through the saver' do
+      tmp_saver do |mgr, locator|
         session.add_user('hello')
-        expect(manager).not_to receive(:save_session)
-        manager.maybe_auto_save('test')
-      end
-    end
-
-    it 'does not save when the session is still empty' do
-      with_tmp_manager do |manager, _, _|
-        expect(manager).not_to receive(:save_session)
-        manager.maybe_auto_save('test')
-      end
-    end
-
-    it 'persists the session when auto_save is on and there is content' do
-      with_tmp_manager do |manager, _, _|
-        session.add_user('hello')
-        # Auto-save writes only this job's own conversation file (issue #548),
-        # under the harness locator's workdir (Dir.pwd), not the tmp dir.
-        path = SessionLocator.new(Dir.pwd, session_id: SESSION_ID).job_session_file_path(0)
+        path = locator.job_session_file_path(0)
         FileUtils.rm_f(path)
-        expect(manager).to receive(:save_session).and_call_original
-        expect { manager.maybe_auto_save('test') }.to change { File.file?(path) }.from(false).to(true)
+
+        expect { mgr.maybe_auto_save('test') }
+          .to change { File.file?(path) }.from(false).to(true)
       end
     end
 
-    it 'de-duplicates saves within AUTOSAVE_MIN_INTERVAL' do
-      with_tmp_manager do |manager, _, _|
+    it 'save_job_session answers whether it wrote anything' do
+      tmp_saver do |mgr, locator|
         session.add_user('hello')
-        expect(manager).to receive(:save_session).once.and_call_original
-        manager.maybe_auto_save('first')
-        manager.maybe_auto_save('second')
+
+        expect(mgr.save_job_session).to be(true)
+        expect(mgr.save_job_session).to be(false)
+        expect(File.file?(locator.job_messages_file_path(0))).to be(true)
       end
     end
-
-    it 'warns and continues when the save fails' do
-      with_tmp_manager do |manager, _, _|
-        session.add_user('hello')
-        allow(manager).to receive(:save_session)
-          .and_raise(Errno::EACCES, 'read-only file system')
-        expect { manager.maybe_auto_save('test') }.not_to raise_error
-      end
-    end
-
   end
 
   # issue #207: the session JSON lives INSIDE the session's own directory
@@ -698,211 +678,6 @@ RSpec.describe SessionManager do
           tail.map { |e| e.merge(type: e[:type].to_s, origin: e[:origin].to_s) }
         )
       end
-    end
-  end
-
-  # issue #548 increment 4b: a job saves to its OWN jobs/<id>/ dir (so a
-  # sub-agent harness no longer writes into the foreground dir), and a per-job
-  # save keys on the RUN id (a sub-agent's own session uuid must not mint a
-  # stray top-level session dir).
-  describe 'per-job session save (issue #548 increment 4b)' do
-    it 'writes the job OWN dir when job_id is not the foreground' do
-      Dir.mktmpdir do |dir|
-        registry = JobRegistry.new(logger: Logger.new(File::NULL))
-        registry.add_job(kind: :main)
-        registry.add_job(kind: :sub_agent)
-        file_list = FileList.new([], workdir: dir, logger: Logger.new(File::NULL))
-        mgr = described_class.new(harness, file_list, logger: Logger.new(File::NULL))
-        mgr.job_id = 1 # this manager is the sub-agent job
-        session.add_user('sub-agent work')
-
-        mgr.save_session
-
-        job1 = File.join(Dir.pwd, '.harness', 'sessions', SESSION_ID,
-                         'jobs', '1', 'session.json')
-        expect(File.file?(job1)).to be(true)
-        # #650: the chain is its own file beside the metadata; session.json holds
-        # none of it.
-        chain = File.join(Dir.pwd, '.harness', 'sessions', SESSION_ID,
-                          'jobs', '1', 'messages.json')
-        expect(File.file?(chain)).to be(true)
-        expect(JSON.parse(File.read(chain), symbolize_names: true)
-          .map { |m| m[:content] }).to include('sub-agent work')
-        meta = JSON.parse(File.read(job1), symbolize_names: true)
-        expect(meta).not_to have_key(:messages)
-      end
-    end
-
-    it 'save_job_session writes under the locator session id' do
-      Dir.mktmpdir do |dir|
-        file_list = FileList.new([], workdir: dir, logger: Logger.new(File::NULL))
-        mgr = described_class.new(harness, file_list, logger: Logger.new(File::NULL))
-        mgr.job_id = 2
-        session.add_user('chain')
-
-        mgr.save_job_session
-
-        path = File.join(Dir.pwd, '.harness', 'sessions', SESSION_ID, 'jobs', '2', 'session.json')
-        expect(File.file?(path)).to be(true)
-      end
-    end
-  end
-
-  # issue #766: the heartbeat asks every interval, so a save that finds the files
-  # already on disk must WRITE NOTHING and answer false - the callers log a save
-  # only on a real write. The comparison is with DISK bytes, so a file deleted or
-  # edited behind the run's back is rewritten by the next save.
-  describe 'an unchanged save writes nothing (issue #766)' do
-    # An isolated locator per example: the save must never touch the real
-    # project state, and job 77 is nobody else's id.
-    def tmp_job_manager
-      Dir.mktmpdir do |dir|
-        harness.locator = SessionLocator.new(dir, session_id: SESSION_ID)
-        file_list = FileList.new([], workdir: dir, logger: Logger.new(File::NULL))
-        mgr = described_class.new(harness, file_list, logger: Logger.new(File::NULL))
-        mgr.job_id = 77
-        yield mgr, dir
-      end
-    end
-
-    def job_files(dir)
-      locator = SessionLocator.new(dir, session_id: SESSION_ID)
-      [locator.job_messages_file_path(77), locator.job_session_file_path(77)]
-    end
-
-    it 'a first save writes both files and answers true' do
-      tmp_job_manager do |mgr, dir|
-        session.add_user('hello')
-
-        expect(mgr.save_job_session).to be(true)
-        job_files(dir).each { |path| expect(File.file?(path)).to be(true) }
-      end
-    end
-
-    it 'a second identical save answers false and rewrites nothing' do
-      tmp_job_manager do |mgr, dir|
-        session.add_user('hello')
-        mgr.save_job_session
-        before = job_files(dir).to_h { |path| [path, File.binread(path)] }
-
-        expect(mgr.save_job_session).to be(false)
-        job_files(dir).each { |path| expect(File.binread(path)).to eq(before[path]) }
-      end
-    end
-
-    it 'a save after the chain changed answers true and writes the new chain' do
-      tmp_job_manager do |mgr, dir|
-        session.add_user('hello')
-        mgr.save_job_session
-
-        session.add_user('more work')
-
-        expect(mgr.save_job_session).to be(true)
-        chain = JSON.parse(File.read(job_files(dir).first), symbolize_names: true)
-        expect(chain.map { |m| m[:content] }).to include('more work')
-      end
-    end
-
-    # A chain with non-ASCII content (accents, arrows, emoji - routine in tool
-    # output and model answers) is what the byte comparison must not get wrong:
-    # binread is ASCII-8BIT and == against a UTF-8 string is false for
-    # non-ASCII content even when the bytes on disk are identical.
-    it 'dedupes non-ASCII content (byte comparison, not cross-encoding)' do
-      tmp_job_manager do |mgr, _dir|
-        session.add_user('résumé → ready ✓')
-
-        expect(mgr.save_job_session).to be(true)
-        expect(mgr.save_job_session).to be(false)
-      end
-    end
-
-    it 'rewrites a file deleted behind the run (disk, not an in-memory digest)' do
-      tmp_job_manager do |mgr, dir|
-        session.add_user('hello')
-        mgr.save_job_session
-        FileUtils.rm_f(job_files(dir).first)
-
-        expect(mgr.save_job_session).to be(true)
-        expect(File.file?(job_files(dir).first)).to be(true)
-      end
-    end
-  end
-
-  # issue #881/#886: a save writes through AtomicWrite, the one way this harness
-  # puts a record on disk. File.write truncates first and every reader parses
-  # whatever exists, so a kill mid-write used to leave a PARTIAL messages.json that
-  # raised on resume. The mechanism's own claims are atomic_write_spec.rb's; this is
-  # SessionManager's half of the contract - it hands the writer both job targets, the
-  # payload and its own logger. The logger is asserted because AtomicWrite's fallback
-  # is the only place it is used: pass none and a refused rename goes out silently.
-  describe 'the save writes through AtomicWrite (issue #881)' do
-    it 'gives the atomic writer both job files and its own logger' do
-      Dir.mktmpdir do |dir|
-        locator = SessionLocator.new(dir, session_id: SESSION_ID)
-        harness.locator = locator
-        file_list = FileList.new([], workdir: dir, logger: Logger.new(File::NULL))
-        mgr = described_class.new(harness, file_list, logger:)
-        mgr.job_id = 78
-        session.add_user('hello')
-        chain = locator.job_messages_file_path(78)
-        meta  = locator.job_session_file_path(78)
-
-        expect(AtomicWrite).to receive(:write)
-          .with(chain, a_kind_of(String), logger:).and_call_original
-        expect(AtomicWrite).to receive(:write)
-          .with(meta, a_kind_of(String), logger:).and_call_original
-
-        mgr.save_job_session
-
-        expect(JSON.parse(File.read(chain))).to be_an(Array)
-      end
-    end
-  end
-
-  # issue #822: the same two job files can be written by TWO threads - the run
-  # owner's save (SystemSaver#save_run, Job#save_finished_chain, exit, /save)
-  # and the job's own worker (:save ask, auto-save) - and the turn_live? guard
-  # between them is a sample, not a claim. The per-job save lock makes each
-  # save's read+write ONE critical section, so the writers can neither tear a
-  # file nor land a stale snapshot after a newer one.
-  describe 'the save lock serializes the two writers (issue #822)' do
-    # Both halves of a save are instrumented - the chain read (to_h) and the
-    # file write (write_own_job_session) - and nothing real is written. The
-    # recorded order pins that ONE thread's read+write completes before the
-    # other's begins: the whole save is the critical section, not just the
-    # write (a lock only around the write would still let a stale snapshot
-    # land last).
-    it "one thread's read+write completes before the other's begins" do
-      order = []
-      allow(session).to receive(:to_h) do |*|
-        order << [Thread.current[:tag], :read]
-        sleep 0.05
-        order << [Thread.current[:tag], :read_done]
-        {}
-      end
-      allow(manager).to receive(:write_own_job_session) do |_chain_h|
-        order << [Thread.current[:tag], :write]
-        sleep 0.05
-        order << [Thread.current[:tag], :write_done]
-        true
-      end
-
-      first = Thread.new do
-        Thread.current[:tag] = :first
-        manager.save_job_session
-      end
-      sleep 0.01
-      second = Thread.new do
-        Thread.current[:tag] = :second
-        manager.save_job_session
-      end
-      first.join
-      second.join
-
-      expect(order).to eq(
-        [[:first, :read], [:first, :read_done], [:first, :write], [:first, :write_done],
-         [:second, :read], [:second, :read_done], [:second, :write], [:second, :write_done]]
-      )
     end
   end
 
@@ -1408,7 +1183,11 @@ end
 # "(none)" instead of leaving blank "--- reasoning ---" blocks.
 RSpec.describe SessionManager, '#log_response (issue #131)' do
   let(:harness) do
-    double('harness', logger: Logger.new(File::NULL),
+    double('harness', session: Session.new('system prompt',
+                                           file_cache: SessionFileCache.new),
+           settings: SystemSettings.from_options({ auto_save: false }),
+           model_config: ModelConfig.new({}),
+           logger: Logger.new(File::NULL),
            locator: SessionLocator.new(Dir.pwd, session_id: SESSION_ID))
   end
   let(:manager) { described_class.new(harness, FileList.new([], workdir: Dir.pwd, logger: Logger.new(File::NULL)), logger: harness.logger) }
@@ -1443,6 +1222,7 @@ RSpec.describe SessionManager, 'retained-window logging (issue #139)' do
     let(:harness) do
       double('harness', session: session, client: client, logger: logger,
              settings: SystemSettings.from_options({ compact_recent: 2 }),
+             model_config: ModelConfig.new({ num_ctx: 1000 }),
              tools_payload: nil,
              context_indicator: 'ctx 1/65536 (0%)',
              result_spill: FakeResultSpill.new,

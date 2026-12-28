@@ -496,4 +496,5 @@ Naming/PredicateMethod:
     - 'lib/harness.rb'
     - 'lib/harness_config.rb'
     - 'lib/session_manager.rb'
+    - 'lib/session_saver.rb'
     - 'lib/ui/dialog.rb'

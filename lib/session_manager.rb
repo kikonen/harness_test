@@ -1,17 +1,14 @@
 # frozen_string_literal: true
 
-require "json"
-require "fileutils"
-
 require_relative "harness_error"
 require_relative "session_locator"
 require_relative "param_overrides"
 require_relative "error_text"
 require_relative "chain"
 require_relative "harness_config"
-require_relative "atomic_write"
 require_relative "compactor"
 require_relative "compact_archive"
+require_relative "session_saver"
 
 # Manages all session-related logic: prompt flow, compaction, rules file,
 # model switching, and persistence (save/resume/list).
@@ -20,18 +17,6 @@ class SessionManager
   SESSION_FILE = SessionLocator::SESSION_FILE
 
   RULES_FILE   = "harness.md"
-
-  # De-dups the pre-send and post-turn saves when the round trip is fast.
-  AUTOSAVE_MIN_INTERVAL = 0.5
-
-  # How often a live tool loop saves its own chain. A loop can run for an hour
-  # without ever hitting pre-send or post-turn, so without this the whole loop's
-  # work is unsaved until it ends.
-  SAVE_DURING_LOOP_INTERVAL = 60.0
-
-  # A save writes this job's OWN jobs/<id>/session.json, never the foreground's.
-  # The run's owner sets it; the main turn is job 0 (the default).
-  attr_accessor :job_id
 
   # The Job that owns this harness (set by Job#attach_harness). A turn claims
   # the submits its queue is holding, at its request boundary (TurnRunner).
@@ -50,9 +35,28 @@ class SessionManager
     @file_list   = file_list
     @locator     = harness.locator
     @rules_mtime = current_rules_mtime
-    @last_autosave = 0
-    @job_id = 0
-    @save_lock = Mutex.new
+    # The persistence writer (#588): the two job files, the interval gates
+    # and the #822 lock. param_overrides resolves lazily - the manager
+    # builds the shared instance on first use, and the /param and /model
+    # commands share it.
+    @saver = SessionSaver.new(
+      session: @harness.session,
+      file_list: @file_list,
+      locator: @locator,
+      settings: @harness.settings,
+      model_config: @harness.model_config,
+      param_overrides: -> { param_overrides },
+      logger: @logger)
+  end
+
+  # The job whose files the saver writes; the SessionSaver owns the value
+  # (the run's owner sets it - Harness, HarnessFactory, SystemSaver).
+  def job_id
+    @saver.job_id
+  end
+
+  def job_id=(val)
+    @saver.job_id = val
   end
 
   # The submits held for the job this turn runs on: ones that arrived while a
@@ -198,50 +202,14 @@ class SessionManager
     send_session
   end
 
-  # A job's save writes only its OWN chain: the system half belongs to the run
-  # owner, written by its SystemSaver over the registry. The interval only
-  # de-dups saves that repeat the same state; a caller that says NOW means it
-  # (a compaction, which rewrites the whole chain) always writes.
+  # The save gates delegate to the SessionSaver (#588): the intervals, the
+  # two job files and the #822 lock live there.
   def maybe_auto_save(tag, force: false)
-    return unless @harness.settings.auto_save_enabled?
-    return if @harness.session.empty?
-
-    now = Process.clock_gettime(Process::CLOCK_MONOTONIC)
-    return if !force && now - @last_autosave < AUTOSAVE_MIN_INTERVAL
-
-    @last_autosave = now
-    begin
-      save_session
-      logger.info "auto-save (#{tag})"
-    rescue StandardError => e
-      Worker.emit(
-        :warn,
-        origin: :session_manager,
-        content: "auto-save failed: #{ErrorText.label(e)}")
-    end
+    @saver.maybe_auto_save(tag, force:)
   end
 
-  # A tool loop can run for an hour without reaching pre-send or post-turn, so
-  # the chain would sit unsaved for the whole loop. Called at each iteration's
-  # safe point: it writes only when SAVE_DURING_LOOP_INTERVAL has passed, so a
-  # long loop gets a steady cadence and a short one costs nothing extra.
   def maybe_save_during_loop
-    return unless @harness.settings.auto_save_enabled?
-    return if @harness.session.empty?
-
-    now = Process.clock_gettime(Process::CLOCK_MONOTONIC)
-    return if now - @last_autosave < SAVE_DURING_LOOP_INTERVAL
-
-    @last_autosave = now
-    begin
-      save_job_session
-      logger.info "auto-save (tool loop)"
-    rescue StandardError => e
-      Worker.emit(
-        :warn,
-        origin: :session_manager,
-        content: "auto-save failed: #{ErrorText.label(e)}")
-    end
+    @saver.maybe_save_during_loop
   end
 
   # The fork that turns a chain into a summary lives in Compactor; it reads this
@@ -662,23 +630,8 @@ class SessionManager
   # WHERE a session lives is SessionLocator's knowledge.
   def session_file_path = @locator.system_file_path
 
-  # Saves only this job's own conversation file. system.json and the per-job
-  # job.json/replay.json are the run owner's (SystemSaver#save_run): a per-job
-  # writer would overwrite the foreground's grants and digests with its own.
-  # Returns whether ANY file was written - a save whose files are already on
-  # disk writes nothing (issue #766), and the callers log only a real save.
-  #
-  # issue #822: the run owner (save_run, the finish save, exit, /save) AND this
-  # job's own worker (:save ask, auto-save) write these two files, and the
-  # turn_live? guard between them is a sample, not a claim - so the read AND
-  # the write are ONE critical section: the writers can neither tear a file
-  # nor land a stale snapshot after a newer one.
   def save_job_session
-    @save_lock.synchronize do
-      session_h = @harness.session.to_h(@file_list)
-
-      write_own_job_session(session_h)
-    end
+    @saver.save_job_session
   end
 
   alias_method :save_session, :save_job_session
@@ -693,56 +646,6 @@ class SessionManager
   end
 
   private
-
-  # Two files, one save (#650): the chain in messages.json, the metadata in
-  # session.json. The chain is written FIRST - a save interrupted between the two
-  # leaves the newer chain on disk with metadata no older than it, which is the
-  # recoverable direction; the reverse would resume a stale chain.
-  def write_own_job_session(session_h)
-    FileUtils.mkdir_p(@locator.job_dir(job_id))
-    wrote_chain = write_json_if_changed(
-      @locator.job_messages_file_path(job_id),
-      Array(session_h[:messages]))
-    wrote_meta = write_json_if_changed(
-      @locator.job_session_file_path(job_id),
-      job_session_json(session_h))
-
-    wrote_chain || wrote_meta
-  end
-
-  # Each file is compared with what is ALREADY on disk and only a difference is
-  # written: the heartbeat asks every interval, and a job whose chain did not
-  # change would otherwise be rewritten with identical bytes every time (issue
-  # #766). Comparing with DISK (not an in-memory digest) also repairs a file
-  # deleted or edited behind the run's back. The return value says whether THIS
-  # file was written, so the callers can log a save only when one happened.
-  # The comparison is BYTE-wise (.b): binread is ASCII-8BIT, and == against a
-  # UTF-8 string is false for non-ASCII content even when the bytes match.
-  def write_json_if_changed(path, data)
-    payload = JSON.generate(data)
-    return false if File.file?(path) && File.binread(path) == payload.b
-
-    AtomicWrite.write(path, payload, logger:)
-    true
-  end
-
-  # Carries NO session_id: a job is named by its directory plus the id
-  # system.json records (doc/session_layers_design.md), so the run UUID is never
-  # duplicated in a job file. version/created_at are read unconditionally by
-  # Session#restore, so a job restored from its own file must supply them.
-  # The message chain is NOT here since #650: it lives in the job's own
-  # messages.json, written beside this file, because it is ~82% of the bytes and
-  # buries the metadata a human goes looking for.
-  def job_session_json(session_h)
-    {
-      version: session_h[:version],
-      created_at: session_h[:created_at],
-      user_prompts: session_h[:user_prompts],
-      last_stats: session_h[:last_stats],
-      active_profile_id: @harness.model_config.active_profile_id,
-      param_overrides: param_overrides.to_h
-    }
-  end
 
   def api_type_label
     @harness.client.backend&.api_type.to_s.strip

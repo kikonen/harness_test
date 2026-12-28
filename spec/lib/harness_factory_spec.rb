@@ -122,7 +122,7 @@ RSpec.describe HarnessFactory do
 
     # A job's agent sees the run's real working directory: a sub-agent works IN
     # the project, and its own saved dir is reached through the locator + job id
-    # (SessionManager#write_own_job_session), not by being rooted there.
+    # (SessionSaver#write_own_job_session), not by being rooted there.
     it 'builds a job harness over the run workdir, not over a saved dir' do
       registry = JobRegistry.new(logger: Logger.new(File::NULL))
       build    = factory(registry: registry)

@@ -11,11 +11,14 @@ RSpec.describe Harness, 'system prompt and async job self-save (issues #223, #34
     let(:harness) { build_harness_with_responses }
 
     def loop_saves(manager)
+      # The gates and the write live on the saver (#588): stub it there and
+      # rewind ITS interval clock - the manager only delegates.
+      saver = manager.instance_variable_get(:@saver)
       saves = 0
-      allow(manager).to receive(:save_job_session) { saves += 1 }
+      allow(saver).to receive(:save_job_session) { saves += 1 }
       # Long ago: the interval HAS elapsed, so the cadence lets this one through.
-      manager.instance_variable_set(:@last_autosave,
-                               Process.clock_gettime(Process::CLOCK_MONOTONIC) - 3600)
+      saver.instance_variable_set(:@last_autosave,
+                                  Process.clock_gettime(Process::CLOCK_MONOTONIC) - 3600)
       -> { saves }
     end
 

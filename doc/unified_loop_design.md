@@ -446,7 +446,7 @@ background event is kept for the run record and drawn nowhere - the baseline
 left such an event in no buffer at all, which is how a background job's turn
 was silently lost.
 
-The save heartbeat rides the same tick: `MainLoop#post_save_beat` posts one
+The save heartbeat rides the same tick: `MainLoop::SaveBeat#beat` posts one
 `:save` ask per job per `SAVE_HEARTBEAT_INTERVAL` so a job whose own safe
 points are rare (parked between turns, waiting on a dependency) still
 persists. The main thread only POSTS; each job's worker performs the write on
@@ -480,7 +480,7 @@ layered record, so `system.json` stays the run owner's (the exit save).
 shape `:none` and one of the worker's SERVICE_KINDS, so a `:save` staged
 behind a live round is taken at that round's next safe point instead of
 waiting behind the events queued before it. The mid-loop cadence
-(`SessionManager::SAVE_DURING_LOOP_INTERVAL`) and the boundary saves pass
+(`SessionSaver::SAVE_DURING_LOOP_INTERVAL`) and the boundary saves pass
 `force: true` at points where a write is never redundant (a compaction that
 just replaced the chain); the 0.5s de-dup interval used to skip those.
 
