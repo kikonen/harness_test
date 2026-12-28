@@ -125,6 +125,16 @@ RSpec.describe MainLoop do
     dialog_queue(loop_).first
   end
 
+  # The beat itself is specced in spec/lib/main_loop/save_beat_spec.rb; this
+  # pins the wiring the extraction left behind: every tick asks the beat.
+  describe 'the tick drives the save beat (#588)' do
+    it 'run_tick asks the save beat to beat' do
+      loop_ = spec_loop
+      expect(loop_.instance_variable_get(:@save_beat)).to receive(:beat)
+      loop_.run_tick([])
+    end
+  end
+
   describe 'spinner head memory (issue #286)' do
     # The order is the point (issue #286): the data lands in the HEAD first,
     # and the spinner content is built FROM the head cell - not from the raw
