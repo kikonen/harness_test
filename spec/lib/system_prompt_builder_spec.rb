@@ -73,6 +73,16 @@ RSpec.describe SystemPromptBuilder do
       expect(builder.build).not_to include('## Project-Specific Rules')
     end
 
+    it 'omits the rules tail when harness.md normalizes to empty' do
+      File.write(File.join(workdir, 'harness.md'), "   \n\t\n")
+
+      prompt_builder = builder
+      prompt = prompt_builder.build
+
+      expect(prompt).not_to include('## Project-Specific Rules')
+      expect(prompt_builder.manifest).to include('harness.md 0ch')
+    end
+
     it 'appends the role note last, after the sections that contradict it' do
       prompt = builder(role_note: 'You are a sub-agent.').build
 

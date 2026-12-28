@@ -34,8 +34,8 @@ child-process output (`CommandRunner#read_child_in_group`, `GitRunner`), the LLM
 model-supplied command text (`CommandAllowlist`, `ShellTokenizer`, `CommandRunner#run`),
 tool results entering the chain (`Harness#execute_tool_call`), skill files
 (`Skills#read_raw`), a written file's source (`FileText.analyze`), and a prompt file -
-`--system-file` (`Harness#read_system_prompt`, issue #342) and the rules file
-`harness.md` (`Harness#build_system_prompt`, issue #341 - it raised in `.strip` at
+`--system-file` (`SystemPromptBuilder#read_system_prompt`, issue #342) and the
+rules file `harness.md` (`SystemPromptBuilder#build`, issue #341 - raised in `.strip` at
 startup and again on the next prompt through `SessionManager#check_rules_reload`).
 With those two the rule has NO exception left: every text read from a file into the
 LLM-facing chain is normalized.
