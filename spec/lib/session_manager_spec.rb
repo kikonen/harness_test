@@ -509,6 +509,19 @@ RSpec.describe SessionManager do
         expect(File.file?(locator.job_messages_file_path(0))).to be(true)
       end
     end
+
+    # job_id= delegates too: the next write lands under THAT job's dir.
+    it 'job_id= routes the write to the job dir' do
+      tmp_saver do |mgr, locator|
+        session.add_user('hello')
+        mgr.job_id = 1
+        path = locator.job_session_file_path(1)
+        FileUtils.rm_f(path)
+
+        expect { mgr.maybe_auto_save('test') }
+          .to change { File.file?(path) }.from(false).to(true)
+      end
+    end
   end
 
   # issue #207: the session JSON lives INSIDE the session's own directory
