@@ -41,21 +41,22 @@ require_relative "tool_call_ports"
 require_relative "turn_context"
 require_relative "context_lines"
 require_relative "reporting/job_stats"
+require_relative "system_prompt_builder"
 
 require_relative "text_tool_call_parser"
 # -- Harness --------------------------------------------------------------
 
 class Harness
-  DEFAULT_SYSTEM_PROMPT_FILE = File.expand_path("../config/system_prompt.txt", __dir__)
+  # The builder owns the default prompt file (#588); the name stays on the
+  # Harness for the settings option and the specs that reference it.
+  DEFAULT_SYSTEM_PROMPT_FILE = SystemPromptBuilder::DEFAULT_SYSTEM_PROMPT_FILE
 
   HARNESS_DIR = ".harness"
 
   SESSION_LOG_FILE = SessionLocator::SESSION_LOG_FILE
 
-  # rules_repair_note: what the last rules-file read had to replace (nil when
-  # clean) - a repair must not be silent, so the model's prompt differs from
-  # harness.md's bytes. mcp/sandbox_gemfile/image_store are collaborators owned
-  # elsewhere (doc/sandbox_gemfile_design.md, doc/mcp_images_design.md).
+  # mcp/sandbox_gemfile/image_store are collaborators owned elsewhere
+  # (doc/sandbox_gemfile_design.md, doc/mcp_images_design.md).
   attr_reader :logger,
     :settings,
     :sandbox_gemfile,
@@ -66,7 +67,6 @@ class Harness
     :session,
     :session_manager,
     :client,
-    :rules_repair_note,
     :mcp,
     :image_store,
     :text_tool_call_parser,
@@ -160,13 +160,18 @@ class Harness
     @locator   = locator
     @manifest  = manifest
     @may_spawn = may_spawn
-    @role_note = role_note
 
     # One shared cache for Session and the tool registry: a digest a tool
     # records must be the one a later write is checked against.
     @file_cache = SessionFileCache.new
 
     @logger = logger
+
+    # The system prompt build (#588): one builder per Harness, built before the
+    # first Session so the prompt is its output; the verbs below delegate here.
+    @prompt_builder = SystemPromptBuilder.new(
+      settings:, workdir: @locator.workdir, logger:, role_note:)
+
     @session = Session.new(build_system_prompt, file_cache: @file_cache)
 
     @session.restore(resume_data, @file_list) if resume_data
@@ -245,67 +250,25 @@ class Harness
     apply_resume_state(resume_data) if resume_data
   end
 
-  # Rules file is a read boundary: its result is the first message of every
-  # chain and a model-editable file.
+  # The system prompt build lives in SystemPromptBuilder (#588): the base
+  # instructions, the working directory section, the rules tail and the role
+  # note. The harness keeps the verbs the session, the banner and the verbose
+  # log already use.
   def build_system_prompt
-    base = read_system_prompt
-
-    # The working directory rides in the system message, not in every user turn
-    # (#601): it is fixed for the run, and the system message is the one channel
-    # sent exactly once that survives compaction and is rebuilt on a rules
-    # re-read and a resume. It names the dir the file tools resolve against.
-    prompt = "#{base}\n\n#{working_directory_section}"
-
-    rules_chars = 0
-    project_file = File.join(@locator.workdir, "harness.md")
-    if File.file?(project_file)
-      source  = File.read(project_file)
-      content = TextNormalizer.normalize(source).strip
-
-      @rules_repair_note = byte_repair_note(source)
-      logger.info "harness.md read: #{@rules_repair_note}" if @rules_repair_note
-
-      unless content.empty?
-        rules_chars = content.length
-        prompt = "#{prompt}\n\n## Project-Specific Rules\n\n#{content}\n"
-      end
-    end
-
-    full = with_role_note(prompt)
-    # The manifest (#705): the size of each section plus the working directory,
-    # logged instead of the multi-KB body every turn. This is the one place the
-    # sections are separate, so it records them here; it never re-reads the files.
-    role_chars = @role_note.to_s.strip.empty? ? 0 : @role_note.to_s.length
-    parts = [
-      "total #{full.length}ch",
-      "base #{base.length}ch",
-      "harness.md #{rules_chars}ch"
-    ]
-    parts << "role note #{role_chars}ch" unless role_chars.zero?
-    parts << "workdir #{@locator.workdir}"
-    @system_prompt_manifest = "system prompt: #{parts.join(', ')}"
-    full
+    @prompt_builder.build
   end
 
   # The compact description of the loaded system prompt for the verbose log
   # (#705) - section sizes plus the working directory, not the body. Built by
   # #build_system_prompt; reading it never re-reads the files.
   def system_prompt_manifest
-    @system_prompt_manifest || "system prompt (unmeasured)"
+    @prompt_builder.manifest || "system prompt (unmeasured)"
   end
 
-  # The run-supplied identity block (a sub-agent's role), appended last so it
-  # reads after the base instructions that contradict it (the foreground's advice
-  # to use ui.notify, for one). nil for the foreground, so its prompt is unchanged.
-  def with_role_note(prompt)
-    return prompt if @role_note.nil? || @role_note.to_s.strip.empty?
-
-    "#{prompt}\n\n#{@role_note}"
-  end
-
-  # The fixed run's working directory, stated once for the model (#601).
-  def working_directory_section
-    "## Working Directory\n\n#{@locator.workdir}"
+  # What the last rules-file read had to replace (nil when clean) - a repair
+  # must not be silent, so the model's prompt differs from harness.md's bytes.
+  def rules_repair_note
+    @prompt_builder.rules_repair_note
   end
 
   # Same payload for every request: omitting tools makes a different prompt.
@@ -499,26 +462,6 @@ class Harness
       text_tool_call_parser: @text_tool_call_parser,
       tool_wait_suffix:,
     )
-  end
-
-  # A read boundary: it is the first message of every chain, so an unnormalized
-  # one would raise in JSON.generate at request or save time.
-  def read_system_prompt
-    path = settings.system_file
-    return TextNormalizer.normalize(File.read(path)) if path && File.file?(path)
-
-    TextNormalizer.normalize(File.read(DEFAULT_SYSTEM_PROMPT_FILE))
-  end
-
-  # Counts bytes (the assertion is about bytes); nil when the file read as UTF-8 cleanly.
-  def byte_repair_note(source)
-    return nil if source.valid_encoding?
-
-    bad = source.each_char.count { |c| !c.valid_encoding? }
-    return nil if bad.zero?
-
-    label = bad == 1 ? "1 invalid byte" : "#{bad} invalid bytes"
-    "#{label} replaced - harness.md is not valid UTF-8"
   end
 
   # Not conversation state, so Session#restore cannot apply it.
