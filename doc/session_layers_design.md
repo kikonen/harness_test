@@ -224,7 +224,7 @@ single `session.json` cannot express.
 
 The chain is ~82% of a job session file's bytes (measured below), so it sat in the same
 file as the handful of keys a human actually goes looking for. A job save now writes two
-files: `SessionManager#write_own_job_session` puts the array in `messages.json` and the
+files: `SessionSaver#write_own_job_session` puts the array in `messages.json` and the
 metadata in `session.json` (which no longer carries a `messages` key). The chain is
 written FIRST: an interrupted save then leaves the newer chain with metadata no older
 than it, which is recoverable, where the reverse would resume a stale chain.
@@ -685,7 +685,7 @@ that skips the exit path) therefore lost the SESSION, not just the last minute o
 - `job.json` and `replay.json` lag, so a job that finished mid-run reads back as pending
   and the resumed redraw shows an old tail.
 
-`MainLoop#post_save_beat` (the 60 s save heartbeat) now does two things: it posts the
+`MainLoop::SaveBeat#beat` (the 60 s save heartbeat) now does two things: it posts the
 `:save` asks for the chain halves AND calls `SystemSaver#save_system_half`, which writes
 `system.json` plus every `job.json`/`replay.json` off the live registry. It is main's write
 and it reads no chain - `Session#to_h(file_list, chain: false)` answers only the record keys
@@ -705,7 +705,7 @@ off a `FileList` a worker may be mutating - the shared-state issue (#300, #626),
 
 The heartbeat asks every job every interval, and most of those asks find a chain
 unchanged since the last save - so the chain half now carries the rule the system
-half already had (#725): `SessionManager#write_json_if_changed` compares each
+half already had (#725): `SessionSaver#write_json_if_changed` compares each
 payload with the bytes already on disk and writes only a difference, and
 `save_job_session` answers whether either file was written. The log lines follow
 the write: the heartbeat's per-job ask drops to debug, `Worker#perform_save` logs

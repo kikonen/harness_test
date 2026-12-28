@@ -352,7 +352,7 @@ letting it queue behind the events before it). The old shape was a
 `TurnMailbox` save FLAG flipped by the main thread - the queue event replaced
 it, so no main-thread write of worker-side state remains and the mailbox
 itself was discarded (its note half was already the job's queue). The main
-loop's heartbeat (`MainLoop#post_save_beat`, `SAVE_HEARTBEAT_INTERVAL`) posts
+loop's heartbeat (`MainLoop::SaveBeat#beat`, `SAVE_HEARTBEAT_INTERVAL`) posts
 one ask per job per interval so a job whose own safe points are rare still
 persists at a steady cadence.
 
