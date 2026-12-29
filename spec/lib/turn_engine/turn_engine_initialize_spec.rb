@@ -44,7 +44,7 @@ RSpec.describe TurnEngine, 'startup and construction (issue #276)' do
       expect(File.file?(turn_engine.locator.session_log_path)).to be true
     end
 
-    it 'never writes the legacy shared .harness/context.log' do
+    it 'never writes a shared .harness/context.log' do
       turn_engine = build_turn_engine
       turn_engine.logger.info('per-session only')
 

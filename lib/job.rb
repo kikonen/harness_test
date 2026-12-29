@@ -110,7 +110,7 @@ class Job
     @event_queue  = EventQueue.new
     @dependencies = dependencies
     @requested_by = requested_by
-    @turn_engine = turn_engine
+    @turn_engine  = turn_engine
     @launch       = launch
     @type         = type
     @mission      = mission

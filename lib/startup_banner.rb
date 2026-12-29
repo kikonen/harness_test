@@ -39,7 +39,7 @@ class StartupBanner
     # The banner is a glanceable one-liner (issue #607); the bulk of the run facts
     # moved to /about. What stays here is the identity a user needs at a glance and
     # the failures that must be said out loud (a repaired harness.md, MCP problems).
-    @ui.puts "TurnEngine ready. Type /help, /about, /exit."
+    @ui.puts "Harness ready. Type /help, /about, /exit."
 
     # Show the session id so the user knows where its log is written and which id a
     # later /save or --resume refers to.

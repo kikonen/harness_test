@@ -24,7 +24,7 @@ module Tools
                      "(every file and subdir under it). Paths outside the working " \
                      "directory require explicit user approval; the working directory " \
                      "itself can never be deleted, and a tree containing a sensitive " \
-                     "subdir (.git, .turn_engine, .env*) is refused, except under " \
+                     "subdir (.git, .harness, .env*) is refused, except under " \
                      "tmp/scratch/<n>/ or tmp/keep/<n>/ (a disposable scratch clone) " \
                      "or in .harness/skills (the project's own skill files). Deleting " \
                      "requires explicit user approval. " \

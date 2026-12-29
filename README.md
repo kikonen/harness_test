@@ -1,4 +1,4 @@
-# LLM TurnEngine
+# LLM Harness
 
 A small interactive AI coding harness in pure Ruby. Point it at any
 OpenAI-compatible model server (Ollama, llama.cpp, vLLM, ...) and chat with
@@ -500,7 +500,7 @@ re-include anything, because git skips the excluded directory.
 
 ```
 lib/skills.rb       # the skills loader (.harness/skills) - index + body on demand
-turn_engine.rb          # entry point
+harness.rb          # entry point
 lib/sandbox_gemfile.rb  # the harness-seeded, model-managed Ruby sandbox (.harness/sandbox)
 bin/harness         # launcher (env, rbenv, bundle)
 bin/rspec           # test runner: whole suite in parallel, serial with args or
@@ -508,7 +508,7 @@ bin/rspec           # test runner: whole suite in parallel, serial with args or
 CHANGELOG.md        # GENERATED per-issue history, regenerated on request
                     # (doc/changelog_generation.md; harness.md holds coding rules only)
 lib/cli.rb          # option parsing, REPL loop, input handling
-lib/turn_engine.rb      # tool loop, tool execution, registry
+lib/turn_engine.rb  # tool loop, tool execution, registry
 lib/llm_client.rb   # HTTP, retries, request building
 lib/session*.rb     # conversation state, save/resume/compact
 lib/file_list.rb    # access grants (read / write / delete, files and dirs)

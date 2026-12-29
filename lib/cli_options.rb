@@ -40,7 +40,7 @@ class CLIOptions
     opts = {}
 
     parser = OptionParser.new do |o|
-      o.banner = "Usage: turn_engine.rb [options]"
+      o.banner = "Usage: harness.rb [options]"
       o.separator("")
       o.on(
         "-c FILE",

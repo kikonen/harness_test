@@ -273,7 +273,7 @@ class ToolCallRunner
   def warn_unresolved_text_tool_call?(content, ports)
     return false unless ports.text_tool_call_parser.text_call?(content)
 
-    msg = "the model wrote a tool call as text the turn_engine could not run " \
+    msg = "the model wrote a tool call as text the harness could not run " \
       "(no structured tool call was returned and its name matched no tool) " \
       "- it was NOT run. Re-send the request; the model may need the " \
       "call asked differently."

@@ -42,7 +42,7 @@ module Tools
 
       super(
         name: "shell.run",
-        description: "Executes a shell command in the turn_engine working directory. " \
+        description: "Executes a shell command in the harness working directory. " \
                      'Most commands require explicit user confirmation ("Allow") ' \
                      "before they run; previously approved command prefixes are " \
                      "auto-approved. Use this for tasks no dedicated tool covers " \
@@ -61,7 +61,7 @@ module Tools
             },
             cwd: {
               type: "string",
-              description: "Optional working directory for the command (relative to the turn_engine " \
+              description: "Optional working directory for the command (relative to the harness " \
                            "working directory). Defaults to the working directory itself."
             },
             timeout: {

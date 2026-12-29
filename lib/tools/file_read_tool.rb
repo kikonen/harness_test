@@ -26,7 +26,7 @@ module Tools
       super(
         name: "file.read",
         description: "Reads the contents of a file. " \
-                     "Paths are relative to the turn_engine working directory. " \
+                     "Paths are relative to the harness working directory. " \
                      "Returns the full file content. A file larger than the " \
                      "byte budget returns its first and last bytes with the " \
                      "middle named - search it, or read a narrower file, for " \

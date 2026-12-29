@@ -1,4 +1,4 @@
-# TurnEngine configuration (YAML).
+# Harness configuration (YAML).
 #
 # Precedence for every setting: CLI flag > this file > server default.
 # Every key is optional. Sampling / generation values are owned by the

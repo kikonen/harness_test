@@ -247,7 +247,7 @@ class SessionLocator
     path = find_session_file(@session_id)
     unless path && File.basename(path) == SYSTEM_FILE
       raise TurnEngineError,
-"no system record for session '#{@session_id}' (see /sessions)"
+        "no system record for session '#{@session_id}' (see /sessions)"
     end
 
     JSON.parse(File.read(path), symbolize_names: true)

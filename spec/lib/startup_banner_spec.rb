@@ -98,7 +98,7 @@ RSpec.describe StartupBanner do
       allow(turn_engine).to receive(:model_config).and_return(double(base_url: 'u'))
 
       expect(ui).to receive(:puts).with(/^Resumed output/).ordered
-      expect(ui).to receive(:puts).with(/^TurnEngine ready/).ordered
+      expect(ui).to receive(:puts).with(/^Harness ready/).ordered
       expect(ui).to receive(:puts).at_least(:once)
 
       banner(resumed: true, registry: registry, turn_engine: turn_engine).print
@@ -140,7 +140,7 @@ RSpec.describe StartupBanner do
       banner(resumed: true, registry: registry, turn_engine: turn_engine, settings: s).print
 
       expect(ui).not_to have_received(:puts).with(/^Resumed output/)
-      expect(ui).to have_received(:puts).with(/^TurnEngine ready/)
+      expect(ui).to have_received(:puts).with(/^Harness ready/)
     end
   end
 end

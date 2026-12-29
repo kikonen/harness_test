@@ -229,7 +229,7 @@ class TurnRunner
         Tool.push_status(
           label: "text_call",
           verdict: :warn,
-          message: "tool call arrived as text the turn_engine could not run - " \
+          message: "tool call arrived as text the harness could not run - " \
                    "asked the model to re-issue it")
         next
       end

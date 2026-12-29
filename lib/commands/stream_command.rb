@@ -66,7 +66,7 @@ module Commands
       paras += [
         "The spinner also shows a tok/s rate: the live rate " \
           "while an answer streams, else the rate of the request that last " \
-          "completed (issue #285); '~' marks one the turn_engine estimated, not the " \
+          "completed (issue #285); '~' marks one the harness estimated, not the " \
           "server.",
         "Saved with the session (resume keeps it)."
       ]
