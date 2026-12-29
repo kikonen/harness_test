@@ -123,13 +123,13 @@ Persisting `.harness/skills` in git cannot be done with the repo's old
 already excluded - the negation is never reached. Measured in a scratch repo
 (`tmp/scratch/12/repo`):
 
-| rules | skills file | `.harness/harness.log` | `.harness/skills/.env` |
+| rules | skills file | `.harness/context.log` | `.harness/skills/.env` |
 |---|---|---|---|
 | `.harness/**` + `!.harness/skills/**` | ignored (cannot re-include) | ignored | ignored |
 | `.harness/*` + `!.harness/skills/` | **trackable** | ignored | not ignored (harness guard blocks it) |
 
 So `.gitignore` is now `.harness/*` + `!.harness/skills/`: one level deep, with the
-skills subtree re-included. `git check-ignore -v` confirms `harness.log`,
+skills subtree re-included. `git check-ignore -v` confirms `context.log`,
 `sessions/x/session.json` stay ignored while `skills/` and everything under it is
 not, and a repo-level `.env` line still covers `.harness/skills/.env` - the harness
 guard blocks it regardless.
@@ -153,7 +153,7 @@ guard blocks it regardless.
   delete; `.harness/config.yml`, `sessions/...` and `skills/../sessions` stay blocked;
   `.harness/skillsx`, `.harness/skills-backup` and `.harness` itself stay blocked; a
   `.env*` name inside the zone stays blocked even under a recursive grant.
-- `spec/lib/harness/harness_turn_support_spec.rb` - `#skills` points at the workdir's `.harness/skills`,
+- `spec/lib/turn_engine/turn_engine_turn_support_spec.rb` - `#skills` points at the workdir's `.harness/skills`,
   and both tools were registered over THAT loader instance.
 - `spec/lib/commands/help_command_spec.rb` (already on the books) - the new `/skills`
   command and its README row, both directions.
@@ -183,7 +183,7 @@ The exemption itself was confirmed live, in a process started after the change:
 file (the write side, with its grant), `file.list '.harness/skills/**/*.md'` lists it
 after a read grant on the zone, `file.list '.git/**/*'` is still refused, and
 `git check-ignore` says the skill file is trackable while `.harness/config.yml` and
-`.harness/harness.log` stay ignored.
+`.harness/context.log` stay ignored.
 
 ## Deliberately not built (issue #12 leaves these open)
 

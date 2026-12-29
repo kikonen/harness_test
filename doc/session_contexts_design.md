@@ -35,7 +35,7 @@ has its own name.
   save target. The CLI builds or resumes exactly one; ACP builds one per ACP
   session (D1, decided).
 - **ACP session** - a wire-level session (session/new, session/prompt, ...),
-  a protocol term fixed by the ACP spec. Harness code says "ACP session" when
+  a protocol term fixed by the ACP spec. TurnEngine code says "ACP session" when
   it means this, never bare "session".
 - **conversation** (chain) - a job's message chain: the `Session` class and
   its per-job messages.json / session.json.
@@ -47,28 +47,21 @@ Rule: at process/global level the word "session" does not appear; every use of
 
 ### The word "harness"
 
-The project name doubles as a class name, so "harness" carries at least five
-senses: the whole system; the `Harness` class (ONE per job - the turn engine
-and its conversation, doc/harness_job_design.md); the `.harness/` state dir;
-`harness.log`; derived names (HarnessError, HarnessFactory, add_harness_job).
-
-In discussion "the Harness class" and "the harness" must be told apart;
-until the rename lands the rule: say "the Harness class" for lib/harness.rb.
-
-The rename is decided (owner): it lands as its own isolated slice of this
-wave, tracked in #791 - a big mechanical diff that must not run concurrently
-with other code PRs (merge-mess risk), so its window is after the open PRs
-merge and before the later increments build on renamed code. `harness.log`
-is part of it: the per-run log is a SESSION (context) log, not a log of the
-harness. bin/harness and .harness/ stay out: they belong to #7 (name for
-harness).
+The rename (#791) took the class sense out of the word: the per-job engine is
+`TurnEngine` (ONE per job - the turn engine and its conversation,
+doc/turn_engine_job_design.md), the per-context log is `context.log`, and the
+derived names are TurnEngineError, TurnEngineFactory, add_turn_engine_job.
+What is left of "harness" is the app sense, owned by #7 (the app name): the
+whole system, the `.harness/` state dir, `bin/harness`, the `harness.md` rules
+file, the `harness.restart` tool. Until #7 lands the rule: "the harness" means
+the system/app; the class is always "TurnEngine".
 
 ## What a session context owns
 
 | piece | today | under contexts |
 |---|---|---|
 | identity | SessionLocator.resolve_id, one per process | one per context |
-| log | .harness/logs/<id>-harness.log | per context; #791 drops "-harness" |
+| log | .harness/logs/<id>-context.log | per context; #791 drops "-harness" |
 | JobRegistry | one per process | one per context |
 | FileList (grants) | one per process | one per context |
 | Mcp::Manager | one per run (#687) | one per context (D2) |
@@ -95,7 +88,7 @@ is the vocabulary until a rename slice says otherwise.
 
 ## Logging: process log vs context log
 
-#548 decided "one system-wide harness.log" because one registry queue gives a
+#548 decided "one system-wide context.log" because one registry queue gives a
 total order. Under contexts each context has its OWN queue, so the order
 survives per context and the decision is amended:
 
@@ -104,7 +97,7 @@ survives per context and the decision is amended:
   supervision, config resolution. The name carries no "session" (D3), e.g.
   .harness/logs/process.log.
 - **context log**: SessionLogger as today, one file per context id
-  (.harness/logs/<id>-harness.log, renamed by #791: a session log), one
+  (.harness/logs/<id>-context.log, renamed by #791: a session log), one
   Logger object per path (#548).
 - Once a process runs more than one context, a line that names a job also
   names its context (stamp rule).
@@ -206,7 +199,7 @@ StatusLine is one place to re-home.
 1. INC 0 - this document (vocabulary + split, no code).
 2. INC 1 - process log vs context log: the global logger, the ACP lifecycle
    lines move onto it, the #548 log section is amended; the per-context log
-   file naming is #791's (a session log, not "harness.log").
+   file naming is #791's (a session log, not "context.log").
 3. INC 2 - SessionContext object: the CLI's context build moves into it; the
    CLI builds/resumes exactly one; behaviour identical.
 4. INC 3 - ACP multi-context (#762 proper): a context per ACP session,
@@ -227,7 +220,7 @@ StatusLine is one place to re-home.
   them until a rename slice lands.
 - D5: this plan subsumes #762 (close it on the owner's word);
   #776 is the umbrella.
-- D6 (decided): the "harness" rename (Harness class, derived names, log file
+- D6 (decided): the "harness" rename (TurnEngine class, derived names, log file
   naming) is #791 - an isolated slice of this wave; bin/harness and
   .harness/ stay with #7 (app naming).
 

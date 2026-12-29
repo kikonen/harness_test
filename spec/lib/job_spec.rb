@@ -16,9 +16,9 @@ RSpec.describe Job do
     registry.add_job(kind: node_kind, **kwargs)
   end
 
-  # A harness answers its session manager: Job#attach_harness wires the manager
+  # An engine answers its session manager: Job#attach_turn_engine wires the manager
   # to the job, so a stand-in has one to answer with.
-  def stand_in_harness
+  def stand_in_turn_engine
     manager = double('manager')
     allow(manager).to receive(:owner_job=)
     Object.new.tap do |h|
@@ -269,27 +269,27 @@ RSpec.describe Job do
   end
 
   # issue #548: a job is created BEFORE its agent exists (a registry job, a job
-  # being restored) and receives its Harness afterwards. One harness per job -
+  # being restored) and receives its TurnEngine afterwards. One engine per job -
   # two would be two LLM loops driven by one inbox.
-  describe '#attach_harness (issue #548)' do
-    it 'starts with no harness - a job is not its agent' do
-      expect(add(:sub_agent).harness).to be_nil
+  describe '#attach_turn_engine (issue #548)' do
+    it 'starts with no turn_engine - a job is not its agent' do
+      expect(add(:sub_agent).turn_engine).to be_nil
     end
 
-    it 'attaches the harness the system built for it' do
+    it 'attaches the turn_engine the system built for it' do
       job = add(:sub_agent)
 
-      expect(job.attach_harness(stand_in_harness)).to be(job.harness)
-      expect(job.harness.name).to eq('harness')
+      expect(job.attach_turn_engine(stand_in_turn_engine)).to be(job.turn_engine)
+      expect(job.turn_engine.name).to eq('harness')
     end
 
-    it 'refuses a second harness for the same job' do
+    it 'refuses a second turn_engine for the same job' do
       job = add(:main)
-      job.attach_harness(stand_in_harness)
+      job.attach_turn_engine(stand_in_turn_engine)
 
-      expect { job.attach_harness(stand_in_harness) }
-        .to raise_error(HarnessError, /job 0 already has a harness/)
-      expect(job.harness.name).to eq('harness')
+      expect { job.attach_turn_engine(stand_in_turn_engine) }
+        .to raise_error(TurnEngineError, /job 0 already has a turn_engine/)
+      expect(job.turn_engine.name).to eq('harness')
     end
   end
 
@@ -334,7 +334,7 @@ RSpec.describe Job do
   describe '#request_save (issue #548 F)' do
     it 'posts one :save event on the job queue (no flag, no direct call)' do
       job = add(:main)
-      job.attach_harness(stand_in_harness)
+      job.attach_turn_engine(stand_in_turn_engine)
 
       job.request_save
 
@@ -375,7 +375,7 @@ RSpec.describe Job do
 
     it 'carries extra keys through to the queue' do
       event = add(:main).push_event(
-        type: :spinner_detail, origin: :harness, content: { message: 'working' })
+        type: :spinner_detail, origin: :turn_engine, content: { message: 'working' })
 
       expect(event[:content][:message]).to eq('working')
     end
@@ -490,23 +490,23 @@ RSpec.describe Job do
   # written on the calling thread. The write is therefore DONE when finish
   # returns - no save outlives the job's own ending.
   describe '#finish saves the finished chain once (issue #674)' do
-    # attach_harness wires the manager to its job, so the stub answers that too.
+    # attach_turn_engine wires the manager to its job, so the stub answers that too.
     def manager_double
       manager = double('manager', save_job_session: nil)
       allow(manager).to receive(:owner_job=)
       manager
     end
 
-    def harness_with(manager)
-      harness = Object.new
-      harness.define_singleton_method(:session_manager) { manager }
-      harness
+    def turn_engine_with(manager)
+      turn_engine = Object.new
+      turn_engine.define_singleton_method(:session_manager) { manager }
+      turn_engine
     end
 
     it 'asks the worker while its own round is still live' do
       manager = manager_double
       job = add(:sub_agent)
-      job.attach_harness(harness_with(manager))
+      job.attach_turn_engine(turn_engine_with(manager))
       job.worker = double('worker', alive?: true, turn_live?: true)
 
       job.finish('findings')
@@ -518,7 +518,7 @@ RSpec.describe Job do
     it 'writes it itself when the worker is parked with no round running' do
       manager = manager_double
       job = add(:sub_agent)
-      job.attach_harness(harness_with(manager))
+      job.attach_turn_engine(turn_engine_with(manager))
       job.worker = double('worker', alive?: true, turn_live?: false)
 
       job.finish('findings')
@@ -530,7 +530,7 @@ RSpec.describe Job do
     it 'writes it itself when the job has no worker at all' do
       manager = manager_double
       job = add(:sub_agent)
-      job.attach_harness(harness_with(manager))
+      job.attach_turn_engine(turn_engine_with(manager))
 
       job.finish('findings')
 
@@ -538,7 +538,7 @@ RSpec.describe Job do
       expect(job.event_queue.inbox_empty?).to be true
     end
 
-    it 'saves nothing for a job with no harness (no chain of its own)' do
+    it 'saves nothing for a job with no turn_engine (no chain of its own)' do
       job = add(:command)
       job.worker = double('worker', alive?: true, turn_live?: false)
 
@@ -551,7 +551,7 @@ RSpec.describe Job do
       manager = manager_double
       allow(manager).to receive(:save_job_session).and_raise(Errno::EACCES)
       job = add(:sub_agent)
-      job.attach_harness(harness_with(manager))
+      job.attach_turn_engine(turn_engine_with(manager))
 
       expect(job.finish('findings')).to eq('findings')
       expect(job.finished?).to be true
@@ -787,9 +787,9 @@ RSpec.describe Job do
   end
 
   # Cleanup for one-off jobs (the owner's pile-up report): a job the registry
-  # drops must take its worker thread and harness with it.
+  # drops must take its worker thread and engine with it.
   describe '#retire (a dropped job ends its worker)' do
-    def worker_harness
+    def worker_turn_engine
       Class.new do
         def logger = Logger.new(File::NULL)
         def session_manager = self
@@ -797,8 +797,8 @@ RSpec.describe Job do
       end.new
     end
 
-    it 'stops the worker thread and releases the harness' do
-      job = add(:sub_agent, harness: worker_harness)
+    it 'stops the worker thread and releases the turn_engine' do
+      job = add(:sub_agent, turn_engine: worker_turn_engine)
       job.worker = registry.worker_for(job)
       job.finish('findings')
       expect(job.worker.alive?).to be true
@@ -806,10 +806,10 @@ RSpec.describe Job do
       job.retire
 
       expect(job.worker).to be_nil
-      expect(job.harness).to be_nil
+      expect(job.turn_engine).to be_nil
     end
 
-    it 'is safe on a job with no worker and no harness' do
+    it 'is safe on a job with no worker and no turn_engine' do
       job = add(:command)
       job.finish
 
@@ -819,12 +819,12 @@ RSpec.describe Job do
   end
 
   # The close half of the lifecycle (issue #618): agent.close ends the peer's
-  # worker thread NOW (so a later send cannot re-open it) but keeps its harness,
+  # worker thread NOW (so a later send cannot re-open it) but keeps its engine,
   # so a closed peer the roster still retains reads its model/reasoning/context
-  # in /jobs history. The harness is released only at trim, where the history
+  # in /jobs history. The engine is released only at trim, where the history
   # entry snapshots it first. Retiring at close instead left blank cells.
-  describe '#stop_worker (close ends the thread, keeps the harness)' do
-    def worker_harness
+  describe '#stop_worker (close ends the thread, keeps the turn_engine)' do
+    def worker_turn_engine
       Class.new do
         def logger = Logger.new(File::NULL)
         def session_manager = self
@@ -832,8 +832,8 @@ RSpec.describe Job do
       end.new
     end
 
-    it 'ends the worker thread but keeps the harness until trim' do
-      job = add(:sub_agent, harness: worker_harness)
+    it 'ends the worker thread but keeps the turn_engine until trim' do
+      job = add(:sub_agent, turn_engine: worker_turn_engine)
       job.worker = registry.worker_for(job)
       job.finish('findings')
       expect(job.worker.alive?).to be true
@@ -841,16 +841,16 @@ RSpec.describe Job do
       job.stop_worker
 
       expect(job.worker).to be_nil
-      expect(job.harness).not_to be_nil
+      expect(job.turn_engine).not_to be_nil
     end
 
-    it 'is safe on a job with no worker (nothing to stop, harness stays)' do
-      job = add(:sub_agent, harness: worker_harness)
+    it 'is safe on a job with no worker (nothing to stop, turn_engine stays)' do
+      job = add(:sub_agent, turn_engine: worker_turn_engine)
       job.finish
 
       expect { job.stop_worker }.not_to raise_error
       expect(job.stop_worker).to equal(job)
-      expect(job.harness).not_to be_nil
+      expect(job.turn_engine).not_to be_nil
     end
   end
 
@@ -861,9 +861,9 @@ RSpec.describe Job do
     def job_with_chain(pending)
       session = Object.new
       session.define_singleton_method(:pending?) { pending }
-      harness = Object.new
-      harness.define_singleton_method(:session) { session }
-      add(:main, harness:)
+      turn_engine = Object.new
+      turn_engine.define_singleton_method(:session) { session }
+      add(:main, turn_engine:)
     end
 
     it 'is a live job whose chain ends unanswered' do
@@ -888,7 +888,7 @@ RSpec.describe Job do
       expect(job.retryable?).to be(false)
     end
 
-    it 'is not a job with no harness at all' do
+    it 'is not a job with no turn_engine at all' do
       expect(add(:main).retryable?).to be(false)
     end
   end

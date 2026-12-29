@@ -26,9 +26,9 @@ class JobRegistry
 
   # A finished job that has left @jobs (trimmed past the retention cap), kept as a
   # lightweight record so the roster can still name it instead of silently losing
-  # it (issue #618). Holds no harness - that was retired with the job - so the
+  # it (issue #618). Holds no engine - that was retired with the job - so the
   # per-agent stats (model / reasoning / context) are read out here, at trim
-  # time, while the harness is still attached, and kept for the history listing.
+  # time, while the engine is still attached, and kept for the history listing.
   # The bounded replay window is snapshotted the same way (issue #755), so /replay
   # can still name a trimmed job after its buffer dies with the job.
   # depth is the same nesting depth the live roster shows, captured at trim (the
@@ -46,7 +46,7 @@ class JobRegistry
     :depth,
     :replay_tail) do
     def self.from_job(job, depth, replay_tail = [])
-      harness = job.harness
+      turn_engine = job.turn_engine
       new(
         job.id,
         job.kind,
@@ -54,9 +54,9 @@ class JobRegistry
         job.requester_id,
         job.status,
         job.mission,
-        AgentStats.model_of(harness),
-        AgentStats.reason_of(harness),
-        AgentStats.ctx_of(harness),
+        AgentStats.model_of(turn_engine),
+        AgentStats.reason_of(turn_engine),
+        AgentStats.ctx_of(turn_engine),
         depth,
         replay_tail)
     end
@@ -92,10 +92,10 @@ class JobRegistry
     @next_id    = next_id
     @logger = logger
     @foreground = nil
-    # The run's job builder (HarnessFactory), injected by its owner. A job that
+    # The run's job builder (TurnEngineFactory), injected by its owner. A job that
     # starts another job asks the registry for it - the registry is the run's
     # job list, so it is the one place allowed to add one, and no tool ever
-    # assembles a Harness.
+    # assembles a TurnEngine.
     @job_factory = nil
   end
 
@@ -133,7 +133,7 @@ class JobRegistry
       raise NestingLimitError, message
     end
 
-    job = @job_factory.add_harness_job(
+    job = @job_factory.add_turn_engine_job(
       kind:, requested_by: requester, launch:, type:, mission:)
     # The job rides the call, not a captured local: the round can run the
     # instant it is posted, before spawn_job returns (issue #825).
@@ -159,7 +159,7 @@ class JobRegistry
   end
 
   # Whether +job+ may start another peer under the cap: exactly the allowance
-  # spawn_job enforces (one level deeper stays within max_spawn_depth). HarnessFactory
+  # spawn_job enforces (one level deeper stays within max_spawn_depth). TurnEngineFactory
   # grants the JobRegistry - and so offers the agent.* launcher tools - only when
   # this is true, so a job sitting at the cap never sees tools it could not use.
   # (#520, #631)
@@ -172,7 +172,7 @@ class JobRegistry
     dependencies: [],
     requested_by: nil,
     launch: nil,
-    harness: nil,
+    turn_engine: nil,
     type: nil,
     mission: nil,
     id: nil
@@ -194,7 +194,7 @@ class JobRegistry
         launch:,
         type:,
         mission:,
-        harness:)
+        turn_engine:)
       # Copy-on-write: a NEW array, so a reader mid-iteration on the old array is
       # never disturbed by this append.
       @jobs = @jobs + [job]
@@ -224,9 +224,9 @@ class JobRegistry
 
   def worker_for(job)
     worker = Worker.new(registry: self, job:, logger:)
-    # A worker needs its harness and nothing else: the console, the renderer,
+    # A worker needs its engine and nothing else: the console, the renderer,
     # the spinner and the note editor belong to the MainLoop.
-    worker.prepare(harness: job.harness)
+    worker.prepare(turn_engine: job.turn_engine)
     worker.start
   end
 
@@ -285,8 +285,8 @@ class JobRegistry
     # job (retain mutates @jobs) and stopping its worker (ends another thread)
     # - both main-only acts - never race that drain. finish hands the requester
     # the nil close; stop_worker ends the peer's worker thread at once (a later
-    # send cannot re-open it) but keeps its harness, so the closed peer keeps
-    # readable stats while the roster retains it - the harness is released at
+    # send cannot re-open it) but keeps its engine, so the closed peer keeps
+    # readable stats while the roster retains it - the engine is released at
     # trim, the same point a history entry snapshots them. (issue #618)
     if event[:type] == :close
       target.finish(nil)
@@ -346,7 +346,7 @@ class JobRegistry
   end
 
   def any_job_has_session_state?
-    @jobs.any? { |job| job.harness && !job.harness.session.empty? }
+    @jobs.any? { |job| job.turn_engine && !job.turn_engine.session.empty? }
   end
 
   # -- Run record -------------------------------------------------------------

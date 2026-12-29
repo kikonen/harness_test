@@ -5,7 +5,7 @@ require "acp/mcp_servers"
 
 RSpec.describe Acp::McpServers do
   describe ".normalize" do
-    it "translates a stdio entry into the harness's declared shape" do
+    it "translates a stdio entry into the turn_engine's declared shape" do
       servers, skipped = described_class.normalize([
         { "name" => "fs", "command" => "/bin/mcp-fs", "args" => ["--stdio"],
           "env" => [{ "name" => "K", "value" => "v" }] }

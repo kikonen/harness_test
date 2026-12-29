@@ -96,7 +96,7 @@ RSpec.describe SessionSaver do
     end
   end
 
-  # A job saves to its OWN jobs/<id>/ dir (so a sub-agent harness no longer
+  # A job saves to its OWN jobs/<id>/ dir (so a sub-agent engine no longer
   # writes into the foreground dir), and a per-job save keys on the RUN id.
   describe 'per-job session save (issue #548 increment 4b)' do
     it 'writes the job OWN dir when job_id is not the foreground' do

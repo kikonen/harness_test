@@ -12,7 +12,7 @@ module Commands
       see_also: %w[help])
 
     def handle(_args)
-      registry = foreground_harness.tool_registry
+      registry = foreground_turn_engine.tool_registry
       emit_list(
         title: "Available tools (#{registry.tools.size}):",
         kind: :table,

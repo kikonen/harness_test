@@ -6,7 +6,7 @@ require "json"
 
 require_relative "shared"
 require_relative "../keep_alive_http"
-require_relative "../harness_error"
+require_relative "../turn_engine_error"
 require_relative "../text_normalizer"
 require_relative "../error_text"
 require_relative "stream_accumulator"
@@ -18,7 +18,7 @@ module LLM
   # Shared request machinery for the per-backend clients: connection setup, the retry loop,
   # verbose logging and response normalisation. A backend implements #endpoint_path (URL to
   # append to the base), #build_body (request JSON) and #parse_response (raw JSON -> normalized).
-  # The normalized shape is what Harness#call_llm consumes:
+  # The normalized shape is what TurnEngine#call_llm consumes:
   #   { choices: [{ message: { role:, content:, reasoning:, tool_calls: } }],
   #     usage:   { prompt_tokens:, completion_tokens:, total_tokens: },
   #     finish_reason: 'length' }
@@ -28,7 +28,7 @@ module LLM
   class BaseBackend
     attr_reader :logger
 
-    # config: this Harness' own ModelConfig - the per-connection live model / endpoint / sampling
+    # config: this TurnEngine' own ModelConfig - the per-connection live model / endpoint / sampling
     # / transport values. Read on every request.
     def initialize(config, logger:)
       @config  = config
@@ -71,13 +71,13 @@ module LLM
     # as NoMethodError inside build_request and the run looked stuck rather than mis-configured.
     def build_uri
       if base_url.nil? || base_url.strip.empty?
-        raise HarnessError,
+        raise TurnEngineError,
           "no endpoint configured for model '#{@config.active_profile_id}' - " \
             "a model needs a url (set 'url:' on its profile under 'models:')"
       end
 
       uri = URI("#{base_url}#{endpoint_path}")
-      raise HarnessError,
+      raise TurnEngineError,
         "model url '#{base_url}' is not a full endpoint (it needs http:// or https://)" unless uri.host
 
       uri
@@ -154,7 +154,7 @@ module LLM
             next
           end
           # A client error (4xx) is terminal for the request - log the server's body before
-          # raising so the failure is in harness.log, not only on the console.
+          # raising so the failure is in context.log, not only on the console.
           logger.warn "LLM error (HTTP #{resp.code}):\n#{resp.body}"
           raise LLMError, "LLM error (HTTP #{resp.code}):\n#{resp.body}"
         end
@@ -174,7 +174,7 @@ module LLM
 
         log_response_stats(resp, parsed, Time.now - started)
 
-        # The raw API response body is troubleshooting-only: it goes to harness.log with --verbose,
+        # The raw API response body is troubleshooting-only: it goes to context.log with --verbose,
         # while the parsed reasoning/content sections are ALWAYS logged by SessionManager#log_response.
         if @config.verbose
           logger.info "=" * 50
@@ -258,7 +258,7 @@ module LLM
     end
 
     # A status error carries the server's body: a 5xx is retried while no answer has started, a
-    # 4xx is terminal for the request (the body goes to harness.log so it is not console-only).
+    # 4xx is terminal for the request (the body goes to context.log so it is not console-only).
     def retry_streamed_status(error, attempt, attempts)
       delay = retry_delay * (2**attempt)
       if error.code >= 500 && attempt < attempts - 1

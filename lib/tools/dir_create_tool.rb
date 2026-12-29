@@ -18,7 +18,7 @@ module Tools
         description: "Creates a directory (mkdir -p semantics: parent directories are created as needed). " \
                      "Paths outside the working directory require explicit user approval. " \
                      "If the directory already exists, the call is a no-op (success). " \
-                     "Paths are relative to the harness working directory.",
+                     "Paths are relative to the turn_engine working directory.",
         parameters: {
           type: "object",
           properties: {

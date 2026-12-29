@@ -25,7 +25,7 @@ module Commands
         # to know the OS process or the directory its session lives in (issue
         # #527). The log file is the session's own - it is named by the id and
         # is where the session's reasoning and events are written (issue #786).
-        items: foreground_harness.session.summary(
+        items: foreground_turn_engine.session.summary(
           session_id: @locator.session_id,
           tag: @locator.tag,
           log_file: @locator.relative_path(@locator.session_log_path)),

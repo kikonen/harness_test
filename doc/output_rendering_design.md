@@ -17,7 +17,7 @@ record does not contain this week's label wording.
 
 ## Before: one type carrying four roles
 
-`Harness#emit_step` emitted ONE type (`:step`) for four different
+`TurnEngine#emit_step` emitted ONE type (`:step`) for four different
 things, and baked the pattern into every string:
 
     Worker.emit(:step, content: "[step #{iteration}]")
@@ -127,7 +127,7 @@ holds the single plain message.
 The main-thread bang path renders the SAME pattern itself (`CommandRunner#renderer`,
 asking the harness for the palette) so `! cmd` and the tool path look identical.
 
-## Harness prose: the wrap is the renderer's too (issue #470)
+## TurnEngine prose: the wrap is the renderer's too (issue #470)
 
 Command report bodies were the last pattern an EMITTER owned after #466 - not the
 label, but the LINE BREAK. A posture command wrote its prose as Ruby source
@@ -302,7 +302,7 @@ same #146 rule the rows follow.
 
 The point of `:list` is not the terminal (a terminal was already fine with the
 string) - it is that the field boundaries no longer die at the emitter. The
-payload is stored in the run record as the structure, so `Harness#record_report_output`
+payload is stored in the run record as the structure, so `TurnEngine#record_report_output`
 puts the Hash (not a rendered line) into the `OutputBuffer`, it survives the
 save -> resume JSON round trip symbol-keyed, and `print_resume_replay` redraws
 it through the renderer. A future remote sink lays out a real list/table from
@@ -392,17 +392,17 @@ Three named palettes, `default` in use unless told otherwise:
 
 Resolution order is `-p/--palette NAME` > config `output_palette:` > `default`.
 The CLI validates the name at parse time, so a typo is reported before the
-model is contacted (`--list-sessions`, which never builds a Harness, validates
-too). `Harness#output_palette` resolves it ONCE at construction: the drain loop
+model is contacted (`--list-sessions`, which never builds a TurnEngine, validates
+too). `TurnEngine#output_palette` resolves it ONCE at construction: the drain loop
 must not re-resolve a name per rendered line.
 
 ### Switching it mid-session: `/palette`
 
 `/palette` reports the current palette and its colored roles; `/palette <name>`
 switches it for the rest of the session. The name is validated in
-`Harness#output_palette=`, not in the command, so every route (CLI flag, config
+`TurnEngine#output_palette=`, not in the command, so every route (CLI flag, config
 key, `/palette`, resume) goes through the same check, and `options` keeps the
-name so a mid-run Harness rebuild reproduces it.
+name so a mid-run TurnEngine rebuild reproduces it.
 
 The switch takes effect FROM THE NEXT LINE: the drain loop resolves its
 `UI::Renderer` per render, so a line already printed keeps the palette it started

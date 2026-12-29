@@ -23,7 +23,7 @@ module Commands
         "jobs <id>" => "short form of 'switch <id>': /job 1 style switching",
         "jobs switch <id>" => "switch the foreground job to an id the registry retains",
         "jobs add [prompt]" => "add a sub-agent job built through the run's " \
-          "HarnessFactory and make it foreground, so the next prompt goes to it",
+          "TurnEngineFactory and make it foreground, so the next prompt goes to it",
         "jobs delete <id>" => "remove a job from the run and its saved dir; the " \
           "foreground job and the run's main job cannot be deleted, a running job " \
           "cannot be interrupted here",
@@ -44,7 +44,7 @@ module Commands
 
     # The list, switch and delete forms only touch registry/system state the main
     # thread owns, so they run mid-turn (the owner watches job state while a turn
-    # runs). Only `add` is unsafe, and #add refuses it itself: it builds a harness
+    # runs). Only `add` is unsafe, and #add refuses it itself: it builds an engine
     # and drives an LLM round, which a live worker already owns.
     def self.mid_turn_safe? = true
 
@@ -94,7 +94,7 @@ module Commands
     # those trimmed past the cap into the registry's bounded history (issue #618).
     def show_history(registry)
       # Jobs still on @jobs keep their live agent, so their stats read live; jobs
-      # trimmed past the cap had their harness retired, so their stats come from
+      # trimmed past the cap had their engine retired, so their stats come from
       # what the history record captured at trim time (issue #618).
       kept = registry.jobs.select(&:finished?).map do |job|
         history_row(
@@ -103,9 +103,9 @@ module Commands
           status: job.status,
           parent: parent_cell(job.requester_id),
           mission: job.mission,
-          model: AgentStats.model_of(job.harness),
-          reason: AgentStats.reason_of(job.harness),
-          ctx: AgentStats.ctx_of(job.harness),
+          model: AgentStats.model_of(job.turn_engine),
+          reason: AgentStats.reason_of(job.turn_engine),
+          ctx: AgentStats.ctx_of(job.turn_engine),
           depth: registry.depth_of(job))
       end
       trimmed = registry.history.map do |h|
@@ -152,12 +152,12 @@ module Commands
     end
 
     # A row is the job's identity plus what its OWN agent is running: the model
-    # profile and reasoning effort (both per-Harness ModelConfig/ParamOverrides,
+    # profile and reasoning effort (both per-TurnEngine ModelConfig/ParamOverrides,
     # so a sub-agent on a different profile shows its own) and its context use.
     # The words match the status line (profile (effort), ctx tokens/window) so the
     # two views agree.
     def job_row(registry, job)
-      harness = job.harness
+      turn_engine = job.turn_engine
       {
         mark: registry.foreground?(job.id) ? "*" : "",
         job: "##{job.id}",
@@ -166,9 +166,9 @@ module Commands
         status: status_cell(job),
         now: now_cell(job),
         mission: mission_cell(job),
-        model: AgentStats.model_of(harness),
-        reason: AgentStats.reason_of(harness),
-        ctx: AgentStats.ctx_of(harness),
+        model: AgentStats.model_of(turn_engine),
+        reason: AgentStats.reason_of(turn_engine),
+        ctx: AgentStats.ctx_of(turn_engine),
         depth: registry.depth_of(job)
       }
     end
@@ -243,9 +243,9 @@ module Commands
     end
 
     # Add an agent to the run and drive it (#548). Building it is the system
-    # owner's business, so the command goes through the run's HarnessFactory -
+    # owner's business, so the command goes through the run's TurnEngineFactory -
     # the same call the CLI used for the main turn, with only `kind` changed -
-    # and never assembles a Harness itself. Making the new job foreground is
+    # and never assembles a TurnEngine itself. Making the new job foreground is
     # what makes it drivable: #run_direct_prompt sends the next prompt to
     # `registry.foreground_job`, so its agent runs the prompt on a worker thread
     # with the drain loop rendering it.
@@ -264,7 +264,7 @@ module Commands
       prompt = "" if prompt == "sub_agent"
       # No `dependencies`: those gate a job's START, and a foreground job the
       # user prompts has no gate to wait behind. `requested_by` is the link out.
-      job = @harness_factory.add_harness_job(
+      job = @turn_engine_factory.add_turn_engine_job(
         kind: :sub_agent,
         requested_by: registry.foreground_job)
       # The line is recorded BEFORE this job is made foreground, named as its

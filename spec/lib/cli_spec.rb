@@ -8,10 +8,10 @@ require 'reline'
 require 'cli'
 
 # issue #189: the startup banner shows the session id and where its log is
-# written, so the user can find harness.log without guessing.
+# written, so the user can find context.log without guessing.
 #
 # issue #276: the rest of this file covers the bootstrap ORDER - the session
-# id is resolved before the Harness is constructed, so the log file, the
+# id is resolved before the TurnEngine is constructed, so the log file, the
 # history file and the session directory are all created under ONE id.
 
 RSpec.describe CLI do
@@ -27,7 +27,7 @@ RSpec.describe CLI do
       # What CLIOptions.parse hands the CLI: the active model PROFILE NAME
       # (there are no models: configured here, so it is the raw -m id).
       active_profile_id: 'test-model',
-      system_file: Harness::DEFAULT_SYSTEM_PROMPT_FILE
+      system_file: TurnEngine::DEFAULT_SYSTEM_PROMPT_FILE
     }
   end
 
@@ -99,10 +99,10 @@ RSpec.describe CLI do
   # constructed, so on EVERY startup path the log file, the history file and
   # the session directory all sit under the same single id.
 # #548: the main turn is built the SAME way a second agent will be - through
-# HarnessFactory (the factory's first production caller). The main job takes
+# TurnEngineFactory (the factory's first production caller). The main job takes
 # id 0 and keeps the run's OWN FileList (its grants/digests are system-wide),
 # while a later agent would get a fresh per-job list.
-describe 'the main harness is built via HarnessFactory (issue #548)' do
+describe 'the main turn_engine is built via TurnEngineFactory (issue #548)' do
   it 'wires the factory-built main job with id 0 over the run FileList' do
     cli = build_cli
     cli.setup
@@ -110,12 +110,12 @@ describe 'the main harness is built via HarnessFactory (issue #548)' do
     main = cli.registry.foreground_job
     expect(main.kind).to eq(:main)
     expect(main.id).to eq(0)
-    expect(main.harness).to be(cli.foreground_harness)
+    expect(main.turn_engine).to be(cli.foreground_turn_engine)
     # The factory wired the job id onto the save.
-    expect(cli.foreground_harness.session_manager.job_id).to eq(0)
+    expect(cli.foreground_turn_engine.session_manager.job_id).to eq(0)
     # The main turn keeps the run's FileList (its access grants live there),
     # not a fresh per-job list.
-    expect(cli.foreground_harness.file_list).to be(cli.file_list)
+    expect(cli.foreground_turn_engine.file_list).to be(cli.file_list)
   end
 end
 
@@ -130,7 +130,7 @@ end
       cli.setup
 
       expect(cli.file_list.logger).not_to be_nil
-      expect(cli.foreground_harness.file_list.logger).not_to be_nil
+      expect(cli.foreground_turn_engine.file_list.logger).not_to be_nil
       # The grant path that used to raise now logs cleanly instead.
       cli.file_list.add_file('lib/granted.rb', :rw)
       cli.file_list.revoke_grants('lib/granted.rb')
@@ -144,7 +144,7 @@ end
       cli  = build_cli
       cli.setup
 
-      id   = cli.foreground_harness.locator.session_id
+      id   = cli.foreground_turn_engine.locator.session_id
 
       # #555: the log lives outside sessions/, so a run that saved nothing
       # leaves NO session dir (the old phantom dir is gone).
@@ -163,7 +163,7 @@ end
       cli = described_class.new(options.merge(resume: saved[0, 8]), ui)
       cli.setup
 
-      id  = cli.foreground_harness.locator.session_id
+      id  = cli.foreground_turn_engine.locator.session_id
 
       expect(id).to eq(saved)
       # Issue #135's symptom: a second (throwaway) directory for the fresh
@@ -179,43 +179,43 @@ end
       expect {
         cli = described_class.new(options.merge(resume: 'deadbeef'), ui)
         cli.setup
-      }.to raise_error(HarnessError, /no saved session matching 'deadbeef'/)
+      }.to raise_error(TurnEngineError, /no saved session matching 'deadbeef'/)
 
       # Nothing was built under a random id on the way to the failure.
       expect(session_dirs).to eq([])
     end
 
-    it '--list-sessions lists from the locator without constructing a Harness' do
+    it '--list-sessions lists from the locator without constructing a TurnEngine' do
       saved = 'f7931611-30b4-4b4b-aec6-f7083ef2942a'
       seed_saved_session(saved)
       allow(ui).to receive(:puts)
 
       # issue #299: initialize records the listing mode and returns BEFORE
-      # setup, so no Harness is built and no session dir is minted; #run
+      # setup, so no TurnEngine is built and no session dir is minted; #run
       # dispatches the listing and returns the exit status the entry point
       # turns into exit. No SystemExit around CLI.new any more.
       cli = described_class.new(options.merge(list_sessions: true, model: nil), ui)
 
       expect(cli.run).to eq(0)
-      expect(cli.foreground_harness).to be_nil
+      expect(cli.foreground_turn_engine).to be_nil
 
       expect(ui).to have_received(:puts).with(/Saved sessions \(1\)/)
       expect(ui).to have_received(:puts).with(/#{Regexp.escape(saved)}/)
-      # Listing used to mint a fresh random id on the way (a Harness was
+      # Listing used to mint a fresh random id on the way (a TurnEngine was
       # constructed to read JSON files). It must not create any session dir.
       expect(session_dirs).to eq([saved])
     end
   end
 
   # issue #279: --delete-session removes one saved session and stops. Same
-  # no-Harness shape as --list-sessions: no session dir is minted, the run
-  # never builds a Harness, and a bad id raises HarnessError before deleting.
+  # no-TurnEngine shape as --list-sessions: no session dir is minted, the run
+  # never builds a TurnEngine, and a bad id raises TurnEngineError before deleting.
   describe 'delete-session mode (issue #279)' do
-    it 'removes the whole session dir and exits 0 without building a Harness' do
+    it 'removes the whole session dir and exits 0 without building a TurnEngine' do
       saved  = 'f7931611-30b4-4b4b-aec6-f7083ef2942a'
       dir    = seed_saved_session(saved)
       # Seed a log + history file inside it too - the whole dir must go.
-      File.write(File.join(dir, 'harness.log'), "log\n")
+      File.write(File.join(dir, 'context.log'), "log\n")
       File.write(File.join(dir, 'harness_history'), "/model x\n")
       allow(ui).to receive(:puts)
 
@@ -223,21 +223,21 @@ end
         options.merge(delete_session: saved[0, 8], model: nil), ui)
 
       expect(cli.run).to eq(0)
-      expect(cli.foreground_harness).to be_nil
+      expect(cli.foreground_turn_engine).to be_nil
 
       expect(File.directory?(dir)).to be false
       expect(session_dirs).to eq([])
       expect(ui).to have_received(:puts).with(/Deleted session #{Regexp.escape(saved)}/)
     end
 
-    it 'raises HarnessError for an unknown id and deletes nothing' do
+    it 'raises TurnEngineError for an unknown id and deletes nothing' do
       seed_saved_session('aaaaaaaa-bbbb-cccc-dddd-111111111111')
       allow(ui).to receive(:puts)
 
       cli = described_class.new(
         options.merge(delete_session: 'deadbeef', model: nil), ui)
 
-      expect { cli.run }.to raise_error(HarnessError, /no saved session matching 'deadbeef'/)
+      expect { cli.run }.to raise_error(TurnEngineError, /no saved session matching 'deadbeef'/)
       expect(session_dirs).to eq(['aaaaaaaa-bbbb-cccc-dddd-111111111111'])
     end
 
@@ -261,26 +261,26 @@ end
       cli = build_cli
       cli.setup
 
-      id  = cli.foreground_harness.locator.session_id
+      id  = cli.foreground_turn_engine.locator.session_id
 
       expect(cli.send(:startup_banner).send(:session_log_path_display))
-        .to eq(File.join('.harness', 'logs', "#{id}-harness.log"))
+        .to eq(File.join('.harness', 'logs', "#{id}-context.log"))
     end
   end
 
   # issue #502: the line a user is told to run must be the line that works.
   # bin/harness is the launcher (it sets BUNDLE_GEMFILE and loads .env); a bare
-  # `ruby harness.rb` does neither. No -m because a resumed run restores the
+  # `ruby turn_engine.rb` does neither. No -m because a resumed run restores the
   # session's OWN model profile, so naming one could only contradict it.
   describe '#resume_cli_string (issue #502)' do
     it 'names bin/harness and --resume, and no model' do
       cli = build_cli
       cli.setup
-      id = cli.foreground_harness.locator.session_id
+      id = cli.foreground_turn_engine.locator.session_id
 
       line = cli.send(:resume_cli_string, id)
       expect(line).to start_with('bin/harness')
-      expect(line).not_to include('ruby harness.rb')
+      expect(line).not_to include('ruby turn_engine.rb')
       expect(line).not_to include('-m ')
       expect(line).to include("--resume #{id}")
       # The workdir IS this spec's Dir.mktmpdir, not Dir.pwd, so -d must appear:
@@ -291,7 +291,7 @@ end
 
   # issue #282: the heavy construction lives in #setup. A resumed run is one
   # built at STARTUP under an id resolved from --resume (#276): the
-  # id is settled BEFORE Harness.new, so its conversation is restored during
+  # id is settled BEFORE TurnEngine.new, so its conversation is restored during
   # construction. There is no mid-run resume - a live run never swaps identity.
   describe '#setup (issue #282)' do
     # A startup --resume run resumes under the saved id and restores its
@@ -303,8 +303,8 @@ end
       cli = described_class.new(options.merge(resume: saved), ui)
       cli.setup
 
-      expect(cli.foreground_harness.locator.session_id).to eq(saved)
-      expect(cli.foreground_harness.session.chain.map(&:content)).to include('earlier prompt')
+      expect(cli.foreground_turn_engine.locator.session_id).to eq(saved)
+      expect(cli.foreground_turn_engine.session.chain.map(&:content)).to include('earlier prompt')
       expect(cli.history.history_file).to eq(
         File.join(workdir, '.harness', 'sessions', saved, 'harness_history')
       )
@@ -317,9 +317,9 @@ end
       cli = build_cli
       cli.setup
 
-      id  = cli.foreground_harness.locator.session_id
+      id  = cli.foreground_turn_engine.locator.session_id
 
-      expect(cli.foreground_harness.locator.session_id).to eq(id)
+      expect(cli.foreground_turn_engine.locator.session_id).to eq(id)
       # #555: an unsaved run leaves no session dir; identity is the id itself.
       expect(cli.locator.session_dir).to end_with(id)
     end
@@ -383,8 +383,8 @@ end
       saver.setup
       id = saver.locator.session_id
 
-      saver.foreground_harness.session.add_user('earlier prompt')
-      saver.foreground_harness.session.add_assistant('earlier reply')
+      saver.foreground_turn_engine.session.add_user('earlier prompt')
+      saver.foreground_turn_engine.session.add_assistant('earlier reply')
       saver.registry.record_user_prompt('fix the parser')
       # The layered save is the run owner's single write (SystemSaver#save_run).
       saver.system_saver.save_run
@@ -420,7 +420,7 @@ end
       resumed.setup
 
       expect(resumed.locator.session_id).to eq(id)
-      contents = resumed.foreground_harness.session.chain.map(&:content)
+      contents = resumed.foreground_turn_engine.session.chain.map(&:content)
       expect(contents).to include('earlier prompt')
       expect(contents).to include('earlier reply')
 
@@ -436,7 +436,7 @@ end
       saver.setup
       id = saver.locator.session_id
       saver.locator.tag = 'demo-run'
-      saver.foreground_harness.session.add_user('a tagged turn')
+      saver.foreground_turn_engine.session.add_user('a tagged turn')
       saver.system_saver.save_run
 
       # Resolved by tag, not by id, and the tag comes back on the resumed locator.
@@ -465,12 +465,12 @@ end
       allow(ui).to receive(:puts)
 
       main = saver.registry.job(0)
-      main.harness.session.add_user('main prompt')
-      main.harness.session.add_assistant('main reply')
-      sub = saver.harness_factory.add_harness_job(
+      main.turn_engine.session.add_user('main prompt')
+      main.turn_engine.session.add_assistant('main reply')
+      sub = saver.turn_engine_factory.add_turn_engine_job(
         kind: :sub_agent, requested_by: main)
-      sub.harness.session.add_user('sub prompt')
-      sub.harness.session.add_assistant('sub reply')
+      sub.turn_engine.session.add_user('sub prompt')
+      sub.turn_engine.session.add_assistant('sub reply')
       # Each line goes to the job that owns it, which is what a save records.
       saver.registry.record_user_prompt('main line', job: main)
       saver.registry.record_user_prompt('sub line', job: sub)
@@ -554,9 +554,9 @@ end
       expect(cli.registry.job(1).status).to eq(:finished)
       # A restored job has its OWN agent holding its OWN saved conversation, so
       # switching to it reaches a real agent rather than an empty job.
-      child = cli.registry.job(1).harness
-      expect(child).to be_a(Harness)
-      expect(child).not_to be(cli.foreground_harness)
+      child = cli.registry.job(1).turn_engine
+      expect(child).to be_a(TurnEngine)
+      expect(child).not_to be(cli.foreground_turn_engine)
       expect(child.session_manager.job_id).to eq(1)
       expect(child.session.chain.map(&:content)).to include('job1 prompt')
     end
@@ -597,8 +597,8 @@ end
       # The main turn this run drives IS job 2 (the saved foreground), not job 0.
       expect(cli.registry.foreground).to eq(2)
       expect(cli.registry.jobs.map(&:id)).to eq([0, 1, 2])
-      expect(cli.registry.job(2).harness).to be(cli.foreground_harness)
-      contents = cli.foreground_harness.session.chain.map(&:content)
+      expect(cli.registry.job(2).turn_engine).to be(cli.foreground_turn_engine)
+      contents = cli.foreground_turn_engine.session.chain.map(&:content)
       expect(contents).to include('job2 prompt')
       tail = cli.registry.foreground_buffer.replay_tail
       expect(tail.map(&:content)).to eq(['job2 shown'])
@@ -692,7 +692,7 @@ end
       cli.run
 
       expect(ui).not_to have_received(:puts).with(/^Command consent:/)
-      expect(ui).to have_received(:puts).with(/^Harness ready/)
+      expect(ui).to have_received(:puts).with(/^TurnEngine ready/)
     end
 
     it 'does not print the file consent line in the shortened banner' do
@@ -703,7 +703,7 @@ end
       cli.run
 
       expect(ui).not_to have_received(:puts).with(/^File consent:/)
-      expect(ui).to have_received(:puts).with(/^Harness ready/)
+      expect(ui).to have_received(:puts).with(/^TurnEngine ready/)
     end
   end
 
@@ -773,7 +773,7 @@ end
       stub_prompt_reader
 
       expect(ui).to receive(:puts).with(/^Resumed output/).ordered
-      expect(ui).to receive(:puts).with(/^Harness ready/).ordered
+      expect(ui).to receive(:puts).with(/^TurnEngine ready/).ordered
       expect(ui).to receive(:puts).at_least(:once)
 
       cli.run
@@ -789,7 +789,7 @@ end
       cli.run
 
       expect(ui).not_to have_received(:puts).with(/^Resumed output/)
-      expect(ui).to have_received(:puts).with(/^Harness ready/)
+      expect(ui).to have_received(:puts).with(/^TurnEngine ready/)
     end
   end
 
@@ -839,7 +839,7 @@ end
         [{ 'name' => 'fs', 'transport' => 'stdio', 'tools' => ['fs.ping'] }],
         ['ping'])
 
-      expect(cli.harness_factory.mcp_manager.status_notes).to eq(
+      expect(cli.turn_engine_factory.mcp_manager.status_notes).to eq(
         ["MCP server 'fs' connected: 1 tool(s)"]
       )
     end
@@ -849,7 +849,7 @@ end
         [{ 'name' => 'old', 'transport' => 'stdio', 'tools' => ['old.read'] }],
         ['ping'])
 
-      expect(cli.harness_factory.mcp_manager.status_notes)
+      expect(cli.turn_engine_factory.mcp_manager.status_notes)
         .to include(a_string_including(
           "old (1 tool(s) in the saved session) is not declared in this run's config"
         ))
@@ -861,7 +861,7 @@ end
            'tools' => %w[fs.ping fs.gone] }],
         ['ping'])
 
-      expect(cli.harness_factory.mcp_manager.status_notes)
+      expect(cli.turn_engine_factory.mcp_manager.status_notes)
         .to include(a_string_matching(/saved session are missing: fs\.gone/))
     end
 
@@ -877,7 +877,7 @@ end
         ui)
       cli.setup
 
-      expect(cli.harness_factory.mcp_manager.status_notes).to eq(
+      expect(cli.turn_engine_factory.mcp_manager.status_notes).to eq(
         ["MCP server 'fs' connected: 1 tool(s)"]
       )
     end
@@ -912,7 +912,7 @@ end
       stub_prompt_reader
 
       cli.run
-      expect(ui).to have_received(:puts).with(/^Harness ready/)
+      expect(ui).to have_received(:puts).with(/^TurnEngine ready/)
       expect(ui).not_to have_received(:puts).with(/^Tool-result images:/)
     end
   end
@@ -981,7 +981,7 @@ end
       expect(access[:delete][:dirs]).to include(cli.file_list.workdir)
     end
 
-    # The seed runs BEFORE the Harness restores a session (Session#restore
+    # The seed runs BEFORE the TurnEngine restores a session (Session#restore
     # clears the list first), so a resumed run ends with exactly the grants its
     # session file saved: a /clear before saving is not silently undone by the
     # resume (the #105 rule that a grant must never come back from nowhere).
@@ -1034,7 +1034,7 @@ end
       cli.run
 
       expect(ui).not_to have_received(:puts).with(/^File consent:/)
-      expect(ui).to have_received(:puts).with(/^Harness ready/)
+      expect(ui).to have_received(:puts).with(/^TurnEngine ready/)
     end
   end
 
@@ -1043,11 +1043,11 @@ end
       cli = build_cli
       cli.setup
 
-      id  = cli.foreground_harness.locator.session_id
+      id  = cli.foreground_turn_engine.locator.session_id
       stub_prompt_reader
 
       expect(ui).to receive(:puts)
-        .with(/Session: #{Regexp.escape(id)} \(log: .*harness\.log\)/)
+        .with(/Session: #{Regexp.escape(id)} \(log: .*context\.log\)/)
         .ordered
       expect(ui).to receive(:puts).at_least(:once)
 
@@ -1077,7 +1077,7 @@ end
       cli = build_cli
       cli.setup
 
-      allow(cli.foreground_harness).to receive(:mcp_status_notes).and_return(
+      allow(cli.foreground_turn_engine).to receive(:mcp_status_notes).and_return(
         ["MCP server 'fs' failed to start (RuntimeError: boom)"]
       )
       stub_prompt_reader
@@ -1119,12 +1119,12 @@ end
 
     # issue #409: a save that raises on the exit path is an unexpected crash.
     # The warning line alone told the user nothing, so the frames now go to
-    # this session's harness.log via ErrorText.detailed.
+    # this session's context.log via ErrorText.detailed.
     it 'logs a failed auto-save WITH ITS FRAMES in the session log' do
       cli = build_cli
       cli.setup
 
-      cli.foreground_harness.session.add_user('keep this turn')
+      cli.foreground_turn_engine.session.add_user('keep this turn')
       # The exit-save now goes through the system's SystemSaver, not a single
       # SessionManager, so the raise belongs on the object the CLI actually calls.
       allow(cli.system_saver).to receive(:save_run).and_raise(RuntimeError, 'save exploded')
@@ -1158,7 +1158,7 @@ end
       stub_prompt_reader
 
       cli.run
-      id = cli.foreground_harness.locator.session_id
+      id = cli.foreground_turn_engine.locator.session_id
 
       expect(File.file?(saved_run_entry(id))).to be(true)
     end
@@ -1170,9 +1170,9 @@ end
       stub_prompt_reader
 
       cli.run
-      id = cli.foreground_harness.locator.session_id
+      id = cli.foreground_turn_engine.locator.session_id
 
-      # The session dir exists (the run wrote its harness.log under the id),
+      # The session dir exists (the run wrote its context.log under the id),
       # but no system.json was written for a run that changed nothing.
       expect(File.exist?(saved_run_entry(id))).to be(false)
     end
@@ -1181,13 +1181,13 @@ end
       Reline::HISTORY.clear
       cli = build_cli
       cli.setup
-      cli.foreground_harness.session.add_user('a real prompt')
+      cli.foreground_turn_engine.session.add_user('a real prompt')
 
       allow(ui).to receive(:puts)
       stub_prompt_reader
 
       cli.run
-      id = cli.foreground_harness.locator.session_id
+      id = cli.foreground_turn_engine.locator.session_id
 
       expect(File.file?(saved_run_entry(id))).to be(true)
     end
@@ -1218,7 +1218,7 @@ end
       handoff = File.join(workdir, "relaunch-handoff")
       cli = described_class.new(options.merge(relaunch_file: handoff), ui)
       cli.setup
-      cli.foreground_harness.session.add_user('a real prompt')
+      cli.foreground_turn_engine.session.add_user('a real prompt')
       cli.settings.request_relaunch!('harness.restart', 'continue the rebase of #42')
       allow(ui).to receive(:puts)
       stub_prompt_reader
@@ -1419,7 +1419,7 @@ end
     def cli_with_a_dying_wire(history_unreadable: false)
       allow(SessionLogger).to receive(:build).and_return(Logger.new(log))
       allow_any_instance_of(Acp::Connection).to receive(:run).and_raise(wire_error)
-      allow_any_instance_of(HarnessFactory).to receive(:close_mcp)
+      allow_any_instance_of(TurnEngineFactory).to receive(:close_mcp)
         .and_raise(IOError, 'stuck server')
       allow_any_instance_of(HistoryManager).to receive(:save) { saves << :save }
       pending = allow_any_instance_of(HistoryManager)

@@ -3,10 +3,10 @@
 require_relative "llm/usage_stats"
 
 # The state one turn needs, handed to TurnRunner at construction and nothing
-# else (issue #582): Harness#build_turn_context assembles it from the objects
-# the run owns, so the turn loop never names Harness. Every value below is a
+# else (issue #582): TurnEngine#build_turn_context assembles it from the objects
+# the run owns, so the turn loop never names TurnEngine. Every value below is a
 # collaborator the turn may call directly - no callable standing in for a
-# Harness method. What the turn learns goes back through #finish_stats /
+# TurnEngine method. What the turn learns goes back through #finish_stats /
 # #record_rate and its return value.
 class TurnContext
   EMPTY_USAGE = { prompt_tokens: 0, completion_tokens: 0, total_tokens: 0 }.freeze

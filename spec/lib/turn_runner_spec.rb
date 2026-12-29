@@ -1,12 +1,12 @@
 # frozen_string_literal: true
 
-require_relative 'harness/harness_spec_support'
+require_relative 'turn_engine/turn_engine_spec_support'
 
 # The tool loop lives in TurnRunner (issue #582); the specs drive it through
-# the Harness#call_llm entry, the way session_manager does, so the entry's
+# the TurnEngine#call_llm entry, the way session_manager does, so the entry's
 # wiring is covered too.
 RSpec.describe TurnRunner do
-  include HarnessSpecSupport
+  include TurnEngineSpecSupport
 
   # issue #792: a round appends its tool results as the batch runs, so a round
   # that unwound mid-batch leaves calls with no result beside them - and the chain
@@ -14,28 +14,28 @@ RSpec.describe TurnRunner do
   # the request is the one place every way in passes: an abort, a hard kill, and a
   # chain restored from a save.
   describe 'the chain a request is sent with (issue #792)' do
-    def interrupted_harness
-      harness = build_harness_with_responses([{ content: 'done' }])
+    def interrupted_turn_engine
+      turn_engine = build_turn_engine_with_responses([{ content: 'done' }])
       calls = %w[c1 c2].map do |id|
         { id:, function: { name: 'test.echo', arguments: '{"text":"hi"}' } }
       end
-      harness.session.add_user('do the thing')
-      harness.session.add_assistant_message(
+      turn_engine.session.add_user('do the thing')
+      turn_engine.session.add_assistant_message(
         { role: 'assistant', content: nil, tool_calls: calls }
       )
-      harness
+      turn_engine
     end
 
-    def sent_chain(harness)
-      harness.instance_variable_get(:@client).calls.first
+    def sent_chain(turn_engine)
+      turn_engine.instance_variable_get(:@client).calls.first
     end
 
     it 'answers the calls an interrupted round left open before sending' do
-      harness = interrupted_harness
+      turn_engine = interrupted_turn_engine
 
-      harness.call_llm
+      turn_engine.call_llm
 
-      chain = sent_chain(harness)
+      chain = sent_chain(turn_engine)
       expect(chain.map { |m| m[:role] }).to eq(%w[system user assistant tool tool])
       expect(chain.map { |m| m[:tool_call_id] }).to eq([nil, nil, nil, 'c1', 'c2'])
       # Nothing ran and the runner recorded nothing, so the note claims nothing:
@@ -44,12 +44,12 @@ RSpec.describe TurnRunner do
     end
 
     it 'writes the repair into the session chain, so a save carries it' do
-      harness = interrupted_harness
+      turn_engine = interrupted_turn_engine
 
-      harness.call_llm
+      turn_engine.call_llm
 
-      expect(harness.session.unanswered_tool_calls).to be_empty
-      expect(harness.session.chain.map(&:tool_call_id)).to include('c1', 'c2')
+      expect(turn_engine.session.unanswered_tool_calls).to be_empty
+      expect(turn_engine.session.chain.map(&:tool_call_id)).to include('c1', 'c2')
     end
   end
 
@@ -74,39 +74,39 @@ RSpec.describe TurnRunner do
         end }
     end
 
-    def stopping_harness(ids)
-      harness = build_harness_with_responses(
+    def stopping_turn_engine(ids)
+      turn_engine = build_turn_engine_with_responses(
         [stopping_round(ids), { content: 'done' }]
       )
-      harness.tool_registry.register(stopping_tool)
-      harness.session.add_user('run the command')
-      harness
+      turn_engine.tool_registry.register(stopping_tool)
+      turn_engine.session.add_user('run the command')
+      turn_engine
     end
 
-    def closed_notes(harness)
-      harness.instance_variable_get(:@client).calls.last
+    def closed_notes(turn_engine)
+      turn_engine.instance_variable_get(:@client).calls.last
         .select { |m| m[:role] == 'tool' }
         .map { |m| m[:content] }
     end
 
     it 'does not answer a call that was running as one that never ran' do
-      harness = stopping_harness(%w[c1])
+      turn_engine = stopping_turn_engine(%w[c1])
 
-      expect { harness.call_llm }.to raise_error(Worker::StopSignal)
-      harness.call_llm
+      expect { turn_engine.call_llm }.to raise_error(Worker::StopSignal)
+      turn_engine.call_llm
 
-      expect(closed_notes(harness)).to eq([TurnContext::OPEN_CALL_RAN])
+      expect(closed_notes(turn_engine)).to eq([TurnContext::OPEN_CALL_RAN])
     end
 
     # The batch asks the stopper twice and the round dies in the first call, so
     # the second is the one the interrupt never let reach a tool.
     it 'answers the call after the interrupted one as the one that never ran' do
-      harness = stopping_harness(%w[c1 c2])
+      turn_engine = stopping_turn_engine(%w[c1 c2])
 
-      expect { harness.call_llm }.to raise_error(Worker::StopSignal)
-      harness.call_llm
+      expect { turn_engine.call_llm }.to raise_error(Worker::StopSignal)
+      turn_engine.call_llm
 
-      expect(closed_notes(harness))
+      expect(closed_notes(turn_engine))
         .to eq([TurnContext::OPEN_CALL_RAN, TurnContext::OPEN_CALL_SKIPPED])
     end
   end
@@ -118,12 +118,12 @@ RSpec.describe TurnRunner do
     end
 
     it 'keeps the assistant tool_calls and the tool result in the session' do
-      harness = build_harness_with_responses([echo_tool_round, :fail])
-      harness.session.add_user('implement feature X')
+      turn_engine = build_turn_engine_with_responses([echo_tool_round, :fail])
+      turn_engine.session.add_user('implement feature X')
 
-      expect { harness.call_llm }.to raise_error(LLMError, /connection lost/)
+      expect { turn_engine.call_llm }.to raise_error(LLMError, /connection lost/)
 
-      chain = harness.session.chain
+      chain = turn_engine.session.chain
       expect(chain.map(&:role)).to eq(%w[system user assistant tool])
       # The assistant message carries the exact tool_calls the model made.
       expect(chain[-2].tool_calls.map { |tc| tc[:function][:name] }).to eq(['test.echo'])
@@ -131,7 +131,7 @@ RSpec.describe TurnRunner do
       expect(chain.last.to_h).to eq(role: 'tool', tool_call_id: 'call_1', content: 'hi')
 
       # The chain is now RESENDABLE from this point.
-      expect(harness.session.pending?).to be(true)
+      expect(turn_engine.session.pending?).to be(true)
     end
 
   # A reasoning model's own thinking must ride on the tool-call turn it produced
@@ -153,7 +153,7 @@ RSpec.describe TurnRunner do
     end
 
     it 'keeps the model reasoning on the assistant tool_calls message' do
-      h = build_harness
+      h = build_turn_engine
       h.instance_variable_set(:@client, ReasoningClient.new([
         { choices: [{ message: { role: 'assistant', content: nil, reasoning: 'I should echo.',
                                  tool_calls: [{ id: 'c1', function: { name: 'test.echo',
@@ -170,28 +170,28 @@ RSpec.describe TurnRunner do
   end
 
     it 'keeps only the pending prompt when the failure hits before any tool round' do
-      harness = build_harness_with_responses([:fail])
-      harness.session.add_user('implement feature X')
+      turn_engine = build_turn_engine_with_responses([:fail])
+      turn_engine.session.add_user('implement feature X')
 
-      expect { harness.call_llm }.to raise_error(LLMError)
+      expect { turn_engine.call_llm }.to raise_error(LLMError)
 
       # Only the pending prompt remains - /retry re-sends it (old behavior).
-      expect(harness.session.chain.map(&:role)).to eq(%w[system user])
-      expect(harness.session.pending?).to be(true)
+      expect(turn_engine.session.chain.map(&:role)).to eq(%w[system user])
+      expect(turn_engine.session.pending?).to be(true)
     end
 
     it 'keeps a mid-turn steering note in the trail across the failure' do
-      harness = build_harness_with_responses([echo_tool_round, :fail])
-      harness.session.add_user('implement feature X')
+      turn_engine = build_turn_engine_with_responses([echo_tool_round, :fail])
+      turn_engine.session.add_user('implement feature X')
       held = JobRegistry.new(logger: Logger.new(File::NULL)).add_job(kind: :main)
       held.submit('fix the naming first')
-      harness.session_manager.owner_job = held
+      turn_engine.session_manager.owner_job = held
 
-      expect { harness.call_llm }.to raise_error(LLMError)
+      expect { turn_engine.call_llm }.to raise_error(LLMError)
 
-      contents = harness.session.chain.map { |m| m.content.to_s }
+      contents = turn_engine.session.chain.map { |m| m.content.to_s }
       expect(contents).to include('User note (mid-turn): fix the naming first')
-      expect(harness.session.pending?).to be(true)
+      expect(turn_engine.session.pending?).to be(true)
     end
   end
 
@@ -210,16 +210,16 @@ RSpec.describe TurnRunner do
     it 'injects the held note into the request after the tool round' do
       registry = JobRegistry.new(logger: Logger.new(File::NULL))
       job = registry.add_job(kind: :main)
-      harness = build_harness_with_responses([echo_round, { content: 'done' }])
-      job.attach_harness(harness)
-      harness.session.add_user('ping')
+      turn_engine = build_turn_engine_with_responses([echo_round, { content: 'done' }])
+      job.attach_turn_engine(turn_engine)
+      turn_engine.session.add_user('ping')
 
       # The loop holds the note while the turn's tool round is running.
       job.submit('whale')
 
-      harness.call_llm
+      turn_engine.call_llm
 
-      request_two = harness.instance_variable_get(:@client).calls[1]
+      request_two = turn_engine.instance_variable_get(:@client).calls[1]
       mid = request_two.select { |m| m[:content].to_s.include?('whale') }
       expect(mid.map { |m| m[:role] }).to eq(['user'])
       expect(mid.first[:content]).to eq('User note (mid-turn): whale')
@@ -232,15 +232,15 @@ RSpec.describe TurnRunner do
       registry = JobRegistry.new(logger: Logger.new(File::NULL))
       job = registry.add_job(kind: :main)
       peer = registry.add_job(kind: :sub_agent, requested_by: job)
-      harness = build_harness_with_responses([echo_round, { content: 'done' }])
-      job.attach_harness(harness)
-      harness.session.add_user('ping')
+      turn_engine = build_turn_engine_with_responses([echo_round, { content: 'done' }])
+      job.attach_turn_engine(turn_engine)
+      turn_engine.session.add_user('ping')
 
       job.deliver('the parser is in lib/x.rb', from: peer.id)
 
-      harness.call_llm
+      turn_engine.call_llm
 
-      request_two = harness.instance_variable_get(:@client).calls[1]
+      request_two = turn_engine.instance_variable_get(:@client).calls[1]
       mid = request_two.select { |m| m[:content].to_s.include?('lib/x.rb') }
       expect(mid.map { |m| m[:role] }).to eq(['user'])
       expect(mid.first[:content]).to eq(
@@ -263,7 +263,7 @@ RSpec.describe TurnRunner do
     end
 
     it 'reports the iterations that answered and the request that never came back' do
-      h = build_harness_with_responses([echo_round, :fail], num_ctx: 65_536)
+      h = build_turn_engine_with_responses([echo_round, :fail], num_ctx: 65_536)
       turn_on_job(h, 0)
       expect { h.session_manager.run_prompt('go') }.to raise_error(LLMError)
 
@@ -275,7 +275,7 @@ RSpec.describe TurnRunner do
     end
 
     it 'reports nothing when no request of the turn ever answered' do
-      h = build_harness_with_responses([:fail], num_ctx: 65_536)
+      h = build_turn_engine_with_responses([:fail], num_ctx: 65_536)
       turn_on_job(h, 0)
       expect { h.session_manager.run_prompt('go') }.to raise_error(LLMError)
 
@@ -283,14 +283,14 @@ RSpec.describe TurnRunner do
     end
 
     it 'reports nothing for a committed turn (it already printed its own line)' do
-      h = build_harness_with_responses([{ content: 'all good' }], num_ctx: 65_536)
+      h = build_turn_engine_with_responses([{ content: 'all good' }], num_ctx: 65_536)
       h.session_manager.run_prompt('go')
 
       expect(h.aborted_turn_stats_line(0)).to be_nil
     end
 
     it "does not carry the previous turn's numbers into the next one" do
-      h = build_harness_with_responses([echo_round, :fail], num_ctx: 65_536)
+      h = build_turn_engine_with_responses([echo_round, :fail], num_ctx: 65_536)
       turn_on_job(h, 0)
       expect { h.session_manager.run_prompt('first') }.to raise_error(LLMError)
       expect(h.aborted_turn_stats_line(0)[:message]).to include('1 of 2 iterations answered')
@@ -301,7 +301,7 @@ RSpec.describe TurnRunner do
     end
 
     it 'reports nothing when the open turn belongs to another job' do
-      h = build_harness_with_responses([echo_round, :fail], num_ctx: 65_536)
+      h = build_turn_engine_with_responses([echo_round, :fail], num_ctx: 65_536)
       turn_on_job(h, 1)
       expect { h.session_manager.run_prompt('go') }.to raise_error(LLMError)
 
@@ -315,14 +315,14 @@ RSpec.describe TurnRunner do
   # of a session - the live turn and each advisory fork - must carry the same
   # tool payload, or the fork is a DIFFERENT prompt and re-prefills cold.
   describe 'every request carries the same tools payload (issue #246)' do
-    def scripted(harness, responses)
+    def scripted(turn_engine, responses)
       client = fake_scripted_client(responses)
-      harness.instance_variable_set(:@client, client)
+      turn_engine.instance_variable_set(:@client, client)
       client
     end
 
     it 'sends tool_registry.to_openai on the live turn' do
-      h = build_harness
+      h = build_turn_engine
       client = scripted(h, [{ content: 'done' }])
       h.session.add_user('go')
 
@@ -338,7 +338,7 @@ RSpec.describe TurnRunner do
     # 4 conversation messages, hence two tool rounds first) and that request
     # carries the SAME tools as the turn's own.
     it 'sends it on the in-loop summary call too' do
-      h = build_harness(model: 'test-model', num_ctx: 10, compact_reserved: 0)
+      h = build_turn_engine(model: 'test-model', num_ctx: 10, compact_reserved: 0)
       echo = lambda do |id|
         { content: nil,
           tool_calls: [{ id: id, function: { name: 'test.echo', arguments: '{"text":"x"}' } }] }
@@ -357,7 +357,7 @@ RSpec.describe TurnRunner do
     # reached only from call_llm's own tool round - so such a call must fail the
     # compaction and NEVER be run.
     it 'never executes a tool call the summary fork answered with' do
-      h = build_harness(model: 'test-model', num_ctx: 10, compact_reserved: 0)
+      h = build_turn_engine(model: 'test-model', num_ctx: 10, compact_reserved: 0)
       echo = lambda do |id|
         { content: nil,
           tool_calls: [{ id: id, function: { name: 'test.echo', arguments: '{"text":"x"}' } }] }
@@ -384,7 +384,7 @@ RSpec.describe TurnRunner do
       expect(events.join("\n"))
         # issue #409: a failed compaction is a KNOWN degrade, so the outbox line
         # is the label - the class names the failure alongside its message.
-        .to include('in-loop compaction failed: HarnessError: LLM answered the ' \
+        .to include('in-loop compaction failed: TurnEngineError: LLM answered the ' \
                     'summary request with a tool call (test.echo)')
       expect(File.read(h.locator.session_log_path)).not_to include('PWNED')
       expect(client.calls.size).to eq(4) # turn, turn, summary fork, post-compact turn
@@ -417,8 +417,8 @@ RSpec.describe TurnRunner do
     end
 
     # num_ctx 1000, threshold 90 -> trigger 900. Seed a chain already over it.
-    def over_trigger_harness(responses)
-      h = build_harness(model: 'test-model', num_ctx: 1000,
+    def over_trigger_turn_engine(responses)
+      h = build_turn_engine(model: 'test-model', num_ctx: 1000,
                         compact_reserved: 0, compact_auto_threshold: 90)
       big = 'x' * 400
       h.session.add_user('big task')
@@ -451,7 +451,7 @@ RSpec.describe TurnRunner do
     it 'compacts once when the post-compact request is still over the trigger' do
       # iter1 over trigger -> compaction at iter2; iter2's request ALSO over
       # trigger. Without the guard this would compact twice in a row.
-      h = over_trigger_harness([round('c1', 950), { content: 'HANDOFF', prompt_tokens: 500 },
+      h = over_trigger_turn_engine([round('c1', 950), { content: 'HANDOFF', prompt_tokens: 500 },
                                 round('c2', 960), { content: 'final', prompt_tokens: 500 }])
       hits = count_compactions(h)
 
@@ -463,7 +463,7 @@ RSpec.describe TurnRunner do
     it 'still re-compacts when the context re-fills on a later iteration' do
       # iter2 request small (500), iter3 request re-fills over trigger (960):
       # the second compaction is on a NON-adjacent iteration and must run.
-      h = over_trigger_harness([round('c1', 950), { content: 'HANDOFF1', prompt_tokens: 500 },
+      h = over_trigger_turn_engine([round('c1', 950), { content: 'HANDOFF1', prompt_tokens: 500 },
                                 round('c2', 500), round('c3', 960),
                                 { content: 'HANDOFF2', prompt_tokens: 500 },
                                 { content: 'final', prompt_tokens: 500 }])
@@ -511,7 +511,7 @@ RSpec.describe TurnRunner do
     end
 
     it 'announces the send line before each request of a tool loop' do
-      h = build_harness(loop_options)
+      h = build_turn_engine(loop_options)
       h.instance_variable_set(:@client, fake_scripted_client(
         [echo_round('c1'), { content: 'final' }]
       ))
@@ -530,7 +530,7 @@ RSpec.describe TurnRunner do
       # Two tool rounds build a chain big enough to summarize, then the
       # threshold trips: iteration 3 first compacts (its own spinner line)
       # and then announces its own request.
-      h = build_harness(loop_options)
+      h = build_turn_engine(loop_options)
       h.instance_variable_set(:@client, fake_scripted_client(
         [echo_round('c1'), echo_round('c2'),
          { content: 'HANDOFF SUMMARY' }, { content: 'final' }]
@@ -580,21 +580,21 @@ RSpec.describe TurnRunner do
         usage: }
     end
 
-    def harness_with(usage)
-      h = build_harness
+    def turn_engine_with(usage)
+      h = build_turn_engine
       h.instance_variable_set(:@client, PerformanceClient.new([answer(usage)]))
       h.session.add_user('go')
       h.call_llm[:stats]
     end
 
     it 'reports no performance when the server sent none' do
-      stats = harness_with({ prompt_tokens: 10, completion_tokens: 5, total_tokens: 15 })
+      stats = turn_engine_with({ prompt_tokens: 10, completion_tokens: 5, total_tokens: 15 })
 
       expect(stats[:performance]).to be_nil
     end
 
     it 'keeps the LAST request\'s measurement, not a sum of them' do
-      h = build_harness
+      h = build_turn_engine
       h.instance_variable_set(:@client, PerformanceClient.new([
         tool_round('c1', { prompt_tokens: 10, completion_tokens: 5, total_tokens: 15,
                            cached_tokens: 100, eval_ms: 1000.0 }),
@@ -613,7 +613,7 @@ RSpec.describe TurnRunner do
     end
 
     it 'shows the performance on the stats line' do
-      stats = harness_with({ prompt_tokens: 1000, completion_tokens: 50, total_tokens: 1050,
+      stats = turn_engine_with({ prompt_tokens: 1000, completion_tokens: 50, total_tokens: 1050,
                              cached_tokens: 768, prompt_eval_ms: 1160.0, eval_ms: 1310.2 })
       # A PRIVATE registry: emit_task's job shares the process-wide inbox, and a
       # parallel worker's events drained into this example and filled the line.
@@ -622,7 +622,7 @@ RSpec.describe TurnRunner do
       old_current = Thread.current[:harness_worker]
       Thread.current[:harness_worker] = task
       begin
-        build_harness.emit_stats(stats)
+        build_turn_engine.emit_stats(stats)
       ensure
         Thread.current[:harness_worker] = old_current
       end
@@ -659,7 +659,7 @@ RSpec.describe TurnRunner do
     end
 
     it 'numbers each dialog of the batch in batch order' do
-      h = build_harness_with_responses([dialog_round(%w[d1 d2 d3]), { content: 'done' }])
+      h = build_turn_engine_with_responses([dialog_round(%w[d1 d2 d3]), { content: 'done' }])
       seen = []
       h.tool_registry.register(capturing_dialog(seen))
       h.session.add_user('ask me three things')
@@ -670,7 +670,7 @@ RSpec.describe TurnRunner do
     end
 
     it 'passes no slot to a lone dialog (a batch of one is not labelled)' do
-      h = build_harness_with_responses([dialog_round(%w[d1]), { content: 'done' }])
+      h = build_turn_engine_with_responses([dialog_round(%w[d1]), { content: 'done' }])
       seen = []
       h.tool_registry.register(capturing_dialog(seen))
       h.session.add_user('ask me one thing')
@@ -683,7 +683,7 @@ RSpec.describe TurnRunner do
 
   # issue #345: a response cut by the token budget is an EVENT, not a bad model
   # answer. The plumbing (finish_reason in the normalized shape) belongs to the
-  # spec/lib/llm/ specs; this is what Harness#call_llm does with it.
+  # spec/lib/llm/ specs; this is what TurnEngine#call_llm does with it.
   describe '#call_llm finish_reason (issue #345)' do
     let(:task) { emit_task }
     around do |example|
@@ -704,8 +704,8 @@ RSpec.describe TurnRunner do
                        function: { name: 'test.echo', arguments: '{"text":"x"}' } }] }
     end
 
-    it 'says on the console and in harness.log that the budget cut the answer' do
-      h = build_harness_with_responses([{ content: 'partial', finish_reason: 'length' }])
+    it 'says on the console and in context.log that the budget cut the answer' do
+      h = build_turn_engine_with_responses([{ content: 'partial', finish_reason: 'length' }])
       h.session.add_user('go')
 
       h.call_llm
@@ -719,7 +719,7 @@ RSpec.describe TurnRunner do
     end
 
     it 'names the configured limit when one is set' do
-      h = build_harness_with_responses([{ content: 'partial', finish_reason: 'length' }])
+      h = build_turn_engine_with_responses([{ content: 'partial', finish_reason: 'length' }])
       h.model_config.max_tokens = 4096
       h.session.add_user('go')
 
@@ -730,7 +730,7 @@ RSpec.describe TurnRunner do
 
     %w[stop tool_calls].each do |reason|
       it "stays silent for the normal end '#{reason}'" do
-        h = build_harness_with_responses([{ content: 'done', finish_reason: reason }])
+        h = build_turn_engine_with_responses([{ content: 'done', finish_reason: reason }])
         h.session.add_user('go')
 
         h.call_llm
@@ -740,7 +740,7 @@ RSpec.describe TurnRunner do
     end
 
     it 'warns about an unknown reason without calling it truncation' do
-      h = build_harness_with_responses([{ content: 'done', finish_reason: 'content_filter' }])
+      h = build_turn_engine_with_responses([{ content: 'done', finish_reason: 'content_filter' }])
       h.session.add_user('go')
 
       h.call_llm
@@ -753,7 +753,7 @@ RSpec.describe TurnRunner do
     # A well-formed call from a cut round still runs: truncation is not a
     # reason to refuse a call that arrived complete. The model is told ONCE.
     it 'runs a truncated round whose calls arrived complete, and says so to the model' do
-      h = build_harness_with_responses([truncated_round('c1'), { content: 'done' }])
+      h = build_turn_engine_with_responses([truncated_round('c1'), { content: 'done' }])
       h.session.add_user('go')
 
       h.call_llm
@@ -772,7 +772,7 @@ RSpec.describe TurnRunner do
     it 'reports a cut-off call as truncation, not as a malformed call' do
       cut = truncated_round('c1')
       cut[:tool_calls][0][:function][:arguments] = '{"text":"x'
-      h = build_harness_with_responses([cut, { content: 'done' }])
+      h = build_turn_engine_with_responses([cut, { content: 'done' }])
       h.session.add_user('go')
 
       h.call_llm
@@ -789,7 +789,7 @@ RSpec.describe TurnRunner do
       bad = truncated_round('c1')
       bad.delete(:finish_reason)
       bad[:tool_calls][0][:function][:arguments] = '{"text":"x'
-      h = build_harness_with_responses([bad, { content: 'done' }])
+      h = build_turn_engine_with_responses([bad, { content: 'done' }])
       h.session.add_user('go')
 
       h.call_llm
@@ -839,7 +839,7 @@ RSpec.describe TurnRunner do
     end
 
     it 'wires a parser built over this run\'s registry' do
-      h = build_harness
+      h = build_turn_engine
       parser = h.text_tool_call_parser
 
       expect(parser).to be_a(TextToolCallParser)
@@ -848,7 +848,7 @@ RSpec.describe TurnRunner do
     end
 
     it 'gives each recovered round a distinct id (no tool_call_id collision)' do
-      h = build_harness_with_responses([
+      h = build_turn_engine_with_responses([
         text_round(qwen_call('test.echo', 'text' => 'a')),
         text_round(qwen_call('test.echo', 'text' => 'b')),
         { content: 'done' }
@@ -862,7 +862,7 @@ RSpec.describe TurnRunner do
     end
 
     it 'runs a recovered call in the tool loop and names it (issue #461)' do
-      h = build_harness_with_responses([
+      h = build_turn_engine_with_responses([
         text_round(qwen_call('test.echo', 'text' => 'recovered')), { content: 'done' }
       ])
       h.session.add_user('go')
@@ -881,7 +881,7 @@ RSpec.describe TurnRunner do
 
     it 'does NOT run prose that merely quotes a call (name matches no tool)' do
       quoted = "the broken format looks like #{qwen_call('bogus_tool', 'path' => 'x')} here"
-      h = build_harness_with_responses([text_round(quoted), { content: 'the real answer' }])
+      h = build_turn_engine_with_responses([text_round(quoted), { content: 'the real answer' }])
       h.session.add_user('go')
 
       task = with_task { h.call_llm }
@@ -906,7 +906,7 @@ RSpec.describe TurnRunner do
     # turn commits.
     it 'feeds the failure back at most once, then warns and ends the turn' do
       quoted = "looks like #{qwen_call('bogus_tool', 'path' => 'x')}"
-      h = build_harness_with_responses([
+      h = build_turn_engine_with_responses([
         text_round(quoted), text_round(quoted), text_round(quoted)
       ])
       h.session.add_user('go')
@@ -920,7 +920,7 @@ RSpec.describe TurnRunner do
       events = []
       loop { m = task.poll(0); break unless m; events << m }
       warn = events.find do |m|
-        m[:type] == :warn && m[:origin] == :harness && m[:content].to_s.include?('could not run')
+        m[:type] == :warn && m[:origin] == :turn_engine && m[:content].to_s.include?('could not run')
       end
       expect(warn).not_to be_nil
     end

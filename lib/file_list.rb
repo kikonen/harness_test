@@ -21,7 +21,7 @@ class FileList
   # Both separators: an expanded path uses "/", a pattern may carry "\".
   PATH_SEPARATORS = %r{[/\\]}
 
-  # The YOLO posture reader (Harness#yolo?). Read on EVERY check so a /yolo at the
+  # The YOLO posture reader (TurnEngine#yolo?). Read on EVERY check so a /yolo at the
   # idle prompt or a mid-turn flip applies to the next tool call, and switching it
   # off removes coverage at once. nil = no posture.
   attr_accessor :posture
@@ -620,7 +620,7 @@ class FileList
     @protected_dirs.any? { |dir| SensitiveFiles.under_dir?(rel, dir) }
   end
 
-  # An auto-approval must leave a trace (a status line AND a harness.log line), the rule
+  # An auto-approval must leave a trace (a status line AND a context.log line), the rule
   # YOLO's shell runs follow. Once per mode per session: file.list/file.search call readable?
   # on every candidate and dir.delete on every tree entry, so a per-access line buries the log.
   def announce_posture(mode)

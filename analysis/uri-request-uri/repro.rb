@@ -18,7 +18,7 @@ def report(label, config)
     backend.base_url.inspect,
     uri.class,
     uri.request_uri.inspect)
-rescue HarnessError => e
+rescue TurnEngineError => e
   # What #556 asks for: a stated config error instead of a NoMethodError from
   # inside the transport.
   puts format("%-34s CONFIG ERROR: %s", label, e.message)
@@ -26,7 +26,7 @@ end
 
 def profile(label, hash)
   report(label, ModelConfig.new(**HarnessConfig.new(models: [hash]).models.first))
-rescue HarnessError => e
+rescue TurnEngineError => e
   puts format("%-34s CONFIG ERROR (config read): %s", label, e.message)
 end
 

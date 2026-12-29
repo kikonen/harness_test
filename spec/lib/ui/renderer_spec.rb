@@ -73,7 +73,7 @@ RSpec.describe UI::Renderer do
     # The harness note types state LABEL + MESSAGE as data; the bracket and the indent are
     # this class's pattern (issue #146: a baked "  [..]" is unreadable to a sink that is not
     # a fixed-width terminal). A bare message takes its label from the event's origin.
-    it 'builds the harness note bracket from label and message data' do
+    it 'builds the turn_engine note bracket from label and message data' do
       expect(renderer.line(type: :stats, content: { message: '3 iterations' }, origin: 'turn')).to eq(
         '  [turn] 3 iterations'
       )
@@ -86,7 +86,7 @@ RSpec.describe UI::Renderer do
     end
 
     # A note with no message has nothing a sink could lay out, so it renders nothing.
-    it 'renders no line for a harness note with an empty message' do
+    it 'renders no line for a turn_engine note with an empty message' do
       expect(renderer.line(type: :compact, content: { message: '' }, origin: 'compactor')).to eq('')
       expect(renderer.line(type: :system, content: '', origin: 'session_manager')).to eq('')
     end
@@ -392,7 +392,7 @@ RSpec.describe UI::Renderer do
     # explicit count past the cap is honored as asked, proving the width is read
     # and not defaulted.
     it 'sizes a :table to a configured markdown_max_width (even with markdown off)' do
-      desc = "Executes a shell command in the harness working directory. Most " \
+      desc = "Executes a shell command in the turn_engine working directory. Most " \
              "commands require explicit user confirmation before they run; " \
              "approved prefixes auto-approve. Long prose wraps at 120 but not 176."
       payload = { kind: :table, columns: %i[tool description],
@@ -414,7 +414,7 @@ RSpec.describe UI::Renderer do
     # An explicit count past the cap is honored as asked (only clamped to the
     # terminal), so a caller who wants a wider table can still get one.
     it 'honors a count past the cap for a table' do
-      desc = "Executes a shell command in the harness working directory. Most " \
+      desc = "Executes a shell command in the turn_engine working directory. Most " \
              "commands require explicit user confirmation before they run; " \
              "approved prefixes auto-approve. Long prose wraps at 120 but not 176."
       payload = { kind: :table, columns: %i[tool description],
@@ -707,7 +707,7 @@ RSpec.describe UI::Renderer do
     end
   end
 
-  # Harness explanatory prose (a command report body): the renderer re-wraps a
+  # TurnEngine explanatory prose (a command report body): the renderer re-wraps a
   # single unwrapped paragraph to a FIXED width and indents every line, so the
   # wrap is the renderer's, not baked into the emitted string (#470). Unpainted.
   describe '#line (:note) - wrapped prose paragraphs (issue #470)' do

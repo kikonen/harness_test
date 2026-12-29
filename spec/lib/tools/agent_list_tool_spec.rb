@@ -4,8 +4,8 @@ require 'spec_helper'
 require 'tmpdir'
 require 'logger'
 require 'job_registry'
-require 'harness'
-require 'harness_factory'
+require 'turn_engine'
+require 'turn_engine_factory'
 require 'file_list'
 require 'session_locator'
 require 'system_settings'
@@ -27,11 +27,11 @@ RSpec.describe Tools::AgentListTool do
   end
 
   def factory
-    @factory ||= HarnessFactory.new(
+    @factory ||= TurnEngineFactory.new(
       registry:,
       locator: SessionLocator.new(workdir, session_id: LIST_SESSION_ID),
       settings: SystemSettings.from_options(
-        system_file: Harness::DEFAULT_SYSTEM_PROMPT_FILE, num_ctx: 65_536),
+        system_file: TurnEngine::DEFAULT_SYSTEM_PROMPT_FILE, num_ctx: 65_536),
       file_list: FileList.new([], workdir: workdir, logger: Logger.new(File::NULL)),
       logger: Logger.new(File::NULL),
       system_saver: nil)
@@ -39,11 +39,11 @@ RSpec.describe Tools::AgentListTool do
 
   def main_job
     registry.job_factory = factory
-    @main_job ||= factory.add_harness_job(kind: :main)
+    @main_job ||= factory.add_turn_engine_job(kind: :main)
   end
 
   def tool
-    @tool ||= Tools::AgentListTool.new(main_job.harness, logger: Logger.new(File::NULL))
+    @tool ||= Tools::AgentListTool.new(main_job.turn_engine, logger: Logger.new(File::NULL))
   end
 
   describe 'the roster is parent-scoped' do
@@ -96,7 +96,7 @@ RSpec.describe Tools::AgentListTool do
 
     it 'refuses when the run gave this agent no registry' do
       main = main_job
-      main.harness.registry = nil
+      main.turn_engine.registry = nil
 
       expect(tool.execute({})).to include('no registry')
     end
@@ -105,16 +105,16 @@ RSpec.describe Tools::AgentListTool do
   # issue #617: the roster carries what each peer's OWN agent runs on - the model
   # profile, reasoning effort and context use - the same cells the human /jobs
   # list shows, read through the shared AgentStats readers. A peer built without
-  # a harness (the bare registry.add_job jobs above) has nothing to report, so
+  # an engine (the bare registry.add_job jobs above) has nothing to report, so
   # its line keeps the old compact form.
   describe 'the per-peer stats cells' do
     it 'shows model, reasoning effort and ctx for a peer that has run' do
       main = main_job
-      peer = factory.add_harness_job(kind: :sub_agent, requested_by: main, launch: :spawn)
-      peer.harness.model_config.active_profile_name = 'gpt-probe'
-      peer.harness.model_config.num_ctx = 4096
-      peer.harness.session_manager.param_overrides.set(:reasoning_effort, 'low')
-      peer.harness.session.record_stats(
+      peer = factory.add_turn_engine_job(kind: :sub_agent, requested_by: main, launch: :spawn)
+      peer.turn_engine.model_config.active_profile_name = 'gpt-probe'
+      peer.turn_engine.model_config.num_ctx = 4096
+      peer.turn_engine.session_manager.param_overrides.set(:reasoning_effort, 'low')
+      peer.turn_engine.session.record_stats(
         usage: { prompt_tokens: 100, completion_tokens: 20, total_tokens: 120 })
 
       row = tool.execute({}).lines.find { |l| l.include?("job ##{peer.id}") }
@@ -128,9 +128,9 @@ RSpec.describe Tools::AgentListTool do
     # omitted rather than shown empty.
     it 'omits the ctx cell for a peer that has not run yet' do
       main = main_job
-      peer = factory.add_harness_job(kind: :sub_agent, requested_by: main, launch: :spawn)
-      peer.harness.model_config.active_profile_name = 'plain-peer'
-      peer.harness.session_manager.param_overrides.set(:reasoning_effort, 'medium')
+      peer = factory.add_turn_engine_job(kind: :sub_agent, requested_by: main, launch: :spawn)
+      peer.turn_engine.model_config.active_profile_name = 'plain-peer'
+      peer.turn_engine.session_manager.param_overrides.set(:reasoning_effort, 'medium')
 
       row = tool.execute({}).lines.find { |l| l.include?("job ##{peer.id}") }
 

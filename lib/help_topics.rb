@@ -1,6 +1,6 @@
 # frozen_string_literal: true
 
-require_relative "harness_error"
+require_relative "turn_engine_error"
 
 # The prose half of /help as DATA (issue #323): named topics whose bodies are
 # paragraphs, so a reader can ask for one topic instead of scrolling a dump,
@@ -204,12 +204,12 @@ module HelpTopics
           "message before its next step, so it can course-correct on the fly - " \
           "no Ctrl+C needed.",
         "Enter inserts a NEWLINE inside the note, so multiline text is typed " \
-          "or pasted as one note. The harness acknowledges it with a \"[note] " \
+          "or pasted as one note. The turn_engine acknowledges it with a \"[note] " \
           "got it - ...\" line. Submitting an empty note commits nothing and " \
           "returns to the spinner.",
         "A note belongs to the turn it was typed in. If it lands while the " \
           "model is already writing its final answer it cannot steer that " \
-          "answer any more: the harness says so and names the note - resend " \
+          "answer any more: the turn_engine says so and names the note - resend " \
           "it with your next prompt if you still mean it. A note typed while " \
           "the turn waits for an answer (a dialog) is applied at that answer.",
         "Text typed mid-turn is ALWAYS a note - a / or ! prefix has no " \
@@ -249,11 +249,11 @@ module HelpTopics
   # than a /help that silently shows nothing.
   def self.validate!(registry_names, topic_set: TOPICS)
     clash = topic_set.keys.map(&:to_s) & registry_names.map(&:to_s)
-    raise HarnessError,
+    raise TurnEngineError,
       "help topic name collides with a command: #{clash.join(', ')}" unless clash.empty?
 
     topic_set.each_value do |topic|
-      raise HarnessError,
+      raise TurnEngineError,
         "help topic #{topic.name.inspect} has no body" if topic.paragraphs.empty?
     end
   end

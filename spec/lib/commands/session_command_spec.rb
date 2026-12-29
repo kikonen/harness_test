@@ -9,7 +9,7 @@ RSpec.describe Commands::SessionCommand do
   # A locator double: /session reads the session id, tag and log file off it
   # (issue #786), so the default run supplies all three.
   def stub_locator(session_id:, tag: nil,
-                   log_file: '.harness/logs/sess-default-harness.log')
+                   log_file: '.harness/logs/sess-default-context.log')
     Object.new.tap do |l|
       l.define_singleton_method(:session_id) { session_id }
       l.define_singleton_method(:tag) { tag }
@@ -32,12 +32,12 @@ RSpec.describe Commands::SessionCommand do
     session.define_singleton_method(:session_id_seen) { @session_id }
     session.define_singleton_method(:tag_seen) { @tag }
     session.define_singleton_method(:log_file_seen) { @log_file }
-    harness = Object.new
-    harness.define_singleton_method(:session) { session }
-    harness.define_singleton_method(:markdown_max_width) { nil }
+    turn_engine = Object.new
+    turn_engine.define_singleton_method(:session) { session }
+    turn_engine.define_singleton_method(:markdown_max_width) { nil }
     stdout = StringIO.new
     registry = JobRegistry.new(logger: Logger.new(File::NULL))
-    registry.add_job(kind: :main, harness:)
+    registry.add_job(kind: :main, turn_engine:)
     described_class.new(registry:, file_list: nil, locator:,
                         ui: UI::Console.new(stdout: stdout)).handle('')
     [stdout.string, session]
@@ -73,7 +73,7 @@ RSpec.describe Commands::SessionCommand do
   it 'supplies the session log file to the summary' do
     _, session = run_command([{ field: 'x', value: 'y' }])
 
-    expect(session.log_file_seen).to eq('.harness/logs/sess-default-harness.log')
+    expect(session.log_file_seen).to eq('.harness/logs/sess-default-context.log')
   end
 
   # The session id is a run fact from the locator (the session carries none), so

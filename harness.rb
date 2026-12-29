@@ -20,7 +20,7 @@
 # at every prompt boundary and on exit. Resume it with -r / --resume <id>.
 # List saved sessions without starting the harness: --list-sessions.
 
-LOG_FILE = ENV["HARNESS_LOG_FILE"] || "harness.log"
+LOG_FILE = ENV["HARNESS_LOG_FILE"] || "context.log"
 
 # require "debug"
 require "amazing_print"
@@ -33,7 +33,7 @@ Thread.current.name = "main"
 
 begin
   exit CLI.new.run
-rescue HarnessError => e
+rescue TurnEngineError => e
   # stderr, never stdout: a boot error must not pollute a piped stdout - and in
   # ACP mode (--acp) stdout is the protocol's wire (issue #756).
   $stderr.puts "Error: #{e.message}"

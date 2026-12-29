@@ -38,7 +38,7 @@ issue #238 measured for a different cache-resetting feature).
 
 `lib/memories.rb` (`Memories`) is the ONLY reader and writer of the store.
 `memory.list`, `memory.read`, `memory.search`, `memory.add`, `memory.delete` and
-`/memory` all render through the one object `Harness#memories` hands them, so
+`/memory` all render through the one object `TurnEngine#memories` hands them, so
 what the owner inspects and what the model reads cannot drift apart (the same
 shape as Skills).
 
@@ -67,12 +67,12 @@ store's to rename) - it is found by its folded name.
 A memory write asks for **no FileList grant** and no dialog. The owner's decision
 (issue #10) and the reason agree: the grant system exists to gate *paths the model
 chooses*, and a memory call cannot choose one - only a note name inside one fixed
-directory the harness owns. Harness-owned state (session.json, harness.log) has
+directory the harness owns. TurnEngine-owned state (session.json, context.log) has
 never asked either.
 
-Writes are not invisible, though: `Harness#execute_tool_call` already logs every
+Writes are not invisible, though: `TurnEngine#execute_tool_call` already logs every
 call and its result (`tool memory.add → ok: saved memory 'x' (43 chars)`), so a
-memory change is in harness.log the way every other tool change is. The tools do
+memory change is in context.log the way every other tool change is. The tools do
 NOT log a second copy of that fact - a duplicate line is one more thing to keep in
 sync, and `dir.delete` logs per-path only because it removes many paths in one
 call.
@@ -100,7 +100,7 @@ than truncating or evicting.
 
 `Memories#max_memories` is the cap of ONE store instance. The built-in
 `MAX_MEMORIES` is only the default used when nothing overrides it; the config
-`max_memories:` key (issue #435) is threaded through `Harness` into
+`max_memories:` key (issue #435) is threaded through `TurnEngine` into
 `Memories.new(workdir, max_memories:)`, so a project can raise or lower its own
 store without a code change. A nil or non-positive configured value falls back
 to the built-in default.
@@ -133,7 +133,7 @@ carries CRLF or an undecodable byte is stored as clean UTF-8 LF.
 - **Not memory of the conversation.** It is not a transcript, not a scratch pad,
   and not a place to save file contents (the model can read those itself, cheaper).
   `memory.add`'s description states this so the model does not use it as a cache.
-- **Not shared across worktrees.** `Memories` resolves from `Harness`'s working
+- **Not shared across worktrees.** `Memories` resolves from `TurnEngine`'s working
   directory, and git gives each linked worktree its own. So notes hold over
   *sessions in one workdir* - the issue's "hold over different sessions" half -
   and NOT over another worktree of the same repository. Making them shared would
@@ -172,7 +172,7 @@ carries CRLF or an undecodable byte is stored as clean UTF-8 LF.
   `name - description` lines: a tool result is never rendered, so an ordinal
   there would be a position the model could misread - the number belongs to the
   owner-side listing).
-- harness.log - `tool memory.add → ...` / `tool memory.delete → ...`.
+- context.log - `tool memory.add → ...` / `tool memory.delete → ...`.
 
 ## Deferred: a store that one project shares across its checkouts
 

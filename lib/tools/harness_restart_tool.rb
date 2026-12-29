@@ -20,7 +20,7 @@ module Tools
         description: "End this run and relaunch the session on the code now " \
           "on disk. The session saves on the way out and is resumed " \
           "automatically; background jobs are not. Use it after pulling or " \
-          "merging changes to the harness itself. Leave a note for the " \
+          "merging changes to the turn_engine itself. Leave a note for the " \
           "restarted run: what you were doing and what to do next - the " \
           "restarted session is told it was restarted and reads the note.",
         parameters: {
@@ -41,7 +41,7 @@ module Tools
       @settings.request_relaunch!("harness.restart", args["note"])
       "Relaunch requested. This run ends now; the session saves on the way " \
         "out and the launcher re-enters it on the current code, with your " \
-        "note posted to the restarted session. If the harness was not " \
+        "note posted to the restarted session. If the turn_engine was not " \
         "started through bin/harness, resume it by hand: --resume the id " \
         "printed on the way out."
     end

@@ -4,7 +4,7 @@ require "time"
 
 require_relative "llm/usage_stats"
 
-# One turn's stats bookkeeping (issue #582), owned by the Harness that built it
+# One turn's stats bookkeeping (issue #582), owned by the TurnEngine that built it
 # so the CLI can still read an aborted turn. An aborted turn reports
 # answered-over-sent iterations only: token and performance figures would
 # describe requests that never returned.

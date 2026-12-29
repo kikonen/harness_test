@@ -3,7 +3,7 @@
 require "json"
 require "securerandom"
 
-require_relative "harness_error"
+require_relative "turn_engine_error"
 
 # The single place that knows WHERE a session lives and WHICH session this run is. Pure
 # path logic: it needs only the working directory. Identity is resolved here, BEFORE any
@@ -31,7 +31,7 @@ class SessionLocator
   # a session but is invisible to /sessions and --delete-session (issue #555). The id
   # in the name keeps concurrent runs from interleaving in one shared log.
   RUN_LOGS_DIR = File.join(HARNESS_DIR, "logs")
-  SESSION_LOG_FILE = "harness.log"
+  SESSION_LOG_FILE = "context.log"
   # Characters of surrounding text #search shows around a match, so a hit reads as context
   # rather than a bare id. Fixed window - the whole conversation is never dumped, only these windows.
   SNIPPET_RADIUS = 80
@@ -157,7 +157,7 @@ class SessionLocator
   end
 
   def find_session_file(id)
-    raise HarnessError, "invalid session id: #{id}" unless valid_id?(id)
+    raise TurnEngineError, "invalid session id: #{id}" unless valid_id?(id)
 
     # The id is the session DIRECTORY name, so an abbreviated id is matched by prefix.
     matches = session_files.select do |p|
@@ -169,7 +169,7 @@ class SessionLocator
     when 1 then matches.first
     else
       found = matches.map { |p| File.basename(File.dirname(p)) }.join(", ")
-      raise HarnessError, "ambiguous session id '#{id}' - matches: #{found}"
+      raise TurnEngineError, "ambiguous session id '#{id}' - matches: #{found}"
     end
   end
 
@@ -203,7 +203,7 @@ class SessionLocator
     id = find_id_by_tag(ref)
     return id if id
 
-    raise HarnessError, "no saved session matching '#{ref}' (see /sessions)"
+    raise TurnEngineError, "no saved session matching '#{ref}' (see /sessions)"
   end
 
   # A label is unique within the working directory: it is taken if any saved
@@ -231,7 +231,7 @@ class SessionLocator
   # the degenerate one-job case: its flat file already IS that hash.
   def read_session
     path = find_session_file(@session_id)
-    raise HarnessError, "no saved session matching '#{@session_id}' (see /sessions)" \
+    raise TurnEngineError, "no saved session matching '#{@session_id}' (see /sessions)" \
       unless path
 
     unless File.basename(path) == SYSTEM_FILE
@@ -246,7 +246,8 @@ class SessionLocator
   def read_system
     path = find_session_file(@session_id)
     unless path && File.basename(path) == SYSTEM_FILE
-      raise HarnessError, "no system record for session '#{@session_id}' (see /sessions)"
+      raise TurnEngineError,
+"no system record for session '#{@session_id}' (see /sessions)"
     end
 
     JSON.parse(File.read(path), symbolize_names: true)
@@ -257,7 +258,7 @@ class SessionLocator
   def read_job_session(job_id)
     path = job_session_file_path(job_id)
     unless File.file?(path)
-      raise HarnessError, "no session for job #{job_id} of session '#{@session_id}'"
+      raise TurnEngineError, "no session for job #{job_id} of session '#{@session_id}'"
     end
 
     JSON.parse(File.read(path), symbolize_names: true)
@@ -295,7 +296,7 @@ class SessionLocator
   def read_job_record(job_id)
     path = job_file_path(job_id)
     unless File.file?(path)
-      raise HarnessError, "no job record for job #{job_id} of session '#{@session_id}'"
+      raise TurnEngineError, "no job record for job #{job_id} of session '#{@session_id}'"
     end
 
     JSON.parse(File.read(path), symbolize_names: true)
@@ -417,7 +418,7 @@ class SessionLocator
   end
 
   # The session id whose saved tag equals ref (case-insensitive): nil when none
-  # match, HarnessError when several sessions carry the same tag.
+  # match, TurnEngineError when several sessions carry the same tag.
   def find_id_by_tag(ref)
     want = ref&.strip&.downcase
     return nil if want.nil? || want.empty?
@@ -428,7 +429,7 @@ class SessionLocator
     when 1 then File.basename(File.dirname(matches.first))
     else
       found = matches.map { |p| File.basename(File.dirname(p)) }.join(", ")
-      raise HarnessError, "ambiguous tag '#{ref}' - matches: #{found}"
+      raise TurnEngineError, "ambiguous tag '#{ref}' - matches: #{found}"
     end
   end
 

@@ -14,8 +14,8 @@ module Tools
   # (doc/task_model_design.md). Follow-up sends (agent.send) and close are later
   # increments; the stay-open lifetime is explicit-close-only, no idle timeout.
   class AgentSpawnTool < Tool
-    def initialize(harness, logger:)
-      @harness = harness
+    def initialize(turn_engine, logger:)
+      @turn_engine = turn_engine
       super(
         name: "agent.spawn",
         description: "Starts one sub-agent as a CONVERSABLE job of its " \
@@ -51,10 +51,10 @@ module Tools
       type = writer ? :sub_agent_writer : nil
       return "error: agent.spawn needs an instruction" if instruction.empty?
 
-      registry = @harness.registry
+      registry = @turn_engine.registry
       return "error: no registry - this run cannot start a job" if registry.nil?
 
-      requester = registry.job(@harness.session_manager.job_id)
+      requester = registry.job(@turn_engine.session_manager.job_id)
       return "error: no job runs this call" if requester.nil?
 
       # The block takes its job from its ARGUMENT, not the `peer` local: the

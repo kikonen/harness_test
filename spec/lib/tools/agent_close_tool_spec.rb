@@ -4,8 +4,8 @@ require 'spec_helper'
 require 'tmpdir'
 require 'logger'
 require 'job_registry'
-require 'harness'
-require 'harness_factory'
+require 'turn_engine'
+require 'turn_engine_factory'
 require 'file_list'
 require 'session_locator'
 require 'system_settings'
@@ -31,11 +31,11 @@ RSpec.describe Tools::AgentCloseTool do
   end
 
   def factory
-    @factory ||= HarnessFactory.new(
+    @factory ||= TurnEngineFactory.new(
       registry:,
       locator: SessionLocator.new(workdir, session_id: CLOSE_SESSION_ID),
       settings: SystemSettings.from_options(
-        system_file: Harness::DEFAULT_SYSTEM_PROMPT_FILE, num_ctx: 65_536),
+        system_file: TurnEngine::DEFAULT_SYSTEM_PROMPT_FILE, num_ctx: 65_536),
       file_list: FileList.new([], workdir: workdir, logger: Logger.new(File::NULL)),
       logger: Logger.new(File::NULL),
       system_saver: nil)
@@ -43,11 +43,11 @@ RSpec.describe Tools::AgentCloseTool do
 
   def main_job
     registry.job_factory = factory
-    @main_job ||= factory.add_harness_job(kind: :main)
+    @main_job ||= factory.add_turn_engine_job(kind: :main)
   end
 
   def tool
-    @tool ||= Tools::AgentCloseTool.new(main_job.harness, logger: Logger.new(File::NULL))
+    @tool ||= Tools::AgentCloseTool.new(main_job.turn_engine, logger: Logger.new(File::NULL))
   end
 
   # agent.close posts a :close event; the MAIN drain (JobRegistry#record) applies
@@ -79,7 +79,7 @@ RSpec.describe Tools::AgentCloseTool do
 
     it 'refuses when the run gave this agent no registry' do
       main = main_job
-      main.harness.registry = nil
+      main.turn_engine.registry = nil
 
       expect(tool.execute('to' => 1)).to include('no registry')
     end
@@ -111,7 +111,7 @@ RSpec.describe Tools::AgentCloseTool do
       drain_close(peer)
       expect(peer.worker).to be_nil
 
-      Tools::AgentSendTool.new(main_job.harness, logger: Logger.new(File::NULL))
+      Tools::AgentSendTool.new(main_job.turn_engine, logger: Logger.new(File::NULL))
         .execute('to' => peer.id, 'text' => 'still there?')
       registry.tick
       expect(peer.finished?).to be true
@@ -141,20 +141,20 @@ RSpec.describe Tools::AgentCloseTool do
     end
 
     # The close ends the worker thread but does NOT retire the peer: a closed peer
-    # the roster still keeps (under the cap) holds its harness until trim, so
+    # the roster still keeps (under the cap) holds its engine until trim, so
     # /jobs history can still read its model/reasoning/context. Releasing the
-    # harness at close left the latest closed entry showing blank cells. (issue #618)
-    it 'keeps a retained closed peer harness so its stats stay readable' do
+    # engine at close left the latest closed entry showing blank cells. (issue #618)
+    it 'keeps a retained closed peer turn_engine so its stats stay readable' do
       main = main_job
-      peer = factory.add_harness_job(kind: :sub_agent, requested_by: main, launch: :spawn)
-      expect(peer.harness).not_to be_nil # a real Harness-backed peer
+      peer = factory.add_turn_engine_job(kind: :sub_agent, requested_by: main, launch: :spawn)
+      expect(peer.turn_engine).not_to be_nil # a real TurnEngine-backed peer
 
       tool.execute('to' => peer.id)
       drain_close(peer)
 
       expect(peer.finished?).to be true
       expect(peer.worker).to be_nil       # thread ended at once
-      expect(peer.harness).not_to be_nil  # kept until trim, where history snapshots it
+      expect(peer.turn_engine).not_to be_nil  # kept until trim, where history snapshots it
     end
   end
 end

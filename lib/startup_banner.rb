@@ -8,11 +8,11 @@ require_relative "ui"
 # state and writes only through the injected UI; the resumed tail is drawn
 # BEFORE the banner so the facts stay one block. Rationale: doc/startup_banner_design.md
 class StartupBanner
-  def initialize(ui:, settings:, harness:, registry:, resumed:, locator:)
+  def initialize(ui:, settings:, turn_engine:, registry:, resumed:, locator:)
     @locator  = locator
     @ui       = ui
     @settings = settings
-    @harness  = harness
+    @turn_engine = turn_engine
     @registry = registry
     @resumed  = resumed
   end
@@ -39,7 +39,7 @@ class StartupBanner
     # The banner is a glanceable one-liner (issue #607); the bulk of the run facts
     # moved to /about. What stays here is the identity a user needs at a glance and
     # the failures that must be said out loud (a repaired harness.md, MCP problems).
-    @ui.puts "Harness ready. Type /help, /about, /exit."
+    @ui.puts "TurnEngine ready. Type /help, /about, /exit."
 
     # Show the session id so the user knows where its log is written and which id a
     # later /save or --resume refers to.
@@ -53,13 +53,13 @@ class StartupBanner
     # A rules file that is not valid UTF-8 now LOADS (bad bytes replaced) instead of
     # crashing, so the repair must be said out loud: the prompt the model got is not
     # byte-for-byte what harness.md holds.
-    if @harness.rules_repair_note
-      @ui.puts "  [harness.md repaired: #{@harness.rules_repair_note}]"
+    if @turn_engine.rules_repair_note
+      @ui.puts "  [harness.md repaired: #{@turn_engine.rules_repair_note}]"
     end
 
     # MCP servers the user declared. Each connected server and each problem is reported
     # here, so the run never silently pretends its MCP tools are available.
-    @harness.mcp_status_notes.each do |note|
+    @turn_engine.mcp_status_notes.each do |note|
       @ui.puts "  [mcp] #{note}"
     end
 

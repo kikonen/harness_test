@@ -1,15 +1,15 @@
 # frozen_string_literal: true
 
-require_relative "harness_error"
+require_relative "turn_engine_error"
 require_relative "chain"
 require_relative "tool"
 require_relative "turn_context"
 
-# The per-turn tool loop extracted off Harness (issue #582). One short-lived
+# The per-turn tool loop extracted off TurnEngine (issue #582). One short-lived
 # object per turn: everything it needs arrives in the TurnContext built by
-# Harness#call_llm, and what the turn learns goes back through that context
+# TurnEngine#call_llm, and what the turn learns goes back through that context
 # (stats, the last request's rate) and its return value. Nothing here names
-# Harness.
+# TurnEngine.
 class TurnRunner
   def initialize(context)
     @ctx = context
@@ -193,7 +193,7 @@ class TurnRunner
           chain.tool_result(tool_msg)
         end
 
-        # The model cannot see the harness' budget, so the cut is named once per
+        # The model cannot see the engine's budget, so the cut is named once per
         # round - otherwise it retried the same oversized call forever.
         if truncated
           chain.user("Your previous response was cut off by the token budget " \
@@ -229,7 +229,7 @@ class TurnRunner
         Tool.push_status(
           label: "text_call",
           verdict: :warn,
-          message: "tool call arrived as text the harness could not run - " \
+          message: "tool call arrived as text the turn_engine could not run - " \
                    "asked the model to re-issue it")
         next
       end

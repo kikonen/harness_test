@@ -9,7 +9,7 @@ require 'commands/param_command'
 
 # issue #219: /param shows and adjusts the LLM parameters for this session.
 # The command only talks to the shared ParamOverrides object, so a thin
-# harness double exposing a real one is enough. ParamOverrides writes into a
+# engine double exposing a real one is enough. ParamOverrides writes into a
 # ModelConfig (the per-connection live parameter state, #286).
 RSpec.describe Commands::ParamCommand do
   let(:opts) { { reasoning_effort: 'medium', num_ctx: 65_536 } }
@@ -17,8 +17,8 @@ RSpec.describe Commands::ParamCommand do
   let(:config) { ModelConfig.new(opts) }
   let(:param) { ParamOverrides.new(config, profile: -> { profile }) }
 
-  # Minimal harness double: the command only reads .session_manager.
-  let(:harness) do
+  # Minimal engine double: the command only reads .session_manager.
+  let(:turn_engine) do
     po = param # captured: the singleton-method blocks run on a bare Object
     sm = Object.new
     sm.define_singleton_method(:param_overrides) { po }
@@ -30,7 +30,7 @@ RSpec.describe Commands::ParamCommand do
   def run_command(args = '')
     io = StringIO.new
     registry = JobRegistry.new(logger: Logger.new(File::NULL))
-    registry.add_job(kind: :main, harness: harness)
+    registry.add_job(kind: :main, turn_engine: turn_engine)
     described_class.new(registry:, file_list: nil,
                         ui: UI::Console.new(stdout: io)).handle(args)
     io.string
@@ -91,7 +91,7 @@ RSpec.describe Commands::ParamCommand do
 
   it 'reports an unknown parameter' do
     expect { run_command('bogus 1') }
-      .to raise_error(HarnessError, /unknown parameter 'bogus'/)
+      .to raise_error(TurnEngineError, /unknown parameter 'bogus'/)
   end
 
   it 'prints usage when given too many arguments' do

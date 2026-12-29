@@ -8,9 +8,9 @@ require_relative "atomic_write"
 
 # The system's own persistence record - the system/world half of what a save
 # writes (issue #548). Built by the system's owner (the CLI, from the JobRegistry
-# it owns) and the system settings it owns, so a per-Harness SessionManager never
+# it owns) and the system settings it owns, so a per-TurnEngine SessionManager never
 # reaches a scheduling registry or the system's config it does not own
-# (doc/harness_job_design.md: "its owner injects it").
+# (doc/turn_engine_job_design.md: "its owner injects it").
 #
 # Increment 4a hands SystemRecord the system HALF of the write: it assembles and
 # writes system.json (identity, postures, access, the system -> job map) and the
@@ -146,9 +146,9 @@ class SystemRecord
 
   # issue #405: what the run's foreground agent connected. Read off the job the
   # system record is about to describe, the same way conversation_size reads a
-  # job's own harness - never off a harness handed to the writer.
+  # job's own engine - never off an engine handed to the writer.
   def mcp_connected_summary
-    Array(@registry.foreground_job&.harness&.mcp_connected_summary)
+    Array(@registry.foreground_job&.turn_engine&.mcp_connected_summary)
   end
 
   def posture?(key)
@@ -244,6 +244,6 @@ class SystemRecord
   def conversation_size(job)
     return nil if job.worker&.turn_live?
 
-    job.harness&.session&.conversation_size || 0
+    job.turn_engine&.session&.conversation_size || 0
   end
 end

@@ -13,7 +13,7 @@ require 'system_saver'
 require 'worker'
 
 # SystemSaver is the system's owner-built half of persistence: the CLI hands it
-# its own registry so a per-Harness SessionManager never assembles a file it does
+# its own registry so a per-TurnEngine SessionManager never assembles a file it does
 # not own, and the SAME object is the read side a resume restores job state
 # through. The layered WRITE shapes are covered in system_record_spec.rb, the
 # whole-run save in cli_spec.rb.
@@ -22,7 +22,7 @@ JOB_RUN_ID = 'a9a9a9a9-0000-0000-0000-000000000000'
 RSpec.describe SystemSaver do
   let(:settings) { SystemSettings.from_options({}) }
 
-  def harness_double(settings)
+  def turn_engine_double(settings)
     Object.new.tap do |h|
       h.define_singleton_method(:settings) { settings }
       h.define_singleton_method(:mcp_connected_summary) { [] }
@@ -46,8 +46,8 @@ RSpec.describe SystemSaver do
   end
 
   # A job agent bare enough to save: the real Session + SessionManager pair, which
-  # is all a run-level save reads off a job harness.
-  def job_harness(dir, session, manager)
+  # is all a run-level save reads off a job's engine.
+  def job_turn_engine(dir, session, manager)
     Object.new.tap do |h|
       h.define_singleton_method(:session) { session }
       h.define_singleton_method(:locator) { SessionLocator.new(dir, session_id: JOB_RUN_ID) }
@@ -67,8 +67,8 @@ RSpec.describe SystemSaver do
     session = Session.new('sys', file_cache: SessionFileCache.new)
     session.add_user(content)
     file_list = FileList.new([], workdir: dir, logger: Logger.new(File::NULL))
-    manager   = SessionManager.new(job_harness(dir, session, nil), file_list, logger: Logger.new(File::NULL))
-    job_harness(dir, session, manager)
+    manager   = SessionManager.new(job_turn_engine(dir, session, nil), file_list, logger: Logger.new(File::NULL))
+    job_turn_engine(dir, session, manager)
   end
 
   describe 'the registry seam' do
@@ -80,7 +80,7 @@ RSpec.describe SystemSaver do
     end
 
     # The saved foreground is the registry's fact, read live: #548 moved it off a
-    # per-Harness object onto the object that owns the registry.
+    # per-TurnEngine object onto the object that owns the registry.
     it 'reports the foreground job the registry holds at read time' do
       registry = JobRegistry.new(logger: Logger.new(File::NULL))
       main = registry.add_job(kind: :main)
@@ -250,7 +250,7 @@ RSpec.describe SystemSaver do
         registry = JobRegistry.new(logger: Logger.new(File::NULL))
         main     = registry.add_job(kind: :main)
         sub      = registry.add_job(kind: :sub_agent, requested_by: main)
-        sub.attach_harness(job_agent(dir, 'sub-agent chain'))
+        sub.attach_turn_engine(job_agent(dir, 'sub-agent chain'))
         expect(sub.finished?).to be(false)
 
         SystemSaver.new(locator, registry, settings:, logger: Logger.new(File::NULL)).save_run
@@ -271,7 +271,7 @@ RSpec.describe SystemSaver do
         locator  = SessionLocator.new(dir, session_id: JOB_RUN_ID)
         registry = JobRegistry.new(logger: Logger.new(File::NULL))
         main     = registry.add_job(kind: :main)
-        main.attach_harness(job_agent(dir, 'main chain'))
+        main.attach_turn_engine(job_agent(dir, 'main chain'))
         log   = StringIO.new
         saver = SystemSaver.new(locator, registry, settings:, logger: Logger.new(log))
 
@@ -291,7 +291,7 @@ RSpec.describe SystemSaver do
         locator  = SessionLocator.new(dir, session_id: JOB_RUN_ID)
         registry = JobRegistry.new(logger: Logger.new(File::NULL))
         main     = registry.add_job(kind: :main)
-        main.attach_harness(job_agent(dir, 'main chain'))
+        main.attach_turn_engine(job_agent(dir, 'main chain'))
         log   = StringIO.new
         saver = SystemSaver.new(locator, registry, settings:, logger: Logger.new(log))
 
@@ -315,11 +315,11 @@ RSpec.describe SystemSaver do
         locator  = SessionLocator.new(dir, session_id: JOB_RUN_ID)
         registry = JobRegistry.new(logger: Logger.new(File::NULL))
         main     = registry.add_job(kind: :main)
-        main.attach_harness(job_agent(dir, 'main chain'))
+        main.attach_turn_engine(job_agent(dir, 'main chain'))
         busy     = registry.add_job(kind: :sub_agent, requested_by: main)
-        busy.attach_harness(job_agent(dir, 'busy chain'))
+        busy.attach_turn_engine(job_agent(dir, 'busy chain'))
         parked   = registry.add_job(kind: :sub_agent, requested_by: main)
-        parked.attach_harness(job_agent(dir, 'parked chain'))
+        parked.attach_turn_engine(job_agent(dir, 'parked chain'))
         busy_worker   = Worker.new(registry: registry, job: busy, logger: Logger.new(File::NULL))
         busy_worker.start
         parked_worker = Worker.new(registry: registry, job: parked, logger: Logger.new(File::NULL))
@@ -406,7 +406,7 @@ RSpec.describe SystemSaver do
         locator  = SessionLocator.new(dir, session_id: JOB_RUN_ID)
         registry = JobRegistry.new(logger: Logger.new(File::NULL))
         main     = registry.add_job(kind: :main)
-        main.attach_harness(job_agent(dir, 'main chain'))
+        main.attach_turn_engine(job_agent(dir, 'main chain'))
         saver = SystemSaver.new(locator, registry, settings:, logger: Logger.new(File::NULL))
         saver.save_run
 
@@ -444,7 +444,7 @@ RSpec.describe SystemSaver do
         locator  = SessionLocator.new(dir, session_id: JOB_RUN_ID)
         registry = JobRegistry.new(logger: Logger.new(File::NULL))
         main     = registry.add_job(kind: :main)
-        main.attach_harness(job_agent(dir, 'main chain'))
+        main.attach_turn_engine(job_agent(dir, 'main chain'))
         saver = SystemSaver.new(locator, registry, settings:, logger: Logger.new(File::NULL))
         expect(saver.save_system_half).to eq(JOB_RUN_ID)
 
@@ -465,8 +465,8 @@ RSpec.describe SystemSaver do
         main     = registry.add_job(kind: :main)
         writer   = registry.add_job(kind: :sub_agent, requested_by: main,
                                     launch: :spawn, type: :sub_agent_writer)
-        main.attach_harness(job_agent(dir, 'main chain'))
-        writer.attach_harness(job_agent(dir, 'writer chain'))
+        main.attach_turn_engine(job_agent(dir, 'main chain'))
+        writer.attach_turn_engine(job_agent(dir, 'writer chain'))
         SystemSaver.new(locator, registry, settings:, logger: Logger.new(File::NULL)).save_run
 
         reader = SystemSaver.new(locator, JobRegistry.new(logger: Logger.new(File::NULL)),

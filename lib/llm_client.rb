@@ -7,8 +7,8 @@ require_relative "llm/ollama_backend"
 # Public LLM client (issue #197): a thin dispatcher over the per-backend
 # clients in lib/llm/. The backend is selected per model profile via the
 # 'api' config key (:openai default / :ollama). Both backends return the
-# same normalized response shape, so Harness does not care which one is
-# active. Timeouts/retry constants are aliased for harness.rb and
+# same normalized response shape, so TurnEngine does not care which one is
+# active. Timeouts/retry constants are aliased for turn_engine.rb and
 # session_manager.rb; NUM_CTX is the built-in context window (client-side
 # accounting when the config sets no num_ctx). Sampling values have no
 # alias: the config owns them, and an unset key is not sent (issue #215).
@@ -27,10 +27,10 @@ class LLMClient
   # (and /model switching) can observe which API type is active.
   def backend = current_backend
 
-  # config: this Harness' own ModelConfig - it owns the server root (base_url),
+  # config: this TurnEngine' own ModelConfig - it owns the server root (base_url),
   # model, token, api ('openai' | 'ollama', default 'openai') and the
   # sampling/retry parameters. They are read on every request so a live /model
-  # or /param change takes effect without rebuilding the client. Per-Harness,
+  # or /param change takes effect without rebuilding the client. Per-TurnEngine,
   # not the shared settings (a sub-agent may use a different model).
   def initialize(config, logger:)
     @config = config

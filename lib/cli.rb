@@ -4,9 +4,9 @@ require "fileutils"
 
 require "reline"
 
-require_relative "harness_error"
+require_relative "turn_engine_error"
 require_relative "cli_options"
-require_relative "harness"
+require_relative "turn_engine"
 require_relative "acp/agent"
 require_relative "acp/bridge"
 require_relative "acp/connection"
@@ -19,7 +19,7 @@ require_relative "session_locator"
 require_relative "command_handler"
 require_relative "main_loop"
 require_relative "ui"
-require_relative "harness_factory"
+require_relative "turn_engine_factory"
 require_relative "session_logger"
 require_relative "startup_banner"
 
@@ -37,7 +37,7 @@ class CLI
     :locator,
     :commands,
     :system_saver,
-    :harness_factory,
+    :turn_engine_factory,
     :history,
     :ui,
     :saved_jobs
@@ -83,9 +83,9 @@ class CLI
     @ui ||= build_console(@acp ? UI::LogSink.new(@logger) : $stdout)
   end
 
-  def foreground_harness
+  def foreground_turn_engine
     # Terminal mode builds no registry: `&.` guards ONE call, not the chain.
-    @registry&.foreground_job&.harness
+    @registry&.foreground_job&.turn_engine
   end
 
   def process_args
@@ -115,7 +115,7 @@ class CLI
 
     @system_saver = SystemSaver.new(@locator, @registry, settings: @settings, logger:)
 
-    @harness_factory = HarnessFactory.new(
+    @turn_engine_factory = TurnEngineFactory.new(
       registry: @registry,
       locator: @locator,
       settings: @settings,
@@ -123,24 +123,24 @@ class CLI
       system_saver: @system_saver,
       logger:)
 
-    @registry.job_factory = @harness_factory
+    @registry.job_factory = @turn_engine_factory
 
     saved_fg = resume_data ? resume_data[:foreground_job] : nil
     if resume_data
       restore_jobs(resume_data, saved_fg)
     else
-      @harness_factory.add_harness_job(kind: :main, base_file_list: @file_list)
+      @turn_engine_factory.add_turn_engine_job(kind: :main, base_file_list: @file_list)
     end
 
     # Report the saved session's MCP tools against this run's own, once, from
     # the run's one shared manager (#687). No key: nothing to compare.
     if resume_data
-      @harness_factory.mcp_manager.report_saved_session(resume_data[:mcp_connected])
+      @turn_engine_factory.mcp_manager.report_saved_session(resume_data[:mcp_connected])
     end
 
     @history  = HistoryManager.new(
       @locator.workdir, session_id: @locator.session_id, logger:)
-    foreground_harness.history = @history
+    foreground_turn_engine.history = @history
 
     @commands = CommandHandler.new(
       registry: @registry,
@@ -148,7 +148,7 @@ class CLI
       ui: @ui,
       settings: @settings,
       system_saver: @system_saver,
-      harness_factory:,
+      turn_engine_factory:,
       locator: @locator,
       logger:)
 
@@ -228,7 +228,7 @@ class CLI
 
     # An MCP server is a subprocess this run spawned; closing the run's ONE
     # manager (#687) stops it outliving the CLI.
-    @harness_factory.close_mcp
+    @turn_engine_factory.close_mcp
 
     settings_only_change = @history.has_pending_entries?
     @history.save
@@ -341,7 +341,7 @@ class CLI
   def run_acp
     connection = nil
     bridge = Acp::Bridge.new(
-      registry:, harness_factory:, file_list:, logger:,
+      registry:, turn_engine_factory:, file_list:, logger:,
       # The bridge asks the CLIENT for a consent the console would have shown;
       # the connection is built just below, so this closes over the local.
       request: ->(method, params) { connection.request(method, params) })
@@ -372,7 +372,7 @@ class CLI
   # cost the session its save. The log is the record of what did not happen:
   # under ACP $stdout IS the wire, so nothing here may print.
   def acp_close_mcp
-    @harness_factory.close_mcp
+    @turn_engine_factory.close_mcp
   rescue StandardError => e
     logger.error ErrorText.detailed(e, "acp mcp close failed")
   end
@@ -415,7 +415,7 @@ class CLI
   def startup_banner
     StartupBanner.new(
       ui: @ui, settings: @settings,
-      harness: foreground_harness, registry: @registry, resumed: resumed_run?,
+      turn_engine: foreground_turn_engine, registry: @registry, resumed: resumed_run?,
       locator: @locator)
   end
 
@@ -471,7 +471,7 @@ class CLI
     @system_saver.job_restores.each do |restore|
       main_turn = restore[:id].zero?
       resume    = main_turn ? resume_data.merge(restore[:session]) : restore[:session]
-      job       = @harness_factory.add_harness_job(
+      job       = @turn_engine_factory.add_turn_engine_job(
         kind: restore[:kind].to_sym,
         resume_data: resume,
         launch: restore[:launch],
@@ -494,7 +494,7 @@ class CLI
     end
 
     if @registry.jobs.empty?
-      @harness_factory.add_harness_job(
+      @turn_engine_factory.add_turn_engine_job(
         kind: :main, resume_data:, base_file_list: @file_list)
       @registry.restore_replay_tail(resume_data[:replay_tail])
       return report_dropped_jobs

@@ -15,10 +15,10 @@ RSpec.describe Acp::Bridge do
   let(:worker) { double("worker", abort: nil, respond: nil, turn_live?: false) }
   let(:session_manager) { double("session_manager", switch_profile: nil) }
   let(:model_config) { double("model_config", active_profile_id: nil) }
-  let(:harness) { double("harness", session_manager:, model_config:) }
+  let(:turn_engine) { double("turn engine", session_manager:, model_config:) }
   let(:job) do
     instance_double(
-      Job, id: 7, worker:, awaiting?: true, harness:
+      Job, id: 7, worker:, awaiting?: true, turn_engine:
     )
   end
   # The real settings view the factory exposes: the bridge reads the profile
@@ -57,11 +57,11 @@ RSpec.describe Acp::Bridge do
     d
   end
   subject(:bridge) do
-    described_class.new(registry:, harness_factory: factory, file_list:, logger:)
+    described_class.new(registry:, turn_engine_factory: factory, file_list:, logger:)
   end
 
   before do
-    allow(factory).to receive(:add_harness_job)
+    allow(factory).to receive(:add_turn_engine_job)
       .with(kind: :main, launch: :spawn, base_file_list: file_list, resume_data: nil)
       .and_return(job)
   end
@@ -84,7 +84,7 @@ RSpec.describe Acp::Bridge do
   # a window short enough to outlast, then waits it out.
   def held_cancel_bridge(window = 0.01)
     described_class.new(
-      registry:, harness_factory: factory, file_list:, logger:,
+      registry:, turn_engine_factory: factory, file_list:, logger:,
       cancel_window: window)
   end
 
@@ -253,7 +253,7 @@ RSpec.describe Acp::Bridge do
   end
 
   it "reuses one job across the session's prompts" do
-    expect(factory).to receive(:add_harness_job).once
+    expect(factory).to receive(:add_turn_engine_job).once
     events << done_event
     events << done_event
 
@@ -331,7 +331,7 @@ RSpec.describe Acp::Bridge do
       note = steer_turn
       expect(note[:thread].join(2)).not_to be_nil
       expect(note[:answers].pop(true)).to eq("end_turn")
-      expect(factory).to have_received(:add_harness_job).once
+      expect(factory).to have_received(:add_turn_engine_job).once
       expect(routed.pop).to eq([7, "do Y instead"])
       expect(note[:updates]).to eq([{
         sessionUpdate: "user_message_chunk",
@@ -368,7 +368,7 @@ RSpec.describe Acp::Bridge do
       expect(note[:thread].join(2)).not_to be_nil
 
       expect(note[:answers].pop(true)).to eq("end_turn")
-      expect(factory).to have_received(:add_harness_job).once
+      expect(factory).to have_received(:add_turn_engine_job).once
       expect(routed.pop).to eq([7, "do Y instead"])
       expect(worker).not_to have_received(:abort)
       # The redirected round's answer rides the note's own prompt.
@@ -545,7 +545,7 @@ RSpec.describe Acp::Bridge do
       end
     end
     let(:client) do
-      described_class.new(registry:, harness_factory: factory, file_list:, logger:, request:)
+      described_class.new(registry:, turn_engine_factory: factory, file_list:, logger:, request:)
     end
 
     def option(title, value)
@@ -593,7 +593,7 @@ RSpec.describe Acp::Bridge do
     it "declines a dialog that takes a typed answer" do
       logger = double("logger", info: nil, warn: nil)
       typed_bridge = described_class.new(
-        registry:, harness_factory: factory, file_list:, logger:, request:)
+        registry:, turn_engine_factory: factory, file_list:, logger:, request:)
       typed = UI::Dialog.new(
         title: "Which one?", free_text: true,
         options: [option("A", :a)], logger: nil)
@@ -609,7 +609,7 @@ RSpec.describe Acp::Bridge do
     it "declines when there is no client channel to ask" do
       logger = double("logger", info: nil, warn: nil)
       channelless = described_class.new(
-        registry:, harness_factory: factory, file_list:, logger:)
+        registry:, turn_engine_factory: factory, file_list:, logger:)
       expect(worker).to receive(:respond).with(UI::Dialog::CLIENT_FAILURE)
       events << request_event(grant)
       events << done_event
@@ -623,7 +623,7 @@ RSpec.describe Acp::Bridge do
     # an approval) - and still never a failed turn.
     it "takes a client that cannot answer as a client failure, not a failed turn" do
       broken = described_class.new(
-        registry:, harness_factory: factory, file_list:, logger:,
+        registry:, turn_engine_factory: factory, file_list:, logger:,
         request: ->(_method, _params) { raise "method not found" })
       expect(worker).to receive(:respond).with(UI::Dialog::CLIENT_FAILURE)
       events << request_event(grant)
@@ -665,7 +665,7 @@ RSpec.describe Acp::Bridge do
       end
     end
     let(:client) do
-      described_class.new(registry:, harness_factory: factory, file_list:, logger:, request:)
+      described_class.new(registry:, turn_engine_factory: factory, file_list:, logger:, request:)
                      .tap { |b| b.elicitation_form_supported = true }
     end
 
@@ -699,7 +699,7 @@ RSpec.describe Acp::Bridge do
     end
 
     it "declines a typed-answer dialog when the client has no form" do
-      plain = described_class.new(registry:, harness_factory: factory, file_list:, logger:, request:)
+      plain = described_class.new(registry:, turn_engine_factory: factory, file_list:, logger:, request:)
       expect(worker).to receive(:respond).with(UI::Dialog::CLIENT_FAILURE)
       events << request_event(typed_dialog)
       events << done_event
@@ -727,7 +727,7 @@ RSpec.describe Acp::Bridge do
     it "logs the picks, not a typed answer, as a several-pick decline's reason" do
       log = double("logger", info: nil, warn: nil)
       multi_client = described_class.new(
-        registry:, harness_factory: factory, file_list:, logger: log, request:)
+        registry:, turn_engine_factory: factory, file_list:, logger: log, request:)
       multi = UI::Dialog.new(
         title: "Pick some",
         options: [option("a", :a), option("b", :b)],
@@ -745,7 +745,7 @@ RSpec.describe Acp::Bridge do
     it "logs whether the client advertised form-mode elicitation" do
       log = double("logger", info: nil, warn: nil)
       client = described_class.new(
-        registry:, harness_factory: factory, file_list:, logger: log, request:)
+        registry:, turn_engine_factory: factory, file_list:, logger: log, request:)
       client.elicitation_form_supported = true
       client.elicitation_form_supported = nil
 
@@ -765,7 +765,7 @@ RSpec.describe Acp::Bridge do
       end
     end
     let(:client) do
-      described_class.new(registry:, harness_factory: factory, file_list:, logger:, request:)
+      described_class.new(registry:, turn_engine_factory: factory, file_list:, logger:, request:)
     end
     let(:asker_worker) { double("asker_worker", respond: nil) }
     let(:asker) do
@@ -803,7 +803,7 @@ RSpec.describe Acp::Bridge do
     it "sends a sub-agent's typed-answer dialog as a form" do
       forms = Queue.new
       form_client = described_class.new(
-        registry:, harness_factory: factory, file_list:, logger:,
+        registry:, turn_engine_factory: factory, file_list:, logger:,
         request: ->(method, _params) do
           forms << method
           { "action" => "accept", "content" => { "answer" => "Aggressive" } }
@@ -842,7 +842,7 @@ RSpec.describe Acp::Bridge do
     it "drops a request from a job the registry no longer knows" do
       logger = double("logger", info: nil, warn: nil)
       logged = described_class.new(
-        registry:, harness_factory: factory, file_list:, logger:, request:)
+        registry:, turn_engine_factory: factory, file_list:, logger:, request:)
       events << { job: 99, type: :__request__, kind: :dialog }
       events << done_event
 
@@ -932,7 +932,7 @@ RSpec.describe Acp::Bridge do
     it "registers the session's servers before the job is built" do
       expect(factory).to receive(:register_mcp_servers).with(servers).ordered
         .and_return(servers)
-      expect(factory).to receive(:add_harness_job).ordered
+      expect(factory).to receive(:add_turn_engine_job).ordered
         .with(kind: :main, launch: :spawn, base_file_list: file_list,
               resume_data: nil)
         .and_return(job)
@@ -966,7 +966,7 @@ RSpec.describe Acp::Bridge do
     it "logs what the session declared" do
       logger = double("logger", info: nil, warn: nil)
       logged = described_class.new(
-        registry:, harness_factory: factory, file_list:, logger:)
+        registry:, turn_engine_factory: factory, file_list:, logger:)
       allow(factory).to receive(:register_mcp_servers).and_return(servers)
       events << done_event
 
@@ -988,7 +988,7 @@ RSpec.describe Acp::Bridge do
         .and_return(SystemSettings.from_options({}))
       allow(bare).to receive(:locator).and_return(locator)
       bare_bridge = described_class.new(
-        registry:, harness_factory: bare, file_list:, logger:)
+        registry:, turn_engine_factory: bare, file_list:, logger:)
 
       expect(bare_bridge.config_options).to eq([])
     end
@@ -1009,7 +1009,7 @@ RSpec.describe Acp::Bridge do
     it "opens a session without building its job" do
       bridge.open_session("s1", "/work", [])
 
-      expect(factory).not_to have_received(:add_harness_job)
+      expect(factory).not_to have_received(:add_turn_engine_job)
       expect(bridge.config_options("s1").first[:currentValue]).to eq("fast")
     end
 
@@ -1020,7 +1020,7 @@ RSpec.describe Acp::Bridge do
 
       bridge.open_session("s1", "/work", servers)
 
-      expect(factory).not_to have_received(:add_harness_job)
+      expect(factory).not_to have_received(:add_turn_engine_job)
     end
 
     it "switches a live job's profile and answers with the full list" do
@@ -1091,13 +1091,13 @@ RSpec.describe Acp::Bridge do
       old = SessionLocator.new(workdir, session_id: "aaaa01")
       Acp::SessionStore.new(locator: old, logger:).remember("s1", 3)
       save_run("aaaa01", 3, chain)
-      allow(harness).to receive(:session)
+      allow(turn_engine).to receive(:session)
         .and_return(double("session",
                            chain: [{ role: "system" }, *chain].map { |m| Chain::Message.from_h(m) }))
     end
 
     it "builds the job with the saved conversation and replays it" do
-      expect(factory).to receive(:add_harness_job)
+      expect(factory).to receive(:add_turn_engine_job)
         .with(kind: :main, launch: :spawn, base_file_list: file_list,
               resume_data: hash_including(messages: chain))
         .and_return(job)
@@ -1111,7 +1111,7 @@ RSpec.describe Acp::Bridge do
     end
 
     it "answers again for a session it already holds, without rebuilding" do
-      expect(factory).to receive(:add_harness_job).once
+      expect(factory).to receive(:add_turn_engine_job).once
         .with(kind: :main, launch: :spawn, base_file_list: file_list,
               resume_data: hash_including(messages: chain))
         .and_return(job)
@@ -1121,7 +1121,7 @@ RSpec.describe Acp::Bridge do
     end
 
     it "maps the job it built, so the next restart finds it again" do
-      expect(factory).to receive(:add_harness_job)
+      expect(factory).to receive(:add_turn_engine_job)
         .with(kind: :main, launch: :spawn, base_file_list: file_list,
               resume_data: anything)
         .and_return(job)
@@ -1140,7 +1140,7 @@ RSpec.describe Acp::Bridge do
         .to eq({ "s9" => { "job_id" => 7 } })
     end
 
-    it "refuses an id this harness never mapped" do
+    it "refuses an id this turn_engine never mapped" do
       expect { bridge.load_session("gone", "/work", []) }
         .to raise_error(Acp::Error) do |e|
           expect(e.code).to eq(Acp::RESOURCE_NOT_FOUND)

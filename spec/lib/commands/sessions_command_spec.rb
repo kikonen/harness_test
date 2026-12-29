@@ -8,8 +8,8 @@ require 'json'
 require 'commands/sessions_command'
 
 # issue #276: listing saved sessions is path + JSON reading, so it needs no
-# harness at all - CLI's --list-sessions runs this command before any Harness is
-# constructed (the old path built a whole Harness, minting a fresh random session
+# engine at all - CLI's --list-sessions runs this command before any TurnEngine is
+# constructed (the old path built a whole TurnEngine, minting a fresh random session
 # id on the way to reading a few files).
 RSpec.describe Commands::SessionsCommand do
   let(:workdir) { Dir.mktmpdir('sessions-cmd-spec') }
@@ -29,7 +29,7 @@ RSpec.describe Commands::SessionsCommand do
     File.utime(saved_at, saved_at, path)
   end
 
-  # No Harness: the command must not need one.
+  # No TurnEngine: the command must not need one.
   def run_command
     io      = StringIO.new
     command = described_class.new(locator: SessionLocator.new(workdir),

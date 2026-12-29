@@ -51,7 +51,7 @@ class CommandRunner
     label: "shell.run", title_fmt: TOOL_TITLE,
     ui: nil,
     list: :tool,
-    harness: nil,
+    turn_engine: nil,
     auto_approve_all: false,
     logger:
   )
@@ -63,7 +63,7 @@ class CommandRunner
     @ui        = ui
     @list      = list.to_sym
     @safety_client = nil
-    @harness = harness
+    @turn_engine = turn_engine
     @auto_approve_all = auto_approve_all
     @allowlist = CommandAllowlist.new(
       file_list.workdir,
@@ -304,7 +304,7 @@ class CommandRunner
   end
 
   # An auto-approved run must leave a trace; the status line covers the console,
-  # this covers harness.log.
+  # this covers context.log.
   def log_auto_approved(command, reason)
     logger.info "auto-approved (#{reason}): #{command}"
   end
@@ -338,7 +338,7 @@ class CommandRunner
       safety_client,
       session_chain,
       commands,
-      tools: harness_tools,
+      tools: turn_engine_tools,
       logger:)
 
     verdicts = results.values.compact
@@ -352,15 +352,15 @@ class CommandRunner
   end
 
   def safety_client
-    @safety_client ||= @harness&.client
+    @safety_client ||= @turn_engine&.client
   end
 
-  def harness_tools
-    @harness&.tools_payload
+  def turn_engine_tools
+    @turn_engine&.tools_payload
   end
 
   def session_chain
-    @harness&.session&.chain&.to_a
+    @turn_engine&.session&.chain&.to_a
   end
 
   def verdict_note(verdict)
@@ -432,7 +432,7 @@ class CommandRunner
     return nil unless worker
 
     handle = command_handle(command).sub(/ \.\.\.\z/, "")
-    suffix = @harness&.tool_wait_suffix
+    suffix = @turn_engine&.tool_wait_suffix
     worker.push_event(type: :spinner_detail, origin: @label,
                     content: { message: "#{@label}: #{handle}", suffix: })
   end
@@ -457,7 +457,7 @@ class CommandRunner
   end
 
   # A failed command that produced no output names why, so the model sees it;
-  # the full raw output still goes to harness.log.
+  # the full raw output still goes to context.log.
   def format_result(command, code, elapsed, stdout, out, soft_launcher: false,
                     sig: nil)
     ended = code.nil? ? "killed by signal #{sig}" : "exit code: #{code}"

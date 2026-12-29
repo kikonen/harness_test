@@ -10,7 +10,7 @@ require 'llm/base_backend'
 # Request/response logging in the shared backend machinery: one REQ line per
 # attempt (target URI, body size, attempt number) and one RESP line for the
 # response that actually arrived (status, byte size, per-attempt duration and
-# the token counts). The point is a readable trail in harness.log: for a stuck
+# the token counts). The point is a readable trail in context.log: for a stuck
 # or slow call the log shows which endpoint was hit and how long each attempt
 # took (issue #242), and the time + tokens together give prompt-processing
 # speed (issue #231).
@@ -109,7 +109,7 @@ RSpec.describe LLM::BaseBackend do
   end
 
   # The REQ line now also names the parameters that actually reach the wire, so a
-  # /param reasoning_effort change is visible in harness.log on the next call
+  # /param reasoning_effort change is visible in context.log on the next call
   # rather than only registered in the live config.
   describe 'request parameter logging' do
     it 'lists the scalar params, omitting messages, tools, and nested values' do
@@ -145,19 +145,19 @@ RSpec.describe LLM::BaseBackend do
 
     it 'reports a missing url as a config error naming the model' do
       expect { with_base_url(nil).chat([{ role: 'user', content: 'hi' }]) }
-        .to raise_error(HarnessError, /no endpoint configured for model 'test-model'/)
+        .to raise_error(TurnEngineError, /no endpoint configured for model 'test-model'/)
     end
 
     it 'reports a blank url the same way' do
       expect { with_base_url('   ').chat([{ role: 'user', content: 'hi' }]) }
-        .to raise_error(HarnessError, /no endpoint configured for model 'test-model'/)
+        .to raise_error(TurnEngineError, /no endpoint configured for model 'test-model'/)
     end
 
     # Config catches a bad scheme on a profile; this is the backstop for a
     # ModelConfig built by hand: a bare host has no host to connect to.
     it 'refuses a url that parses without a host' do
       expect { with_base_url('/v1').chat([{ role: 'user', content: 'hi' }]) }
-        .to raise_error(HarnessError, %r{is not a full endpoint \(it needs http:// or https://\)})
+        .to raise_error(TurnEngineError, %r{is not a full endpoint \(it needs http:// or https://\)})
     end
   end
 

@@ -4,7 +4,7 @@ require 'spec_helper'
 require 'llm/stream_accumulator'
 
 # Folds a stream of delta payloads into the SAME normalized response shape the
-# buffered path returns (see LLM::BaseBackend), so Harness#call_llm cannot tell
+# buffered path returns (see LLM::BaseBackend), so TurnEngine#call_llm cannot tell
 # the two apart. Both wire shapes are covered: OpenAI's choices[0].delta with
 # fragmented tool-call arguments, and the native message with complete ones.
 RSpec.describe LLM::StreamAccumulator do

@@ -1,7 +1,7 @@
 # Response performance stats (issue #251)
 
 The harness already logged what IT could measure: request bytes, per-attempt
-duration and the token counts (`RESP:` in harness.log, the `📊` part of the
+duration and the token counts (`RESP:` in context.log, the `📊` part of the
 stats line). Issue #251 asks for what the SERVER measured instead - a server
 knows how much of the prompt it re-used from its KV cache and how long each
 phase took, and neither is inferable from the client's wall clock.
@@ -16,7 +16,7 @@ Every extended key is OPTIONAL and appears only when the response carried it.
 Zero-valued fields are dropped (a cache miss is not a measurement), malformed
 ones are dropped, and nothing is ever derived from a field the server did not
 report. The three core keys (`prompt_tokens`, `completion_tokens`,
-`total_tokens`) are unchanged: `Harness#call_llm` sums them and compaction /
+`total_tokens`) are unchanged: `TurnEngine#call_llm` sums them and compaction /
 `/ctx` read them, so the arithmetic that decides a compaction is untouched.
 
 ## Wire names, and where each was read
@@ -86,7 +86,7 @@ Cache depth and durations describe ONE request. A turn is a loop of requests,
 and summing their cache depths would report a total no measurement supports.
 `performance_snapshot` therefore captures one response's performance with its
 own token counts riding along (a rate is never displayed next to another
-request's counts), and `Harness#call_llm` keeps the LAST request's snapshot -
+request's counts), and `TurnEngine#call_llm` keeps the LAST request's snapshot -
 the last call describes the cache state the next request will face, which is
 the same reason `last_prompt_tokens` is not summed (issue #81).
 
@@ -96,7 +96,7 @@ resume still reports the last measured turn.
 
 ## Where it surfaces
 
-- harness.log `RESP:` line: `... in 4.21s - 1000 -> 50 tokens | 768 cached |
+- context.log `RESP:` line: `... in 4.21s - 1000 -> 50 tokens | 768 cached |
   prompt 565.2 tok/s | gen 38.2 tok/s`. When the response reported neither
   counts nor performance the note is empty, exactly as before.
 - stats line (`⏱ … | 🔄 … | 📊 … | ⚡ 768 cached | prompt 200 tok/s | gen 38.2
@@ -108,7 +108,7 @@ resume still reports the last measured turn.
 A turn killed mid-loop (a stream lost, a tool that raised) used to end on a bare
 `[task error]` line: no elapsed time, no idea how many rounds completed. The
 measurements are now published as harness state as the turn runs
-(`Harness#open_turn_stats` before each request leaves, closed by
+(`TurnEngine#open_turn_stats` before each request leaves, closed by
 `#close_turn_stats` when the answer commits), so `#aborted_turn_stats_line` can
 answer for the job that ran the turn after it stopped.
 
@@ -138,7 +138,7 @@ from the past: `recent_generation_rate` prefers `completion_tokens_per_second`,
 then `completion_tokens / eval_ms`, and only then the harness's own request clock.
 The server-measured number carries no `~`; the harness's own estimate does.
 
-Two formatters of the same number: `format_rate` for prose (harness.log, the
+Two formatters of the same number: `format_rate` for prose (context.log, the
 stats line, `/session` - a trailing `.0` is dropped) and `format_stable_rate` for
 the spinner's redrawn column. Why the spinner needs its own: `doc/streaming_design.md`
 ("A rate column that does not move").

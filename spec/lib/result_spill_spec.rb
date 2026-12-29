@@ -60,13 +60,13 @@ RSpec.describe ResultSpill do
 
       expect(s.covers?(".harness/sessions/sess-1/jobs/0/results/shell.run-1.txt")).to be false
       expect(s.covers?(".harness/sessions/other/jobs/2/results/shell.run-1.txt")).to be false
-      expect(s.covers?(".harness/sessions/sess-1/jobs/2/harness.log")).to be false
+      expect(s.covers?(".harness/sessions/sess-1/jobs/2/context.log")).to be false
     end
 
     it "refuses a name carrying .. instead of resolving it" do
       s = spill("sess-1")
 
-      expect(s.covers?(".harness/sessions/sess-1/jobs/0/results/../../harness.log")).to be false
+      expect(s.covers?(".harness/sessions/sess-1/jobs/0/results/../../context.log")).to be false
       expect(s.covers?("")).to be false
     end
   end

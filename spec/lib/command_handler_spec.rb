@@ -7,20 +7,20 @@ require 'command_handler'
 require 'command_runner'
 require 'system_settings'
 require 'job_registry'
-require 'harness_factory'
+require 'turn_engine_factory'
 require 'session_locator'
 require 'system_saver'
 
 RSpec.describe CommandHandler do
-  # A main job carrying a harness light enough for the bang path (which only
-  # asks the harness for its logger to trace failed commands). #286: the run
+  # A main job carrying an engine light enough for the bang path (which only
+  # asks the engine for its logger to trace failed commands). #286: the run
   # always owns a registry with a main job, so the host must too - a command
   # handler with no registry is not a state the app can reach.
-  # The double answers the WHOLE interface the bang CommandRunner reads off a
-  # harness (logger, auto-approve posture, tool payload, spinner suffix, chain,
+  # The double answers the WHOLE interface the bang CommandRunner reads off the
+  # engine (logger, auto-approve posture, tool payload, spinner suffix, chain,
   # client), so the runner reads each straight through instead of asking
   # respond_to?.
-  def bang_harness
+  def bang_turn_engine
     Class.new do
       def logger = nil
       def command_safety_auto_approve_effective? = false
@@ -32,11 +32,11 @@ RSpec.describe CommandHandler do
   end
 
   def bang_registry
-    JobRegistry.new(logger: Logger.new(File::NULL)).tap { |r| r.add_job(kind: :main, harness: bang_harness) }
+    JobRegistry.new(logger: Logger.new(File::NULL)).tap { |r| r.add_job(kind: :main, turn_engine: bang_turn_engine) }
   end
 
   # The dispatcher's run collaborators: CLI#setup builds a locator, a
-  # SystemSaver and a HarnessFactory, wires the factory into the registry as
+  # SystemSaver and a TurnEngineFactory, wires the factory into the registry as
   # the run's job factory, and only then builds the handler. This mirrors that
   # order with the real objects - a handler without them is a state the app
   # cannot reach, and each is inert until a command acts on it.
@@ -45,10 +45,10 @@ RSpec.describe CommandHandler do
     system_saver = SystemSaver.new(locator, registry, settings:,
                                    logger: Logger.new(File::NULL))
     file_list = FileList.new([], workdir: dir, logger: Logger.new(File::NULL))
-    harness_factory = HarnessFactory.new(registry:, locator:, settings:,
+    turn_engine_factory = TurnEngineFactory.new(registry:, locator:, settings:,
                                          file_list:, system_saver:,
                                          logger: Logger.new(File::NULL))
-    registry.job_factory = harness_factory
+    registry.job_factory = turn_engine_factory
     described_class.new(
       logger: Logger.new(File::NULL),
       file_list:,
@@ -56,7 +56,7 @@ RSpec.describe CommandHandler do
       ui: console,
       registry:,
       system_saver:,
-      harness_factory:,
+      turn_engine_factory:,
       locator:)
   end
 
@@ -96,7 +96,7 @@ RSpec.describe CommandHandler do
   # alert hue as the bang-runner error - and the label is the renderer's, not
   # baked into the emitted string.
   describe '#report_turn_error role line (issue #469)' do
-    # A job with no agent: the summary is read off the job's harness, and one
+    # A job with no agent: the summary is read off the job's engine, and one
     # that never got one has no chain to summarise.
     def agentless_job
       JobRegistry.new(logger: Logger.new(File::NULL)).add_job(kind: :main)
@@ -307,11 +307,11 @@ RSpec.describe CommandHandler do
   end
 
   describe '#dispatch with live: true (issue #286 mid-turn command dispatch)' do
-    # A harness double light enough for a read-only safe command (/ctx): it
+    # An engine double light enough for a read-only safe command (/ctx): it
     # answers no conversation, so /ctx reports and renders without an LLM.
     # The /jobs list reads each job's chain pending state (issue #742) and its
     # AgentStats cells; this double carries no model source, so those read "".
-    def ctx_harness
+    def ctx_turn_engine
       Class.new do
         def context_usage = nil
         def markdown_max_width = nil
@@ -326,7 +326,7 @@ RSpec.describe CommandHandler do
 
     def mid_handler(stdout)
       registry = JobRegistry.new(logger: Logger.new(File::NULL))
-      registry.add_job(kind: :main, harness: ctx_harness)
+      registry.add_job(kind: :main, turn_engine: ctx_turn_engine)
       handler_for(Dir.pwd, UI::Console.new(stdout: stdout, stdin: StringIO.new('')),
                   SystemSettings.from_options({}), registry)
     end
@@ -394,11 +394,11 @@ RSpec.describe CommandHandler do
   # that adds an agent builds through them, so build_command must hand both down
   # the way it hands the registry.
   describe 'the factory and locator passed to built commands (issue #548)' do
-    it 'gives a built command the run harness_factory and locator' do
+    it 'gives a built command the run turn_engine_factory and locator' do
       seen   = {}
       probe  = Class.new(Commands::JobsCommand) do
         def handle(_args)
-          @seen[:factory] = @harness_factory
+          @seen[:factory] = @turn_engine_factory
           @seen[:locator] = @locator
         end
       end
@@ -406,7 +406,7 @@ RSpec.describe CommandHandler do
 
       handler.send(:build_command, probe).tap { |c| c.instance_variable_set(:@seen, seen) }.handle('')
 
-      expect(seen[:factory]).to be(handler.instance_variable_get(:@harness_factory))
+      expect(seen[:factory]).to be(handler.instance_variable_get(:@turn_engine_factory))
       expect(seen[:locator]).to be(handler.instance_variable_get(:@locator))
     end
   end

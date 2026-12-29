@@ -103,7 +103,7 @@ by `spec/lib/command_runner_spec.rb`:
 - `disaster?` still decides WHICH commands are candidates, so a relaxed run is a
   decision about a flagged command, never a command that stopped being flagged;
 - every override prints a `warn` status line naming the verdict and writes a
-  `harness.log` line naming BOTH the verdict and the option that armed it, so a
+  `context.log` line naming BOTH the verdict and the option that armed it, so a
   session log can always answer "why did a denylisted command run?".
 
 The ordering inside `run` matters: the disaster branch is checked FIRST (as
@@ -127,7 +127,7 @@ second forked LLM call.
 A legacy `true`/`false` is read as `safe`/`manual`, so every existing config keeps
 working. `command_safety_denylist_safe_approve: true` still works as the denylist
 half on its own and is ORed into the mode. An unrecognised value raises
-`HarnessError` rather than falling back: a posture that quietly became `manual`
+`TurnEngineError` rather than falling back: a posture that quietly became `manual`
 would read as "my relaxation is on", and the reverse would quietly relax the
 floor. Both halves are meaningless without `command_safety_check: true`.
 

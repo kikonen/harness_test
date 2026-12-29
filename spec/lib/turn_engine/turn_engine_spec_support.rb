@@ -3,13 +3,13 @@
 require 'tmpdir'
 require 'fileutils'
 require 'spec_helper'
-require "harness"
+require "turn_engine"
 require 'job_registry'
 
-# Shared scaffolding for the split Harness specs (spec/lib/harness/*_spec.rb).
+# Shared scaffolding for the split TurnEngine specs (spec/lib/turn_engine/*_spec.rb).
 # Included by each scoped file; the per-example workdir and the SandboxGemfile
 # stub are RSpec hooks, so they live in the module body.
-module HarnessSpecSupport
+module TurnEngineSpecSupport
   extend RSpec::SharedContext
   # An un-started Worker is enough to capture Worker.emit events: a worker now always
   # runs on a registry + job (#286), so build the smallest real one (one main job)
@@ -37,7 +37,7 @@ module HarnessSpecSupport
     # request was given, so a spec can assert WHICH posture was used.
     attr_reader :calls, :stream_flags, :on_deltas, :tool_payloads
 
-    # Optional hook run after each call, so a spec can change harness state
+    # Optional hook run after each call, so a spec can change engine state
     # BETWEEN the requests of one turn (e.g. a mid-turn /stream toggle).
     attr_accessor :after_call
 
@@ -67,47 +67,47 @@ module HarnessSpecSupport
       result = { choices: [{ message: message.merge(reasoning: nil) }],
                  usage: { prompt_tokens: 10, completion_tokens: 5, total_tokens: 15 } }
       result[:finish_reason] = finish if finish
-      # The hook runs AFTER the answer is built, so a spec can flip harness
+      # The hook runs AFTER the answer is built, so a spec can flip engine
       # state between this request and the next one of the same turn.
       @after_call&.call
       result
     end
   end
 
-  def build_harness(options = {})
-    opts = { system_file: Harness::DEFAULT_SYSTEM_PROMPT_FILE,
+  def build_turn_engine(options = {})
+    opts = { system_file: TurnEngine::DEFAULT_SYSTEM_PROMPT_FILE,
              num_ctx: 65_536 }.merge(options)
-    # The run's owner settles the id and builds the logger before the Harness
+    # The run's owner settles the id and builds the logger before the TurnEngine
     # exists; a spec is that owner, so it settles both here and hands the
-    # Harness the locator that already names the run.
+    # TurnEngine the locator that already names the run.
     session_id  = opts.delete(:session_id) || SessionLocator.new(workdir).fresh_id
     resume_data = opts.delete(:resume_data)
     run_locator = SessionLocator.new(workdir, session_id:)
     logger      = opts.delete(:logger) || SessionLogger.build(run_locator.session_log_path)
     # The FileList is built here so it can carry the run's own logger: the
-    # posture audit line must land in the same harness.log the Harness writes.
+    # posture audit line must land in the same context.log the TurnEngine writes.
     file_list = FileList.new([], workdir: workdir, logger:)
     # A hand-built options hash has no 'auto_save' key; a real run always
     # carries the CLI-resolved boolean (cli_options folds config nil -> true).
     opts = DEFAULT_AUTO_SAVE.merge(opts)
     # Per-connection model values (num_ctx/base_url/api/...) belong to a model
     # PROFILE, not to settings (#286). A spec that pins them gets a single
-    # profile declaring them, named for the model it asks for, so the Harness
+    # profile declaring them, named for the model it asks for, so the TurnEngine
     # seeds its ModelConfig exactly as a config-resolved run does. A spec that
     # already supplies model_profiles is left alone.
     add_seed_profile(opts)
     # Mirror CLI: SystemSettings is resolved from the run's options (the posture/
-    # consent state lives there now) and passed to the Harness. For a resumed run
+    # consent state lives there now) and passed to the TurnEngine. For a resumed run
     # the four session-persisted postures are applied over it by
-    # Harness#apply_resume_state (SystemSettings#restore_persisted), so the saved
+    # TurnEngine#apply_resume_state (SystemSettings#restore_persisted), so the saved
     # choice wins over the config (#221); the config-only flags stay as resolved.
     # A spec may pin a non-default job manifest (e.g. :sub_agent) to exercise what
     # that kind is given - and which MCP servers its patterns admit (#652).
     manifest = opts.delete(:manifest)
     # The run's ONE Mcp::Manager (#687), over the run's own logger so its notes
-    # land in the same harness.log the Harness writes. A spec may pin its own.
+    # land in the same context.log the TurnEngine writes. A spec may pin its own.
     mcp      = opts.delete(:mcp) || Mcp::Manager.new(logger:)
-    Harness.new(file_list, settings: SystemSettings.from_options(opts),
+    TurnEngine.new(file_list, settings: SystemSettings.from_options(opts),
                         mcp:,
                         locator: run_locator, logger:, resume_data:,
                         manifest: manifest || ToolManifest::FULL)
@@ -116,7 +116,7 @@ module HarnessSpecSupport
   DEFAULT_AUTO_SAVE = { auto_save: true }.freeze
 
   # The per-connection model values a spec pins, folded into one profile so the
-  # Harness seeds ModelConfig the way a config-resolved run does (#286).
+  # TurnEngine seeds ModelConfig the way a config-resolved run does (#286).
   PER_CONNECTION_KEYS = %i[
     num_ctx base_url api token vision max_tokens num_predict reasoning_effort
     temperature top_p top_k min_p presence_penalty repeat_penalty
@@ -146,11 +146,11 @@ module HarnessSpecSupport
     Dir.exist?(dir) ? Dir.children(dir) : []
   end
 
-  # A harness whose client plays a scripted response sequence (see
+  # An engine whose client plays a scripted response sequence (see
   # FakeScriptedClient) - the call_llm specs use it to drive multi-
   # round tool loops and mid-loop failures.
-  def build_harness_with_responses(responses = [{ content: 'done', reasoning: nil }], options = {})
-    h = build_harness(options)
+  def build_turn_engine_with_responses(responses = [{ content: 'done', reasoning: nil }], options = {})
+    h = build_turn_engine(options)
     h.instance_variable_set(:@client, FakeScriptedClient.new(responses))
     h
   end
@@ -161,10 +161,10 @@ module HarnessSpecSupport
     FakeScriptedClient.new(responses)
   end
 
-  def seed_usage(harness, prompt_tokens)
-    harness.session.add_user('hello')
-    harness.session.add_assistant('hi')
-    harness.session.record_stats(usage: { prompt_tokens: prompt_tokens, total_tokens: prompt_tokens + 867 })
+  def seed_usage(turn_engine, prompt_tokens)
+    turn_engine.session.add_user('hello')
+    turn_engine.session.add_assistant('hi')
+    turn_engine.session.record_stats(usage: { prompt_tokens: prompt_tokens, total_tokens: prompt_tokens + 867 })
   end
 
   def drained_lines(task)

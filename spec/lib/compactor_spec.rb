@@ -99,7 +99,7 @@ RSpec.describe Compactor do
       )
 
       expect { compactor.request_summary(chain, 'Summarize.') }
-        .to raise_error(HarnessError, /tool call \(file.write\) instead of a summary/)
+        .to raise_error(TurnEngineError, /tool call \(file.write\) instead of a summary/)
     end
 
     it 'keeps a text answer that also carries tool calls, and logs the calls' do
@@ -116,7 +116,7 @@ RSpec.describe Compactor do
       allow(client).to receive(:chat).and_return(answer('   '))
 
       expect { compactor.request_summary(chain, 'Summarize.') }
-        .to raise_error(HarnessError, /empty summary/)
+        .to raise_error(TurnEngineError, /empty summary/)
     end
   end
 
@@ -216,7 +216,7 @@ RSpec.describe Compactor do
       allow(client).to receive(:chat).and_return(answer('   '))
 
       expect { compactor.summarize(chain, 'Summarize.') }
-        .to raise_error(HarnessError, /empty summary/)
+        .to raise_error(TurnEngineError, /empty summary/)
       expect(client).to have_received(:chat).once
     end
   end

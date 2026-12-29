@@ -243,7 +243,7 @@ module Tools
     end
 
     # An image response (issue #451): the body is a byte container, not text, so
-    # it returns a ToolResult the Harness routes through ImageDelivery (spill +
+    # it returns a ToolResult the TurnEngine routes through ImageDelivery (spill +
     # optional inline) instead of being truncated as text. It carries a name_hint
     # taken from the URL so the saved blob names the artifact; there is no
     # original on-disk path for a download, so delivery spills the copy.

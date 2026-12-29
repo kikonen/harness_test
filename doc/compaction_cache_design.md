@@ -16,18 +16,18 @@ and a chat template renders BOTH of these into it:
 1. the message chain, starting at message 0 (the system message);
 2. the tool definitions, when the request sends any.
 
-So a fork has to match on both axes. `Harness#tools_payload` is the single
+So a fork has to match on both axes. `TurnEngine#tools_payload` is the single
 source of the tool definitions, and the three advisory callers now send it:
 
 | request | chain | tools |
 | --- | --- | --- |
-| live turn (`Harness#call_llm`) | `session.chain` | `tools_payload` |
+| live turn (`TurnEngine#call_llm`) | `session.chain` | `tools_payload` |
 | `Compactor#request_summary` (both compact paths) | the chain AS IS | `tools_payload` |
 | `SafetyCheck.run` (both callers) | `truncate_for_check(chain)` | caller's `tools:` |
 
 ## Why it was expensive before: measured, on a live server
 
-From a real session's `harness.log` (2026-10-23, an OpenAI-compatible endpoint,
+From a real session's `context.log` (2026-10-23, an OpenAI-compatible endpoint,
 `num_ctx` 140K-ish). In-loop compaction, taken straight from the log:
 
 ```
@@ -94,7 +94,7 @@ Sending the summary call a SMALLER tool set is the obvious way to pay for the
 tools region, and it is exactly what breaks the cache: a subset is a different
 payload, and a different payload is a different rendered prompt - the same failure
 `tools: nil` had. For a prefix hit the fork's payload must be byte-identical to
-the payload of the request the fork extends, so `Harness#tools_payload` is shared
+the payload of the request the fork extends, so `TurnEngine#tools_payload` is shared
 by all of them rather than tuned per fork.
 
 What CAN be limited is the payload EVERY request pays, and the numbers say where
@@ -136,7 +136,7 @@ dropping - dropping cannot fix it, so it re-raises.
 
 ## Measuring it
 
-`ruby analysis/246/repro.rb` (no server needed) builds a real `Harness` with this
+`ruby analysis/246/repro.rb` (no server needed) builds a real `TurnEngine` with this
 project's real `harness.md` and reports, for `#compact_session`,
 `#check_inloop_compaction` and `SafetyCheck.run`, whether each fork's chain is a
 byte-identical extension and whether its tools payload equals the live turn's. It

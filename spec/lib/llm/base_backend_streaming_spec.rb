@@ -407,7 +407,7 @@ RSpec.describe "BaseBackend streaming" do
       end
     end
 
-    it 'raises StreamError (an LLMError) so the harness reports a lost turn' do
+    it 'raises StreamError (an LLMError) so the turn_engine reports a lost turn' do
       expect(LLM::StreamError.ancestors).to include(LLMError)
     end
 

@@ -17,7 +17,7 @@ module Tools
       @file_list = file_list
       super(
         name: "file.list",
-        description: "Lists files matching a glob pattern under the harness working directory. " \
+        description: "Lists files matching a glob pattern under the turn_engine working directory. " \
                      "The pattern must reside inside the working directory (e.g. `lib/**/*.rb`). " \
                      "Sensitive files are excluded from the results.",
         parameters: {

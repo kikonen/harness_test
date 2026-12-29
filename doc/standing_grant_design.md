@@ -63,7 +63,7 @@ The reason to keep both: a posture is a live *behaviour* a user flips at the
 prompt, so it must never persist into a resumed run's stored grants. A standing
 grant is a *property of the project* the owner wrote in their own config, so it
 should behave like every other grant - visible, saved, and revocable like any
-grant. `#seed_standing_grant` runs BEFORE `Harness#initialize` restores a
+grant. `#seed_standing_grant` runs BEFORE `TurnEngine#initialize` restores a
 session, and `Session#restore` clears the list first, so a resumed run ends with
 exactly the grants its session file saved: a `/clear` made before saving is not
 silently undone by the resume (the #105 rule that a grant must never reappear

@@ -38,12 +38,12 @@ RSpec.describe CommandHelp do
 
     it 'refuses an unknown group: help in no group vanishes from the table' do
       expect { build(group: :nonsense) }
-        .to raise_error(HarnessError, /unknown help group :nonsense/)
+        .to raise_error(TurnEngineError, /unknown help group :nonsense/)
     end
 
     it 'refuses an empty usage or summary' do
-      expect { build(usage: '  ') }.to raise_error(HarnessError, /needs a usage and a summary/)
-      expect { build(summary: '') }.to raise_error(HarnessError, /needs a usage and a summary/)
+      expect { build(usage: '  ') }.to raise_error(TurnEngineError, /needs a usage and a summary/)
+      expect { build(summary: '') }.to raise_error(TurnEngineError, /needs a usage and a summary/)
     end
   end
 

@@ -16,7 +16,7 @@ module Tools
       super(
         name: "file.delete",
         description: "Deletes a file from disk. " \
-                     "Paths are relative to the harness working directory. " \
+                     "Paths are relative to the turn_engine working directory. " \
                      "Deleting requires explicit user approval.",
         parameters: {
           type: "object",

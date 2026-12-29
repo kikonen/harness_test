@@ -163,13 +163,13 @@ contract:
   (the workdir itself has no relative form, and a `nil` rel is what makes the whole
   tree covered - that is the point of the posture);
 - it rejects `protected_space?`, so a protected dir keeps its dialog;
-- it is read LIVE through a lambda (`Harness#initialize` wires `-> { yolo? }`), so a
+- it is read LIVE through a lambda (`TurnEngine#initialize` wires `-> { yolo? }`), so a
   `/yolo` at the idle prompt or a mid-turn flip applies to the very next tool call,
   and switching it off removes the coverage at once;
 - it stores NOTHING in `@grants` and never reaches `#accessible_paths`, because
   consent posture is user-side state and a session saves grants - a resumed session
   must not inherit a standing file grant from a posture;
-- it announces once per MODE per session (a status line plus a harness.log line):
+- it announces once per MODE per session (a status line plus a context.log line):
   an auto-approval must leave a trace, the same rule YOLO's shell runs follow, but a
   per-access line would bury the log in one line per candidate file.
 
@@ -211,7 +211,7 @@ now explicit:
   and `.env*`; a bare `.git` is still ungrantable (`:blocked`, `grant_access`
   refuses); `..` cannot smuggle a name out of a zone.
 - `spec/lib/tools/dir_delete_tool_spec.rb` - a keep zone holding a scratch repo
-  is deleted path by path into harness.log, while the zone list's own `.git` and
+  is deleted path by path into context.log, while the zone list's own `.git` and
   the project's `.git` survive the same call.
 
 The zone pattern was also mutation-probed: each weakened variant (no `<n>`

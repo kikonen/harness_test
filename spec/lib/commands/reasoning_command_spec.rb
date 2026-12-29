@@ -7,14 +7,14 @@ require 'system_settings'
 require 'commands/reasoning_command'
 
 # issue #98: /reasoning shows the reasoning text of the last response, which
-# is otherwise only visible in .harness/sessions/<session-id>/harness.log.
+# is otherwise only visible in .harness/sessions/<session-id>/context.log.
 # issue #784: with a word or a count it ALSO sets the display posture - how many
 # lines of reasoning one plan: entry may take, saved with the session.
 RSpec.describe Commands::ReasoningCommand do
   let(:session) { Session.new('system prompt', file_cache: SessionFileCache.new) }
 
-  # A minimal stand-in for Harness providing only what the command uses.
-  let(:harness) do
+  # A minimal stand-in for TurnEngine providing only what the command uses.
+  let(:turn_engine) do
     Class.new do
       attr_reader :session
 
@@ -29,7 +29,7 @@ RSpec.describe Commands::ReasoningCommand do
   def run_command
     io      = StringIO.new
     registry = JobRegistry.new(logger: Logger.new(File::NULL))
-    registry.add_job(kind: :main, harness:)
+    registry.add_job(kind: :main, turn_engine:)
     command = described_class.new(registry:, file_list: nil, ui: UI::Console.new(stdout: io))
     command.handle('')
     io.string
@@ -41,7 +41,7 @@ RSpec.describe Commands::ReasoningCommand do
   def run_posture(args, settings)
     io = StringIO.new
     registry = JobRegistry.new(logger: Logger.new(File::NULL))
-    registry.add_job(kind: :main, harness:)
+    registry.add_job(kind: :main, turn_engine:)
     described_class.new(registry:, file_list: nil, settings:,
                         ui: UI::Console.new(stdout: io)).handle(args)
     [io.string, settings]

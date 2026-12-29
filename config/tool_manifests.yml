@@ -18,7 +18,7 @@
 # config declares (server names are config's, so a pattern list cannot name
 # them one by one). This is also what decides whether a server is connected at
 # all: a server whose namespace no pattern admits has every tool filtered out
-# anyway, so HarnessFactory does not spawn it. MCP availability is declared
+# anyway, so TurnEngineFactory does not spawn it. MCP availability is declared
 # here, never decided in code (issue #652, token #687).
 #
 # To give a restricted kind ONE specific MCP server instead of all of them,
@@ -55,7 +55,7 @@ timed: full
 # ui.notify is deliberately NOT granted: a sub-agent's final text is delivered to
 # its requester as a message, never printed for the user, so it has no console to
 # notify (the base system prompt's advice to use ui.notify is overridden by the
-# identity block HarnessFactory adds to a sub-agent's system message, issue #677).
+# identity block TurnEngineFactory adds to a sub-agent's system message, issue #677).
 # ui.dialog IS granted - a peer can still ask a question - but the identity block
 # warns it runs in the background and to prefer a stated assumption, since a
 # background dialog surfaces to the user mid-run and blocks that job.

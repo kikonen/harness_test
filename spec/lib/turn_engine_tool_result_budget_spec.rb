@@ -2,7 +2,7 @@
 
 require 'spec_helper'
 require 'tmpdir'
-require 'harness'
+require 'turn_engine'
 require 'file_list'
 require 'system_settings'
 
@@ -17,26 +17,26 @@ RSpec.describe ToolCallRunner, 'tool-result byte budget (issue #551)' do
   before { allow_any_instance_of(SandboxGemfile).to receive(:lock_seeded?).and_return(true) }
 
   def build(options = {})
-    opts = { system_file: Harness::DEFAULT_SYSTEM_PROMPT_FILE,
+    opts = { system_file: TurnEngine::DEFAULT_SYSTEM_PROMPT_FILE,
              num_ctx: 65_536 }.merge(options)
     session_id  = opts.delete(:session_id) || SessionLocator.new(workdir).fresh_id
     run_locator = SessionLocator.new(workdir, session_id:)
     logger      = SessionLogger.build(run_locator.session_log_path)
-    Harness.new(FileList.new([], workdir: workdir, logger: Logger.new(File::NULL)),
+    TurnEngine.new(FileList.new([], workdir: workdir, logger: Logger.new(File::NULL)),
                 settings: SystemSettings.from_options(opts),
                 mcp: Mcp::Manager.new(logger:),
                 locator: run_locator, logger:)
   end
 
   # The gate as a callable: a tool whose execute returns `text`, run through
-  # the real ports so the spill lands in this harness' own session dir.
-  def gate(harness, name, text)
-    harness.tool_registry.register(
+  # the real ports so the spill lands in this engine's own session dir.
+  def gate(turn_engine, name, text)
+    turn_engine.tool_registry.register(
       Class.new(Tool) do
         define_method(:execute) { |_args| text }
       end.new(name: name, description: 'capped', parameters: {}, logger: Logger.new(File::NULL)))
     call = { id: 'c1', function: { name: name, arguments: '{}' } }
-    harness.tool_call_runner.execute(call, harness.tool_call_ports)
+    turn_engine.tool_call_runner.execute(call, turn_engine.tool_call_ports)
   end
 
   def huge(bytes: 200_000)
@@ -108,7 +108,7 @@ RSpec.describe ToolCallRunner, 'tool-result byte budget (issue #551)' do
     expect(gate(h, 'blender.shot', result)).to be(result)
   end
 
-  it 'reports the cap in harness.log so an oversized command is recoverable' do
+  it 'reports the cap in context.log so an oversized command is recoverable' do
     h   = build(output_result_bytes: 10_000, session_id: 'sess-4')
     out = gate(h, 'shell.run', huge)
     log = log_of('sess-4')
@@ -146,7 +146,7 @@ RSpec.describe ToolCallRunner, 'tool-result byte budget (issue #551)' do
       gate(h, 'shell.run', huge)
 
       reader = h.tool_call_ports.spill_reader
-      expect(reader.read_spilled_result('lib/harness.rb')).to be_nil
+      expect(reader.read_spilled_result('lib/turn_engine.rb')).to be_nil
       expect(reader.read_spilled_result(spill_path('other'))).to be_nil
     end
 
@@ -159,7 +159,7 @@ RSpec.describe ToolCallRunner, 'tool-result byte budget (issue #551)' do
     end
     # A spill file is slightly BIGGER than the byte budget (the notice is added
     # on the way out), so a spill read that came back over the limit was fitted
-    # again: the read spilled the spill and harness.log reported a cap the model
+    # again: the read spilled the spill and context.log reported a cap the model
     # never received.
     it 'does not re-spill a spill read that is already capped' do
       h = build(output_result_bytes: 10_000, session_id: 'sess-9')

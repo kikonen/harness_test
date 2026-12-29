@@ -3,7 +3,7 @@
 require_relative "session"
 
 # What happens to a tool-result image (issue #449). ONE place decides, so the
-# MCP adapter, Harness and the backends cannot disagree about whether the model
+# MCP adapter, TurnEngine and the backends cannot disagree about whether the model
 # was given pixels or only a path. doc/mcp_images_design.md.
 #
 # EVERY image is spilled to the blob store when the write is possible: that is

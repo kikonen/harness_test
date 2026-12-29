@@ -9,7 +9,7 @@ require_relative "../result_spill"
 module Tools
 
   class FileReadTool < Tool
-    # spill_reader: an object with read_spilled_result(path) (the run's Harness),
+    # spill_reader: an object with read_spilled_result(path) (the run's TurnEngine),
     # or nil. A tool result too large for the conversation is spilled into the
     # session dir, which FileList blocks as harness state, so the owner answers
     # a spill read (issue #551).
@@ -26,7 +26,7 @@ module Tools
       super(
         name: "file.read",
         description: "Reads the contents of a file. " \
-                     "Paths are relative to the harness working directory. " \
+                     "Paths are relative to the turn_engine working directory. " \
                      "Returns the full file content. A file larger than the " \
                      "byte budget returns its first and last bytes with the " \
                      "middle named - search it, or read a narrower file, for " \
@@ -79,7 +79,7 @@ module Tools
       return read_slice(path, shown, args["offset"], args["limit"]) if args["offset"]
 
       # The pre-read size gate (issue #551): an oversized file is never loaded
-      # whole, so one read cannot blow up this tool's string, harness.log, or
+      # whole, so one read cannot blow up this tool's string, context.log, or
       # the chain. Same head+tail rule the byte budget uses, applied to BYTES.
       if File.size(path) > @byte_budget
         content, total = OutputBudget.read_capped(path, limit: @byte_budget)

@@ -5,9 +5,9 @@ require_relative "../llm/usage_stats"
 
 # The job's reported stats surface (#588): the turn-stats report a finished or
 # aborted turn emits, the generation rate and wait lines the spinner reads, and
-# the context indicator. One instance per Harness, built by Harness#initialize;
-# the harness's stats verbs delegate here. It owns no state: it reads the
-# harness's collaborators (TurnStats, RequestLog, ContextLines) LIVE through
+# the context indicator. One instance per TurnEngine, built by TurnEngine#initialize;
+# the engine's stats verbs delegate here. It owns no state: it reads the
+# engine's collaborators (TurnStats, RequestLog, ContextLines) LIVE through
 # +owner+, so construction order does not matter.
 module Reporting
   class JobStats
@@ -28,7 +28,7 @@ module Reporting
       line = stats_line(stats)
       return nil if line.nil?
 
-      Worker.emit(:stats, origin: :harness, content: line)
+      Worker.emit(:stats, origin: :turn_engine, content: line)
     end
 
     # CommandHandler#report_turn_error reads an aborted turn through the
@@ -105,7 +105,7 @@ module Reporting
     end
 
     # The context text is ContextLines' (issue #582); these are the entry points
-    # the UI, the stats line and SessionManager reach through the harness.
+    # the UI, the stats line and SessionManager reach through the engine.
     def context_indicator
       @owner.context_lines.indicator
     end

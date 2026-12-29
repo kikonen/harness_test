@@ -9,7 +9,7 @@ require 'session_logger'
 RSpec.describe SessionLogger do
   it 'returns the same Logger for the same path (one writer per path)' do
     Dir.mktmpdir do |dir|
-      path = File.join(dir, 'harness.log')
+      path = File.join(dir, 'context.log')
 
       expect(described_class.build(path)).to equal(described_class.build(path))
     end
@@ -17,8 +17,8 @@ RSpec.describe SessionLogger do
 
   it 'returns distinct Loggers for distinct paths' do
     Dir.mktmpdir do |dir|
-      a = described_class.build(File.join(dir, 'a', 'harness.log'))
-      b = described_class.build(File.join(dir, 'b', 'harness.log'))
+      a = described_class.build(File.join(dir, 'a', 'context.log'))
+      b = described_class.build(File.join(dir, 'b', 'context.log'))
 
       expect(a).not_to equal(b)
     end
@@ -28,7 +28,7 @@ RSpec.describe SessionLogger do
   # sets to the job it services. An unnamed thread leaves no stamp.
   it 'stamps a line with the thread name (the job label the thread set)' do
     Dir.mktmpdir do |dir|
-      path = File.join(dir, 'harness.log')
+      path = File.join(dir, 'context.log')
       logger = described_class.build(path)
 
       t = Thread.new { logger.info('job work') }
@@ -43,7 +43,7 @@ RSpec.describe SessionLogger do
 
   it 'writes no stamp when the thread set no name' do
     Dir.mktmpdir do |dir|
-      path = File.join(dir, 'harness.log')
+      path = File.join(dir, 'context.log')
       # Main thread of a spec run has Thread.current.name == nil.
       described_class.build(path).info('unattributed')
 
@@ -54,7 +54,7 @@ RSpec.describe SessionLogger do
 
   it 'writes through the fixed line format under the per-session path' do
     Dir.mktmpdir do |dir|
-      path = File.join(dir, 'harness.log')
+      path = File.join(dir, 'context.log')
       described_class.build(path).info('one writer')
 
       line = File.read(path).lines.last

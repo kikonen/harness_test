@@ -3,8 +3,8 @@
 require_relative "spill_reader"
 
 # The narrow view ToolCallRunner is allowed to see of a run (issue #582):
-# built by Harness from its own state, so the tool-call half depends on these
-# ports and never on Harness itself. State that can change mid-run (the client
+# built by TurnEngine from its own state, so the tool-call half depends on these
+# ports and never on TurnEngine itself. State that can change mid-run (the client
 # after a model switch, the spill file set) arrives as a callable so a port
 # reads the live value.
 class ToolCallPorts

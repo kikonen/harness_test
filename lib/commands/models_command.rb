@@ -14,7 +14,7 @@ module Commands
 
     def handle(_args)
       # Every model fact - the catalogue and the resolved profile - is run-wide
-      # state read straight from the settings (#286), not routed through Harness.
+      # state read straight from the settings (#286), not routed through TurnEngine.
       profiles = @settings.model_profiles
       current  = @settings.resolved_profile_id
 

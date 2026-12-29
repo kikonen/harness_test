@@ -7,7 +7,7 @@ require_relative "../plans"
 # the session that produced it and survives context compaction (issue #359).
 # Writes go to the fixed store path the harness owns - no FileList grant is
 # asked for, because a plan call can name ONLY one plan of the store and never
-# a path. The write itself is recorded in harness.log by the harness' own
+# a path. The write itself is recorded in context.log by the harness' own
 # tool-call line. Design and the open decisions: doc/planning_mode_design.md.
 module Tools
   class PlanAddTool < Tool
@@ -55,7 +55,7 @@ module Tools
         overwrite: args["overwrite"] == true)
       status(:ok, "#{plan.name} (#{plan.chars} chars)")
       "ok: saved plan '#{plan.name}' (#{plan.chars} chars) in #{Plans::DIR}/"
-    rescue HarnessError => e
+    rescue TurnEngineError => e
       # A refusal is returned, not raised: the message names the limit and the
       # way out, because re-sending the same call shape would fail identically.
       status(:fail, e.message[0, 80])

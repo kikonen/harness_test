@@ -681,8 +681,8 @@ RSpec.describe Session do
     it 'shows the log file the caller supplied' do
       session.add_user('go')
 
-      expect(value_for(session.summary(log_file: '.harness/logs/x-harness.log'), 'Log file'))
-        .to eq('.harness/logs/x-harness.log')
+      expect(value_for(session.summary(log_file: '.harness/logs/x-context.log'), 'Log file'))
+        .to eq('.harness/logs/x-context.log')
     end
 
     # The session id is a run fact the CALLER passes in - Session owns no id, so

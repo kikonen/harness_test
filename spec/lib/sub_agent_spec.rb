@@ -3,8 +3,8 @@
 require 'spec_helper'
 require 'tmpdir'
 require 'job_registry'
-require 'harness'
-require 'harness_factory'
+require 'turn_engine'
+require 'turn_engine_factory'
 require 'file_list'
 require 'session_locator'
 require 'system_settings'
@@ -29,11 +29,11 @@ RSpec.describe SubAgent do
   end
 
   def factory
-    @factory ||= HarnessFactory.new(
+    @factory ||= TurnEngineFactory.new(
       registry:,
       locator: SessionLocator.new(workdir, session_id: SESSION_ID),
       settings: SystemSettings.from_options(
-        system_file: Harness::DEFAULT_SYSTEM_PROMPT_FILE, num_ctx: 65_536),
+        system_file: TurnEngine::DEFAULT_SYSTEM_PROMPT_FILE, num_ctx: 65_536),
       file_list: FileList.new([], workdir: workdir, logger: Logger.new(File::NULL)),
       logger: Logger.new(File::NULL),
       system_saver: nil)
@@ -43,7 +43,7 @@ RSpec.describe SubAgent do
   # bare one has no grant - a read would ask the MAIN thread for a dialog, which a
   # spec has no main loop to serve.
   def build_job(kind: :sub_agent, requested_by: nil)
-    factory.add_harness_job(kind:, requested_by:, base_file_list: granted_list)
+    factory.add_turn_engine_job(kind:, requested_by:, base_file_list: granted_list)
   end
 
   # A job launched a specific way (:explore / :spawn) under a factory whose run
@@ -51,14 +51,14 @@ RSpec.describe SubAgent do
   # round budget from config (#622). The default factory stays for every other
   # example.
   def build_launched(fac, kind: :sub_agent, requested_by: nil, launch: nil)
-    fac.add_harness_job(kind:, requested_by:, launch:, base_file_list: granted_list)
+    fac.add_turn_engine_job(kind:, requested_by:, launch:, base_file_list: granted_list)
   end
 
   def factory_with(settings_opts)
-    HarnessFactory.new(
+    TurnEngineFactory.new(
       registry:, locator: SessionLocator.new(workdir, session_id: SESSION_ID),
       settings: SystemSettings.from_options(
-        { system_file: Harness::DEFAULT_SYSTEM_PROMPT_FILE, num_ctx: 65_536 }.merge(settings_opts)),
+        { system_file: TurnEngine::DEFAULT_SYSTEM_PROMPT_FILE, num_ctx: 65_536 }.merge(settings_opts)),
       file_list: FileList.new([], workdir: workdir, logger: Logger.new(File::NULL)),
       logger: Logger.new(File::NULL), system_saver: nil)
   end
@@ -81,7 +81,7 @@ RSpec.describe SubAgent do
     it 'answers the requester through the job finish the registry drives' do
       main  = build_job(kind: :main)
       child = build_job(requested_by: main)
-      allow(child.harness.client).to receive(:chat).and_return(reply('the parser lives in lib/x.rb'))
+      allow(child.turn_engine.client).to receive(:chat).and_return(reply('the parser lives in lib/x.rb'))
 
       findings = SubAgent.new(job: child, instruction: 'find the parser').run
 
@@ -92,7 +92,7 @@ RSpec.describe SubAgent do
       main  = build_job(kind: :main)
       child = build_job(requested_by: main)
       chains = []
-      allow(child.harness.client).to receive(:chat) do |messages, **_kwargs|
+      allow(child.turn_engine.client).to receive(:chat) do |messages, **_kwargs|
         chains << messages.dup
         chains.size == 1 ? tool_call_round('file.read', '{"path":"probe.txt"}') : reply('read it: a Job node')
       end
@@ -113,7 +113,7 @@ RSpec.describe SubAgent do
       main  = build_job(kind: :main)
       child = build_job(requested_by: main)
       chains = []
-      allow(child.harness.client).to receive(:chat) do |messages, **_kwargs|
+      allow(child.turn_engine.client).to receive(:chat) do |messages, **_kwargs|
         chains << messages.dup
         chains.size == 1 ? tool_call_round('file.write', '{"path":"x","content":"y"}') : reply('no write tool here')
       end
@@ -130,7 +130,7 @@ RSpec.describe SubAgent do
       main  = build_job(kind: :main)
       child = build_job(requested_by: main)
       calls = 0
-      allow(child.harness.client).to receive(:chat) do |*_args, **_kwargs|
+      allow(child.turn_engine.client).to receive(:chat) do |*_args, **_kwargs|
         calls += 1
         tool_call_round('file.info', '{"path":"lib"}')
       end
@@ -151,7 +151,7 @@ RSpec.describe SubAgent do
       main  = build_launched(fac, kind: :main)
       child = build_launched(fac, requested_by: main, launch: :explore)
       calls = 0
-      allow(child.harness.client).to receive(:chat) do |*_args, **_kwargs|
+      allow(child.turn_engine.client).to receive(:chat) do |*_args, **_kwargs|
         calls += 1
         tool_call_round('file.info', '{"path":"lib"}')
       end
@@ -169,7 +169,7 @@ RSpec.describe SubAgent do
       main  = build_launched(fac, kind: :main)
       child = build_launched(fac, requested_by: main, launch: :spawn)
       calls = 0
-      allow(child.harness.client).to receive(:chat) do |*_args, **_kwargs|
+      allow(child.turn_engine.client).to receive(:chat) do |*_args, **_kwargs|
         calls += 1
         tool_call_round('file.info', '{"path":"lib"}')
       end
@@ -186,7 +186,7 @@ RSpec.describe SubAgent do
       fac   = factory_with(sub_agent_limits: { explore: { max_iterations: 8 } })
       main  = build_launched(fac, kind: :main)
       child = build_launched(fac, requested_by: main, launch: :explore)
-      allow(child.harness.client).to receive(:chat) do |*_args, **_kwargs|
+      allow(child.turn_engine.client).to receive(:chat) do |*_args, **_kwargs|
         tool_call_round('file.info', '{"path":"lib"}')
       end
 
@@ -198,7 +198,7 @@ RSpec.describe SubAgent do
     it 'truncates findings head+tail at its own cap (#621)' do
       main  = build_job(kind: :main)
       child = build_job(requested_by: main)
-      allow(child.harness.client).to receive(:chat)
+      allow(child.turn_engine.client).to receive(:chat)
         .and_return(reply(('x' * 60) + 'MIDDLE' + ('y' * 60)))
 
       findings = SubAgent.new(job: child, instruction: 'be long',
@@ -217,18 +217,18 @@ RSpec.describe SubAgent do
     # chain, unbounded - walking it toward the token wall the budget exists to
     # keep every agent off.
     it 'caps its own oversized tool result via the shared budget path (#619)' do
-      small_output = HarnessFactory.new(
+      small_output = TurnEngineFactory.new(
         registry:, locator: SessionLocator.new(workdir, session_id: SESSION_ID),
         settings: SystemSettings.from_options(
-          system_file: Harness::DEFAULT_SYSTEM_PROMPT_FILE, num_ctx: 65_536,
+          system_file: TurnEngine::DEFAULT_SYSTEM_PROMPT_FILE, num_ctx: 65_536,
           output_result_bytes: 300),
         file_list: FileList.new([], workdir: workdir, logger: Logger.new(File::NULL)),
         logger: Logger.new(File::NULL), system_saver: nil)
-      main  = small_output.add_harness_job(kind: :main, base_file_list: granted_list)
-      child = small_output.add_harness_job(kind: :sub_agent, requested_by: main,
+      main  = small_output.add_turn_engine_job(kind: :main, base_file_list: granted_list)
+      child = small_output.add_turn_engine_job(kind: :sub_agent, requested_by: main,
                                            base_file_list: granted_list)
       chains = []
-      allow(child.harness.client).to receive(:chat) do |messages, **_kwargs|
+      allow(child.turn_engine.client).to receive(:chat) do |messages, **_kwargs|
         chains << messages.dup
         chains.size == 1 ? tool_call_round('file.search', '{"pattern":"needle"}') : reply('done')
       end
@@ -250,7 +250,7 @@ RSpec.describe SubAgent do
     it 'returns an error value when the request itself fails' do
       main  = build_job(kind: :main)
       child = build_job(requested_by: main)
-      allow(child.harness.client).to receive(:chat).and_raise(LLMError, 'server down')
+      allow(child.turn_engine.client).to receive(:chat).and_raise(LLMError, 'server down')
 
       findings = SubAgent.new(job: child, instruction: 'read').run
 
@@ -264,7 +264,7 @@ RSpec.describe SubAgent do
       # The first round reads a file, the request after it dies: what was already
       # read is still worth reporting to the requester.
       calls = 0
-      allow(child.harness.client).to receive(:chat) do |*_args, **_kwargs|
+      allow(child.turn_engine.client).to receive(:chat) do |*_args, **_kwargs|
         calls += 1
         raise LLMError, 'connection reset' if calls > 1
 
@@ -283,7 +283,7 @@ RSpec.describe SubAgent do
       main  = build_job(kind: :main)
       child = build_job(requested_by: main)
       calls = 0
-      allow(child.harness.client).to receive(:chat) do |*_args, **_kwargs|
+      allow(child.turn_engine.client).to receive(:chat) do |*_args, **_kwargs|
         calls += 1
         raise LLMError, 'connection reset' if calls > 3
 
@@ -305,16 +305,16 @@ RSpec.describe SubAgent do
     # pinned here for a peer driven directly.
     it 'logs its tool calls like the foreground turn (issue #633)' do
       logio = StringIO.new
-      fac = HarnessFactory.new(
+      fac = TurnEngineFactory.new(
         registry:, locator: SessionLocator.new(workdir, session_id: SESSION_ID),
         settings: SystemSettings.from_options(
-          system_file: Harness::DEFAULT_SYSTEM_PROMPT_FILE, num_ctx: 65_536),
+          system_file: TurnEngine::DEFAULT_SYSTEM_PROMPT_FILE, num_ctx: 65_536),
         file_list: FileList.new([], workdir: workdir, logger: Logger.new(File::NULL)),
         logger: Logger.new(logio), system_saver: nil)
-      main  = fac.add_harness_job(kind: :main, base_file_list: granted_list)
-      child = fac.add_harness_job(kind: :sub_agent, requested_by: main,
+      main  = fac.add_turn_engine_job(kind: :main, base_file_list: granted_list)
+      child = fac.add_turn_engine_job(kind: :sub_agent, requested_by: main,
                                   base_file_list: granted_list)
-      allow(child.harness.client).to receive(:chat)
+      allow(child.turn_engine.client).to receive(:chat)
         .and_return(tool_call_round('file.info', '{"path":"lib"}'), reply('done'))
 
       SubAgent.new(job: child, instruction: 'look').run
@@ -329,15 +329,15 @@ RSpec.describe SubAgent do
       main  = build_job(kind: :main)
       child = build_job(requested_by: main)
       usage = { prompt_tokens: 1234, completion_tokens: 56, total_tokens: 1290 }
-      allow(child.harness.client).to receive(:chat)
+      allow(child.turn_engine.client).to receive(:chat)
         .and_return(reply('found it').merge(usage: usage))
 
       SubAgent.new(job: child, instruction: 'find it').run
 
-      expect(child.harness.session.context_used).to eq(tokens: 1234, estimated: false)
+      expect(child.turn_engine.session.context_used).to eq(tokens: 1234, estimated: false)
       # The cell is populated (not blank); no window shown because this double's
       # model_config carries no num_ctx - which ctx_of reports honestly.
-      expect(AgentStats.ctx_of(child.harness)).to include('1234')
+      expect(AgentStats.ctx_of(child.turn_engine)).to include('1234')
     end
 
     # The LAST call carries the whole chain, so it must replace the earlier ones
@@ -346,7 +346,7 @@ RSpec.describe SubAgent do
       main  = build_job(kind: :main)
       child = build_job(requested_by: main)
       calls = 0
-      allow(child.harness.client).to receive(:chat) do |*_args, **_kwargs|
+      allow(child.turn_engine.client).to receive(:chat) do |*_args, **_kwargs|
         calls += 1
         usage = { prompt_tokens: calls == 1 ? 100 : 250 }
         body  = calls == 1 ? tool_call_round('file.info', '{"path":"lib"}') : reply('done')
@@ -355,34 +355,34 @@ RSpec.describe SubAgent do
 
       SubAgent.new(job: child, instruction: 'look').run
 
-      expect(child.harness.session.context_used).to eq(tokens: 250, estimated: false)
+      expect(child.turn_engine.session.context_used).to eq(tokens: 250, estimated: false)
     end
 
     it 'estimates ctx when the backend reports no usage (issue #657, #677)' do
       main  = build_job(kind: :main)
       child = build_job(requested_by: main)
-      allow(child.harness.client).to receive(:chat).and_return(reply('no usage'))
+      allow(child.turn_engine.client).to receive(:chat).and_return(reply('no usage'))
 
       SubAgent.new(job: child, instruction: 'read').run
 
       # #677 moved the round onto the job's own chain, so the session is no longer
       # empty after a round: a backend reporting no usage now falls back to the same
       # char estimate the foreground shows, not a blank and not a measured lie.
-      expect(child.harness.session.context_used).to include(estimated: true)
-      expect(child.harness.session.context_used[:tokens]).to be_positive
-      expect(AgentStats.ctx_of(child.harness)).to match(/\A\d+\z/)
+      expect(child.turn_engine.session.context_used).to include(estimated: true)
+      expect(child.turn_engine.session.context_used[:tokens]).to be_positive
+      expect(AgentStats.ctx_of(child.turn_engine)).to match(/\A\d+\z/)
     end
 
     it 'refuses a job with no agent' do
       job = registry.add_job(kind: :sub_agent)
 
       expect { SubAgent.new(job:, instruction: 'x').run }
-        .to raise_error(HarnessError, /has no agent/)
+        .to raise_error(TurnEngineError, /has no agent/)
     end
   end
 
   # The buffered request a sub-agent gets is NOT a sub-agent switch: streaming
-  # belongs to the run's FOREGROUND job (Harness#stream? -> JobRegistry#foreground),
+  # belongs to the run's FOREGROUND job (TurnEngine#stream? -> JobRegistry#foreground),
   # because the stream's only consumer is that job's spinner tail. A peer is
   # buffered while it is a background job and streams once the user switches to it
   # (/jobs) - same job, same run posture.
@@ -392,7 +392,7 @@ RSpec.describe SubAgent do
       main  = build_launched(fac, kind: :main)
       child = build_launched(fac, kind: :sub_agent, requested_by: main)
       flags = []
-      allow(child.harness.client).to receive(:chat) do |*_args, **kwargs|
+      allow(child.turn_engine.client).to receive(:chat) do |*_args, **kwargs|
         flags << kwargs[:stream]
         reply('done')
       end
@@ -400,12 +400,12 @@ RSpec.describe SubAgent do
       SubAgent.new(job: child, instruction: 'look').run
       # The run switches to the peer: its NEXT request carries the stream.
       registry.foreground = child.id
-      child.harness.call_llm
+      child.turn_engine.call_llm
 
       expect(flags).to eq([false, true])
       # The posture moved with the shown job, it did not follow the caller.
-      expect(main.harness.stream?).to be false
-      expect(child.harness.stream?).to be true
+      expect(main.turn_engine.stream?).to be false
+      expect(child.turn_engine.stream?).to be true
     end
   end
 
@@ -416,7 +416,7 @@ RSpec.describe SubAgent do
     it 'carries a sub-agent identity block in the single system message' do
       main  = build_job(kind: :main)
       child = build_job(requested_by: main)
-      prompt = child.harness.session.system_prompt
+      prompt = child.turn_engine.session.system_prompt
 
       expect(prompt).to include('You Are a Sub-Agent')
       expect(prompt).to include("job ##{child.id}")
@@ -430,7 +430,7 @@ RSpec.describe SubAgent do
       # A depth-1 peer sits under the cap, so it may still start its own peers.
       expect(prompt).to include('may start your own sub-agent peers')
       # The chain shape is unchanged: identity rides the one system message.
-      expect(child.harness.session.chain.first.role).to eq('system')
+      expect(child.turn_engine.session.chain.first.role).to eq('system')
     end
 
     # The whole point of the one-chain fix: round 1 lands on the job's own session,
@@ -438,12 +438,12 @@ RSpec.describe SubAgent do
     it 'runs round 1 on the job chain so a follow-up round sees it' do
       main  = build_job(kind: :main)
       child = build_job(requested_by: main)
-      allow(child.harness.client).to receive(:chat)
+      allow(child.turn_engine.client).to receive(:chat)
         .and_return(tool_call_round('file.info', '{"path":"lib"}'), reply('the answer'))
 
       SubAgent.new(job: child, instruction: 'find it').run
 
-      chain = child.harness.session.chain
+      chain = child.turn_engine.session.chain
       expect(chain.map(&:role)).to eq(%w[system user assistant tool assistant])
       contents = chain.map(&:content)
       expect(contents).to include('find it')
@@ -452,13 +452,13 @@ RSpec.describe SubAgent do
       # A follow-up (the relay round answers over this same session): what the peer
       # next sends already holds round 1's instruction and its own answer.
       sent = nil
-      allow(child.harness.client).to receive(:chat) do |messages, **_kwargs|
+      allow(child.turn_engine.client).to receive(:chat) do |messages, **_kwargs|
         sent = messages
         reply('round 2 sees it')
       end
-      child.harness.session.add_user('follow up please')
+      child.turn_engine.session.add_user('follow up please')
       # The wire boundary: a turn sends the chain's HASHES, not its Messages.
-      child.harness.client.chat(child.harness.session.chain.to_h_array, tools: nil, stream: false)
+      child.turn_engine.client.chat(child.turn_engine.session.chain.to_h_array, tools: nil, stream: false)
       expect(sent.map { |m| m[:content] }).to include('the answer')
     end
   end

@@ -48,12 +48,12 @@ RSpec.describe Commands::McpCommand do
   end
 
   def run(manager, registry)
-    harness = Object.new
-    harness.define_singleton_method(:mcp) { manager }
-    harness.define_singleton_method(:tool_registry) { registry }
+    turn_engine = Object.new
+    turn_engine.define_singleton_method(:mcp) { manager }
+    turn_engine.define_singleton_method(:tool_registry) { registry }
     stdout = StringIO.new
     described_class.new(
-      registry: (JobRegistry.new(logger: Logger.new(File::NULL)).tap { |r| r.add_job(kind: :main, harness:) }),
+      registry: (JobRegistry.new(logger: Logger.new(File::NULL)).tap { |r| r.add_job(kind: :main, turn_engine:) }),
       file_list: nil,
       ui: UI::Console.new(stdout: stdout)).handle('')
     stdout.string

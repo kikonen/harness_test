@@ -3,8 +3,8 @@
 require 'spec_helper'
 require 'tmpdir'
 require 'job_registry'
-require 'harness'
-require 'harness_factory'
+require 'turn_engine'
+require 'turn_engine_factory'
 require 'file_list'
 require 'session_locator'
 require 'system_settings'
@@ -29,11 +29,11 @@ RSpec.describe Tools::AgentSpawnTool do
   end
 
   def factory
-    @factory ||= HarnessFactory.new(
+    @factory ||= TurnEngineFactory.new(
       registry:,
       locator: SessionLocator.new(workdir, session_id: SPAWN_SESSION_ID),
       settings: SystemSettings.from_options(
-        system_file: Harness::DEFAULT_SYSTEM_PROMPT_FILE, num_ctx: 65_536),
+        system_file: TurnEngine::DEFAULT_SYSTEM_PROMPT_FILE, num_ctx: 65_536),
       file_list: FileList.new([], workdir: workdir, logger: Logger.new(File::NULL)),
       logger: Logger.new(File::NULL),
       system_saver: nil)
@@ -41,11 +41,11 @@ RSpec.describe Tools::AgentSpawnTool do
 
   def main_job
     registry.job_factory = factory
-    @main_job ||= factory.add_harness_job(kind: :main)
+    @main_job ||= factory.add_turn_engine_job(kind: :main)
   end
 
   def tool
-    @tool ||= Tools::AgentSpawnTool.new(main_job.harness, logger: Logger.new(File::NULL))
+    @tool ||= Tools::AgentSpawnTool.new(main_job.turn_engine, logger: Logger.new(File::NULL))
   end
 
   def run_tool(args)
@@ -55,7 +55,7 @@ RSpec.describe Tools::AgentSpawnTool do
   describe 'the handle' do
     it 'starts a conversable sub_agent job and returns its handle at once' do
       main = main_job
-      allow(main.harness.client).to receive(:chat)
+      allow(main.turn_engine.client).to receive(:chat)
 
       answer = run_tool('instruction' => 'find the parser')
 
@@ -71,7 +71,7 @@ RSpec.describe Tools::AgentSpawnTool do
     # the job open.
     it 'launches on the stays-open capability, not a one-off' do
       main_job
-      allow(main_job.harness.client).to receive(:chat)
+      allow(main_job.turn_engine.client).to receive(:chat)
 
       run_tool('instruction' => 'x')
 
@@ -84,7 +84,7 @@ RSpec.describe Tools::AgentSpawnTool do
     # name the ask after the tool-call that carried it is gone from the chain.
     it 'records the instruction as the peer job mission' do
       main_job
-      allow(main_job.harness.client).to receive(:chat)
+      allow(main_job.turn_engine.client).to receive(:chat)
 
       run_tool('instruction' => 'find the parser')
 
@@ -97,7 +97,7 @@ RSpec.describe Tools::AgentSpawnTool do
 
     it 'refuses when the run gave this agent no registry' do
       main = main_job
-      main.harness.registry = nil
+      main.turn_engine.registry = nil
 
       expect(tool.execute('instruction' => 'x')).to include('no registry')
     end
@@ -132,7 +132,7 @@ RSpec.describe Tools::AgentSpawnTool do
       seen = []
       allow(registry).to receive(:spawn_job) do |kind:, requester:, launch:, type:,
                                                mission: nil, &task|
-        peer = factory.add_harness_job(
+        peer = factory.add_turn_engine_job(
           kind:, requested_by: requester, launch:, type:, mission:)
         # The synchronous call IS the race window: the round runs inside
         # spawn_job, before the tool could assign the returned handle.
@@ -157,18 +157,18 @@ RSpec.describe Tools::AgentSpawnTool do
     def spawn_with_peer
       main = main_job
       main.mark_running
-      allow(main.harness.client).to receive(:chat)
+      allow(main.turn_engine.client).to receive(:chat)
       peer = nil
       allow(registry).to receive(:spawn_job) do |kind:, requester:, launch:, type:,
                                                mission: nil, &task|
-        peer = factory.add_harness_job(
+        peer = factory.add_turn_engine_job(
           kind:, requested_by: requester, launch:, type:, mission:)
         # The job rides the call, as spawn_job itself does (issue #825).
         peer.worker.submit_block(kind: :task, block: -> { task.call(peer) })
         peer
       end
       run_tool('instruction' => 'read the parser')
-      allow(peer.harness.client).to receive(:chat)
+      allow(peer.turn_engine.client).to receive(:chat)
         .and_return({ choices: [{ message: { content: 'the parser is in lib/x.rb', tool_calls: nil } }] })
       [main, peer]
     end
@@ -210,7 +210,7 @@ RSpec.describe Tools::AgentSpawnTool do
       allow(registry).to receive(:spawn_job) do |kind:, requester:, launch:, type:,
                                                mission: nil, &_task|
         seen = type
-        factory.add_harness_job(kind:, requested_by: requester, launch:, type:, mission:)
+        factory.add_turn_engine_job(kind:, requested_by: requester, launch:, type:, mission:)
       end
       answer = run_tool(args)
       [seen, answer]
@@ -222,7 +222,7 @@ RSpec.describe Tools::AgentSpawnTool do
 
       expect(seen).to eq(:sub_agent_writer)
       expect(peer.type).to eq(:sub_agent_writer)
-      expect(peer.harness.tool_registry.get('file.write')).not_to be_nil
+      expect(peer.turn_engine.tool_registry.get('file.write')).not_to be_nil
       expect(answer).to include('writer peer')
     end
 

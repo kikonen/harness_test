@@ -18,12 +18,12 @@ require 'tool_call_ports'
 require 'safety_check'
 
 # The batch safety pre-check, tested at the ToolCallRunner seam (issue #582):
-# the fixture supplies the ports, no Harness is built.
+# the fixture supplies the ports, no TurnEngine is built.
 RSpec.describe ToolCallRunner do
   def build_fixture(options = {})
     workdir = Dir.mktmpdir('precheck-spec')
     (@workdirs ||= []) << workdir
-    log_path = File.join(workdir, ".harness", "sessions", "spec", "harness.log")
+    log_path = File.join(workdir, ".harness", "sessions", "spec", "context.log")
     FileUtils.mkdir_p(File.dirname(log_path))
     logger   = SessionLogger.build(log_path)
     settings = SystemSettings.from_options(options)
@@ -67,7 +67,7 @@ RSpec.describe ToolCallRunner do
 
     let(:fixture) { precheck_fixture[0] }
     let(:ports) { precheck_fixture[1] }
-    let(:harness) { fixture }
+    let(:turn_engine) { fixture }
 
     # YOLO's auto-approval branch in CommandRunner#run returns before
     # safety_verdict_for is reached, so batch verdicts produced here can only be
@@ -121,7 +121,7 @@ RSpec.describe ToolCallRunner do
     # issue #344: the batch consumer binds by the number the model wrote, so an
     # out-of-order answer is still correct - and an answer that cannot be placed
     # caches NO verdicts (the runner then opens the dialog) instead of a shifted
-    # set. The drop itself goes to harness.log.
+    # set. The drop itself goes to context.log.
     it 'binds batch verdicts by number, and caches none when the answer cannot be placed' do
       numbered = instance_double('client')
       allow(numbered).to receive(:chat).and_return({ choices: [{ message: { content:
@@ -164,7 +164,7 @@ RSpec.describe ToolCallRunner do
 
       expect(captured.size).to eq(1)
       # #246: the fork carries the SAME tool definitions the live turn sends
-      # (Harness#tools_payload -> the live turn's own payload), because a chat
+      # (TurnEngine#tools_payload -> the live turn's own payload), because a chat
       # template renders them into the prompt - omitting them makes the fork a
       # different prompt, not a longer one. doc/compaction_cache_design.md.
       expect(captured[0][:tools]).to eq(ports.tool_registry.to_openai)

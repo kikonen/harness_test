@@ -24,7 +24,7 @@ RSpec.describe ModelConfig do
     end
 
     # A config default leaves the SELECTION nil so a session saves nil and a
-    # later change of the default still applies; HarnessFactory is what writes
+    # later change of the default still applies; TurnEngineFactory is what writes
     # the resolved default into a job's own ModelConfig.
     it 'leaves the selection nil when only the config default is set' do
       config = described_class.from_settings(

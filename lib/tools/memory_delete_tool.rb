@@ -5,7 +5,7 @@ require_relative "../memories"
 
 # Removes ONE memory (issue #10). Deleting a note is not a file delete: it takes
 # no DELETE grant because the argument is a note NAME, never a path, and the
-# removal is recorded in harness.log by the harness' own tool-call line.
+# removal is recorded in context.log by the harness' own tool-call line.
 module Tools
   class MemoryDeleteTool < Tool
     def initialize(memories, logger:)
@@ -16,7 +16,7 @@ module Tools
           "when a note has turned out to be wrong or is superseded by a " \
           "broader one - a stale memory is worse than none, because a later " \
           "session reads it as fact. No user approval is requested; the removal is " \
-          "recorded in harness.log.",
+          "recorded in context.log.",
         parameters: {
           type: "object",
           properties: {

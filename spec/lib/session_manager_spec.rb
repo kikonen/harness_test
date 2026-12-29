@@ -20,7 +20,7 @@ require 'compact_archive'
 # the session directory name), so a spec naming one names it here.
 SESSION_ID = 'aaaaaaaa-0000-0000-0000-000000000000'
 
-# Inert stand-ins for Harness#result_spill / Harness#compact_archive. The real
+# Inert stand-ins for TurnEngine#result_spill / TurnEngine#compact_archive. The real
 # harness answers both unconditionally, so a stub that reaches compaction
 # answers too; these specs never exercise the spill or trace I/O itself.
 class FakeResultSpill
@@ -49,14 +49,14 @@ RSpec.describe SessionManager do
     Worker.new(registry:, job:, logger: Logger.new(File::NULL))
   end
 
-  # A minimal stand-in for Harness providing only what SessionManager uses.
+  # A minimal stand-in for TurnEngine providing only what SessionManager uses.
   # NOTE: in the post-refactor design the harness no longer owns a spinner
   # or an output buffer - the buffer belongs to the JOB (lib/job.rb) and the
   # spinner to MainLoop (lib/main_loop.rb). SessionManager emits typed events onto the worker's outbox
   # (the single event queue) via `Worker.emit`. Specs that assert on emitted
   # entries set `Thread.current[:harness_worker]` to a worker instance and drain
   # its outbox; specs that drive the real drain loop go through MainLoop.
-  let(:harness) do
+  let(:turn_engine) do
     Class.new do
       attr_accessor :session, :locator, :client, :history, :file_list, :session_manager
 
@@ -70,12 +70,12 @@ RSpec.describe SessionManager do
       def markdown=(val); settings.markdown = val; end
       def markdown? = settings.markdown?
       # issue #405: save_session records what MCP servers connected, so the
-      # stub mirrors Harness#mcp_connected_summary (settable so a spec can put a
+      # stub mirrors TurnEngine#mcp_connected_summary (settable so a spec can put a
       # connected summary in place of the empty default).
       attr_writer :mcp_connected_summary
       def mcp_connected_summary = @mcp_connected_summary || []
       # issue #359: build_user_prompt states the planning expectation when the
-      # mode is on, so the stub mirrors Harness#plan? / plan=.
+      # mode is on, so the stub mirrors TurnEngine#plan? / plan=.
       attr_writer :plan
       def plan?; @plan == true; end
 
@@ -101,7 +101,7 @@ RSpec.describe SessionManager do
         SystemSettings::DEFAULT_COMPACT_AUTO_THRESHOLD
       end
 
-      # issue #151: default reserved headroom (the stub mirrors Harness).
+      # issue #151: default reserved headroom (the stub mirrors TurnEngine).
       def compact_reserved_tokens
         SystemSettings::DEFAULT_COMPACT_RESERVED_TOKENS
       end
@@ -115,7 +115,7 @@ RSpec.describe SessionManager do
         SystemSettings::DEFAULT_COMPACT_MAX_SIZE
       end
 
-      # Mirror Harness#result_spill / #compact_archive (unconditional there);
+      # Mirror TurnEngine#result_spill / #compact_archive (unconditional there);
       # inert - no spec here exercises spill or trace I/O.
       def result_spill
         @result_spill ||= FakeResultSpill.new
@@ -125,14 +125,14 @@ RSpec.describe SessionManager do
         @compact_archive ||= FakeCompactArchive.new
       end
 
-      # Mirrors Harness#tools_payload: the summary call sends the SAME tool
+      # Mirrors TurnEngine#tools_payload: the summary call sends the SAME tool
       # definitions the live turn sends (#246; doc/compaction_cache_design.md).
       def tools_payload
         [{ type: 'function', function: { name: 'test.echo', id: 'test.echo' } }]
       end
 
       # Delegates to the (stubbed) client so the spec can record call order.
-      # The kwargs mirror Harness#call_llm's per-turn overrides (a sub-agent's
+      # The kwargs mirror TurnEngine#call_llm's per-turn overrides (a sub-agent's
       # iteration bound and stream posture); these specs never set them.
       def call_llm(**)
         data = @client.chat(@session.chain.to_a)
@@ -143,7 +143,7 @@ RSpec.describe SessionManager do
         # no-op in specs
       end
 
-      # Mirrors Harness#context_indicator (the real one formats the same).
+      # Mirrors TurnEngine#context_indicator (the real one formats the same).
       def context_indicator
         used = @session.context_used
         return nil if used.nil?
@@ -151,21 +151,21 @@ RSpec.describe SessionManager do
         "🧠 ctx #{used[:estimated] ? '~' : ''}#{used[:tokens]}/#{model_config.num_ctx} (0%)"
       end
 
-      # Mirrors Harness#context_indicator_live (issue #126, compact form per
+      # Mirrors TurnEngine#context_indicator_live (issue #126, compact form per
       # issue #271): estimates the current chain. The spinner calls this every
       # frame, so it must exist.
       def context_indicator_live(_messages = nil)
         '🧠 ~0% (66K)'
       end
 
-      # Mirrors Harness#request_wait_suffix (issue #28): the spinner's suffix
+      # Mirrors TurnEngine#request_wait_suffix (issue #28): the spinner's suffix
       # is a callable the harness owns, because a streaming turn swaps it for
       # the live tail of the answer.
       def request_wait_suffix
         -> { context_indicator_live }
       end
 
-      # issue #430: stub mirrors Harness#report_discarded_note (run_prompt
+      # issue #430: stub mirrors TurnEngine#report_discarded_note (run_prompt
       # calls it for each submit the previous turn left held).
       attr_reader :discarded_notes
 
@@ -176,7 +176,7 @@ RSpec.describe SessionManager do
         note
       end
 
-      # Mirrors Harness#report_unread_peer_message: a peer's message the job
+      # Mirrors TurnEngine#report_unread_peer_message: a peer's message the job
       # never got a turn to read is NOT a user note the user should resend.
       attr_reader :unread_peer_messages
 
@@ -191,7 +191,7 @@ RSpec.describe SessionManager do
 
   let(:backend) { double('backend', api_type: :openai, endpoint_path: '/chat/completions') }
   let(:client) { double('client', chat: nil, backend: backend) }
-  let(:manager) { described_class.new(harness, file_list, logger: Logger.new(File::NULL)) }
+  let(:manager) { described_class.new(turn_engine, file_list, logger: Logger.new(File::NULL)) }
 
   # issue #217: the UI (/model, /models, startup banner) shows WHERE a call
   # goes via target_display - api type + endpoint path. This harness's stub
@@ -214,7 +214,7 @@ RSpec.describe SessionManager do
   end
 
   # Issue #283: the spinner line of an LLM request is one method with ONE
-  # caller (Harness#call_llm, once per request). send_session no longer emits
+  # caller (TurnEngine#call_llm, once per request). send_session no longer emits
   # it, so nothing can hold a stale message for the rest of a turn.
   describe '#request_spinner_detail (issue #283)' do
     def emitted_details
@@ -241,8 +241,8 @@ RSpec.describe SessionManager do
     # The who is the profile's DISPLAY name (ModelConfig#active_profile_name);
     # the id is the selection key and never reaches the spinner line.
     it 'emits exactly one spinner_detail with the model and the api type' do
-      harness.model_config.active_profile_id = 'local'
-      harness.model_config.active_profile_name = 'qwen2.5-coder:32b'
+      turn_engine.model_config.active_profile_id = 'local'
+      turn_engine.model_config.active_profile_name = 'qwen2.5-coder:32b'
 
       events = emitted_details
 
@@ -254,7 +254,7 @@ RSpec.describe SessionManager do
     end
 
     it 'still emits a bare Sending line when no model is configured' do
-      harness.model_config.active_profile_id = nil
+      turn_engine.model_config.active_profile_id = nil
 
       expect(emitted_details.first[:content][:message])
         .to eq('Sending (openai)')
@@ -312,7 +312,7 @@ RSpec.describe SessionManager do
 
     it 'still sends the prompt when auto-compact fails (best-effort)' do
       make_session_over_threshold
-      allow(manager).to receive(:compact_session) { raise HarnessError, 'boom' }
+      allow(manager).to receive(:compact_session) { raise TurnEngineError, 'boom' }
       allow(client).to receive(:chat)
 
       expect { manager.run_prompt('next instruction') }.not_to raise_error
@@ -332,7 +332,7 @@ RSpec.describe SessionManager do
 
       manager.run_prompt('next instruction')
 
-      expect(harness.discarded_notes).to eq(['stale steering'])
+      expect(turn_engine.discarded_notes).to eq(['stale steering'])
       expect(held.take_held_notes).to be_empty
     end
 
@@ -346,9 +346,9 @@ RSpec.describe SessionManager do
 
       manager.run_prompt('next instruction')
 
-      expect(harness.unread_peer_messages).to eq(
+      expect(turn_engine.unread_peer_messages).to eq(
         ["#{Job::PEER_MESSAGE_PREFIX} (job #7): 4 * 8 = 32"])
-      expect(harness.discarded_notes).to be_nil
+      expect(turn_engine.discarded_notes).to be_nil
     end
   end
 
@@ -432,13 +432,13 @@ RSpec.describe SessionManager do
       session.add_user('hello')
       session.add_assistant('hi there')
 
-      line = harness.context_indicator
+      line = turn_engine.context_indicator
 
       expect(line).to match(/\A🧠 ctx ~\d+\/65536 \(\d+%\)\z/)
     end
 
     it 'is nil when there is nothing to measure' do
-      expect(harness.context_indicator).to be_nil
+      expect(turn_engine.context_indicator).to be_nil
     end
 
     it 'is included in the compact_session result hash' do
@@ -464,11 +464,11 @@ RSpec.describe SessionManager do
 
   def save_system(manager, file_list, registry = nil)
     registry ||= JobRegistry.new(logger: Logger.new(File::NULL))
-    job = registry.add_job(kind: :main, harness: harness)
+    job = registry.add_job(kind: :main, turn_engine: turn_engine)
     registry.foreground = job.id
-    harness.file_list = file_list
-    harness.session_manager = manager
-    SystemSaver.new(SessionLocator.new(Dir.pwd, session_id: SESSION_ID), registry, settings: harness.settings, logger: Logger.new(File::NULL)).save_run
+    turn_engine.file_list = file_list
+    turn_engine.session_manager = manager
+    SystemSaver.new(SessionLocator.new(Dir.pwd, session_id: SESSION_ID), registry, settings: turn_engine.settings, logger: Logger.new(File::NULL)).save_run
   end
 
   # The save verbs on the manager are delegators to its SessionSaver (#588):
@@ -478,14 +478,14 @@ RSpec.describe SessionManager do
   describe 'the save verbs delegate to the saver' do
     def tmp_saver
       Dir.mktmpdir do |dir|
-        harness.locator = SessionLocator.new(dir, session_id: SESSION_ID)
+        turn_engine.locator = SessionLocator.new(dir, session_id: SESSION_ID)
         file_list = FileList.new([], workdir: dir, logger: Logger.new(File::NULL))
         # The saver reads settings and locator when the manager is built, so
         # the harness must carry both BEFORE the manager exists.
-        harness.settings =
+        turn_engine.settings =
           SystemSettings.from_options({ num_ctx: 65_536, auto_save: true })
-        mgr = described_class.new(harness, file_list, logger: Logger.new(File::NULL))
-        yield mgr, harness.locator
+        mgr = described_class.new(turn_engine, file_list, logger: Logger.new(File::NULL))
+        yield mgr, turn_engine.locator
       end
     end
 
@@ -542,7 +542,7 @@ RSpec.describe SessionManager do
     it '#session_file_path points inside the session dir' do
       Dir.mktmpdir do |dir|
         file_list = FileList.new([], workdir: dir, logger: Logger.new(File::NULL))
-        manager   = described_class.new(harness, file_list, logger: Logger.new(File::NULL))
+        manager   = described_class.new(turn_engine, file_list, logger: Logger.new(File::NULL))
 
         expect(manager.session_file_path)
           .to eq(File.join(Dir.pwd, '.harness/sessions', SESSION_ID, 'system.json'))
@@ -552,7 +552,7 @@ RSpec.describe SessionManager do
     it '#save_session writes into the session dir (no stray <id>.json)' do
       Dir.mktmpdir do |dir|
         file_list = FileList.new([], workdir: dir, logger: Logger.new(File::NULL))
-        manager   = described_class.new(harness, file_list, logger: Logger.new(File::NULL))
+        manager   = described_class.new(turn_engine, file_list, logger: Logger.new(File::NULL))
         session.add_user('hello')
 
         expect(save_system(manager, file_list)).to eq(SESSION_ID)
@@ -569,12 +569,12 @@ RSpec.describe SessionManager do
   # (like active_profile_id / param_overrides - it is harness state, not
   # conversation state) and is written as a plain boolean, so a session saved
   # before the feature has no key. The RESUME side of the round trip is
-  # Harness#apply_resume_state, covered in spec/lib/harness/harness_initialize_spec.rb.
+  # TurnEngine#apply_resume_state, covered in spec/lib/turn_engine/turn_engine_initialize_spec.rb.
   describe 'YOLO posture round trip (issue #221)' do
     def save_with_yolo(dir, on)
       file_list = FileList.new([], workdir: dir, logger: Logger.new(File::NULL))
-      manager   = described_class.new(harness, file_list, logger: Logger.new(File::NULL))
-      harness.yolo = on
+      manager   = described_class.new(turn_engine, file_list, logger: Logger.new(File::NULL))
+      turn_engine.yolo = on
       session.add_user('hello')
       save_system(manager, file_list)
       read_system_json(SESSION_ID)
@@ -594,12 +594,12 @@ RSpec.describe SessionManager do
   # issue #303: the palette the user picked for this session travels with the
   # save too (same treatment as the posture). Stored as its NAME, not as a
   # color table, so the resume side can validate it against the palettes this
-  # build has. RESUME side: Harness#apply_resume_state, in harness_initialize_spec.rb.
+  # build has. RESUME side: TurnEngine#apply_resume_state, in turn_engine_initialize_spec.rb.
   describe 'output palette round trip (issue #303)' do
     it 'saves the palette name' do
       Dir.mktmpdir do |dir|
         file_list = FileList.new([], workdir: dir, logger: Logger.new(File::NULL))
-        manager   = described_class.new(harness, file_list, logger: Logger.new(File::NULL))
+        manager   = described_class.new(turn_engine, file_list, logger: Logger.new(File::NULL))
         session.add_user('hello')
         save_system(manager, file_list)
         data = read_system_json(SESSION_ID)
@@ -619,8 +619,8 @@ RSpec.describe SessionManager do
   describe 'MCP connected servers round trip (issue #405)' do
     def save_with_mcp(dir, summary)
       file_list = FileList.new([], workdir: dir, logger: Logger.new(File::NULL))
-      manager   = described_class.new(harness, file_list, logger: Logger.new(File::NULL))
-      harness.mcp_connected_summary = summary
+      manager   = described_class.new(turn_engine, file_list, logger: Logger.new(File::NULL))
+      turn_engine.mcp_connected_summary = summary
       session.add_user('hello')
       save_system(manager, file_list)
       read_system_json(SESSION_ID)
@@ -650,7 +650,7 @@ RSpec.describe SessionManager do
   # built without one must not break the save.
   describe 'resume replay tail round trip (issue #458)' do
     def save_with_replay(dir, tail)
-      harness_double = Class.new do
+      turn_engine_double = Class.new do
         attr_reader :settings, :model_config, :logger, :session, :locator
         attr_accessor :file_list, :session_manager
         def initialize(session)
@@ -667,14 +667,14 @@ RSpec.describe SessionManager do
         def markdown? = false
       end.new(session)
       fl = FileList.new([], workdir: dir, logger: Logger.new(File::NULL))
-      manager = described_class.new(harness_double, fl, logger: Logger.new(File::NULL))
+      manager = described_class.new(turn_engine_double, fl, logger: Logger.new(File::NULL))
       registry = JobRegistry.new(logger: Logger.new(File::NULL))
-      job = registry.add_job(kind: :main, harness: harness_double)
-      harness_double.file_list = fl
-      harness_double.session_manager = manager
+      job = registry.add_job(kind: :main, turn_engine: turn_engine_double)
+      turn_engine_double.file_list = fl
+      turn_engine_double.session_manager = manager
       registry.foreground_buffer.restore(tail)
       session.add_user('hello')
-      SystemSaver.new(SessionLocator.new(Dir.pwd, session_id: SESSION_ID), registry, settings: harness.settings, logger: Logger.new(File::NULL)).save_run
+      SystemSaver.new(SessionLocator.new(Dir.pwd, session_id: SESSION_ID), registry, settings: turn_engine.settings, logger: Logger.new(File::NULL)).save_run
       JSON.parse(File.read(File.join(Dir.pwd, '.harness', 'sessions', SESSION_ID,
                                      'jobs', '0', 'replay.json')), symbolize_names: true)
     end
@@ -696,7 +696,7 @@ RSpec.describe SessionManager do
 
   # issue #286: the foreground job travels with the session as an ID (harness
   # state, like the postures). The save side is guarded by respond_to? so a
-  # harness double with no injected registry still saves; the RESUME side is
+  # engine double with no injected registry still saves; the RESUME side is
   # CLI#setup, covered in cli_spec.rb.
   describe 'foreground job round trip (issue #286)' do
     def save_with_registry(dir, registry)
@@ -705,7 +705,7 @@ RSpec.describe SessionManager do
       sess = session
       double = Object.new
       double.define_singleton_method(:session) { sess }
-      double.define_singleton_method(:settings) { harness.settings }
+      double.define_singleton_method(:settings) { turn_engine.settings }
       double.singleton_class.attr_accessor :file_list, :session_manager
       double.define_singleton_method(:settings) { SystemSettings.from_options({ auto_save: false }) }
       double.define_singleton_method(:model_config) { ModelConfig.new({}) }
@@ -723,10 +723,10 @@ RSpec.describe SessionManager do
       manager = described_class.new(double, fl, logger: Logger.new(File::NULL))
       double.file_list = fl
       double.session_manager = manager
-      # The manager is on the harness BEFORE the attach: Job#attach_harness wires
+      # The manager is on the harness BEFORE the attach: Job#attach_turn_engine wires
       # the manager to its job, exactly as the factory does for a real one.
-      registry.foreground_job.attach_harness(double)
-      SystemSaver.new(SessionLocator.new(Dir.pwd, session_id: SESSION_ID), registry, settings: harness.settings, logger: Logger.new(File::NULL)).save_run
+      registry.foreground_job.attach_turn_engine(double)
+      SystemSaver.new(SessionLocator.new(Dir.pwd, session_id: SESSION_ID), registry, settings: turn_engine.settings, logger: Logger.new(File::NULL)).save_run
       JSON.parse(File.read(File.join(Dir.pwd, '.harness', 'sessions', SESSION_ID,
                                      'system.json')), symbolize_names: true)
     end
@@ -746,12 +746,12 @@ RSpec.describe SessionManager do
   # issue #28: the streaming posture travels with the session save too (same
   # treatment as yolo - harness posture, not conversation state), as a plain
   # boolean so a session saved before the feature simply has no key. The
-  # RESUME side is Harness#apply_resume_state, covered in harness_initialize_spec.rb.
+  # RESUME side is TurnEngine#apply_resume_state, covered in turn_engine_initialize_spec.rb.
   describe 'streaming posture round trip (issue #28)' do
     def save_with_stream(dir, on)
       file_list = FileList.new([], workdir: dir, logger: Logger.new(File::NULL))
-      manager   = described_class.new(harness, file_list, logger: Logger.new(File::NULL))
-      harness.stream = on
+      manager   = described_class.new(turn_engine, file_list, logger: Logger.new(File::NULL))
+      turn_engine.stream = on
       session.add_user('hello')
       save_system(manager, file_list)
       read_system_json(SESSION_ID)
@@ -766,12 +766,12 @@ RSpec.describe SessionManager do
   end
   # issue #106: the markdown rendering posture travels with the session save too
   # (a harness posture, like stream), as a plain boolean so a session saved
-  # before the feature simply has no key. RESUME side: Harness#apply_resume_state.
+  # before the feature simply has no key. RESUME side: TurnEngine#apply_resume_state.
   describe 'markdown posture round trip (issue #106)' do
     def save_with_markdown(dir, on)
       file_list = FileList.new([], workdir: dir, logger: Logger.new(File::NULL))
-      manager   = described_class.new(harness, file_list, logger: Logger.new(File::NULL))
-      harness.markdown = on
+      manager   = described_class.new(turn_engine, file_list, logger: Logger.new(File::NULL))
+      turn_engine.markdown = on
       session.add_user('hello')
       save_system(manager, file_list)
       read_system_json(SESSION_ID)
@@ -790,7 +790,7 @@ RSpec.describe SessionManager do
   # every turn while the mode is on, and says nothing when it is off.
   describe 'planning mode advisory channel (issue #359)' do
     it 'states the planning expectation in the prompt when the mode is on' do
-      harness.plan = true
+      turn_engine.plan = true
       prompt = manager.build_user_prompt('fix the bug')
 
       expect(prompt).to include('## Planning mode (advisory)')
@@ -801,7 +801,7 @@ RSpec.describe SessionManager do
     end
 
     it 'states nothing about planning when the mode is off' do
-      harness.plan = false
+      turn_engine.plan = false
       prompt = manager.build_user_prompt('fix the bug')
 
       expect(prompt).not_to include('Planning mode')
@@ -811,17 +811,17 @@ RSpec.describe SessionManager do
   # issue #601: the working directory and the "## Instruction" header used to ride
   # in EVERY user turn, re-sending a constant path each prompt and wasting context.
   # build_user_prompt now emits only the instruction (trimmed); the working
-  # directory lives in the system message (see Harness#build_system_prompt).
+  # directory lives in the system message (see TurnEngine#build_system_prompt).
   describe 'user prompt is just the instruction (issue #601)' do
     it 'returns only the trimmed instruction when planning is off' do
-      harness.plan = false
+      turn_engine.plan = false
       prompt = manager.build_user_prompt("  do the thing \n")
 
       expect(prompt).to eq('do the thing')
     end
 
     it 'names no working directory and no instruction header' do
-      harness.plan = false
+      turn_engine.plan = false
       prompt = manager.build_user_prompt('ping')
 
       expect(prompt).not_to include('Working Directory')
@@ -846,7 +846,7 @@ RSpec.describe SessionManager, 'session-level param overrides (issue #219)' do
       active_profile_id: 'local'
     }
   end
-  let(:harness) do
+  let(:turn_engine) do
     Class.new do
       attr_accessor :session, :locator, :client, :history
       def initialize(session, client, options)
@@ -859,18 +859,18 @@ RSpec.describe SessionManager, 'session-level param overrides (issue #219)' do
         @model_config = ModelConfig.new(options)
       end
       attr_reader :settings, :model_config, :logger
-      # issue #221: stub mirrors Harness#yolo? / yolo= (save/resume).
+      # issue #221: stub mirrors TurnEngine#yolo? / yolo= (save/resume).
       attr_writer :yolo
       def yolo?; @yolo == true; end
-      # issue #28: stub mirrors Harness#stream? / stream= (save/resume).
+      # issue #28: stub mirrors TurnEngine#stream? / stream= (save/resume).
       attr_writer :stream
       def stream?; @stream == true; end
-      # issue #303: stub mirrors Harness#output_palette (save_session).
+      # issue #303: stub mirrors TurnEngine#output_palette (save_session).
       def output_palette = UI::Palette.fetch(nil)
-      # issue #106: stub mirrors Harness#markdown? (save_session).
+      # issue #106: stub mirrors TurnEngine#markdown? (save_session).
       attr_writer :markdown
       def markdown?; @markdown == true; end
-      # issue #405: stub mirrors Harness#mcp_connected_summary (save_session).
+      # issue #405: stub mirrors TurnEngine#mcp_connected_summary (save_session).
       def mcp_connected_summary = []
       def compact_recent_messages; 6; end
       def compact_auto_threshold; 88; end
@@ -884,7 +884,7 @@ RSpec.describe SessionManager, 'session-level param overrides (issue #219)' do
       def context_indicator_live(_m = nil); nil; end
     end.new(session, client, options)
   end
-  let(:manager) { described_class.new(harness, file_list, logger: Logger.new(File::NULL)) }
+  let(:manager) { described_class.new(turn_engine, file_list, logger: Logger.new(File::NULL)) }
 
   it '#param_overrides is memoized (same instance across calls)' do
     expect(manager.param_overrides).to equal(manager.param_overrides)
@@ -905,7 +905,7 @@ RSpec.describe SessionManager, 'session-level param overrides (issue #219)' do
   it 'save_session includes param_overrides in the JSON' do
     Dir.mktmpdir do |dir|
       fl = FileList.new([], workdir: dir, logger: Logger.new(File::NULL))
-      mgr = described_class.new(harness, fl, logger: Logger.new(File::NULL))
+      mgr = described_class.new(turn_engine, fl, logger: Logger.new(File::NULL))
       mgr.param_overrides.set('reasoning_effort', 'low')
       session.add_user('hello')
       mgr.save_job_session
@@ -930,7 +930,7 @@ RSpec.describe SessionManager, 'in-loop compaction (issue #108)' do
     Worker.new(registry:, job:, logger: Logger.new(File::NULL))
   end
 
-  let(:harness) do
+  let(:turn_engine) do
     Class.new do
       attr_accessor :session, :locator, :client
 
@@ -945,14 +945,14 @@ RSpec.describe SessionManager, 'in-loop compaction (issue #108)' do
 
       attr_reader :settings, :model_config, :logger
 
-      # issue #405: stub mirrors Harness#mcp_connected_summary (save_session).
+      # issue #405: stub mirrors TurnEngine#mcp_connected_summary (save_session).
       def mcp_connected_summary = []
 
       def compact_max_size
         SystemSettings::DEFAULT_COMPACT_MAX_SIZE
       end
 
-      # Mirror Harness#result_spill / #compact_archive (unconditional there);
+      # Mirror TurnEngine#result_spill / #compact_archive (unconditional there);
       # inert - no spec here exercises spill or trace I/O.
       def result_spill
         @result_spill ||= FakeResultSpill.new
@@ -991,7 +991,7 @@ RSpec.describe SessionManager, 'in-loop compaction (issue #108)' do
       end
     end.new(session, client)
   end
-  let(:manager) { described_class.new(harness, file_list, logger: Logger.new(File::NULL)) }
+  let(:manager) { described_class.new(turn_engine, file_list, logger: Logger.new(File::NULL)) }
 
   # A fixture of the mid-turn working chain. issue #208: the session IS the
   # working chain, so #inloop_chain seeds this into the session's own chain.
@@ -1110,7 +1110,7 @@ RSpec.describe SessionManager, 'in-loop compaction (issue #108)' do
 
     seed_inloop_chain
     expect(manager.check_inloop_compaction(1000)).to be(true)
-    expect(captured_tools).to eq(harness.tools_payload)
+    expect(captured_tools).to eq(turn_engine.tools_payload)
   end
 
   # A summary request that answers with a tool call instead of text is a FAILED
@@ -1129,7 +1129,7 @@ RSpec.describe SessionManager, 'in-loop compaction (issue #108)' do
     expect(session.chain.first.to_h).to eq(inloop_messages.first)
   end
 
-  # issue #116: in-loop compaction runs from INSIDE Harness#call_llm, so the
+  # issue #116: in-loop compaction runs from INSIDE TurnEngine#call_llm, so the
   # send_session wait is still animating. The runner owns the spinner and
   # always keeps one visible while it waits; SessionManager's only protocol
   # entry for that is a single :spinner_detail event (message + live suffix)
@@ -1191,37 +1191,37 @@ RSpec.describe SessionManager, 'in-loop compaction (issue #108)' do
 end
 
 # issue #131: the full reasoning and content of EVERY LLM response go to
-# harness.log unconditionally (not gated on --verbose) - the log is the
+# context.log unconditionally (not gated on --verbose) - the log is the
 # authoritative record of what the model said. Empty sections are labeled
 # "(none)" instead of leaving blank "--- reasoning ---" blocks.
 RSpec.describe SessionManager, '#log_response (issue #131)' do
-  let(:harness) do
-    double('harness', session: Session.new('system prompt',
+  let(:turn_engine) do
+    double('turn engine', session: Session.new('system prompt',
                                            file_cache: SessionFileCache.new),
            settings: SystemSettings.from_options({ auto_save: false }),
            model_config: ModelConfig.new({}),
            logger: Logger.new(File::NULL),
            locator: SessionLocator.new(Dir.pwd, session_id: SESSION_ID))
   end
-  let(:manager) { described_class.new(harness, FileList.new([], workdir: Dir.pwd, logger: Logger.new(File::NULL)), logger: harness.logger) }
+  let(:manager) { described_class.new(turn_engine, FileList.new([], workdir: Dir.pwd, logger: Logger.new(File::NULL)), logger: turn_engine.logger) }
 
-  it 'logs the reasoning and content sections to harness.log' do
-    expect(harness.logger).to receive(:info).with("--- reasoning ---\nlet me think...")
-    expect(harness.logger).to receive(:info).with("--- response ---\nall done")
+  it 'logs the reasoning and content sections to context.log' do
+    expect(turn_engine.logger).to receive(:info).with("--- reasoning ---\nlet me think...")
+    expect(turn_engine.logger).to receive(:info).with("--- response ---\nall done")
 
     manager.log_response(reasoning: 'let me think...', content: 'all done')
   end
 
   it 'labels empty sections as (none)' do
-    expect(harness.logger).to receive(:info).with("--- reasoning ---\n(none)")
-    expect(harness.logger).to receive(:info).with("--- response ---\nfinal answer")
+    expect(turn_engine.logger).to receive(:info).with("--- reasoning ---\n(none)")
+    expect(turn_engine.logger).to receive(:info).with("--- response ---\nfinal answer")
 
     manager.log_response(reasoning: nil, content: 'final answer')
   end
 end
 
 # issue #139: compaction must log exactly which messages SURVIVED so the
-# retained window is inspectable from harness.log instead of a guess.
+# retained window is inspectable from context.log instead of a guess.
 RSpec.describe SessionManager, 'retained-window logging (issue #139)' do
   let(:log_io) { StringIO.new }
   let(:logger) { Logger.new(log_io) }
@@ -1232,8 +1232,8 @@ RSpec.describe SessionManager, 'retained-window logging (issue #139)' do
     # regression to truncated logging would fail this expectation.
     let(:long_summary) { 'x' * 120 }
     let(:client) { double('client', chat: { choices: [{ message: { content: long_summary } }] }) }
-    let(:harness) do
-      double('harness', session: session, client: client, logger: logger,
+    let(:turn_engine) do
+      double('turn engine', session: session, client: client, logger: logger,
              settings: SystemSettings.from_options({ compact_recent: 2 }),
              model_config: ModelConfig.new({ num_ctx: 1000 }),
              tools_payload: nil,
@@ -1242,9 +1242,9 @@ RSpec.describe SessionManager, 'retained-window logging (issue #139)' do
              compact_archive: FakeCompactArchive.new,
              locator: SessionLocator.new(Dir.pwd, session_id: SESSION_ID))
     end
-    let(:manager) { described_class.new(harness, FileList.new([], workdir: Dir.pwd, logger: Logger.new(File::NULL)), logger: logger) }
+    let(:manager) { described_class.new(turn_engine, FileList.new([], workdir: Dir.pwd, logger: Logger.new(File::NULL)), logger: logger) }
 
-    it 'logs the retained tail to harness.log' do
+    it 'logs the retained tail to context.log' do
       4.times { |i| session.add_user("msg #{i}"); session.add_assistant("reply #{i}") }
 
       manager.compact_session
@@ -1265,8 +1265,8 @@ RSpec.describe SessionManager, 'retained-window logging (issue #139)' do
     let(:client) { double('client', chat: { choices: [{ message: { content: 'HANDOFF' } }] }) }
     let(:model_config) { ModelConfig.new({ num_ctx: 1000 }) }
     let(:settings) { SystemSettings.from_options({ auto_save: false }) }
-    let(:harness) do
-      double('harness', session: session, client: client, logger: logger,
+    let(:turn_engine) do
+      double('turn engine', session: session, client: client, logger: logger,
              model_config: model_config, settings: settings,
              compact_trigger_tokens: 1, compact_max_size: SystemSettings::DEFAULT_COMPACT_MAX_SIZE,
              tools_payload: nil,
@@ -1274,9 +1274,9 @@ RSpec.describe SessionManager, 'retained-window logging (issue #139)' do
              compact_archive: FakeCompactArchive.new,
              locator: SessionLocator.new(Dir.pwd, session_id: SESSION_ID))
     end
-    let(:manager) { described_class.new(harness, FileList.new([], workdir: Dir.pwd, logger: Logger.new(File::NULL)), logger: logger) }
+    let(:manager) { described_class.new(turn_engine, FileList.new([], workdir: Dir.pwd, logger: Logger.new(File::NULL)), logger: logger) }
 
-    it 'logs the fresh post-compaction chain to harness.log' do
+    it 'logs the fresh post-compaction chain to context.log' do
       session.chain.replace_with([
         { role: 'system', content: 'system prompt' },
         { role: 'user', content: 'implement X' },
@@ -1313,7 +1313,7 @@ RSpec.describe SessionManager, '#retry (issue #208)' do
   let(:backend) { double('backend', api_type: :openai, endpoint_path: '/chat/completions') }
   let(:client) { double('client', chat: nil, backend: backend) }
   let(:sent_chains) { [] }
-  let(:harness) do
+  let(:turn_engine) do
     Class.new do
       attr_reader :session, :client, :logger, :locator
 
@@ -1329,7 +1329,7 @@ RSpec.describe SessionManager, '#retry (issue #208)' do
 
       attr_reader :settings, :model_config
 
-      # issue #405: stub mirrors Harness#mcp_connected_summary (save_session).
+      # issue #405: stub mirrors TurnEngine#mcp_connected_summary (save_session).
       def mcp_connected_summary = []
 
       def compact_auto_threshold
@@ -1360,7 +1360,7 @@ RSpec.describe SessionManager, '#retry (issue #208)' do
       def emit_stats(_stats); end
     end.new(session, client, Logger.new(File::NULL), sent_chains)
   end
-  let(:manager) { described_class.new(harness, file_list, logger: Logger.new(File::NULL)) }
+  let(:manager) { described_class.new(turn_engine, file_list, logger: Logger.new(File::NULL)) }
 
   def seed_midloop_failure
     session.add_user('implement feature X')
@@ -1382,7 +1382,7 @@ RSpec.describe SessionManager, '#retry (issue #208)' do
     session.add_user('do the thing')
     session.add_assistant('done')
 
-    expect { manager.retry }.to raise_error(HarnessError, /answered reply/)
+    expect { manager.retry }.to raise_error(TurnEngineError, /answered reply/)
     expect(sent_chains).to be_empty
   end
 
@@ -1425,7 +1425,7 @@ RSpec.describe SessionManager, '#retry (issue #208)' do
 
     manager.retry
 
-    expect(harness.discarded).to be_nil
+    expect(turn_engine.discarded).to be_nil
     expect(held.take_held_notes).to eq([['steer the retry', :note]])
   end
 end
@@ -1441,7 +1441,7 @@ RSpec.describe SessionManager, 'vision and image limits (issue #449)' do
   let(:client) { double('client', chat: nil, backend: backend) }
 
   def manager_with(options)
-    harness = Class.new do
+    turn_engine = Class.new do
       attr_reader :options, :settings, :model_config, :logger, :session, :locator, :client, :history
       def initialize(session, client, options)
         @session = session
@@ -1455,7 +1455,7 @@ RSpec.describe SessionManager, 'vision and image limits (issue #449)' do
       end
       def forget_last_rate; end
     end.new(session, client, options)
-    described_class.new(harness, file_list, logger: Logger.new(File::NULL))
+    described_class.new(turn_engine, file_list, logger: Logger.new(File::NULL))
   end
 
   it 'is text-only when no profiles are configured (a raw -m id)' do
@@ -1562,7 +1562,7 @@ RSpec.describe SessionManager, 'spill-window pruning (issue #595)' do
       spill = ResultSpill.new(SessionLocator.new(dir, session_id: SESSION_ID), keep:)
       archive = CompactArchive.new(SessionLocator.new(dir, session_id: SESSION_ID))
       count.times { |i| spill.write('shell.run', i + 1, "output #{i}") }
-      harness = double('harness', session: session, client: client, logger: logger,
+      turn_engine = double('turn engine', session: session, client: client, logger: logger,
                        settings: SystemSettings.from_options({ compact_recent: 2 }),
                        tools_payload: nil, context_indicator: nil,
                        model_config: ModelConfig.new({ num_ctx: 1000 }),
@@ -1570,7 +1570,7 @@ RSpec.describe SessionManager, 'spill-window pruning (issue #595)' do
                        result_spill: spill,
                        compact_archive: archive,
                        locator: SessionLocator.new(dir, session_id: SESSION_ID))
-      yield described_class.new(harness, FileList.new([], workdir: dir, logger: Logger.new(File::NULL)), logger: logger), spill, dir
+      yield described_class.new(turn_engine, FileList.new([], workdir: dir, logger: Logger.new(File::NULL)), logger: logger), spill, dir
     end
   end
 
@@ -1659,7 +1659,7 @@ RSpec.describe SessionManager, 'compaction-trace archiving (issue #611)' do
       archive = CompactArchive.new(SessionLocator.new(dir, session_id: SESSION_ID), keep:)
       spill = ResultSpill.new(SessionLocator.new(dir, session_id: SESSION_ID))
       count.times { |i| archive.write([{ role: 'user', content: "old #{i}" }]) }
-      harness = double('harness', session: session, client: client, logger: logger,
+      turn_engine = double('turn engine', session: session, client: client, logger: logger,
                        settings: SystemSettings.from_options({ compact_recent: 2 }),
                        tools_payload: nil, context_indicator: nil,
                        model_config: ModelConfig.new({ num_ctx: 1000 }),
@@ -1667,7 +1667,7 @@ RSpec.describe SessionManager, 'compaction-trace archiving (issue #611)' do
                        compact_archive: archive,
                        result_spill: spill,
                        locator: SessionLocator.new(dir, session_id: SESSION_ID))
-      yield described_class.new(harness, FileList.new([], workdir: dir, logger: Logger.new(File::NULL)), logger: logger), archive, dir
+      yield described_class.new(turn_engine, FileList.new([], workdir: dir, logger: Logger.new(File::NULL)), logger: logger), archive, dir
     end
   end
 

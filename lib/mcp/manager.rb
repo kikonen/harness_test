@@ -9,8 +9,8 @@ module Mcp
   # Owns everything MCP-side for one run (issue #48): the declared servers,
   # their live connections (spawned subprocess or remote endpoint), the tools
   # they contribute to the registry, and the startup notes the banner reports.
-  # The run owner (HarnessFactory) builds ONE and shares it with every job
-  # Harness (#687), so the MCP machinery does not live in any one Harness.
+  # The run owner (TurnEngineFactory) builds ONE and shares it with every job
+  # TurnEngine (#687), so the MCP machinery does not live in any one TurnEngine.
   #
   # Opt-in: #load returns before the `mcp` gem is required when no servers are
   # configured, so a run without MCP servers never loads it.
@@ -18,7 +18,7 @@ module Mcp
   # CONCURRENCY (issue #548): each connected server gets its own ConnectionPool
   # (size 1 today). Tools borrow from their server's pool, so a concurrent call to
   # one server serializes on that server's connection while a call to another
-  # server never waits. A run has ONE Manager shared by every job Harness.
+  # server never waits. A run has ONE Manager shared by every job TurnEngine.
   class Manager
     # One declared server as this run actually reached it: the transport kind and
     # its target, whether it connected, and WHICH tools it contributed. This is

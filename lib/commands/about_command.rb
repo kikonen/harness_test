@@ -74,9 +74,9 @@ module Commands
     end
 
     def model_display
-      manager = foreground_harness.session_manager
+      manager = foreground_turn_engine.session_manager
       "#{manager.active_profile_name} " \
-        "(#{manager.target_display} @ #{foreground_harness.model_config.base_url})"
+        "(#{manager.target_display} @ #{foreground_turn_engine.model_config.base_url})"
     end
 
     # The image posture is named only when servers are declared: MCP servers are
@@ -84,13 +84,13 @@ module Commands
     def image_mode_display
       return nil unless Array(@settings.mcp_servers).any?
 
-      return "inlined to the model" if foreground_harness.vision?
+      return "inlined to the model" if foreground_turn_engine.vision?
 
       "files only (no vision profile)"
     end
 
     def mcp_notes
-      Array(foreground_harness.mcp_status_notes)
+      Array(foreground_turn_engine.mcp_status_notes)
     end
 
     # The pid with its kill hint (issue #527): the hint is only useful beside

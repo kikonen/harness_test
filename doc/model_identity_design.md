@@ -97,7 +97,7 @@ split into id + name. Issue #572 then settled the wire value: the profile's own
 | --- | --- | --- |
 | the catalogue (`models:`) | `HarnessConfig` -> `SystemSettings#model_profiles` | run-wide, fixed config, shared by every agent (#286); each entry normalized to a `ModelProfile` |
 | the selection (`-m`, nil = config default) | `CLIOptions#apply_profile_tracking` -> `SystemSettings#active_profile_id` | `nil` means "whatever the default profile is", so a session outlives a changed default |
-| the live connection (profile id, display name, model, endpoint, sampling) | `ModelConfig#active_profile_id`, `#active_profile_name`, `#model`, `#base_url`, ... | per Harness (#286): a `/model` switch must not flip every agent at once |
+| the live connection (profile id, display name, model, endpoint, sampling) | `ModelConfig#active_profile_id`, `#active_profile_name`, `#model`, `#base_url`, ... | per TurnEngine (#286): a `/model` switch must not flip every agent at once |
 | the request body's `model:` field | `LLM::OpenAIBackend#build_body`, `LLM::OllamaBackend#build_body` | reads `@config.model`, the profile's `model:` |
 
 `SystemSettings#resolved_profile_id` (`active_profile_id || default_profile_id`)
@@ -110,7 +110,7 @@ disagree.
 later change of the default reaches the resumed session), and seeds `model:` from
 the resolved profile. There is no profile-less raw-id run: a model is selected
 from a configured profile only, so `-m`/`default_profile_id` with no `models:` is
-a startup config error. `HarnessFactory` writes the resolved default profile's id,
+a startup config error. `TurnEngineFactory` writes the resolved default profile's id,
 name and model into a fresh job's `ModelConfig`.
 
 ## What is checked, and where
@@ -119,7 +119,7 @@ name and model into a fresh job's `ModelConfig`.
    `ModelProfile`, which validates its own `id`/`model`/`url` (url must be `http(s)`)
    through `#valid!`; `HarnessConfig` then enforces the one cross-entry rule - no
    two profiles share an id - and that `default_profile_id` names a configured,
-   enabled profile. Each failure is a `HarnessError` at startup. The scalar
+   enabled profile. Each failure is a `TurnEngineError` at startup. The scalar
    coercions (`nonblank`, int/float/bool coercion, `require_http_url`, `${ENV}`
    expansion) live in `ConfigScalar` (`lib/config_scalar.rb`), shared with
    `mcp_servers`.
@@ -127,9 +127,9 @@ name and model into a fresh job's `ModelConfig`.
    still be built by hand (a spec), so the transport re-checks only the endpoint -
    no `base_url` names the profile and says which key is missing; a url with no
    host says it is not a full endpoint. A missing model is never re-guessed: the
-   config already refused it. Either endpoint failure is a `HarnessError`, which
+   config already refused it. Either endpoint failure is a `TurnEngineError`, which
    `CLI` prints as `Error: ...` instead of a task-thread crash.
 
-`doc/harness_job_design.md` covers who owns the model state (#286); this file
+`doc/turn_engine_job_design.md` covers who owns the model state (#286); this file
 covers what a profile's id, name and model mean and where a missing endpoint is
 reported.

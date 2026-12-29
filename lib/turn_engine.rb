@@ -5,7 +5,7 @@ require "time"
 require "thread"
 require "fileutils"
 
-require_relative "harness_error"
+require_relative "turn_engine_error"
 require_relative "ui"
 require_relative "tool"
 require_relative "llm_client"
@@ -44,11 +44,11 @@ require_relative "reporting/job_stats"
 require_relative "system_prompt_builder"
 
 require_relative "text_tool_call_parser"
-# -- Harness --------------------------------------------------------------
+# -- TurnEngine --------------------------------------------------------------
 
-class Harness
+class TurnEngine
   # The builder owns the default prompt file (#588); the name stays on the
-  # Harness for the settings option and the specs that reference it.
+  # TurnEngine for the settings option and the specs that reference it.
   DEFAULT_SYSTEM_PROMPT_FILE = SystemPromptBuilder::DEFAULT_SYSTEM_PROMPT_FILE
 
   HARNESS_DIR = ".harness"
@@ -78,18 +78,18 @@ class Harness
 
   attr_accessor :history
 
-  # The run's JobRegistry, injected by the run's job builder (HarnessFactory)
+  # The run's JobRegistry, injected by the run's job builder (TurnEngineFactory)
   # for an agent that may start another job - a job still under the nesting cap
   # (JobRegistry#may_spawn?); a job at the cap gets none, so nesting is a wiring
-  # decision, not a tool's guess. Harness itself still holds no registry
-  # reference of its own (doc/harness_job_design.md).
+  # decision, not a tool's guess. TurnEngine itself still holds no registry
+  # reference of its own (doc/turn_engine_job_design.md).
   attr_accessor :registry
 
   # Whether THIS job is the run's foreground (shown) job, as a predicate the job
-  # builder injects (HarnessFactory) beside the job id:
+  # builder injects (TurnEngineFactory) beside the job id:
   # `-> { registry.foreground?(job.id) }`. It is what decides the stream posture
   # (#stream?): the spinner tail is the stream's only consumer and only the shown
-  # job has a spinner. nil means "the only job there is" (a bare Harness), which
+  # job has a spinner. nil means "the only job there is" (a bare TurnEngine), which
   # keeps the run-wide posture.
   attr_accessor :foreground
 
@@ -142,11 +142,11 @@ class Harness
     resume_data: nil,
     # The job kind whose manifest (config/tool_manifests.yml) narrows this agent's tools.
     manifest: ToolManifest::FULL,
-    # This harness's job's registry id, wired at construction: a mid-loop save
+    # This engine's job's registry id, wired at construction: a mid-loop save
     # writes THIS job's session file and not the foreground's, and a resume
     # trace names the job it restores (issue #842).
     job_id: 0,
-    # Whether this job may start peers under the nesting cap (HarnessFactory
+    # Whether this job may start peers under the nesting cap (TurnEngineFactory
     # computes JobRegistry#may_spawn?(job)) - gates the agent.* launcher tools.
     may_spawn: false,
     # A run-supplied block stating this agent's identity in the system message
@@ -167,7 +167,7 @@ class Harness
 
     @logger = logger
 
-    # The system prompt build (#588): one builder per Harness, built before the
+    # The system prompt build (#588): one builder per TurnEngine, built before the
     # first Session so the prompt is its output; the verbs below delegate here.
     @prompt_builder = SystemPromptBuilder.new(
       settings:, workdir: @locator.workdir, logger:, role_note:)
@@ -194,10 +194,10 @@ class Harness
       logger:,
       locator: @locator,
       # A spill belongs to the job running NOW, so the reader resolves it live.
-      # The lambda is bound to THIS Harness on purpose: a spill read must use the
+      # The lambda is bound to THIS TurnEngine on purpose: a spill read must use the
       # reading agent's own ResultSpill, never another agent's.
       result_spill: -> { result_spill },
-      harness: self,
+      turn_engine: self,
       manifest: @manifest,
       may_spawn: @may_spawn)
 
@@ -205,8 +205,8 @@ class Harness
     @mcp           = builder.mcp
     @text_tool_call_parser = TextToolCallParser.new(@tool_registry)
 
-    # Per-Harness model state (not shared settings): writing the model there
-    # would switch every sub-agent's model at once. doc/harness_job_design.md.
+    # Per-TurnEngine model state (not shared settings): writing the model there
+    # would switch every sub-agent's model at once. doc/turn_engine_job_design.md.
     @model_config = ModelConfig.from_settings(settings)
     @client = LLMClient.new(@model_config, logger:)
     @session_manager = SessionManager.new(
@@ -215,7 +215,7 @@ class Harness
       logger:)
     @session_manager.job_id = job_id
 
-    # The planning posture is per-conversation Harness state, not run-wide
+    # The planning posture is per-conversation TurnEngine state, not run-wide
     # settings: a foreground [PLAN] toggle must not drag a sub-agent into planning.
     @plan = settings.plan_seed?
 
@@ -230,13 +230,13 @@ class Harness
     @job_stats = Reporting::JobStats.new(self)
 
     # The tool-call half of a turn (issue #582): it sees the ports below and
-    # never reads back into Harness.
+    # never reads back into TurnEngine.
     @tool_call_runner = ToolCallRunner.new(logger:)
     @tool_call_ports  = build_tool_call_ports
 
     # The last completed request's rate lives here, for the spinner; nil until
     # one finishes. The turn's stats bookkeeping and its per-request plumbing
-    # are Harness-owned objects the turn is handed (issue #582).
+    # are TurnEngine-owned objects the turn is handed (issue #582).
     @context_lines = ContextLines.new(
       session: @session,
       window_source: -> { model_config.num_ctx || LLMClient::NUM_CTX }
@@ -252,7 +252,7 @@ class Harness
 
   # The system prompt build lives in SystemPromptBuilder (#588): the base
   # instructions, the working directory section, the rules tail and the role
-  # note. The harness keeps the verbs the session, the banner and the verbose
+  # note. The engine keeps the verbs the session, the banner and the verbose
   # log already use.
   def build_system_prompt
     @prompt_builder.build
@@ -324,7 +324,7 @@ class Harness
   # rounds and /retry resumes from that point, not from the prompt.
   # The turn engine entry: hand this turn its context and let the runner loop.
   # The loop state lives in TurnRunner and everything it may touch is in the
-  # TurnContext (issue #582), so the loop never names Harness.
+  # TurnContext (issue #582), so the loop never names TurnEngine.
   # notes: optional caller-owned list; the turn's injected notes land in it.
   # A sub-agent turn overrides the iteration cap: its own bound, not the
   # foreground's. nil keeps the run-wide default.
@@ -341,7 +341,7 @@ class Harness
     @settings.stream? && (@foreground.nil? || @foreground.call)
   end
 
-  # The one place that reads Harness ivars for a turn (issue #582): the turn is
+  # The one place that reads TurnEngine ivars for a turn (issue #582): the turn is
   # handed the collaborator objects, not this object.
   def build_turn_context(max_tool_iterations: nil)
     TurnContext.new(

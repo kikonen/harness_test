@@ -7,7 +7,7 @@ require 'job_registry'
 require 'tmpdir'
 require 'commands/model_command'
 
-# /model talks only to harness.session_manager (active model, target display,
+# /model talks only to engine.session_manager (active model, target display,
 # switch_profile, param_overrides), so a thin double exposing those is enough -
 # same approach as param_command_spec.
 RSpec.describe Commands::ModelCommand do
@@ -21,7 +21,7 @@ RSpec.describe Commands::ModelCommand do
     sm.define_singleton_method(:vision?) { vision }
     sm.define_singleton_method(:switch_profile) do |id|
       profile = profiles.find { |p| p[:id] == id }
-      raise HarnessError, "no such profile '#{id}'" if profile.nil?
+      raise TurnEngineError, "no such profile '#{id}'" if profile.nil?
 
       profile
     end
@@ -33,10 +33,10 @@ RSpec.describe Commands::ModelCommand do
     sm
   end
 
-  def harness(manager)
+  def turn_engine(manager)
     h = Object.new
     h.define_singleton_method(:session_manager) { manager }
-    # /model reads the live endpoint from THIS harness' ModelConfig (#286),
+    # /model reads the live endpoint from THIS engine's ModelConfig (#286),
     # not from settings - so the double exposes a model_config answering base_url.
     model_config = Object.new
     model_config.define_singleton_method(:base_url) { 'http://srv:11434/v1' }
@@ -47,10 +47,10 @@ RSpec.describe Commands::ModelCommand do
   def run_command(args = '', manager: nil, vision: false)
     manager ||= session_manager([{ name: 'qwen', id: 'qwen' }], 'qwen', vision: vision)
     stdout = StringIO.new
-    # #286: the command reaches the Harness through the foreground job's harness,
+    # #286: the command reaches the TurnEngine through the foreground job,
     # so the spec builds a registry whose main job carries the double.
     registry = JobRegistry.new(logger: Logger.new(File::NULL))
-    registry.add_job(kind: :main, harness: harness(manager))
+    registry.add_job(kind: :main, turn_engine: turn_engine(manager))
     described_class.new(registry:, file_list: nil,
                         ui: UI::Console.new(stdout: stdout)).handle(args)
     stdout.string
@@ -130,7 +130,7 @@ RSpec.describe Commands::ModelCommand do
     # command print an empty line.
     it 'raises when the id matches no profile' do
       expect { run_command('ghost', manager: session_manager([{ name: 'qwen', id: 'qwen' }], 'qwen')) }
-        .to raise_error(HarnessError, /no such profile/)
+        .to raise_error(TurnEngineError, /no such profile/)
     end
   end
 

@@ -3,7 +3,7 @@
 require 'spec_helper'
 require 'reporting/job_stats'
 
-# Reporting::JobStats (#588): the harness stats surface is stateless over its
+# Reporting::JobStats (#588): the engine stats surface is stateless over its
 # owner - every verb routes LIVE to TurnStats / RequestLog / ContextLines - so
 # these specs drive the class with a stand-in owner and assert the routing and
 # the report shape; the collaborators' own arithmetic stays their specs'.
@@ -67,7 +67,7 @@ RSpec.describe Reporting::JobStats do
       # The event carries the report as DATA ({ label:, message: }), never a
       # pre-rendered string: painting it is the sink's job (issue #146).
       expect(Worker).to have_received(:emit).with(
-        :stats, origin: :harness,
+        :stats, origin: :turn_engine,
         content: a_hash_including(
           label: "turn",
           message: a_string_including("🔄 2 iterations", "100→20 tokens (120 total)")))
