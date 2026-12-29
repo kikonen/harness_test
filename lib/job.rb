@@ -56,7 +56,7 @@ class Job
   DEFAULT_POLL_TIMEOUT = 0.1
 
   attr_reader :id, :kind, :status, :result, :registry, :buffer
-  attr_reader :dependencies, :requested_by, :harness
+  attr_reader :dependencies, :requested_by, :turn_engine
   # The ONE queue of this job's incoming events (QueuedEvent items).
   attr_reader :event_queue
 
@@ -95,7 +95,7 @@ class Job
     buffer:,
     dependencies: [],
     requested_by: nil,
-    harness: nil,
+    turn_engine: nil,
     launch: nil,
     type: nil,
     mission: nil,
@@ -110,7 +110,7 @@ class Job
     @event_queue  = EventQueue.new
     @dependencies = dependencies
     @requested_by = requested_by
-    @harness      = harness
+    @turn_engine = turn_engine
     @launch       = launch
     @type         = type
     @mission      = mission
@@ -127,14 +127,14 @@ class Job
     @delivery = Delivery.new(self)
   end
 
-  def attach_harness(harness)
-    raise HarnessError, "job #{@id} already has a harness" if @harness
+  def attach_turn_engine(turn_engine)
+    raise TurnEngineError, "job #{@id} already has a turn_engine" if @turn_engine
 
-    # The harness reaches this job through its session manager: the turn on
-    # this harness claims the steering notes held for THIS job (TurnRunner).
-    harness.session_manager.owner_job = self
-    @harness = harness
-    harness
+    # The engine reaches this job through its session manager: the turn on
+    # this engine claims the steering notes held for THIS job (TurnRunner).
+    turn_engine.session_manager.owner_job = self
+    @turn_engine = turn_engine
+    turn_engine
   end
 
   # Re-link this job's requester AFTER construction. A resume rebuilds saved jobs
@@ -168,9 +168,9 @@ class Job
   # all read THIS one predicate, so no surface can advertise a retry the
   # command then refuses.
   def retryable?
-    return false if finished? || running? || harness.nil?
+    return false if finished? || running? || turn_engine.nil?
 
-    harness.session.pending?
+    turn_engine.session.pending?
   end
 
   # The capability row for this job's launch. A job with no launch (a legacy or
@@ -232,10 +232,10 @@ class Job
 
   # Ask THIS job to write its own session. The ask is a queue event, never a
   # flag: the main thread may only post, and the worker decides when to act on
-  # it. A job with no harness has no session of its own to write, so the ask is
+  # it. A job with no engine has no session of its own to write, so the ask is
   # dropped rather than queued.
   def request_save
-    return nil unless @harness
+    return nil unless @turn_engine
 
     event_queue.post(QueuedEvent.build(kind: :save, job_id: id))
   end
@@ -248,11 +248,11 @@ class Job
   # parked or missing worker mutates nothing, so THIS thread writes it. A failed
   # write is reported, never fatal - the exit save still covers the job.
   def save_finished_chain
-    return nil unless @harness
+    return nil unless @turn_engine
 
     return request_save if @worker&.turn_live?
 
-    @harness.session_manager.save_job_session
+    @turn_engine.session_manager.save_job_session
     @registry.logger.info("job #{id} saved (finish)")
     nil
   rescue StandardError => e
@@ -393,25 +393,25 @@ class Job
   end
 
   # Retire a job the registry is dropping: its worker thread ends and its
-  # harness is released. A dropped job stays in the registry's retain list
+  # engine is released. A dropped job stays in the registry's retain list
   # until the trim removes it, so without this its worker thread outlives the
   # job that names it (the exit save's stop_all_workers would still reach it),
-  # and its harness keeps a live reference to the run. The thread is the
-  # resource; the harness is the memory. Main thread only.
+  # and its engine keeps a live reference to the run. The thread is the
+  # resource; the engine is the memory. Main thread only.
   def retire
     @worker&.stop
     @worker = nil
-    @harness = nil
+    @turn_engine = nil
     self
   end
 
-  # Stop a closed peer's worker thread WITHOUT releasing its harness. agent.close
+  # Stop a closed peer's worker thread WITHOUT releasing its engine. agent.close
   # uses this: the thread must end now (so a later send cannot re-open the peer -
   # #reopen only fires while a live worker owns the job), but a closed peer is a
   # finished job the roster keeps under the cap, and its per-agent stats stay
   # readable until trim - just like every other finished job. #retain snapshots
   # those stats into a history entry and then calls #retire, the only place the
-  # harness is released. Releasing it here instead left a kept-but-closed peer
+  # engine is released. Releasing it here instead left a kept-but-closed peer
   # showing blank model/reasoning/context in /jobs history. (issue #618)
   def stop_worker
     @worker&.stop

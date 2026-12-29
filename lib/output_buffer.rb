@@ -96,7 +96,7 @@ class OutputBuffer
   end
 
   # Join any number of parts with a newline (like Kernel.puts), store ONE line
-  # per part. Origin is the first argument (`buffer.puts(:harness, 'a')`) -
+  # per part. Origin is the first argument (`buffer.puts(:turn_engine, 'a')`) -
   # Ruby forbids a keyword before a splat, so this stays positional.
   def puts(origin = :unknown, *parts)
     parts = [""] if parts.empty?

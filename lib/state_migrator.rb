@@ -11,7 +11,7 @@ require_relative "error_text"
 # issue #207: the session JSON moved INSIDE the session's own directory:
 #   .harness/sessions/<id>.json -> .harness/sessions/<id>/session.json
 #
-# The legacy shared harness.log is NOT migrated (issue #120): logs are
+# The legacy shared context.log is NOT migrated (issue #120): logs are
 # per-session now (issue #113), so the old file has no session to belong
 # to, and moving it can fail outright on Windows when another process
 # in the same workdir still holds the file open. It is simply left in
@@ -22,7 +22,7 @@ require_relative "error_text"
 # others, but every failure is reported on stderr (issue #120 - it used
 # to fail completely silently).
 class StateMigrator
-  def self.run(workdir, harness_dir_name = Harness::HARNESS_DIR)
+  def self.run(workdir, harness_dir_name = TurnEngine::HARNESS_DIR)
     new(workdir, harness_dir_name).migrate
   end
 

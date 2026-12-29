@@ -9,7 +9,7 @@ require 'session_file_cache'
 require 'tools/dir_delete_tool'
 
 # Issue #290: dir.delete deletes the whole tree, and every deleted path is
-# written to harness.log. Before this the tool refused a non-empty directory,
+# written to context.log. Before this the tool refused a non-empty directory,
 # which pushed the model to `rm -rf` through shell.run - a route that records
 # the command string and never the paths removed.
 RSpec.describe Tools::DirDeleteTool do
@@ -276,7 +276,7 @@ RSpec.describe Tools::DirDeleteTool do
   end
 
   # The whole point of the issue: the deletion must be traceable from
-  # harness.log, not from the shell command string.
+  # context.log, not from the shell command string.
   describe 'the audit log (issue #290)' do
     it 'logs every deleted path plus the summary' do
       Dir.mktmpdir do |dir|
@@ -288,7 +288,7 @@ RSpec.describe Tools::DirDeleteTool do
         build(list, logger: logger).execute('path' => 'tree')
 
         # Logger adds its own timestamp/level prefix; the payload is what
-        # matters (harness.log is the authoritative record of the deletion).
+        # matters (context.log is the authoritative record of the deletion).
         logged = log.string.lines.grep(/dir\.delete: /).map { |l| l[/dir\.delete: .*/] }
         expect(logged).to include('dir.delete: deleted file tree/a.txt')
         expect(logged).to include('dir.delete: deleted file tree/sub/b.txt')

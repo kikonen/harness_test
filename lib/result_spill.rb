@@ -78,7 +78,7 @@ class ResultSpill
 
   # True when a model-supplied path names one of this job's spill files: the file
   # tools cannot open a session dir, so the tool that spilled answers the read
-  # itself (Harness#read_spilled_result). The prefix is built from THIS job's own
+  # itself (TurnEngine#read_spilled_result). The prefix is built from THIS job's own
   # paths, and a name carrying ".." is refused rather than resolved.
   def covers?(path)
     rel = path.to_s

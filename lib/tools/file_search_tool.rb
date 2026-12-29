@@ -40,8 +40,8 @@ module Tools
 
       # A model-authored regex is where unbalanced parens and bad character
       # classes appear. Letting RegexpError escape meant the model saw only the
-      # generic "error: <message>" from Harness#execute_tool_call's rescue -
-      # indistinguishable from a harness failure, so it retried the SAME pattern.
+      # generic "error: <message>" from TurnEngine#execute_tool_call's rescue -
+      # indistinguishable from an engine failure, so it retried the SAME pattern.
       regex = Regexp.new(pattern_str)
     rescue RegexpError => e
       status(:fail, "invalid pattern #{pattern_str.inspect}: #{e.message}")

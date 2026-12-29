@@ -3,8 +3,8 @@
 require 'spec_helper'
 require 'tmpdir'
 require 'job_registry'
-require 'harness'
-require 'harness_factory'
+require 'turn_engine'
+require 'turn_engine_factory'
 require 'file_list'
 require 'session_locator'
 require 'system_settings'
@@ -30,11 +30,11 @@ RSpec.describe Tools::JobsAwaitTool do
   end
 
   def factory
-    @factory ||= HarnessFactory.new(
+    @factory ||= TurnEngineFactory.new(
       registry:,
       locator: SessionLocator.new(workdir, session_id: AWAIT_SESSION_ID),
       settings: SystemSettings.from_options(
-        system_file: Harness::DEFAULT_SYSTEM_PROMPT_FILE, num_ctx: 65_536),
+        system_file: TurnEngine::DEFAULT_SYSTEM_PROMPT_FILE, num_ctx: 65_536),
       file_list: FileList.new([], workdir: workdir, logger: Logger.new(File::NULL)),
       logger: Logger.new(File::NULL),
       system_saver: nil)
@@ -43,8 +43,8 @@ RSpec.describe Tools::JobsAwaitTool do
   def main_job
     registry.job_factory = factory
     @main_job ||= begin
-      job = factory.add_harness_job(kind: :main)
-      # The factory ATTACHES a live worker (HarnessFactory#attach); its idle
+      job = factory.add_turn_engine_job(kind: :main)
+      # The factory ATTACHES a live worker (TurnEngineFactory#attach); its idle
       # loop would race the spec thread for the staged window's ownership.
       # Stopped, the spec thread admits - the unit-test stance of this file.
       job.worker&.stop
@@ -56,18 +56,18 @@ RSpec.describe Tools::JobsAwaitTool do
   # has an id, its deliveries reach main - and it never runs a round, so only
   # the spec decides when (or whether) something is delivered.
   def peer
-    @peer ||= factory.add_harness_job(
+    @peer ||= factory.add_turn_engine_job(
       kind: :sub_agent, requested_by: main_job, launch: :spawn)
   end
 
   # A second peer of the main one, for the set examples.
   def other_peer
-    @other_peer ||= factory.add_harness_job(
+    @other_peer ||= factory.add_turn_engine_job(
       kind: :sub_agent, requested_by: main_job, launch: :spawn)
   end
 
   def tool
-    @tool ||= Tools::JobsAwaitTool.new(main_job.harness, logger: Logger.new(File::NULL))
+    @tool ||= Tools::JobsAwaitTool.new(main_job.turn_engine, logger: Logger.new(File::NULL))
   end
 
   # issue #885: actions fire from INSIDE the tool's wait - await_deliveries
@@ -127,7 +127,7 @@ RSpec.describe Tools::JobsAwaitTool do
     end
 
     it 'ignores a delivery from another job and times out honestly' do
-      other = factory.add_harness_job(
+      other = factory.add_turn_engine_job(
         kind: :sub_agent, requested_by: main_job, launch: :spawn)
       peer.deliver_to_requester('peer answer')
 
@@ -458,20 +458,20 @@ RSpec.describe Tools::JobsAwaitTool do
     end
 
     it 'refuses a job that delivers to someone else' do
-      orphan = factory.add_harness_job(kind: :sub_agent, requested_by: nil)
+      orphan = factory.add_turn_engine_job(kind: :sub_agent, requested_by: nil)
       expect(tool.execute('job_id' => orphan.id))
         .to eq("error: job ##{orphan.id} has no requester - its delivery reaches nobody")
 
-      parent = factory.add_harness_job(kind: :sub_agent, requested_by: nil)
-      child = factory.add_harness_job(
+      parent = factory.add_turn_engine_job(kind: :sub_agent, requested_by: nil)
+      child = factory.add_turn_engine_job(
         kind: :sub_agent, requested_by: parent, launch: :spawn)
       expect(tool.execute('job_id' => child.id))
         .to eq("error: job ##{child.id} delivers to job ##{parent.id}, not to you")
     end
 
     it 'refuses a set with a job that delivers to someone else' do
-      parent = factory.add_harness_job(kind: :sub_agent, requested_by: nil)
-      child = factory.add_harness_job(
+      parent = factory.add_turn_engine_job(kind: :sub_agent, requested_by: nil)
+      child = factory.add_turn_engine_job(
         kind: :sub_agent, requested_by: parent, launch: :spawn)
       expect(tool.execute('job_id' => [peer.id, child.id]))
         .to eq("error: job ##{child.id} delivers to job ##{parent.id}, not to you")

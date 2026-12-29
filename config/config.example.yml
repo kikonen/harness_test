@@ -1,4 +1,4 @@
-# Harness configuration (YAML).
+# TurnEngine configuration (YAML).
 #
 # Precedence for every setting: CLI flag > this file > server default.
 # Every key is optional. Sampling / generation values are owned by the
@@ -358,7 +358,7 @@ retry:
 #                 path. CONFIG-ONLY: no live toggle, not saved with the session,
 #                 not a Ctrl+A posture. A "dangerous:" or missing verdict keeps
 #                 the command fully denylisted, and every override is status-lined
-#                 AND written to harness.log naming the verdict that allowed it.
+#                 AND written to context.log naming the verdict that allowed it.
 #   safe_denylist both halves.
 # command_safety_auto_approve: manual
 # command_safety_denylist_safe_approve: false  # the denylist half on its own, if

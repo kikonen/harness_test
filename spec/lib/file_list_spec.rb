@@ -243,7 +243,7 @@ RSpec.describe FileList do
     # The guard protects THIS project's git/harness state. A scratch repo the
     # harness cloned under tmp/keep/<n>/ is disposable, and that zone is exactly
     # the directory the scratch rule says must be deletable.
-    it 'lets a zone grant cover a nested .git, .harness and .env' do
+    it 'lets a zone grant cover a nested .git, .turn_engine and .env' do
       Dir.mktmpdir do |dir|
         list = FileList.new(workdir: dir, logger: Logger.new(File::NULL))
         list.add_dir('tmp/keep/318', :d)
@@ -251,7 +251,7 @@ RSpec.describe FileList do
           tmp/keep/318
           tmp/keep/318/repo/.git/config
           tmp/keep/318/repo/.git/objects/pack/x.idx
-          tmp/keep/318/.harness/harness.log
+          tmp/keep/318/.harness/context.log
           tmp/keep/318/.env.production
         ].each do |path|
           expect(list.deletable?(path)).to be(true), path
@@ -417,7 +417,7 @@ RSpec.describe FileList do
   # live coverage rule (a lambda), NOT a stored grant - so it never persists, never
   # shows up in the access lists a session saves, and stops the instant it is off.
   describe 'YOLO posture coverage (issue #274)' do
-    # The posture is read live through a lambda, exactly as Harness wires it.
+    # The posture is read live through a lambda, exactly as TurnEngine wires it.
     def list_with_posture(dir, active)
       list    = FileList.new(workdir: dir, logger: Logger.new(StringIO.new))
       state   = { on: active, logger: nil }
@@ -539,10 +539,10 @@ RSpec.describe FileList do
     end
 
     # An auto-approval must leave a trace, the rule YOLO's shell runs follow (#221):
-    # a harness.log line naming the posture that let the access through. Once per
+    # a context.log line naming the posture that let the access through. Once per
     # mode - file.list/file.search call readable? on every candidate and dir.delete on
     # every entry, so a per-access line would bury the log.
-    it 'logs the coverage to harness.log, once per mode' do
+    it 'logs the coverage to context.log, once per mode' do
       Dir.mktmpdir do |dir|
         list, = list_with_posture(dir, true)
         logged = []

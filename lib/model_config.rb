@@ -2,15 +2,15 @@
 
 # -- ModelConfig ----------------------------------------------------------
 
-# Per-Harness live model + connection state (#286).
+# Per-TurnEngine live model + connection state (#286).
 #
 # SystemSettings is the run-wide resolved config the whole process shares; a
-# Harness manages ONE LLM connection, so the model it talks to, its endpoint,
+# TurnEngine manages ONE LLM connection, so the model it talks to, its endpoint,
 # token, API type and the live sampling/context parameters must be THIS
-# Harness' own. A #286 sub-agent is built from the SAME settings object, so
+# TurnEngine' own. A #286 sub-agent is built from the SAME settings object, so
 # writing the model into settings would flip the model of every agent at once
 # - the exact bug this class removes. A /model switch or a /param tweak
-# therefore reaches only this Harness' connection.
+# therefore reaches only this TurnEngine' connection.
 #
 # Seeded from the RESOLVED PROFILE at construction: settings carries only the
 # model CATALOGUE and the selection, never per-connection fields. The profile

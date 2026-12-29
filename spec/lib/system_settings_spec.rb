@@ -87,13 +87,13 @@ RSpec.describe SystemSettings do
 
     it 'rejects an unknown name at resolution' do
       expect { build(output_palette: 'crayola') }
-        .to raise_error(HarnessError, /unknown output palette/)
+        .to raise_error(TurnEngineError, /unknown output palette/)
     end
 
     it 'validates every write route through the same name check' do
       s = build
       expect { s.output_palette = 'crayola' }
-        .to raise_error(HarnessError, /unknown output palette/)
+        .to raise_error(TurnEngineError, /unknown output palette/)
       s.output_palette = 'none'
       expect(s.output_palette.name).to eq('none')
     end
@@ -310,7 +310,7 @@ RSpec.describe SystemSettings do
   end
 
   # issue #630: the per-type sub-agent model map travels the same static-config route;
-  # it defaults to an empty hash so HarnessFactory can read it unconditionally.
+  # it defaults to an empty hash so TurnEngineFactory can read it unconditionally.
   describe '#sub_agent_models (issue #630)' do
     it 'is empty when the key is absent' do
       expect(build.sub_agent_models).to eq({})
@@ -338,7 +338,7 @@ RSpec.describe SystemSettings do
 
   # issue #714: the per-type sub-agent PARAMETER map travels the same static-config
   # route as 'sub_agent_models' (it is the lighter alternative to naming a second
-  # profile); it defaults to an empty hash so HarnessFactory can read it
+  # profile); it defaults to an empty hash so TurnEngineFactory can read it
   # unconditionally. Already normalized by HarnessConfig: symbol types, /param keys.
   describe '#sub_agent_params (issue #714)' do
     it 'is empty when the key is absent' do
@@ -400,7 +400,7 @@ RSpec.describe SystemSettings do
 
   # issue #611: the compaction-trace window travels the same static-config route
   # as the spill window - nil here means "apply the built-in default", which
-  # Harness fills in from CompactArchive::DEFAULT_KEEP.
+  # TurnEngine fills in from CompactArchive::DEFAULT_KEEP.
   describe '#compact_traces_keep (issue #611)' do
     it 'is nil when the key is absent' do
       expect(build.compact_traces_keep).to be_nil

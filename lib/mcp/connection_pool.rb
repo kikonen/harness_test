@@ -5,7 +5,7 @@ module Mcp
   # connection for the duration of the call and always returns it, so a second
   # concurrent call to the SAME server blocks until one frees while a call to a
   # DIFFERENT server (a different pool) never waits. The pool is per server on
-  # purpose: two job Harnesses reaching different MCP servers must not contend.
+  # purpose: two job TurnEngines reaching different MCP servers must not contend.
   #
   # Size 1 is the whole point today: the gem's stdio transport is not multiplexed
   # (its response read is a single shared pipe matched by request id), so one

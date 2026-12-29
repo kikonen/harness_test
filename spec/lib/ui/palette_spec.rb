@@ -18,7 +18,7 @@ RSpec.describe UI::Palette do
 
     it 'raises for an unknown name instead of silently rendering plain' do
       expect { described_class.fetch('crayola') }
-        .to raise_error(HarnessError, /unknown output palette "crayola"/)
+        .to raise_error(TurnEngineError, /unknown output palette "crayola"/)
     end
 
     it 'names every palette it offers' do
@@ -33,7 +33,7 @@ RSpec.describe UI::Palette do
 
     it 'lists what is available when the name is wrong' do
       expect { described_class.validate!('x') }
-        .to raise_error(HarnessError, /available: default, basic16, none/)
+        .to raise_error(TurnEngineError, /available: default, basic16, none/)
     end
   end
 
@@ -109,7 +109,7 @@ RSpec.describe UI::Palette do
 
   describe '#initialize' do
     it 'rejects an unknown palette name' do
-      expect { described_class.new('nope') }.to raise_error(HarnessError, /unknown palette/)
+      expect { described_class.new('nope') }.to raise_error(TurnEngineError, /unknown palette/)
     end
   end
 end

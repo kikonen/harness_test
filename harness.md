@@ -83,7 +83,7 @@ Keep this in mind:
   (`Shell::DisasterPatterns.disaster?`) - a well-known disaster keeps the consent
   dialog in EVERY posture with no "Always allow" option - and anything that
   auto-approves a command without a dialog must print a status line AND log
-  it to harness.log.
+  it to context.log.
 - Consent state is user-side harness state, never conversation state: it is
   never injected into the conversation chain.
 - Two consent systems exist and neither one authorizes the other (issue #33):

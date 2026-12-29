@@ -5,7 +5,7 @@ require_relative "../file_list"
 
 # Deletes a directory WITH ITS WHOLE TREE (issue #290): the whole tree is
 # validated BEFORE a single entry is removed, one DELETE grant covers it, and
-# every path removed is written to harness.log. Children are removed before
+# every path removed is written to context.log. Children are removed before
 # their directory; a symlink INSIDE the tree is unlinked as a leaf and never
 # followed, and a target path that is itself a symlink is refused outright
 # (following it would delete a tree outside the granted path).
@@ -24,12 +24,12 @@ module Tools
                      "(every file and subdir under it). Paths outside the working " \
                      "directory require explicit user approval; the working directory " \
                      "itself can never be deleted, and a tree containing a sensitive " \
-                     "subdir (.git, .harness, .env*) is refused, except under " \
+                     "subdir (.git, .turn_engine, .env*) is refused, except under " \
                      "tmp/scratch/<n>/ or tmp/keep/<n>/ (a disposable scratch clone) " \
                      "or in .harness/skills (the project's own skill files). Deleting " \
                      "requires explicit user approval. " \
                      "A path that is itself a symlink is refused - unlink it with " \
-                     "file.delete. Every deleted path is recorded in harness.log.",
+                     "file.delete. Every deleted path is recorded in context.log.",
         parameters: {
           type: "object",
           properties: {

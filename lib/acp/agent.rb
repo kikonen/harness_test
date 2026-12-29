@@ -10,7 +10,7 @@ module Acp
   # protocol bookkeeping (version negotiation, the session map, error shapes);
   # the bridge is the harness-side adapter that runs a prompt turn and emits
   # session/update notifications - kept out of this class so the protocol can
-  # be spec'd without a harness and the harness wiring without a protocol.
+  # be spec'd without an engine and the engine wiring without a protocol.
   #
   # The bridge responds to:
   #

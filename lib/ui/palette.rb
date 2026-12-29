@@ -1,6 +1,6 @@
 # frozen_string_literal: true
 
-require_relative "../harness_error"
+require_relative "../turn_engine_error"
 
 # Named SGR palettes for rendered output lines. A palette maps an output ROLE
 # to SGR parameters (nil = the terminal's own color); the renderer decides the
@@ -116,13 +116,13 @@ module UI
       key = name.to_s.strip
       return key if PALETTES.key?(key)
 
-      raise HarnessError,
+      raise TurnEngineError,
         "unknown output palette #{name.inspect} (available: #{names.join(', ')})"
     end
 
     def initialize(name)
       key = name.to_s
-      raise HarnessError, "unknown palette #{name.inspect}" unless PALETTES.key?(key)
+      raise TurnEngineError, "unknown palette #{name.inspect}" unless PALETTES.key?(key)
 
       @name   = key
       @colors = PALETTES[key]

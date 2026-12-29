@@ -268,7 +268,7 @@ RSpec.describe SafetyCheck do
 
     # Sending the live tool payload means an answer CAN come back as a tool call
     # instead of verdict lines. That is a no-verdict state produced by the MODEL's
-    # shape, not by a dropped line, so it must be recoverable from harness.log too
+    # shape, not by a dropped line, so it must be recoverable from context.log too
     # - and it must never be read as a verdict (nothing in a fork is executed).
     it 'logs that no verdict lines arrived when the answer was a tool call' do
       client = double('client')
@@ -290,7 +290,7 @@ RSpec.describe SafetyCheck do
     end
 
     # 'No verdict' is now produced by a decision (a dropped line), not only by a
-    # network error - so the reason must land in harness.log, or an AUTO-APPROVE
+    # network error - so the reason must land in context.log, or an AUTO-APPROVE
     # that silently stopped approving has nothing to explain it.
     it 'logs why a verdict was dropped when a logger is given' do
       client   = FakeClient.new("1: safe: fine\n1: dangerous: it deletes")

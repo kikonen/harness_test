@@ -27,12 +27,12 @@ RSpec.describe HarnessConfig::Normalizer do
 
     it 'raises on a duplicate id - a selection would be ambiguous' do
       expect { described_class.normalize_models([profile('a'), profile('a')]) }
-        .to raise_error(HarnessError, /used by more than one entry/)
+        .to raise_error(TurnEngineError, /used by more than one entry/)
     end
 
     it 'raises when an entry is not a valid profile' do
       expect { described_class.normalize_models([{ id: 'x' }]) }
-        .to raise_error(HarnessError, /needs a 'model'/)
+        .to raise_error(TurnEngineError, /needs a 'model'/)
     end
 
     it 'fills a profile-declared mcp_images block with the defaults' do
@@ -81,28 +81,28 @@ RSpec.describe HarnessConfig::Normalizer do
     it 'refuses an enabled that is not true or false' do
       entry = { name: 'n', command: 'c', enabled: 'false' }
       expect { described_class.normalize_mcp_servers([entry]) }
-        .to raise_error(HarnessError, /not true or false/)
+        .to raise_error(TurnEngineError, /not true or false/)
     end
 
     it 'refuses an entry with no name' do
       expect { described_class.normalize_mcp_servers([{ command: 'x' }]) }
-        .to raise_error(HarnessError, /needs a 'name'/)
+        .to raise_error(TurnEngineError, /needs a 'name'/)
     end
 
     it 'refuses an entry with neither transport' do
       expect { described_class.normalize_mcp_servers([{ name: 'n' }]) }
-        .to raise_error(HarnessError, /one of 'command' or 'url'/)
+        .to raise_error(TurnEngineError, /one of 'command' or 'url'/)
     end
 
     it 'refuses an entry with both transports' do
       entry = { name: 'n', command: 'c', url: 'https://x.test/mcp' }
       expect { described_class.normalize_mcp_servers([entry]) }
-        .to raise_error(HarnessError, /both 'command' and 'url'/)
+        .to raise_error(TurnEngineError, /both 'command' and 'url'/)
     end
 
     it 'refuses a non-mapping entry' do
       expect { described_class.normalize_mcp_servers(['nope']) }
-        .to raise_error(HarnessError, /must be a mapping/)
+        .to raise_error(TurnEngineError, /must be a mapping/)
     end
 
     it 'stringifies env keys and values' do
@@ -114,7 +114,7 @@ RSpec.describe HarnessConfig::Normalizer do
     it 'raises when an env value references an unset variable' do
       entry = { name: 'n', command: 'c', env: { T: '${HARNESS_SPEC_NOT_SET_VAR}' } }
       expect { described_class.normalize_mcp_servers([entry]) }
-        .to raise_error(HarnessError, /HARNESS_SPEC_NOT_SET_VAR/)
+        .to raise_error(TurnEngineError, /HARNESS_SPEC_NOT_SET_VAR/)
     end
     # The point of 'enabled: false': the server is off, and "off for now" usually
     # means its credential is not configured either. Requiring the variable made a
@@ -143,14 +143,14 @@ RSpec.describe HarnessConfig::Normalizer do
                 headers: { 'A' => 'Bearer ${HARNESS_SPEC_NOT_SET_VAR}' } }
 
       expect { described_class.normalize_mcp_servers([entry]) }
-        .to raise_error(HarnessError, /HARNESS_SPEC_NOT_SET_VAR/)
+        .to raise_error(TurnEngineError, /HARNESS_SPEC_NOT_SET_VAR/)
     end
 
     # Disabling switches the server off; it does not excuse a broken entry.
     it 'still validates a disabled entry\'s transport' do
       entry = { name: 'n', enabled: false, url: 'ws://x.test/mcp' }
       expect { described_class.normalize_mcp_servers([entry]) }
-        .to raise_error(HarnessError, /must start with http/)
+        .to raise_error(TurnEngineError, /must start with http/)
     end
 
   end
@@ -170,7 +170,7 @@ RSpec.describe HarnessConfig::Normalizer do
 
     it 'refuses a zero limit - a budget of 0 is a typo' do
       expect { described_class.normalize_mcp_images(inline_max_images: 0) }
-        .to raise_error(HarnessError, /positive integer/)
+        .to raise_error(TurnEngineError, /positive integer/)
     end
   end
 
@@ -195,12 +195,12 @@ RSpec.describe HarnessConfig::Normalizer do
 
     it 'refuses an unknown type rather than routing nothing silently' do
       expect { described_class.normalize_sub_agent_models(research: 'x') }
-        .to raise_error(HarnessError, /unknown sub-agent type 'research'/)
+        .to raise_error(TurnEngineError, /unknown sub-agent type 'research'/)
     end
 
     it 'refuses a value that is not a mapping' do
       expect { described_class.normalize_sub_agent_models('cheap') }
-        .to raise_error(HarnessError, /must be a mapping/)
+        .to raise_error(TurnEngineError, /must be a mapping/)
     end
   end
 
@@ -218,13 +218,13 @@ RSpec.describe HarnessConfig::Normalizer do
 
     it 'refuses an entry that is not a mapping' do
       expect { described_class.normalize_sub_agent_limits(explore: 5) }
-        .to raise_error(HarnessError, /must be a mapping/)
+        .to raise_error(TurnEngineError, /must be a mapping/)
     end
 
     it 'refuses an unknown type' do
       entry = { research: { max_iterations: 1 } }
       expect { described_class.normalize_sub_agent_limits(entry) }
-        .to raise_error(HarnessError, /unknown sub-agent type 'research'/)
+        .to raise_error(TurnEngineError, /unknown sub-agent type 'research'/)
     end
   end
 
@@ -240,17 +240,17 @@ RSpec.describe HarnessConfig::Normalizer do
 
     it 'refuses an unknown parameter name' do
       expect { described_class.normalize_sub_agent_params(explore: { nope: 1 }) }
-        .to raise_error(HarnessError, /unknown parameter 'nope'/)
+        .to raise_error(TurnEngineError, /unknown parameter 'nope'/)
     end
 
     it 'refuses a non-scalar value' do
       expect { described_class.normalize_sub_agent_params(explore: { num_ctx: [1] }) }
-        .to raise_error(HarnessError, /must be a scalar value/)
+        .to raise_error(TurnEngineError, /must be a scalar value/)
     end
 
     it 'refuses a value that is not a mapping' do
       expect { described_class.normalize_sub_agent_params('cheap') }
-        .to raise_error(HarnessError, /must be a mapping/)
+        .to raise_error(TurnEngineError, /must be a mapping/)
     end
   end
 
@@ -270,7 +270,7 @@ RSpec.describe HarnessConfig::Normalizer do
 
     it 'refuses an unknown mode rather than silently relaxing' do
       expect { described_class.command_safety_mode('yolo') }
-        .to raise_error(HarnessError, /must be one of/)
+        .to raise_error(TurnEngineError, /must be one of/)
     end
   end
 end

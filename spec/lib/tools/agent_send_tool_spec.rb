@@ -4,8 +4,8 @@ require 'spec_helper'
 require 'tmpdir'
 require 'logger'
 require 'job_registry'
-require 'harness'
-require 'harness_factory'
+require 'turn_engine'
+require 'turn_engine_factory'
 require 'file_list'
 require 'session_locator'
 require 'system_settings'
@@ -28,11 +28,11 @@ RSpec.describe Tools::AgentSendTool do
   end
 
   def factory
-    @factory ||= HarnessFactory.new(
+    @factory ||= TurnEngineFactory.new(
       registry:,
       locator: SessionLocator.new(workdir, session_id: SEND_SESSION_ID),
       settings: SystemSettings.from_options(
-        system_file: Harness::DEFAULT_SYSTEM_PROMPT_FILE, num_ctx: 65_536),
+        system_file: TurnEngine::DEFAULT_SYSTEM_PROMPT_FILE, num_ctx: 65_536),
       file_list: FileList.new([], workdir: workdir, logger: Logger.new(File::NULL)),
       logger: Logger.new(File::NULL),
       system_saver: nil)
@@ -40,11 +40,11 @@ RSpec.describe Tools::AgentSendTool do
 
   def main_job
     registry.job_factory = factory
-    @main_job ||= factory.add_harness_job(kind: :main)
+    @main_job ||= factory.add_turn_engine_job(kind: :main)
   end
 
   def tool
-    @tool ||= Tools::AgentSendTool.new(main_job.harness, logger: Logger.new(File::NULL))
+    @tool ||= Tools::AgentSendTool.new(main_job.turn_engine, logger: Logger.new(File::NULL))
   end
 
   describe 'the guard' do
@@ -83,7 +83,7 @@ RSpec.describe Tools::AgentSendTool do
 
     it 'refuses when the run gave this agent no registry' do
       main = main_job
-      main.harness.registry = nil
+      main.turn_engine.registry = nil
 
       expect(tool.execute('to' => 1, 'text' => 'hi')).to include('no registry')
     end
@@ -118,10 +118,10 @@ RSpec.describe Tools::AgentSendTool do
       # A stopped parent worker keeps the parent's delivery count stable (nothing
       # consumes it) so the test can observe the reply arriving.
       main.worker.stop
-      peer = factory.add_harness_job(kind: :sub_agent, requested_by: main, launch: :spawn)
+      peer = factory.add_turn_engine_job(kind: :sub_agent, requested_by: main, launch: :spawn)
 
       # The peer's answer to the follow-up: a plain content reply, no tool calls.
-      allow(peer.harness.client).to receive(:chat).and_return(
+      allow(peer.turn_engine.client).to receive(:chat).and_return(
         { choices: [{ message: { content: 'tests pass', reasoning: nil, tool_calls: nil } }] }
       )
 
@@ -144,10 +144,10 @@ RSpec.describe Tools::AgentSendTool do
     it 'labels the peer reply with the send, not the earlier ask' do
       main = main_job
       main.worker.stop
-      peer = factory.add_harness_job(kind: :sub_agent, requested_by: main, launch: :spawn)
+      peer = factory.add_turn_engine_job(kind: :sub_agent, requested_by: main, launch: :spawn)
       main.note_asked(peer.id, 'read the parser at spawn time')
 
-      allow(peer.harness.client).to receive(:chat).and_return(
+      allow(peer.turn_engine.client).to receive(:chat).and_return(
         { choices: [{ message: { content: 'specs pass', reasoning: nil, tool_calls: nil } }] }
       )
 

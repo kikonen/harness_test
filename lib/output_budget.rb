@@ -21,7 +21,7 @@ module OutputBudget
   # Head-biased split, the same shape the line budget uses (issue #537): the
   # header of a run is at the head, its failure block at the tail.
   HEAD_RATIO           = 0.6
-  # A tool result as it goes to harness.log. The same overflow, in the log
+  # A tool result as it goes to context.log. The same overflow, in the log
   # instead of the chain.
   LOG_RESULT_BYTES     = 2_000
   NO_LINE_LIMIT        = Float::INFINITY
@@ -126,7 +126,7 @@ module OutputBudget
   end
 
   # A tool result as it goes to a log line: the head, with the size named. A
-  # full dump in harness.log is the same overflow in a different place.
+  # full dump in context.log is the same overflow in a different place.
   def self.log_excerpt(result, limit: LOG_RESULT_BYTES)
     text = result.to_s
     return text if text.bytesize <= limit
@@ -136,7 +136,7 @@ module OutputBudget
 
   # Read a file WITHOUT loading it whole: the head half and the tail half of its
   # BYTES, with the middle named. Used by the file readers so an oversized file
-  # never becomes a huge string in the tool, in harness.log, or in the chain.
+  # never becomes a huge string in the tool, in context.log, or in the chain.
   # Returns [text, total_bytes]; total_bytes is nil when the file is absent.
   def self.read_capped(path, limit:)
     total = File.size(path)

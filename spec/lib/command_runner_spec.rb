@@ -45,7 +45,7 @@ RSpec.describe CommandRunner do
   # Main-thread mode (ui:): no interception needed - the runner serves
   # perform_direct directly on the provided console. Returns [runner, out].
   # options: the consent-posture config the runner reads off its settings
-  # (the runner reads yolo / auto-approve from SystemSettings, not Harness).
+  # (the runner reads yolo / auto-approve from SystemSettings, not TurnEngine).
   def make_main_runner(dir, *dialog_lines, options: {}, **kwargs)
     stdin  = StringIO.new(dialog_lines.join("\n"))
     stdout = StringIO.new
@@ -59,20 +59,20 @@ RSpec.describe CommandRunner do
     [runner, stdout]
   end
 
-  def make_tool_runner(dir, options = {}, harness: nil)
-    # A runner built for a harness-less tool path still needs a logger: the
-    # harness double's own logger is the audit sink when one is wired.
+  def make_tool_runner(dir, options = {}, turn_engine: nil)
+    # A runner built for a engine-less tool path still needs a logger: the
+    # engine double's own logger is the audit sink when one is wired.
     described_class.new(FileList.new([], workdir: dir, logger: Logger.new(File::NULL)),
-                        SystemSettings.from_options(options), harness: harness,
-                        logger: harness&.logger || Logger.new(File::NULL))
+                        SystemSettings.from_options(options), turn_engine: turn_engine,
+                        logger: turn_engine&.logger || Logger.new(File::NULL))
   end
 
-  # A harness double answers the interface the runner still reads off a harness:
+  # An engine double answers the interface the runner still reads off a turn_engine:
   # the logger, client, tool payload, spinner suffix and conversation chain. The
   # consent postures (yolo, auto-approve) are NOT here - the runner reads them
   # from its SystemSettings (the options), so a test sets them in options.
-  def harness_double(**overrides)
-    double('harness', **{
+  def turn_engine_double(**overrides)
+    double('turn engine', **{
       tools_payload: nil,
       tool_wait_suffix: nil,
       logger: nil,
@@ -386,7 +386,7 @@ RSpec.describe CommandRunner do
   end
 
   context 'failure tracing (issue #185)' do
-    # A harness stand-in whose logger records everything it is told.
+    # An engine stand-in whose logger records everything it is told.
     def fake_logger
       messages = []
       logger = double('logger')
@@ -394,8 +394,8 @@ RSpec.describe CommandRunner do
       [messages, logger]
     end
 
-    def harness_with(logger)
-      harness_double(logger: logger)
+    def turn_engine_with(logger)
+      turn_engine_double(logger: logger)
     end
 
     it 'names the failure when a command exits non-zero without output' do
@@ -403,7 +403,7 @@ RSpec.describe CommandRunner do
         seed_allowlist(dir, 'false')
         _, logger = fake_logger
         runner = described_class.new(FileList.new([], workdir: dir, logger: Logger.new(File::NULL)), SystemSettings.from_options({}),
-                                     harness: harness_with(logger), logger: logger)
+                                     turn_engine: turn_engine_with(logger), logger: logger)
 
         out = runner.run('false')
         expect(out).to start_with('exit code: 1')
@@ -417,7 +417,7 @@ RSpec.describe CommandRunner do
         seed_allowlist(dir, 'false')
         messages, logger = fake_logger
         runner = described_class.new(FileList.new([], workdir: dir, logger: Logger.new(File::NULL)), SystemSettings.from_options({}),
-                                     harness: harness_with(logger), logger: logger)
+                                     turn_engine: turn_engine_with(logger), logger: logger)
 
         runner.run('false')
         expect(messages.size).to eq(1)
@@ -433,7 +433,7 @@ RSpec.describe CommandRunner do
         seed_allowlist(dir, 'kill -TERM 4242')
         messages, logger = fake_logger
         runner = described_class.new(FileList.new([], workdir: dir, logger: Logger.new(File::NULL)), SystemSettings.from_options({}),
-                                     harness: harness_with(logger), logger: logger)
+                                     turn_engine: turn_engine_with(logger), logger: logger)
         status = instance_double(Process::Status, exitstatus: nil, termsig: 15)
         allow(runner).to receive(:run_in_shell).and_return(["", status])
 
@@ -447,7 +447,7 @@ RSpec.describe CommandRunner do
         seed_allowlist(dir, 'sleep 120')
         messages, logger = fake_logger
         runner = described_class.new(FileList.new([], workdir: dir, logger: Logger.new(File::NULL)), SystemSettings.from_options({}),
-                                     harness: harness_with(logger), logger: logger)
+                                     turn_engine: turn_engine_with(logger), logger: logger)
         allow_any_instance_of(described_class).to receive(:run_in_shell)
                   .and_return(['', :timeout])
 
@@ -463,7 +463,7 @@ RSpec.describe CommandRunner do
         seed_allowlist(dir, 'echo')
         messages, logger = fake_logger
         runner = described_class.new(FileList.new([], workdir: dir, logger: Logger.new(File::NULL)), SystemSettings.from_options({}),
-                                     harness: harness_with(logger), logger: logger)
+                                     turn_engine: turn_engine_with(logger), logger: logger)
 
         runner.run('echo hi')
         expect(messages).to be_empty
@@ -555,7 +555,7 @@ RSpec.describe CommandRunner do
         seed_allowlist(dir, 'explorer')
         logged, logger = recording_logger
         stub_launcher_run
-        runner = make_tool_runner(dir, {}, harness: harness_double(logger: logger))
+        runner = make_tool_runner(dir, {}, turn_engine: turn_engine_double(logger: logger))
         result = runner.run('explorer .')
 
         expect(result).to start_with('exit code: 1')
@@ -578,8 +578,8 @@ RSpec.describe CommandRunner do
     client
   end
 
-  def harness_with(client, chain)
-    harness_double(client: client, logger: nil,
+  def turn_engine_with(client, chain)
+    turn_engine_double(client: client, logger: nil,
            session: double('session', chain: chain),
            tools_payload: [{ type: 'function', function: { name: 'test.echo', id: 'test.echo' } }])
   end
@@ -602,7 +602,7 @@ RSpec.describe CommandRunner do
       Dir.mktmpdir do |dir|
         client = fake_client('safe: read-only syntax check')
         runner = make_tool_runner(dir, { command_safety_check: true },
-                                  harness: harness_with(client, chain_mid_tool_loop))
+                                  turn_engine: turn_engine_with(client, chain_mid_tool_loop))
         out = drive_dialog(['1'])
         result = runner.run('echo hi')
         expect(result).to start_with('exit code: 0')
@@ -617,7 +617,7 @@ RSpec.describe CommandRunner do
       Dir.mktmpdir do |dir|
         client = fake_client('safe: just writes to tmp/')
         runner = make_tool_runner(dir, { command_safety_check: true },
-                                  harness: harness_with(client, chain_mid_tool_loop))
+                                  turn_engine: turn_engine_with(client, chain_mid_tool_loop))
         out = drive_dialog(['2']) # Allow(1), Cancel(2)
         result = runner.run('echo hi > tmpfile')
 
@@ -630,12 +630,12 @@ RSpec.describe CommandRunner do
     # The fork must carry the SAME tool definitions the live turn sent, or its
     # rendered prompt is a different prompt and re-prefills cold (#246;
     # doc/compaction_cache_design.md). The runner owns the hand-off: it reads
-    # Harness#tools_payload and passes it to SafetyCheck.run.
-    it 'passes the harness tool payload to the safety check' do
+    # TurnEngine#tools_payload and passes it to SafetyCheck.run.
+    it 'passes the turn_engine tool payload to the safety check' do
       Dir.mktmpdir do |dir|
         client = fake_client('safe: harmless read')
-        h = harness_with(client, chain_mid_tool_loop)
-        runner = make_tool_runner(dir, { command_safety_check: true }, harness: h)
+        h = turn_engine_with(client, chain_mid_tool_loop)
+        runner = make_tool_runner(dir, { command_safety_check: true }, turn_engine: h)
         out = drive_dialog(['1'])
         expect(runner.run('echo hi')).to start_with('exit code: 0')
 
@@ -647,15 +647,15 @@ RSpec.describe CommandRunner do
       end
     end
 
-    # The degraded shape: a harness that cannot report tool definitions (a bang
+    # The degraded shape: an engine that cannot report tool definitions (a bang
     # runner built without one). nil is a cache miss, never a wrong verdict -
     # the check still runs and the verdict still reaches the dialog.
-    it 'sends no tools and still verdicts when the harness reports none' do
+    it 'sends no tools and still verdicts when the turn_engine reports none' do
       Dir.mktmpdir do |dir|
         client = fake_client('safe: harmless read')
-        h = harness_double(client: client, logger: nil,
+        h = turn_engine_double(client: client, logger: nil,
                    session: double('session', chain: chain_mid_tool_loop))
-        runner = make_tool_runner(dir, { command_safety_check: true }, harness: h)
+        runner = make_tool_runner(dir, { command_safety_check: true }, turn_engine: h)
         out = drive_dialog(['1'])
         expect(runner.run('echo hi')).to start_with('exit code: 0')
 
@@ -672,7 +672,7 @@ RSpec.describe CommandRunner do
       Dir.mktmpdir do |dir|
         client = fake_client('1: safe: removes only a scratch dir')
         runner = make_tool_runner(dir, { command_safety_check: true },
-                                  harness: harness_with(client, chain_mid_tool_loop))
+                                  turn_engine: turn_engine_with(client, chain_mid_tool_loop))
         out = drive_dialog(['2']) # Allow(1), Cancel(2): no grants offered
         result = runner.run('rm -rf tmp/scratch/x')
         expect(result).to start_with('error: user denied')
@@ -685,7 +685,7 @@ RSpec.describe CommandRunner do
     it 'is skipped when the option is not enabled (default off)' do
       Dir.mktmpdir do |dir|
         client = fake_client('safe')
-        runner = make_tool_runner(dir, {}, harness: harness_with(client, chain_mid_tool_loop))
+        runner = make_tool_runner(dir, {}, turn_engine: turn_engine_with(client, chain_mid_tool_loop))
         out = drive_dialog(['1'])
         result = runner.run('echo hi')
         expect(result).to start_with('exit code: 0')
@@ -703,7 +703,7 @@ RSpec.describe CommandRunner do
         seed_allowlist(dir, 'echo')
         client = fake_client('safe: harmless read')
         runner = make_tool_runner(dir, { command_safety_check: true },
-                                  harness: harness_with(client, chain_mid_tool_loop))
+                                  turn_engine: turn_engine_with(client, chain_mid_tool_loop))
         out = drive_dialog([]) # no dialog opens - the allowlist already covers it
         result = runner.run('echo hi')
 
@@ -718,7 +718,7 @@ RSpec.describe CommandRunner do
         client = double('client')
         allow(client).to receive(:chat).and_raise(LLMError, 'offline')
         runner = make_tool_runner(dir, { command_safety_check: true },
-                                  harness: harness_with(client, chain_mid_tool_loop))
+                                  turn_engine: turn_engine_with(client, chain_mid_tool_loop))
         out = drive_dialog(['1'])
 
         expect(out.string).not_to include('MODEL VERDICT')
@@ -794,9 +794,9 @@ RSpec.describe CommandRunner do
   context 'auto-approve mode (issue #224 follow-up)' do
     # The AUTO-APPROVE posture is now a settings fact (command_safety_check +
     # command_safety_auto_approve), so each test carries it in options; the
-    # harness only supplies the client and the chain the fork reads.
-    def auto_approve_harness(client, chain)
-      harness_double(client: client, logger: nil,
+    # engine only supplies the client and the chain the fork reads.
+    def auto_approve_turn_engine(client, chain)
+      turn_engine_double(client: client, logger: nil,
                      session: double('session', chain: chain))
     end
 
@@ -805,7 +805,7 @@ RSpec.describe CommandRunner do
         client = fake_client('safe: harmless read')
         runner = make_tool_runner(dir, { command_safety_check: true,
                                          command_safety_auto_approve: true },
-                                  harness: auto_approve_harness(client, chain_mid_tool_loop))
+                                  turn_engine: auto_approve_turn_engine(client, chain_mid_tool_loop))
         out = drive_dialog([]) # nothing typed - the dialog must not open
         result = runner.run('echo hi')
         expect(result).to start_with('exit code: 0')
@@ -818,7 +818,7 @@ RSpec.describe CommandRunner do
         client = fake_client('dangerous: deletes the repo')
         runner = make_tool_runner(dir, { command_safety_check: true,
                                          command_safety_auto_approve: true },
-                                  harness: auto_approve_harness(client, chain_mid_tool_loop))
+                                  turn_engine: auto_approve_turn_engine(client, chain_mid_tool_loop))
         out = drive_dialog(['4']) # Allow(1), Cancel(2) -> deny
         result = runner.run('rm -rf .')
         expect(result).to start_with('error: user denied')
@@ -835,7 +835,7 @@ RSpec.describe CommandRunner do
         client = fake_client('not really safe, just checking')
         runner = make_tool_runner(dir, { command_safety_check: true,
                                          command_safety_auto_approve: true },
-                                  harness: auto_approve_harness(client, chain_mid_tool_loop))
+                                  turn_engine: auto_approve_turn_engine(client, chain_mid_tool_loop))
         out = drive_dialog(['4'])
         expect(runner.run('echo hi')).to start_with('error: user denied')
         expect(out.string).to include('The model is requesting')
@@ -854,7 +854,7 @@ RSpec.describe CommandRunner do
         client = fake_client('Here are my verdicts:', 'safe: harmless read')
         runner = make_tool_runner(dir, { command_safety_check: true,
                                          command_safety_auto_approve: true },
-                                  harness: auto_approve_harness(client, chain_mid_tool_loop))
+                                  turn_engine: auto_approve_turn_engine(client, chain_mid_tool_loop))
         out = drive_dialog(['4']) # Allow(1), two grants, Cancel(4): the dialog
                                   # MUST open despite the posture and the safe: line
         expect(runner.run('echo hi')).to start_with('error: user denied')
@@ -865,18 +865,18 @@ RSpec.describe CommandRunner do
     end
 
     # A dropped verdict is a decision, not a network failure - so it must be
-    # recoverable from harness.log (the runner injects the harness logger).
-    it 'logs the dropped verdict to harness.log' do
+    # recoverable from context.log (the runner injects the harness logger).
+    it 'logs the dropped verdict to context.log' do
       Dir.mktmpdir do |dir|
         logged = []
         logger = double('logger')
         allow(logger).to receive(:info) { |m| logged << m }
         allow(logger).to receive(:warn) { |m| logged << m }
         client = fake_client('Here are my verdicts:', 'safe: harmless read')
-        h = harness_double(client: client, logger: logger,
+        h = turn_engine_double(client: client, logger: logger,
                    session: double('session', chain: chain_mid_tool_loop))
         runner = make_tool_runner(dir, { command_safety_check: true,
-                                         command_safety_auto_approve: true }, harness: h)
+                                         command_safety_auto_approve: true }, turn_engine: h)
         drive_dialog(['2'])
         runner.run('echo hi')
 
@@ -889,7 +889,7 @@ RSpec.describe CommandRunner do
       Dir.mktmpdir do |dir|
         client = fake_client('safe: harmless read')
         runner = make_tool_runner(dir, { command_safety_check: true },
-                                  harness: auto_approve_harness(client, chain_mid_tool_loop))
+                                  turn_engine: auto_approve_turn_engine(client, chain_mid_tool_loop))
         out = drive_dialog(['1'])
         result = runner.run('echo hi')
         expect(result).to start_with('exit code: 0')
@@ -901,7 +901,7 @@ RSpec.describe CommandRunner do
       Dir.mktmpdir do |dir|
         client = fake_client('safe: should never be asked')
         runner = make_tool_runner(dir, { command_safety_auto_approve: true },
-                                  harness: auto_approve_harness(client, chain_mid_tool_loop))
+                                  turn_engine: auto_approve_turn_engine(client, chain_mid_tool_loop))
         out = drive_dialog(['1'])
         result = runner.run('echo hi')
         expect(result).to start_with('exit code: 0')
@@ -1216,27 +1216,27 @@ RSpec.describe CommandRunner do
     end
   end
 
-  # issue #221: the YOLO posture (Harness#yolo? / /yolo). Every shell.run
+  # issue #221: the YOLO posture (TurnEngine#yolo? / /yolo). Every shell.run
   # skips the consent dialog - including UNSAFE-construct commands the allowlist
   # could never grant - and no model safety check runs for them (issue #238). The
   # disaster denylist is the floor: a denylisted command still gets the dialog even
   # with a stored grant AND YOLO on, and that dialog is the one YOLO case where the
   # check does run and the verdict is shown (issue #382).
   context 'YOLO posture (issue #221)' do
-    def yolo_harness
+    def yolo_turn_engine
       messages = []
       logger = double('logger')
       allow(logger).to receive(:info) { |m| messages << m }
       allow(logger).to receive(:warn) { |m| messages << m }
       allow(logger).to receive(:debug) { |m| messages << m }
-      h = harness_double(logger: logger)
+      h = turn_engine_double(logger: logger)
       [messages, h]
     end
 
     it 'runs an unapproved command with no dialog (nothing typed)' do
       Dir.mktmpdir do |dir|
-        _, h = yolo_harness
-        runner = make_tool_runner(dir, YOLO_OPTIONS, harness: h)
+        _, h = yolo_turn_engine
+        runner = make_tool_runner(dir, YOLO_OPTIONS, turn_engine: h)
         out = drive_dialog([]) # the dialog must NEVER open
         result = runner.run('echo yolo')
         expect(result).to start_with('exit code: 0')
@@ -1248,8 +1248,8 @@ RSpec.describe CommandRunner do
     # YOLO auto-approves them anyway.
     it 'auto-approves a command with UNSAFE constructs' do
       Dir.mktmpdir do |dir|
-        _, h = yolo_harness
-        runner = make_tool_runner(dir, YOLO_OPTIONS, harness: h)
+        _, h = yolo_turn_engine
+        runner = make_tool_runner(dir, YOLO_OPTIONS, turn_engine: h)
         drive_dialog([])
         # A redirect: extract_prefix_options returns [] and the allowlist
         # path refuses it - under YOLO it simply runs.
@@ -1261,9 +1261,9 @@ RSpec.describe CommandRunner do
     it 'skips the model safety check entirely (issue #238: no extra LLM round trip)' do
       Dir.mktmpdir do |dir|
         client = fake_client('safe: should never be asked')
-        h = harness_double(logger: nil, client: client,
+        h = turn_engine_double(logger: nil, client: client,
                    session: double('session', chain: []))
-        runner = make_tool_runner(dir, { command_safety_check: true }.merge(YOLO_OPTIONS), harness: h)
+        runner = make_tool_runner(dir, { command_safety_check: true }.merge(YOLO_OPTIONS), turn_engine: h)
         drive_dialog([])
         expect(runner.run('echo hi')).to start_with('exit code: 0')
         expect(client.instance_variable_get(:@calls)).to be_empty
@@ -1272,14 +1272,14 @@ RSpec.describe CommandRunner do
 
     # YOLO auto-approves everything EXCEPT a denylisted command, and the one
     # command that does ask must still carry the verdict (issue #382). This is
-    # the only YOLO case where the check runs at all - Harness#precheck_batch_safety
+    # the only YOLO case where the check runs at all - TurnEngine#precheck_batch_safety
     # skips YOLO, and a non-denylisted command never reaches the check.
     it 'runs the model check for a denylisted command, on its dialog' do
       Dir.mktmpdir do |dir|
         client = fake_client('1: dangerous: recursive force delete')
-        h = harness_double(logger: nil, client: client,
+        h = turn_engine_double(logger: nil, client: client,
                    session: double('session', chain: chain_mid_tool_loop))
-        runner = make_tool_runner(dir, { command_safety_check: true }.merge(YOLO_OPTIONS), harness: h)
+        runner = make_tool_runner(dir, { command_safety_check: true }.merge(YOLO_OPTIONS), turn_engine: h)
         out = drive_dialog(['2']) # Allow(1), Cancel(2): no grants offered
         result = runner.run('rm -rf /somewhere')
         expect(result).to start_with('error: user denied')
@@ -1290,10 +1290,10 @@ RSpec.describe CommandRunner do
       end
     end
 
-    it 'logs every YOLO auto-approval to harness.log (the audit trail)' do
+    it 'logs every YOLO auto-approval to context.log (the audit trail)' do
       Dir.mktmpdir do |dir|
-        messages, h = yolo_harness
-        runner = make_tool_runner(dir, YOLO_OPTIONS, harness: h)
+        messages, h = yolo_turn_engine
+        runner = make_tool_runner(dir, YOLO_OPTIONS, turn_engine: h)
         drive_dialog([])
         runner.run('echo yolo')
         expect(messages.any? { |m| m.include?('auto-approved (YOLO): echo yolo') })
@@ -1303,11 +1303,11 @@ RSpec.describe CommandRunner do
 
     it 'does NOT cover bang syntax (list: :shell ignores the YOLO posture)' do
       Dir.mktmpdir do |dir|
-        _, h = yolo_harness
+        _, h = yolo_turn_engine
         # The bang runner keeps asking even while YOLO is on - its consent
         # is controlled by the separate bang_requires_confirmation key, and the
         # posture itself is read from settings (list :shell ignores it).
-        runner, out = make_main_runner(dir, '2', options: YOLO_OPTIONS, harness: h,
+        runner, out = make_main_runner(dir, '2', options: YOLO_OPTIONS, turn_engine: h,
                                        title_fmt: described_class::BANG_TITLE)
         result = runner.run('echo bang')
         expect(out.string).to include('Run shell command:')
@@ -1318,8 +1318,8 @@ RSpec.describe CommandRunner do
     it 'the disaster denylist overrides a stored allowlist grant AND YOLO' do
       Dir.mktmpdir do |dir|
         seed_allowlist(dir, 'rm -rf')
-        _, h = yolo_harness
-        runner = make_tool_runner(dir, YOLO_OPTIONS, harness: h)
+        _, h = yolo_turn_engine
+        runner = make_tool_runner(dir, YOLO_OPTIONS, turn_engine: h)
         # Denylist wins: the dialog DOES open (Cancel = option 2 - a
         # denylisted command gets no "Always allow" options).
         out = drive_dialog(['2'])
@@ -1333,10 +1333,10 @@ RSpec.describe CommandRunner do
     it 'the disaster denylist overrides the AUTO-APPROVE model verdict' do
       Dir.mktmpdir do |dir|
         client = fake_client('safe: definitely fine')
-        h = harness_double(logger: nil, client: client,
+        h = turn_engine_double(logger: nil, client: client,
                    session: double('session', chain: chain_mid_tool_loop))
         runner = make_tool_runner(dir, { command_safety_check: true,
-                                         command_safety_auto_approve: true }, harness: h)
+                                         command_safety_auto_approve: true }, turn_engine: h)
         out = drive_dialog(['2']) # Cancel (Allow=1, Cancel=2: no grants offered)
         result = runner.run('sudo rm something')
         expect(result).to start_with('error: user denied')
@@ -1349,10 +1349,10 @@ RSpec.describe CommandRunner do
     it 'shows the AUTO-APPROVE verdict on the denylist dialog it cannot clear' do
       Dir.mktmpdir do |dir|
         client = fake_client('1: dangerous: escalates privileges')
-        h = harness_double(logger: nil, client: client,
+        h = turn_engine_double(logger: nil, client: client,
                    session: double('session', chain: chain_mid_tool_loop))
         runner = make_tool_runner(dir, { command_safety_check: true,
-                                         command_safety_auto_approve: true }, harness: h)
+                                         command_safety_auto_approve: true }, turn_engine: h)
         out = drive_dialog(['2']) # Cancel (Allow=1, Cancel=2: no grants offered)
         result = runner.run('sudo rm something')
         expect(result).to start_with('error: user denied')
@@ -1398,14 +1398,14 @@ RSpec.describe CommandRunner do
     # Denylisted (sudo) but wholly inert: safe to execute under an override.
     let(:inert_denied) { 'echo "sudo rm /data"' }
 
-    # A harness stand-in with a recording logger (the audit trail is the whole
+    # An engine stand-in with a recording logger (the audit trail is the whole
     # point of an override: a denylist match ran with no dialog).
-    def override_harness
+    def override_turn_engine
       logged = []
       logger = double('logger')
       allow(logger).to receive(:info) { |m| logged << m }
       allow(logger).to receive(:warn) { |m| logged << m }
-      [logged, harness_double(logger: logger)]
+      [logged, turn_engine_double(logger: logger)]
     end
 
     # The verdict is INJECTED as a batch pre-check result (options[:safety_verdicts])
@@ -1421,8 +1421,8 @@ RSpec.describe CommandRunner do
 
     it 'auto-approves a denylist match on a "safe:" verdict, tool path' do
       Dir.mktmpdir do |dir|
-        logged, h = override_harness
-        runner = make_tool_runner(dir, override_options('safe: inert quoted data'), harness: h)
+        logged, h = override_turn_engine
+        runner = make_tool_runner(dir, override_options('safe: inert quoted data'), turn_engine: h)
         out = drive_dialog([]) # the dialog must NEVER open
         result = runner.run(inert_denied)
 
@@ -1437,8 +1437,8 @@ RSpec.describe CommandRunner do
 
     it 'keeps the floor for a "dangerous:" verdict' do
       Dir.mktmpdir do |dir|
-        _, h = override_harness
-        runner = make_tool_runner(dir, override_options('dangerous: executes the payload'), harness: h)
+        _, h = override_turn_engine
+        runner = make_tool_runner(dir, override_options('dangerous: executes the payload'), turn_engine: h)
         out = drive_dialog(['2']) # Cancel (Allow=1, Cancel=2: no grants offered)
         result = runner.run(inert_denied)
         expect(result).to start_with('error: user denied')
@@ -1448,10 +1448,10 @@ RSpec.describe CommandRunner do
 
     it 'keeps the floor when there is no verdict' do
       Dir.mktmpdir do |dir|
-        logged, h = override_harness
+        logged, h = override_turn_engine
         # A pre-check that produced no verdict for this command: the cached
         # entry is nil, so no client is consulted and the floor stays.
-        runner = make_tool_runner(dir, override_options(nil), harness: h)
+        runner = make_tool_runner(dir, override_options(nil), turn_engine: h)
         out = drive_dialog(['2'])
         result = runner.run(inert_denied)
         expect(result).to start_with('error: user denied')
@@ -1462,9 +1462,9 @@ RSpec.describe CommandRunner do
 
     it 'is OFF by default: a safe verdict does not relax the floor' do
       Dir.mktmpdir do |dir|
-        _, h = override_harness
+        _, h = override_turn_engine
         opts = { command_safety_check: true, safety_verdicts: { inert_denied => 'safe: fine' } }
-        runner = make_tool_runner(dir, opts, harness: h)
+        runner = make_tool_runner(dir, opts, turn_engine: h)
         out = drive_dialog(['2']) # Cancel: no Always-allow offered for a denylist match
         result = runner.run(inert_denied)
         expect(result).to start_with('error: user denied')
@@ -1502,7 +1502,7 @@ RSpec.describe CommandRunner do
     it 'paints a dangerous verdict and the DENYLISTED line as alerts' do
       Dir.mktmpdir do |dir|
         runner = make_tool_runner(dir, { command_safety_check: true },
-                                  harness: harness_with(verdict('dangerous'), chain_mid_tool_loop))
+                                  turn_engine: turn_engine_with(verdict('dangerous'), chain_mid_tool_loop))
         out = drive_dialog(['2'], palette: UI::Palette.new('default'))
         expect(runner.run('sudo rm something')).to start_with('error: user denied')
 
@@ -1516,7 +1516,7 @@ RSpec.describe CommandRunner do
     it 'paints a safe verdict green while the deterministic line stays brown' do
       Dir.mktmpdir do |dir|
         runner = make_tool_runner(dir, { command_safety_check: true },
-                                  harness: harness_with(verdict('safe'), chain_mid_tool_loop))
+                                  turn_engine: turn_engine_with(verdict('safe'), chain_mid_tool_loop))
         out = drive_dialog(['2'], palette: UI::Palette.new('default'))
         expect(runner.run('echo hi > tmpfile')).to start_with('error: user denied')
 
@@ -1570,14 +1570,14 @@ RSpec.describe CommandRunner do
       events
     end
 
-    def suffix_harness
-      harness_double(logger: nil, tool_wait_suffix: -> { 'ctx 12%' })
+    def suffix_turn_engine
+      turn_engine_double(logger: nil, tool_wait_suffix: -> { 'ctx 12%' })
     end
 
     it 'names the run on the spinner while it waits' do
       Dir.mktmpdir do |dir|
         seed_allowlist(dir, 'echo')
-        runner = make_tool_runner(dir, {}, harness: suffix_harness)
+        runner = make_tool_runner(dir, {}, turn_engine: suffix_turn_engine)
         expect(runner.run('echo hi')).to start_with('exit code: 0')
 
         events = spinner_events
@@ -1594,7 +1594,7 @@ RSpec.describe CommandRunner do
     it 'shortens a long command to its handle and drops the extra marker' do
       Dir.mktmpdir do |dir|
         seed_allowlist(dir, 'echo')
-        runner = make_tool_runner(dir, {}, harness: suffix_harness)
+        runner = make_tool_runner(dir, {}, turn_engine: suffix_turn_engine)
         runner.run('echo one two three four five six')
 
         message = spinner_events.first[:content][:message]
@@ -1604,12 +1604,12 @@ RSpec.describe CommandRunner do
       end
     end
 
-    # A runner built without a harness (unit specs, a bare bang call) has no
+    # A runner built without an engine (unit specs, a bare bang call) has no
     # suffix callable to borrow - the re-point must still work.
-    it 'announces without a suffix when the harness offers none' do
+    it 'announces without a suffix when the turn_engine offers none' do
       Dir.mktmpdir do |dir|
         seed_allowlist(dir, 'echo')
-        runner = make_tool_runner(dir) # harness: nil
+        runner = make_tool_runner(dir) # turn_engine: nil
         runner.run('echo bare')
 
         expect(spinner_events.first[:content][:suffix]).to be_nil

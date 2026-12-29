@@ -132,7 +132,7 @@ module UI
     # the line owns its colour. A sink with no #palette method (a browser console seam) paints
     # NOTHING - a terminal palette would bake SGR it has no terminal to interpret. A
     # palette-aware sink (UI::Console) keeps its own palette, else the settings palette - so a
-    # terminal built before the Harness exists still honours a mid-session /palette switch.
+    # terminal built before the TurnEngine exists still honours a mid-session /palette switch.
     def self.palette_for(ui:, settings: nil)
       return nil unless ui.respond_to?(:palette)
 

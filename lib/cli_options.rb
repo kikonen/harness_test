@@ -2,7 +2,7 @@
 
 require "optparse"
 
-require_relative "harness_error"
+require_relative "turn_engine_error"
 require_relative "harness_config"
 require_relative "ui"
 
@@ -40,7 +40,7 @@ class CLIOptions
     opts = {}
 
     parser = OptionParser.new do |o|
-      o.banner = "Usage: harness.rb [options]"
+      o.banner = "Usage: turn_engine.rb [options]"
       o.separator("")
       o.on(
         "-c FILE",
@@ -129,7 +129,7 @@ class CLIOptions
           "meaningful with --markdown / 'markdown:' in the config.") do |v|
         opts[:markdown_max_width] = v.to_s.match?(/\A\d+%\z/) ? v.to_s : Integer(v)
       rescue ArgumentError, TypeError
-        raise HarnessError,
+        raise TurnEngineError,
           "--markdown-width needs a column count or a percentage, got: #{v}"
       end
       o.on(
@@ -152,7 +152,7 @@ class CLIOptions
     opts[:workdir] = File.expand_path(opts[:workdir])
 
     unless File.directory?(opts[:workdir])
-      raise HarnessError, "working directory does not exist: #{opts[:workdir]}"
+      raise TurnEngineError, "working directory does not exist: #{opts[:workdir]}"
     end
   end
 
@@ -188,7 +188,7 @@ class CLIOptions
     # System prompt file: --system-file > config system_prompt_file >
     # built-in default (config/system_prompt.txt). issue #223: the config
     # references a FILE, it does not embed the prompt text in YAML.
-    # The file is read on demand by Harness#build_system_prompt so a
+    # The file is read on demand by TurnEngine#build_system_prompt so a
     # later edit to it takes effect without a restart.
     opts[:system_file] ||= config.system_prompt_file
 
@@ -272,7 +272,7 @@ class CLIOptions
 
     # issue #458: how many output entries a resumed run redraws at startup.
     # Config-only (no CLI flag): it is a display preference of the project,
-    # not a one-run toggle. nil = Harness' built-in default; 0 disables.
+    # not a one-run toggle. nil = TurnEngine' built-in default; 0 disables.
     opts[:resume_replay_entries] = config.resume_replay_entries
     opts[:resume_replay_on_startup] = config.resume_replay_on_startup?
 
@@ -281,12 +281,12 @@ class CLIOptions
     opts[:auto_save] = !opts[:no_auto_save] && config.auto_save_enabled
 
     # Retry settings come from the config file (retry: count/delay).
-    # Missing values fall back to the built-in defaults in harness.rb.
+    # Missing values fall back to the built-in defaults in turn_engine.rb.
     opts[:retry_count] = config.retry_count
     opts[:retry_delay] = config.retry_delay
 
     # issue #226: max tool-loop iterations for a turn (config key).
-    # nil here lets Harness fall back to its built-in default.
+    # nil here lets TurnEngine fall back to its built-in default.
     opts[:max_tool_iterations] = config.max_tool_iterations
 
     # issue #435: max memory notes one store holds (config key). nil here
@@ -300,7 +300,7 @@ class CLIOptions
     # issue #630: the per-type sub-agent model profiles (a symbol-keyed hash of
     # explore:/spawn:/default -> profile id). Config-only (no CLI flag): which
     # model a sub-agent TYPE starts with is a property of how this project is
-    # worked on, resolved in HarnessFactory where the job's kind/launch are known.
+    # worked on, resolved in TurnEngineFactory where the job's kind/launch are known.
     opts[:sub_agent_models] = config.sub_agent_models
     # issue #622: the per-type sub-agent round budget (a symbol-keyed hash of
     # explore:/spawn:/default -> { max_iterations:, max_findings: }). Config-only
@@ -310,7 +310,7 @@ class CLIOptions
     opts[:sub_agent_limits] = config.sub_agent_limits
     # issue #714: per-type LLM parameter overrides (config 'sub_agents.params',
     # explore:/spawn:/default -> { num_ctx: 32768, ... } keyed by the /param
-    # names). Config-only; HarnessFactory applies them to the sub-agent's own
+    # names). Config-only; TurnEngineFactory applies them to the sub-agent's own
     # session overrides, on top of whatever profile that type resolved to.
     opts[:sub_agent_params] = config.sub_agent_params
     # issue #622: the master switch (config 'sub_agents.enabled', default true).
@@ -334,9 +334,9 @@ class CLIOptions
     opts[:output_spill_keep] = config.output_spill_keep
 
     # issue #303: rendered-output palette. CLI flag > config > default palette.
-    # Validated HERE rather than when the Harness builds the palette, so a typo
+    # Validated HERE rather than when the TurnEngine builds the palette, so a typo
     # is reported before the model is contacted (and --list-sessions, which
-    # never builds a Harness, validates too).
+    # never builds a TurnEngine, validates too).
     opts[:output_palette] ||= config.output_palette_name
     UI::Palette.validate!(opts[:output_palette]) unless opts[:output_palette].nil?
 
@@ -360,6 +360,6 @@ class CLIOptions
     return if opts[:list_sessions] || opts[:delete_session]
     return if config.models_configured?
 
-    raise HarnessError, "no model profiles configured - select one from 'models:'"
+    raise TurnEngineError, "no model profiles configured - select one from 'models:'"
   end
 end

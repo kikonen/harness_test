@@ -3,9 +3,9 @@
 require_relative "output_budget"
 require_relative "result_spill"
 
-# Answers a read of a spill file (issue #551, cut off from Harness in #582).
+# Answers a read of a spill file (issue #551, cut off from TurnEngine in #582).
 # A session dir is blocked for the file tools, so the tool that spilled asks
-# THIS object instead of the harness that owns the session. The spill is read
+# THIS object instead of the engine that owns the session. The spill is read
 # through a callable so the job dir is resolved when the read happens, not when
 # the tool was registered.
 class SpillReader

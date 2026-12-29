@@ -23,7 +23,7 @@ module Commands
       emit_role(
         :note,
         [
-          "Session saved as #{id} (#{foreground_harness.session_manager.session_file_path})",
+          "Session saved as #{id} (#{foreground_turn_engine.session_manager.session_file_path})",
           "Resume it in a new run: #{resume_cli_string(id)}"
         ])
     end

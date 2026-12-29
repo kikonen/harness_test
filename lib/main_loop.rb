@@ -68,7 +68,7 @@ class MainLoop
   end
 
   # A turn is busy when the shown job is live AND owns a worker. A job built by
-  # the factory has its worker from the moment it gets a harness, but a job
+  # the factory has its worker from the moment it gets an engine, but a job
   # restored from a save carries its SAVED status - so the status alone is not
   # enough to call it busy: with no worker nothing could ever end the turn.
   def turn_busy?
@@ -454,7 +454,7 @@ class MainLoop
   # throw(:turn_aborted) was caught by drain_tick's own catch on the NEXT tick,
   # where the loop read the swallowed EOF as "stdin ended" and the run exited.
   def read_pending_note?
-    return false unless worker&.harness
+    return false unless worker&.turn_engine
 
     return false unless input_path.pending?
 

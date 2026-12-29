@@ -5,7 +5,7 @@ require_relative "../plans"
 
 # Removes ONE plan (issue #359). Deleting a plan is not a file delete: it takes
 # no DELETE grant because the argument is a plan NAME, never a path, and the
-# removal is recorded in harness.log by the harness' own tool-call line.
+# removal is recorded in context.log by the harness' own tool-call line.
 module Tools
   class PlanDeleteTool < Tool
     def initialize(plans, logger:)
@@ -15,7 +15,7 @@ module Tools
         description: "Removes one stored plan by NAME (not a path). Use it when " \
           "a plan is done or superseded - a stale plan is worse than none, " \
           "because a later session reads it as the agreed approach. No user " \
-          "approval is requested; the removal is recorded in harness.log.",
+          "approval is requested; the removal is recorded in context.log.",
         parameters: {
           type: "object",
           properties: {

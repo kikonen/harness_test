@@ -23,7 +23,7 @@ class SystemSettings
   # of window size; a percentage would shrink it on small windows.
   DEFAULT_COMPACT_RESERVED_TOKENS = 8192
 
-  # Config read once and never rewritten: the run's owner (CLI) and Harness
+  # Config read once and never rewritten: the run's owner (CLI) and TurnEngine
   # access these by name; nothing else needs them.
   STATIC_KEYS = %i[
     system_file
@@ -146,7 +146,7 @@ class SystemSettings
   end
 
   # The catalogue is run-wide; applying a profile to one agent's ModelConfig is
-  # that Harness' job, not a settings mutation.
+  # that TurnEngine' job, not a settings mutation.
   def find_profile(id)
     model_profiles.find { |p| p.id == id }
   end
@@ -175,7 +175,7 @@ class SystemSettings
 
   # The per-type sub-agent model profiles (issue #630): a symbol-keyed hash naming
   # a profile id for each of explore / spawn / default. Empty when nothing is
-  # configured (the run-wide profile is then used for every sub-agent). HarnessFactory
+  # configured (the run-wide profile is then used for every sub-agent). TurnEngineFactory
   # resolves an id against #find_profile and falls back to the run default with a
   # warning when it names no configured profile.
   def sub_agent_models
@@ -194,13 +194,13 @@ class SystemSettings
   # The per-type sub-agent parameter overrides (issue #714): a symbol-keyed
   # hash { explore:, spawn:, default: } each a parameter mapping keyed by the
   # /param names. Empty when nothing is configured. Resolved by the job's
-  # LAUNCH, the same axis sub_agent_models is keyed on; applied by HarnessFactory.
+  # LAUNCH, the same axis sub_agent_models is keyed on; applied by TurnEngineFactory.
   def sub_agent_params
     @options[:sub_agent_params] || {}
   end
 
   # The master switch for sub-agent usage (config 'sub_agents.enabled',
-  # default ON): when OFF, HarnessFactory forces may_spawn false for every
+  # default ON): when OFF, TurnEngineFactory forces may_spawn false for every
   # job, so no agent.* tool is offered and no peer can start. An explicit
   # false is the only thing that turns it off.
   def sub_agents_enabled?
@@ -358,8 +358,8 @@ class SystemSettings
     @options[:reasoning_lines] = val.nil? ? nil : [val.to_i, 0].max
   end
 
-  # The config seed for Harness' per-conversation planning posture: read once
-  # when the Harness is built, never mutated here (settings carries no mutable
+  # The config seed for TurnEngine' per-conversation planning posture: read once
+  # when the TurnEngine is built, never mutated here (settings carries no mutable
   # plan state - doc/system_settings_design.md).
   def plan_seed?
     @options[:plan] == true
@@ -390,7 +390,7 @@ class SystemSettings
   end
 
   # The profile the selection resolves to (nil when no model is selected or no
-  # profile matches). Harness reads its per-connection values from here.
+  # profile matches). TurnEngine reads its per-connection values from here.
   def active_profile
     find_profile(resolved_profile_id)
   end

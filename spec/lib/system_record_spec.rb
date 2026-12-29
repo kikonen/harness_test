@@ -10,7 +10,7 @@ require 'worker'
 
 # SystemRecord is the system-owned half of a save (doc/session_layers_design.md):
 # the run owner's SystemSaver builds it with the JobRegistry it DESCRIBES and the
-# SystemSettings it writes, so a per-Harness SessionManager never reaches a
+# SystemSettings it writes, so a per-TurnEngine SessionManager never reaches a
 # scheduling registry or the run's config. The layered WRITE shapes are asserted
 # here; the whole-run save is system_saver_spec.rb's.
 RSpec.describe SystemRecord do
@@ -101,11 +101,11 @@ RSpec.describe SystemRecord do
     main = registry.add_job(kind: :main)
     busy   = registry.add_job(kind: :sub_agent, requested_by: main)
     parked = registry.add_job(kind: :sub_agent, requested_by: main)
-    # attach_harness wires the manager to the job, so the stand-in answers one.
+    # attach_turn_engine wires the manager to the job, so the stand-in answers one.
     manager = Object.new
     manager.define_singleton_method(:owner_job=) { |_job| nil }
     [busy, parked].each do |job|
-      job.attach_harness(Object.new.tap do |h|
+      job.attach_turn_engine(Object.new.tap do |h|
         h.define_singleton_method(:session) do
           Session.new('sys', file_cache: SessionFileCache.new)
         end

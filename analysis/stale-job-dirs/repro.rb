@@ -25,7 +25,7 @@ Dir.chdir(workdir) do
   run1.setup
   main = run1.registry.job(0)
   4.times.map do
-    job = run1.harness_factory.add_harness_job(
+    job = run1.turn_engine_factory.add_turn_engine_job(
       kind: :sub_agent, session_id: run1.session_id, requested_by: main)
     # A save while all five jobs are still retained writes all five job dirs.
     run1.system_saver.save_run(run1.session_id) if job.id == 2

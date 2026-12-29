@@ -24,9 +24,9 @@ RSpec.describe Command do
 
     # A base class carries no help of its own: the registry asks each concrete
     # command, so an undeclared HELP must fail loudly, not return nil.
-    it 'raises HarnessError when the class declares no HELP' do
+    it 'raises TurnEngineError when the class declares no HELP' do
       expect { described_class.help }
-        .to raise_error(HarnessError, /declares no HELP/)
+        .to raise_error(TurnEngineError, /declares no HELP/)
     end
 
     # const_defined?(:HELP, false): a subclass inherits its parent's constant
@@ -35,14 +35,14 @@ RSpec.describe Command do
     it 'does not inherit a parent HELP' do
       subclass = Class.new(Commands::CtxCommand)
 
-      expect { subclass.help }.to raise_error(HarnessError, /declares no HELP/)
+      expect { subclass.help }.to raise_error(TurnEngineError, /declares no HELP/)
     end
 
     it 'names the offending class in the message' do
       subclass = Class.new(described_class)
       stub_const('NoHelpCommand', subclass)
 
-      expect { subclass.help }.to raise_error(HarnessError, /NoHelpCommand/)
+      expect { subclass.help }.to raise_error(TurnEngineError, /NoHelpCommand/)
     end
   end
 
@@ -56,7 +56,7 @@ RSpec.describe Command do
       expect(subclass.mid_turn_safe?).to be true
     end
 
-    # The posture toggles are pure Harness state writes, so they stay safe.
+    # The posture toggles are pure TurnEngine state writes, so they stay safe.
     it 'is true for a posture toggle (yolo/stream/plan)' do
       expect(Commands::YoloCommand.mid_turn_safe?).to be true
       expect(Commands::StreamCommand.mid_turn_safe?).to be true
@@ -86,21 +86,21 @@ RSpec.describe Command do
       expect(cmd.ui).to equal(ui)
     end
 
-    # #286: a command never stores a harness - it reaches the one living on the
+    # #286: a command never stores an engine - it reaches the one living on the
     # registry's foreground job. A built-in registry exposes it; none gives nil.
-    it 'reaches the Harness through the foreground job, never a stored reference' do
-      harness = Object.new
+    it 'reaches the TurnEngine through the foreground job, never a stored reference' do
+      turn_engine = Object.new
       registry = JobRegistry.new(logger: Logger.new(File::NULL))
-      registry.add_job(kind: :main, harness:)
+      registry.add_job(kind: :main, turn_engine:)
       cmd = build(described_class, registry: registry)
 
-      expect(cmd.foreground_harness).to equal(harness)
+      expect(cmd.foreground_turn_engine).to equal(turn_engine)
     end
 
     # The registry is always present (the dispatcher built it), but a fresh one
     # has NO foreground job yet - that is the only legitimate nil this reaches.
     it 'is nil for a registry with no foreground job yet' do
-      expect(build(described_class, registry: JobRegistry.new(logger: Logger.new(File::NULL))).foreground_harness).to be_nil
+      expect(build(described_class, registry: JobRegistry.new(logger: Logger.new(File::NULL))).foreground_turn_engine).to be_nil
     end
 
     it 'defaults the CLI-only collaborator to nil' do

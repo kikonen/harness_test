@@ -7,7 +7,7 @@ require 'tins/terminal'
 require 'ui/console'
 require 'ui/dialog'
 require 'file_list'
-require 'harness'
+require 'turn_engine'
 require 'session'
 require 'tools/dialog_tool'
 
@@ -50,7 +50,7 @@ RSpec.configure do |config|
     )
   end
 
-  # A Harness seeds its sandbox Gemfile and locks it offline, and every spec
+  # A TurnEngine seeds its sandbox Gemfile and locks it offline, and every spec
   # starts from a fresh temp workdir - so an unstubbed seed shells out to a
   # real `bundle lock --local` (~1.5s measured) in EVERY example that builds
   # one, and the wiring asserts would then depend on which gems this box

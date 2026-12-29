@@ -1,6 +1,6 @@
 # frozen_string_literal: true
 
-require_relative "harness_error"
+require_relative "turn_engine_error"
 
 # Structured help data for ONE slash command (issue #323). The command class
 # declares it, so /help is generated from the dispatch registry instead of
@@ -28,10 +28,10 @@ class CommandHelp
   # to no group silently disappears from the table.
   def initialize(usage:, summary:, group:, forms: [], see_also: [], form_notes: {})
     if usage.to_s.strip.empty? || summary.to_s.strip.empty?
-      raise HarnessError, "CommandHelp needs a usage and a summary"
+      raise TurnEngineError, "CommandHelp needs a usage and a summary"
     end
     unless GROUPS.key?(group)
-      raise HarnessError,
+      raise TurnEngineError,
         "unknown help group #{group.inspect} (known: #{GROUPS.keys.join(', ')})"
     end
 

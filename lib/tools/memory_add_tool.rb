@@ -6,7 +6,7 @@ require_relative "../memories"
 # Saves ONE memory: a durable note about this project that outlives the session
 # it is written in (issue #10). Writes go to the fixed store path the harness
 # owns - no FileList grant is asked for, because a memory call can name ONLY one
-# note of the store and never a path. The write itself is recorded in harness.log
+# note of the store and never a path. The write itself is recorded in context.log
 # by the harness' own tool-call line. Scope, caps and the consent decision:
 # doc/memory_design.md.
 module Tools
@@ -55,7 +55,7 @@ module Tools
         overwrite: args["overwrite"] == true)
       status(:ok, "#{note.name} (#{note.chars} chars)")
       "ok: saved memory '#{note.name}' (#{note.chars} chars) in #{Memories::DIR}/"
-    rescue HarnessError => e
+    rescue TurnEngineError => e
       # A refusal is returned, not raised: the message names the limit and the
       # way out, because re-sending the same call shape would fail identically.
       status(:fail, e.message[0, 80])

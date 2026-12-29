@@ -6,7 +6,7 @@ require 'param_overrides'
 
 # issue #219: session-level overrides for the adjustable LLM parameters.
 # The override object owns the adjustable-parameter set, value parsing, the
-# effective/default lookup, and re-application onto the Harness' own ModelConfig
+# effective/default lookup, and re-application onto the TurnEngine' own ModelConfig
 # (per-connection live state, #286) which the LLM call and compact trigger read.
 RSpec.describe ParamOverrides do
   # A profile like the ones SessionManager hands over: a hash of the active
@@ -85,18 +85,18 @@ RSpec.describe ParamOverrides do
   end
 
   describe '#parse_value' do
-    it 'raises HarnessError for a value the type cannot hold' do
+    it 'raises TurnEngineError for a value the type cannot hold' do
       po = build({})
 
       expect { po.set('num_ctx', 'not-a-number') }
-        .to raise_error(HarnessError, /invalid value for num_ctx/)
+        .to raise_error(TurnEngineError, /invalid value for num_ctx/)
     end
 
-    it 'raises HarnessError for an unknown parameter' do
+    it 'raises TurnEngineError for an unknown parameter' do
       po = build({})
 
       expect { po.set('bogus', '1') }
-        .to raise_error(HarnessError, /unknown parameter 'bogus'/)
+        .to raise_error(TurnEngineError, /unknown parameter 'bogus'/)
     end
   end
 

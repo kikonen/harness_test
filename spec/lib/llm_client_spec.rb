@@ -48,7 +48,7 @@ RSpec.describe LLMClient do
     end
   end
 
-  # issue #215: a terminal HTTP error (4xx) must reach harness.log, not just
+  # issue #215: a terminal HTTP error (4xx) must reach context.log, not just
   # the console - before the fix only --verbose logged response bodies at
   # all, and a failed request logged nothing.
   describe 'error logging' do
@@ -89,7 +89,7 @@ RSpec.describe LLMClient do
   end
 
   # issue #131: the RAW API response body is troubleshooting-only - it goes to
-  # harness.log only with --verbose, while the parsed reasoning/content
+  # context.log only with --verbose, while the parsed reasoning/content
   # sections (SessionManager#log_response) are always logged. These specs lock
   # in that split so the log stays followable without the flag.
   describe 'raw response logging' do

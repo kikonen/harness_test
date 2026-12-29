@@ -9,15 +9,15 @@ module Tools
   # on the registry's single inbox; the MAIN drain handles it (JobRegistry#record)
   # by finishing the job and STOPPING its worker, because finish (retain) mutates
   # @jobs and stopping another thread is main-only. The worker ends at once (a later
-  # send cannot re-open the closed peer), but the harness stays attached until trim,
+  # send cannot re-open the closed peer), but the engine stays attached until trim,
   # so the closed peer keeps readable stats in the roster's history. (issue #618)
   #
   # Parent-only, the counterpart to agent.list/agent.send: only the job that
   # started the peer may close it, so an agent cannot tear down a sibling or
   # another parent's child.
   class AgentCloseTool < Tool
-    def initialize(harness, logger:)
-      @harness = harness
+    def initialize(turn_engine, logger:)
+      @turn_engine = turn_engine
       super(
         name: "agent.close",
         description: "Closes a sub-agent peer you started (agent.spawn) and opened " \
@@ -37,10 +37,10 @@ module Tools
     end
 
     def execute(args)
-      registry = @harness.registry
+      registry = @turn_engine.registry
       return "error: no registry - this run cannot close a job" if registry.nil?
 
-      me = registry.job(@harness.session_manager.job_id)
+      me = registry.job(@turn_engine.session_manager.job_id)
       return "error: no job runs this call" if me.nil?
 
       id = args["to"].to_s.delete("#").strip.to_i

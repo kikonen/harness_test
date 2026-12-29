@@ -41,24 +41,24 @@ module UI
     # so consent and streaming cannot read differently in the two places. The line
     # is RETURNED, never printed: the loop draws it as its status line and prints it
     # only when the editor takes the line over. The job tag is on it whether or not
-    # the job has a harness yet - it names WHICH job the next prompt goes to.
+    # the job has an engine yet - it names WHICH job the next prompt goes to.
     def modeline_text
-      harness = owner.shown_job&.harness
+      turn_engine = owner.shown_job&.turn_engine
       tags = [Badges.job_tag(owner.shown_job, peers: active_agent_count)].compact
 
-      if harness
-        manager = harness.session_manager
+      if turn_engine
+        manager = turn_engine.session_manager
         profile = manager&.active_profile_name
         effort  = manager&.param_overrides&.reasoning_effort_display
         tags.unshift("[#{profile ? "#{profile} (#{effort})" : effort}]")
-        badge   = Badges.mode_badge(harness)
+        badge   = Badges.mode_badge(turn_engine)
         tags   << badge if badge
         retry_tag = Badges.retry_badge(owner.shown_job)
         tags     << retry_tag if retry_tag
       end
 
       prefix = "#{tags.join(' ')} > "
-      ctx = harness&.context_indicator
+      ctx = turn_engine&.context_indicator
       ctx ? "#{ctx} #{prefix}" : prefix
     end
 
@@ -81,7 +81,7 @@ module UI
       spinner.badge = lambda do
         Badges.turn_badge(
           job: owner.shown_job,
-          harness: owner.worker.harness,
+          turn_engine: owner.worker.turn_engine,
           peers: active_agent_count)
       end
       spinner.elapsed = -> { owner.worker.elapsed_label }

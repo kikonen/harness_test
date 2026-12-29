@@ -10,9 +10,9 @@ require 'logger'
 RSpec.describe Badges do
   let(:logger) { Logger.new(File::NULL) }
 
-  # The consent/stream labels live under harness#settings; the plan label is
+  # The consent/stream labels live under engine#settings; the plan label is
   # harness-owned. A stand-in settings answers the posture labels.
-  def posture_harness(consent, stream, plan = nil)
+  def posture_turn_engine(consent, stream, plan = nil)
     settings = Object.new
     settings.define_singleton_method(:command_mode_label) { consent }
     settings.define_singleton_method(:stream_mode_label) { stream }
@@ -43,41 +43,41 @@ RSpec.describe Badges do
 
   describe '#mode_badge' do
     it 'is nil when every label is nil (safety check off, no posture)' do
-      expect(described_class.mode_badge(posture_harness(nil, nil))).to be_nil
+      expect(described_class.mode_badge(posture_turn_engine(nil, nil))).to be_nil
     end
 
     it 'brackets the bare label for display' do
-      expect(described_class.mode_badge(posture_harness('MANUAL', nil)))
+      expect(described_class.mode_badge(posture_turn_engine('MANUAL', nil)))
         .to eq('[MANUAL]')
-      expect(described_class.mode_badge(posture_harness('AUTO-APPROVE', nil)))
+      expect(described_class.mode_badge(posture_turn_engine('AUTO-APPROVE', nil)))
         .to eq('[AUTO-APPROVE]')
-      expect(described_class.mode_badge(posture_harness('YOLO', nil))).to eq('[YOLO]')
+      expect(described_class.mode_badge(posture_turn_engine('YOLO', nil))).to eq('[YOLO]')
     end
 
     it 'adds the stream tag alongside the consent tag' do
-      expect(described_class.mode_badge(posture_harness('MANUAL', 'STREAM')))
+      expect(described_class.mode_badge(posture_turn_engine('MANUAL', 'STREAM')))
         .to eq('[MANUAL] [STREAM]')
     end
 
     it 'shows only the stream tag when the consent label is nil' do
-      expect(described_class.mode_badge(posture_harness(nil, 'STREAM'))).to eq('[STREAM]')
+      expect(described_class.mode_badge(posture_turn_engine(nil, 'STREAM'))).to eq('[STREAM]')
     end
 
     it 'shows no stream tag when streaming is off' do
-      expect(described_class.mode_badge(posture_harness('MANUAL', nil))).to eq('[MANUAL]')
+      expect(described_class.mode_badge(posture_turn_engine('MANUAL', nil))).to eq('[MANUAL]')
     end
 
     it 'adds the plan tag alongside the consent and stream tags' do
-      expect(described_class.mode_badge(posture_harness('MANUAL', 'STREAM', 'PLAN')))
+      expect(described_class.mode_badge(posture_turn_engine('MANUAL', 'STREAM', 'PLAN')))
         .to eq('[MANUAL] [STREAM] [PLAN]')
     end
 
     it 'shows no plan tag when planning is off' do
-      expect(described_class.mode_badge(posture_harness('MANUAL', 'STREAM', nil)))
+      expect(described_class.mode_badge(posture_turn_engine('MANUAL', 'STREAM', nil)))
         .to eq('[MANUAL] [STREAM]')
     end
 
-    it 'is nil for a harness that has no posture at all' do
+    it 'is nil for a turn_engine that has no posture at all' do
       expect(described_class.mode_badge(nil)).to be_nil
     end
   end
@@ -102,7 +102,7 @@ RSpec.describe Badges do
   describe '#turn_badge' do
     it 'names the job and the posture on the same badge' do
       job = JobRegistry.new(logger:).add_job(kind: :command)
-      expect(described_class.turn_badge(job:, harness: posture_harness('YOLO', nil)))
+      expect(described_class.turn_badge(job:, turn_engine: posture_turn_engine('YOLO', nil)))
         .to eq('[job 0 command] [YOLO]')
     end
 
@@ -110,8 +110,8 @@ RSpec.describe Badges do
       expect(described_class.turn_badge(job: main_job, peers: 1)).to eq('[job 0 main +1]')
     end
 
-    it 'is nil with neither a job nor a harness' do
-      expect(described_class.turn_badge(job: nil, harness: nil)).to be_nil
+    it 'is nil with neither a job nor a turn_engine' do
+      expect(described_class.turn_badge(job: nil, turn_engine: nil)).to be_nil
     end
   end
 end

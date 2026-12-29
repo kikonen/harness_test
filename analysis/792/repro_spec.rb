@@ -14,7 +14,7 @@
 
 require 'spec_helper'
 require 'json'
-require_relative '../../spec/lib/harness/harness_spec_support'
+require_relative '../../spec/lib/turn_engine/turn_engine_spec_support'
 
 RSpec.describe 'a blocked request writes the chain (#792)' do
   include HarnessSpecSupport
@@ -23,7 +23,7 @@ RSpec.describe 'a blocked request writes the chain (#792)' do
     harness = build_harness_with_responses([{ content: 'done' }])
     registry = JobRegistry.new(logger: Logger.new(File::NULL))
     job = registry.add_job(kind: :main)
-    job.attach_harness(harness)
+    job.attach_turn_engine(harness)
     harness.session_manager.job_id = job.id
 
     session = harness.session
@@ -34,7 +34,7 @@ RSpec.describe 'a blocked request writes the chain (#792)' do
     )
 
     worker = Worker.new(registry:, job:, logger: Logger.new(File::NULL))
-    worker.prepare(harness: harness)
+    worker.prepare(turn_engine: harness)
     worker.start
     worker.submit_block(kind: :compact,
                         block: -> { Worker.current.request(:dialog) })

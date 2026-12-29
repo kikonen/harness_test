@@ -26,7 +26,7 @@ module Commands
       ])
 
     def handle(args)
-      raise HarnessError, "HelpCommand needs a help renderer" unless @help_renderer
+      raise TurnEngineError, "HelpCommand needs a help renderer" unless @help_renderer
 
       render(args.to_s.strip.downcase).each { |line| @ui.puts line }
     end

@@ -98,7 +98,7 @@ class Session
   end
 
   # The chain prefix the server saw, frozen so compaction cannot invalidate it.
-  # Call from Harness#call_llm before appending this response, so the anchor
+  # Call from TurnEngine#call_llm before appending this response, so the anchor
   # always describes exactly what the server counted.
   def record_prompt_tokens(tokens, chain_size)
     return unless tokens.to_i.positive?

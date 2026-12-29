@@ -1,4 +1,4 @@
-# LLM Harness
+# LLM TurnEngine
 
 A small interactive AI coding harness in pure Ruby. Point it at any
 OpenAI-compatible model server (Ollama, llama.cpp, vLLM, ...) and chat with
@@ -376,7 +376,7 @@ context), `test.echo` (test-only)
   a posture, never a stored grant (a resumed session cannot inherit it), it is
   shown by `/grant` as a posture line, and it never reaches a sensitive path,
   `local/` or a path outside the workdir. Every covered access is status-lined
-  and written to harness.log.
+  and written to context.log.
 - Shell commands ask unless the prefix is allowlisted or the consent posture
   you picked accepts it: AUTO-APPROVE on a "safe:" model verdict (issue #224)
   or YOLO for everything (issue #221). Postures are always the user's choice -
@@ -476,7 +476,7 @@ All harness state lives in `.harness/` inside the working directory:
   sessions/         # saved sessions (one directory per session, issue #113)
     <id>/           # all of a session's state lives in here (issue #207)
       session.json  # the saved session (conversation + access list)
-      harness.log   # that session's request/tool log
+      context.log   # that session's request/tool log
       harness_history  # that session's prompt history (issue #119)
   content/          # tool-result image blobs, native bytes (issue #449):
     <id>/           # one dir per session id, so a saved session's named path
@@ -500,7 +500,7 @@ re-include anything, because git skips the excluded directory.
 
 ```
 lib/skills.rb       # the skills loader (.harness/skills) - index + body on demand
-harness.rb          # entry point
+turn_engine.rb          # entry point
 lib/sandbox_gemfile.rb  # the harness-seeded, model-managed Ruby sandbox (.harness/sandbox)
 bin/harness         # launcher (env, rbenv, bundle)
 bin/rspec           # test runner: whole suite in parallel, serial with args or
@@ -508,7 +508,7 @@ bin/rspec           # test runner: whole suite in parallel, serial with args or
 CHANGELOG.md        # GENERATED per-issue history, regenerated on request
                     # (doc/changelog_generation.md; harness.md holds coding rules only)
 lib/cli.rb          # option parsing, REPL loop, input handling
-lib/harness.rb      # tool loop, tool execution, registry
+lib/turn_engine.rb      # tool loop, tool execution, registry
 lib/llm_client.rb   # HTTP, retries, request building
 lib/session*.rb     # conversation state, save/resume/compact
 lib/file_list.rb    # access grants (read / write / delete, files and dirs)

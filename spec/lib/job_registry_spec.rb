@@ -11,9 +11,9 @@ require 'harness_config'
 RSpec.describe JobRegistry do
   let(:registry) { JobRegistry.new(logger: Logger.new(File::NULL)) }
 
-  # The minimum harness Worker.run reads: a non-nil harness answers the whole
+  # The minimum engine Worker.run reads: a non-nil engine answers the whole
   # interface it reads off one (#286: full-or-nil), so plain defaults apply.
-  def spec_harness
+  def spec_turn_engine
     h = Object.new
     h.define_singleton_method(:output_log) { OutputBuffer.new }
     h.define_singleton_method(:settings) do
@@ -21,7 +21,7 @@ RSpec.describe JobRegistry do
     end
     h.define_singleton_method(:logger) { nil }
     h.define_singleton_method(:plan_mode_label) { nil }
-    # AgentStats reads these off a job's harness when it snapshots a retired
+    # AgentStats reads these off a job's engine when it snapshots a retired
     # job; this stub carries no source, so each reader yields "".
     h.define_singleton_method(:model_config) { nil }
     h.define_singleton_method(:session) { nil }
@@ -132,7 +132,7 @@ RSpec.describe JobRegistry do
       second = registry.add_job(kind: :sub_agent, requested_by: first)
 
       second.push_event(type: :text, origin: :task, content: 'from the sub-agent')
-      first.push_event(type: :text, origin: :harness, content: 'from the main turn')
+      first.push_event(type: :text, origin: :turn_engine, content: 'from the main turn')
 
       registry.tick(0)
       registry.tick(0)
@@ -196,7 +196,7 @@ RSpec.describe JobRegistry do
       expect(r.history.first.kind).to eq(:command)
     end
 
-    # The mission is captured at trim like the stats: the job's harness (and the
+    # The mission is captured at trim like the stats: the job's engine (and the
     # chain that carried the instruction) is gone once it leaves @jobs.
     it 'a trimmed history record keeps the mission that started the job' do
       r = JobRegistry.new(tasks_kept: 1, logger: Logger.new(File::NULL))
@@ -217,17 +217,17 @@ RSpec.describe JobRegistry do
       expect(r.history.size).to eq(1)
     end
 
-    # The per-agent stats are read out at trim time, while the harness is still
-    # attached - after retire the harness is gone.
-    it 'HistoryEntry.from_job captures model/reason/ctx from the harness' do
+    # The per-agent stats are read out at trim time, while the engine is still
+    # attached - after retire the engine is gone.
+    it 'HistoryEntry.from_job captures model/reason/ctx from the turn_engine' do
       model = Struct.new(:active_profile_name, :num_ctx).new('qwen-low', 4096)
       reason = Struct.new(:reasoning_effort_display).new('low')
       session = Object.new
       session.define_singleton_method(:context_used) { { tokens: 120 } }
-      harness = Struct.new(:model_config, :session_manager, :session).new(
+      turn_engine = Struct.new(:model_config, :session_manager, :session).new(
         model, Struct.new(:param_overrides).new(reason), session)
-      job = Struct.new(:id, :kind, :launch, :requester_id, :status, :mission, :harness)
-                  .new(5, :sub_agent, :spawn, 0, :finished, 'read the lexer', harness)
+      job = Struct.new(:id, :kind, :launch, :requester_id, :status, :mission, :turn_engine)
+                  .new(5, :sub_agent, :spawn, 0, :finished, 'read the lexer', turn_engine)
 
       entry = JobRegistry::HistoryEntry.from_job(job, 1)
 
@@ -268,7 +268,7 @@ RSpec.describe JobRegistry do
   # job its parked worker - the queue's single reader stays the loop.
   describe '#worker_for (the parked worker, issue #286)' do
     it 'gives the job a live worker ready for a turn' do
-      job = registry.add_job(kind: :main, harness: spec_harness)
+      job = registry.add_job(kind: :main, turn_engine: spec_turn_engine)
       worker = registry.worker_for(job)
 
       expect(worker.job).to equal(job)
@@ -293,8 +293,8 @@ RSpec.describe JobRegistry do
       main = registry.add_job(kind: :main)
       registry.job_factory = double(
         'factory',
-        add_harness_job: registry.add_job(kind: :sub_agent, requested_by: main,
-                                          harness: spec_harness))
+        add_turn_engine_job: registry.add_job(kind: :sub_agent, requested_by: main,
+                                          turn_engine: spec_turn_engine))
       peer = registry.jobs.last
       # The job the factory hands back must carry a worker: spawn_job posts the
       # round on THAT worker, and a job with none would never read it.
@@ -333,8 +333,8 @@ RSpec.describe JobRegistry do
       main = registry.add_job(kind: :main)
       registry.job_factory = double(
         'factory',
-        add_harness_job: registry.add_job(kind: :sub_agent, requested_by: main,
-                                          harness: spec_harness))
+        add_turn_engine_job: registry.add_job(kind: :sub_agent, requested_by: main,
+                                          turn_engine: spec_turn_engine))
       peer = registry.jobs.last
       peer.worker = registry.worker_for(peer)
       seen = []
@@ -354,7 +354,7 @@ RSpec.describe JobRegistry do
     it 'carries the mission to the job it builds' do
       main = registry.add_job(kind: :main)
       factory = Object.new
-      allow(factory).to receive(:add_harness_job) do |kind:, requested_by:, launch:, type:,
+      allow(factory).to receive(:add_turn_engine_job) do |kind:, requested_by:, launch:, type:,
                                                     mission:|
         job = registry.add_job(kind:, requested_by:, launch:, type:, mission:)
         # A job the factory hands back carries a worker: spawn_job posts the
@@ -454,7 +454,7 @@ RSpec.describe JobRegistry do
         main = r.add_job(kind: :main)
         child = r.add_job(kind: :sub_agent, requested_by: main)
         factory = Object.new
-        allow(factory).to receive(:add_harness_job) do |kind:, requested_by:, launch:, type:,
+        allow(factory).to receive(:add_turn_engine_job) do |kind:, requested_by:, launch:, type:,
                                                       mission: nil|
           job = r.add_job(kind:, requested_by:, launch:, type:, mission:)
           job.worker = double('worker', submit_block: nil)
@@ -495,7 +495,7 @@ RSpec.describe JobRegistry do
       allow(manager).to receive(:owner_job=)
       main  = registry.add_job(kind: :main)
       child = registry.add_job(kind: :sub_agent, requested_by: main, launch: :spawn)
-      child.attach_harness(double('harness', session_manager: manager))
+      child.attach_turn_engine(double('turn engine', session_manager: manager))
 
       child.push_event(type: :close)
       drain
@@ -875,7 +875,7 @@ RSpec.describe JobRegistry do
     it 'a dropped job retires: its worker thread ends with the drop' do
       kept = JobRegistry.new(tasks_kept: 1, logger: Logger.new(File::NULL))
       fg = kept.add_job(kind: :main)
-      old = kept.add_job(kind: :sub_agent, requested_by: fg, harness: spec_harness)
+      old = kept.add_job(kind: :sub_agent, requested_by: fg, turn_engine: spec_turn_engine)
       old.worker = kept.worker_for(old)
       alive_before = old.worker.alive?
       old.finish
@@ -884,18 +884,18 @@ RSpec.describe JobRegistry do
       expect(alive_before).to be true
       expect(kept.job(old.id)).to be_nil
       expect(old.worker).to be_nil
-      expect(old.harness).to be_nil
+      expect(old.turn_engine).to be_nil
     end
 
     it 'a job removed through #remove_job retires too' do
-      job = registry.add_job(kind: :sub_agent, harness: spec_harness)
+      job = registry.add_job(kind: :sub_agent, turn_engine: spec_turn_engine)
       job.worker = registry.worker_for(job)
       job.finish
 
       registry.remove_job(job)
 
       expect(job.worker).to be_nil
-      expect(job.harness).to be_nil
+      expect(job.turn_engine).to be_nil
     end
 
     # Keep-open lifecycle (doc/task_model_design.md): a finished job that still
@@ -976,7 +976,7 @@ RSpec.describe JobRegistry do
       reg = JobRegistry.new(logger: Logger.new(File::NULL))
       reg.add_job(kind: :main)
       reg.record_report_output(type: :response, origin: 'session_manager', content: 'the answer')
-      reg.record_report_output(type: :spinner_detail, origin: :harness,
+      reg.record_report_output(type: :spinner_detail, origin: :turn_engine,
                                content: { message: 'Working' })
       reg.record_report_output(type: :status_ok, origin: 'file.read', content: 'ok')
 
@@ -1144,7 +1144,7 @@ RSpec.describe JobRegistry do
   end
 
   describe '#any_job_has_session_state? (issue #548)' do
-    def harness_with_session(non_empty)
+    def turn_engine_with_session(non_empty)
       h = Object.new
       sess = Object.new
       sess.define_singleton_method(:empty?) { !non_empty }
@@ -1152,29 +1152,29 @@ RSpec.describe JobRegistry do
       h
     end
 
-    it 'is false when no job has a harness (a bare registry)' do
+    it 'is false when no job has a turn_engine (a bare registry)' do
       registry.add_job(kind: :main)
 
       expect(registry.any_job_has_session_state?).to be(false)
     end
 
-    it 'is false when the only job harness has an empty chain' do
-      registry.add_job(kind: :main, harness: harness_with_session(false))
+    it 'is false when the only job turn_engine has an empty chain' do
+      registry.add_job(kind: :main, turn_engine: turn_engine_with_session(false))
 
       expect(registry.any_job_has_session_state?).to be(false)
     end
 
     it 'is true when a NON-foreground job accumulated a conversation' do
-      registry.add_job(kind: :main, harness: harness_with_session(false))
-      registry.add_job(kind: :sub_agent, harness: harness_with_session(true))
+      registry.add_job(kind: :main, turn_engine: turn_engine_with_session(false))
+      registry.add_job(kind: :sub_agent, turn_engine: turn_engine_with_session(true))
       registry.foreground = 0 # foreground stays the empty main job
 
       expect(registry.any_job_has_session_state?).to be(true)
     end
 
-    it 'ignores a job the run never drove (harness nil)' do
-      registry.add_job(kind: :main, harness: harness_with_session(true))
-      registry.add_job(kind: :timed) # no harness - nothing to save
+    it 'ignores a job the run never drove (turn_engine nil)' do
+      registry.add_job(kind: :main, turn_engine: turn_engine_with_session(true))
+      registry.add_job(kind: :timed) # no turn_engine - nothing to save
 
       expect(registry.any_job_has_session_state?).to be(true)
     end
@@ -1186,7 +1186,7 @@ RSpec.describe JobRegistry do
     # The request is a queue event, not a call: the registry posts, the job's
     # own worker acts on it (worker_spec covers the write itself).
     it 'posts the request on the job own queue' do
-      job = registry.add_job(kind: :sub_agent, harness: Object.new)
+      job = registry.add_job(kind: :sub_agent, turn_engine: Object.new)
 
       expect(registry.request_save(job.id)).not_to be_nil
       admitted = job.event_queue.admit_next(timeout: 0)

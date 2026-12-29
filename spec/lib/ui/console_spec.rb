@@ -83,7 +83,7 @@ RSpec.describe UI::Console do
     end
 
     # The callable form: how the CLI wires it, because the console exists
-    # before the Harness that resolves the palette, and /palette can change it.
+    # before the TurnEngine that resolves the palette, and /palette can change it.
     it 'resolves a callable palette per line (a live reader, not a snapshot)' do
       current = UI::Palette.new('default')
       subject = described_class.new(stdout: StringIO.new, palette: -> { current })

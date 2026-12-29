@@ -53,7 +53,7 @@ Dir.chdir(workdir) do
   # 4. What a delete has to remove on disk: the index entry AND the whole job dir.
   run = CLI.new(opts, UI::Console.new(stdout: StringIO.new))
   run.setup
-  sub = run.harness_factory.add_harness_job(
+  sub = run.turn_engine_factory.add_turn_engine_job(
     kind: :sub_agent, session_id: run.session_id, requested_by: run.registry.job(0))
   sub.finish("done")
   id = run.session_id
@@ -67,7 +67,7 @@ Dir.chdir(workdir) do
   kept = CLI.new(opts.merge(output_tasks_kept: 1), UI::Console.new(stdout: StringIO.new))
   kept.setup
   dropped = 2.times.map do
-    j = kept.harness_factory.add_harness_job(
+    j = kept.turn_engine_factory.add_turn_engine_job(
       kind: :sub_agent, session_id: kept.session_id, requested_by: kept.registry.job(0))
     j.finish("done")
     j

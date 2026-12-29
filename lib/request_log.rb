@@ -21,7 +21,7 @@ class RequestLog
 
   attr_reader :preview, :seconds
 
-  # The turn states the posture; this object never decides it. Harness#stream?
+  # The turn states the posture; this object never decides it. TurnEngine#stream?
   # derives it from the run-wide setting AND whether this job is the run's shown
   # job - the only spinner that reads the preview - so exactly one place turns
   # streaming on.

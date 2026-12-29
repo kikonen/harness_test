@@ -71,7 +71,7 @@ RSpec.describe Plans do
     it 'refuses an empty plan' do
       Dir.mktmpdir do |dir|
         expect { plans_in(dir).add('x', '   ') }
-          .to raise_error(HarnessError, /empty/)
+          .to raise_error(TurnEngineError, /empty/)
         expect(Dir.children(dir)).to eq([])
       end
     end
@@ -81,7 +81,7 @@ RSpec.describe Plans do
         p = plans_in(dir)
 
         ['../secret', 'a/b', 'a\\b', '..', '.', '.hidden', 'c:d', 'a<b', 'a|b', 'a*b', "a\nb"].each do |bad|
-          expect { p.add(bad, 'text') }.to raise_error(HarnessError, /one path segment/)
+          expect { p.add(bad, 'text') }.to raise_error(TurnEngineError, /one path segment/)
         end
         expect(p.names).to eq([])
       end
@@ -96,7 +96,7 @@ RSpec.describe Plans do
         File.write(session, '{}')
 
         expect { plans_in(dir).add('../sessions/abc/session.json', 'boom') }
-          .to raise_error(HarnessError, /one path segment/)
+          .to raise_error(TurnEngineError, /one path segment/)
 
         expect(File.read(session)).to eq('{}')
       end
@@ -108,7 +108,7 @@ RSpec.describe Plans do
         p.add('plan', 'first version')
 
         expect { p.add('plan', 'second version') }
-          .to raise_error(HarnessError, /already exists/)
+          .to raise_error(TurnEngineError, /already exists/)
         expect(p.body('plan')).to eq('first version')
       end
     end
@@ -131,7 +131,7 @@ RSpec.describe Plans do
         long = 'x' * (described_class::MAX_BODY_CHARS + 1)
 
         expect { plans_in(dir).add('huge', long) }
-          .to raise_error(HarnessError, /max #{described_class::MAX_BODY_CHARS}/)
+          .to raise_error(TurnEngineError, /max #{described_class::MAX_BODY_CHARS}/)
         expect(plans_in(dir).count).to eq(0)
       end
     end
@@ -227,7 +227,7 @@ RSpec.describe Plans do
         p = plans_in(dir)
 
         expect { p.add('hand-written', 'duplicate') }
-          .to raise_error(HarnessError, /already exists/)
+          .to raise_error(TurnEngineError, /already exists/)
 
         p.add('HAND-WRITTEN', 'replaced', overwrite: true)
 
@@ -248,7 +248,7 @@ RSpec.describe Plans do
         expect(p.full?).to be true
 
         expect { p.add('one-too-many', 'text') }
-          .to raise_error(HarnessError, /full \(#{described_class::MAX_PLANS} plans\)/)
+          .to raise_error(TurnEngineError, /full \(#{described_class::MAX_PLANS} plans\)/)
         expect(p.count).to eq(described_class::MAX_PLANS)
       end
     end

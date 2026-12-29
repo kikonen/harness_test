@@ -134,7 +134,7 @@ RSpec.describe ImageStore do
       end
     end
 
-    it 'defaults to the harness content dir' do
+    it 'defaults to the turn_engine content dir' do
       expect(described_class.new('/tmp/x').relative_dir).to eq(ImageStore::DEFAULT_DIR)
     end
   end

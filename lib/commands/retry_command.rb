@@ -69,8 +69,8 @@ module Commands
     # worker (a restored one) gets one built first: an event no reader ever
     # takes is the stuck shape this command exists to fix.
     def post_retry(job, shown)
-      harness = job.harness
-      block = -> { harness.session_manager.retry }
+      turn_engine = job.turn_engine
+      block = -> { turn_engine.session_manager.retry }
       if job.equal?(shown)
         submit_turn(kind: :retry, job_id: job.id, block:)
       else

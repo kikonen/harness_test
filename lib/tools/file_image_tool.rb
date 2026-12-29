@@ -14,7 +14,7 @@ module Tools
   # server and screenshotting THAT. This is the missing producer: resolve the path
   # through the SAME FileList read grant/consent rules file.read uses, sniff the
   # real type from the magic bytes (not the extension), and return a ToolResult
-  # the Harness already routes through ImageDelivery (spill/inline for a vision
+  # the TurnEngine already routes through ImageDelivery (spill/inline for a vision
   # profile, a plain path for a text profile - doc/mcp_images_design.md).
   #
   # The Image carries `reference` (the model's own workdir path), so delivery

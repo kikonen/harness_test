@@ -10,9 +10,9 @@ require 'commands/about_command'
 # table plus a "Tips:" bullet list. The session's own facts (id, tag, log file)
 # belong to /session, so this spec also pins their ABSENCE here.
 RSpec.describe Commands::AboutCommand do
-  # A harness double light enough for /about: it answers the read-only facts the
+  # An engine double light enough for /about: it answers the read-only facts the
   # command prints and nothing else.
-  def harness(vision: false, mcp_notes: [], profile: 'm', target: 'openai', base: 'http://x')
+  def turn_engine(vision: false, mcp_notes: [], profile: 'm', target: 'openai', base: 'http://x')
     Object.new.tap do |h|
       manager = Object.new
       manager.define_singleton_method(:active_profile_name) { profile }
@@ -33,10 +33,10 @@ RSpec.describe Commands::AboutCommand do
     end
   end
 
-  def run(settings:, harness:, locator: stub_locator)
+  def run(settings:, turn_engine:, locator: stub_locator)
     io = StringIO.new
     registry = JobRegistry.new(logger: Logger.new(File::NULL))
-    registry.add_job(kind: :main, harness:)
+    registry.add_job(kind: :main, turn_engine:)
     described_class.new(
       registry:, file_list: FileList.new([], workdir: locator.workdir,
                                               logger: Logger.new(File::NULL)),
@@ -49,7 +49,7 @@ RSpec.describe Commands::AboutCommand do
   end
 
   it 'prints the model with its endpoint and base url' do
-    out = run(settings: SystemSettings.from_options({}), harness: harness)
+    out = run(settings: SystemSettings.from_options({}), turn_engine: turn_engine)
 
     expect(out).to include('Model')
     expect(out).to include('m (openai @ http://x)')
@@ -59,7 +59,7 @@ RSpec.describe Commands::AboutCommand do
   # answers ONLY #workdir, so a read of the session id or the tag would raise -
   # and the rendered output names neither.
   it 'shows no session fact: the id, tag and log file are /session\'s' do
-    out = run(settings: SystemSettings.from_options({}), harness: harness)
+    out = run(settings: SystemSettings.from_options({}), turn_engine: turn_engine)
 
     expect(out).not_to include('Session id')
     expect(out).not_to include('Tag')
@@ -67,7 +67,7 @@ RSpec.describe Commands::AboutCommand do
   end
 
   it 'names the working directory as a table row' do
-    out = run(settings: SystemSettings.from_options({}), harness: harness,
+    out = run(settings: SystemSettings.from_options({}), turn_engine: turn_engine,
               locator: stub_locator(workdir: 'C:/work/project'))
 
     expect(out).to include('Working directory')
@@ -77,7 +77,7 @@ RSpec.describe Commands::AboutCommand do
   # issue #527: the pid is a run fact (/about owns it since #786), and the kill
   # hint is only useful beside the number.
   it 'shows the process id with the kill hint' do
-    out = run(settings: SystemSettings.from_options({}), harness: harness)
+    out = run(settings: SystemSettings.from_options({}), turn_engine: turn_engine)
     hint = Gem.win_platform? ? "taskkill /PID #{Process.pid} /T /F" : "kill #{Process.pid}"
 
     expect(out).to include('Process id')
@@ -85,7 +85,7 @@ RSpec.describe Commands::AboutCommand do
   end
 
   it 'names the standing file grant and what still asks' do
-    out = run(settings: SystemSettings.from_options({}), harness: harness)
+    out = run(settings: SystemSettings.from_options({}), turn_engine: turn_engine)
 
     expect(out).to include('File consent')
     expect(out).to include('standing grant on')
@@ -93,21 +93,21 @@ RSpec.describe Commands::AboutCommand do
   end
 
   it 'names per-path consent when grant_workdir is off' do
-    out = run(settings: SystemSettings.from_options(grant_workdir: false), harness: harness)
+    out = run(settings: SystemSettings.from_options(grant_workdir: false), turn_engine: turn_engine)
 
     expect(out).to include('per-path consent - every file and directory asks')
   end
 
   # The command consent posture moved from the banner to /about (issue #607).
   it 'names the MANUAL posture when nothing is armed' do
-    out = run(settings: SystemSettings.from_options(command_safety_check: true), harness: harness)
+    out = run(settings: SystemSettings.from_options(command_safety_check: true), turn_engine: turn_engine)
 
     expect(out).to include('Command consent')
     expect(out).to include('MANUAL - unapproved commands ask')
   end
 
   it 'names YOLO with the disaster floor still asking' do
-    out = run(settings: SystemSettings.from_options(yolo: true), harness: harness)
+    out = run(settings: SystemSettings.from_options(yolo: true), turn_engine: turn_engine)
 
     expect(out).to include('YOLO - unapproved commands run without asking')
     expect(out).to include('disaster commands still ask')
@@ -115,7 +115,7 @@ RSpec.describe Commands::AboutCommand do
 
   it 'appends the denylist relaxation only when that floor is relaxed' do
     out = run(settings: SystemSettings.from_options(command_safety_denylist_safe_approve: true),
-              harness: harness)
+              turn_engine: turn_engine)
 
     expect(out).to include('MANUAL')
     expect(out).to include('denylist + "safe:" also runs')
@@ -123,7 +123,7 @@ RSpec.describe Commands::AboutCommand do
   end
 
   it 'names the palette and the streaming posture' do
-    out = run(settings: SystemSettings.from_options({}), harness: harness)
+    out = run(settings: SystemSettings.from_options({}), turn_engine: turn_engine)
 
     expect(out).to include('Output palette')
     expect(out).to include('LLM responses')
@@ -131,7 +131,7 @@ RSpec.describe Commands::AboutCommand do
   end
 
   it 'reports the streamed posture when streaming is on' do
-    out = run(settings: SystemSettings.from_options(stream: true), harness: harness)
+    out = run(settings: SystemSettings.from_options(stream: true), turn_engine: turn_engine)
 
     expect(out).to include('LLM responses')
     expect(out).to include('streamed')
@@ -140,24 +140,24 @@ RSpec.describe Commands::AboutCommand do
   # The image posture is gated on a declared server: MCP servers are the only
   # source of tool-result images, and the two cases behave differently.
   it 'names the image posture only when servers are declared' do
-    plain = run(settings: SystemSettings.from_options({}), harness: harness)
+    plain = run(settings: SystemSettings.from_options({}), turn_engine: turn_engine)
     expect(plain).not_to include('Tool-result images')
 
     files = run(
       settings: SystemSettings.from_options(mcp_servers: [{ name: 'fs', command: 'ruby', args: [], env: {} }]),
-      harness: harness)
+      turn_engine: turn_engine)
     expect(files).to include('files only (no vision profile)')
 
     inlined = run(
       settings: SystemSettings.from_options(mcp_servers: [{ name: 'fs', command: 'ruby', args: [], env: {} }]),
-      harness: harness(vision: true))
+      turn_engine: turn_engine(vision: true))
     expect(inlined).to include('inlined to the model')
   end
 
   it 'lists each MCP status note as its own row' do
     out = run(
       settings: SystemSettings.from_options({}),
-      harness: harness(mcp_notes: ["MCP server 'fs' failed to start (boom)"]))
+      turn_engine: turn_engine(mcp_notes: ["MCP server 'fs' failed to start (boom)"]))
 
     expect(out).to include('MCP')
     expect(out).to include("MCP server 'fs' failed to start (boom)")
@@ -166,7 +166,7 @@ RSpec.describe Commands::AboutCommand do
   # The tips the banner used to print: a "Tips:" header and bullet points, the
   # header naming the block so no bullet repeats "Tip:".
   it 'shows the input tips as a header and bullet points' do
-    out = run(settings: SystemSettings.from_options({}), harness: harness)
+    out = run(settings: SystemSettings.from_options({}), turn_engine: turn_engine)
 
     expect(out).to include('Tips:')
     expect(out).to include('- type a plain message (no /)')

@@ -163,7 +163,7 @@ window, so the body is truncated to a line limit with the house notice (the same
 rule as `shell.run` output): default 200 lines, hard cap 2000. The byte cap in
 the fetcher is what bounds the download itself; the line limit is what bounds the
 conversation. A failure returns the fetcher's own error string unchanged (the
-model must see WHY, so it does not retry blindly) and is logged to harness.log -
+model must see WHY, so it does not retry blindly) and is logged to context.log -
 a failure must leave a trace even when the returned string carries none
 (issue #185's rule).
 

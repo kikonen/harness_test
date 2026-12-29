@@ -28,11 +28,11 @@ module Commands
     def self.mid_turn_safe? = false
 
     def handle(_args)
-      harness = foreground_harness
+      turn_engine = foreground_turn_engine
       submit_turn(
         kind: :compact,
         job_id: registry.foreground_job.id,
-        block: -> { emit_compaction(harness.session_manager.compact_session) })
+        block: -> { emit_compaction(turn_engine.session_manager.compact_session) })
     end
   end
 end

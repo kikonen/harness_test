@@ -12,7 +12,7 @@ module Commands
   # memory.search. Memories is a stateless reader over the on-disk dir, so this
   # command builds its own instance from the run's workdir and both sides read the
   # SAME dir - the dir is the single source of truth, so they cannot drift (#286:
-  # it reaches the FS directly, not through Harness). Issue #10.
+  # it reaches the FS directly, not through TurnEngine). Issue #10.
   #
   # The listing is a :table with its own number column and an entry opens by name
   # or by that number (#474, increment 20); the row/selector/rule shape is shared

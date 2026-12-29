@@ -23,14 +23,15 @@ module Commands
         # backend is visible at a glance. issue #449: image support is a
         # per-profile fact the parameter list does not cover (it is not a
         # generation parameter). The two facts are contiguous prose -> one note.
-        images = foreground_harness.session_manager.vision? ? "inlined to the model" \
+        images = foreground_turn_engine.session_manager.vision? ? "inlined to the model" \
                                                   : "files only (no vision declared)"
         emit_role(
           :note,
           [
-            "Current model: #{foreground_harness.session_manager.active_profile_name} " \
-              "(#{foreground_harness.session_manager.target_display} " \
-              "@ #{foreground_harness.model_config.base_url})",
+            "Current model: " \
+              "#{foreground_turn_engine.session_manager.active_profile_name} " \
+              "(#{foreground_turn_engine.session_manager.target_display} " \
+              "@ #{foreground_turn_engine.model_config.base_url})",
             "Tool-result images: #{images}"
           ])
         emit_params
@@ -41,7 +42,7 @@ module Commands
         return
       end
 
-      profile = foreground_harness.session_manager.switch_profile(name)
+      profile = foreground_turn_engine.session_manager.switch_profile(name)
       # The name is the profile's display label; its model: is what the endpoint gets asked for.
       id      = profile.id
       display = profile.name
@@ -50,7 +51,7 @@ module Commands
       emit_role(
         :note,
         "Switched to model: #{display} (#{id} @ #{url}) " \
-        "-> #{foreground_harness.session_manager.target_display}")
+        "-> #{foreground_turn_engine.session_manager.target_display}")
       emit_params
     end
 
@@ -61,7 +62,7 @@ module Commands
     # listing is shared with /param (ParamOverrides#list_items) so both
     # commands render the exact same table.
     def emit_params
-      param = foreground_harness.session_manager.param_overrides
+      param = foreground_turn_engine.session_manager.param_overrides
       emit_list(
         title: ParamOverrides::LIST_TITLE,
         kind: :table,

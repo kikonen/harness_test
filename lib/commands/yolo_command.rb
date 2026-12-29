@@ -23,7 +23,7 @@ module Commands
   #   * bang syntax (!): user-typed commands are governed by the separate
   #     'bang_requires_confirmation' config key instead;
   #   * the audit trail: every auto-approved run prints a status line and
-  #     is written to harness.log.
+  #     is written to context.log.
   #
   # The state lives in SystemSettings and is persisted with the session,
   # so a resumed session keeps the posture the user chose.

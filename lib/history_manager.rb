@@ -113,7 +113,7 @@ class HistoryManager
   # The per-session file for the current id, or the legacy shared file
   # when no session has been bound yet (e.g. --list-sessions at startup).
   def resolve_file
-    base = File.join(@workdir, Harness::HARNESS_DIR)
+    base = File.join(@workdir, TurnEngine::HARNESS_DIR)
     if @session_id
       File.join(base, "sessions", @session_id, LEGACY_FILENAME)
     else
@@ -128,7 +128,7 @@ class HistoryManager
   def read_file
     per_session = @history_file
     if @session_id && !File.exist?(per_session)
-      legacy = File.join(@workdir, Harness::HARNESS_DIR, LEGACY_FILENAME)
+      legacy = File.join(@workdir, TurnEngine::HARNESS_DIR, LEGACY_FILENAME)
       return legacy if File.exist?(legacy)
     end
 

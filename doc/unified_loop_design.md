@@ -52,7 +52,7 @@ free text on the other was issue #647. `dispatch` reads the shared `InputKind`
 
 - a `"/"`-prefixed submit goes to `dispatch_slash`, the run's `CommandHandler`
   registry on the MAIN thread. The handler is a loop-level collaborator, NOT on
-  the Harness - the model layer must not own the CLI dispatcher.
+  the TurnEngine - the model layer must not own the CLI dispatcher.
 - a `"!"`-prefixed submit runs the shell command on the MAIN thread
   (`CommandHandler#run_bang_command`), exactly as at the idle prompt: the worker
   is on its own thread and the bang path never touches the model or the queue,
@@ -72,7 +72,7 @@ the main thread), gated by `Command.mid_turn_safe?` when `live` is true:
   render, lost events) - so `/retry` and `/compact` opt out and are refused with
   a hint. `/exit` opts out: it quits the run, with no live loop to act in. The
   posture toggles (`/yolo`, `/stream`, `/plan`) are pure
-  Harness state writes and stay safe.
+  TurnEngine state writes and stay safe.
 
 This is what deleted `MainLoop#yolo_note_action` and the `commit_note` gesture
 branch: `/yolo` mid-turn is now just `dispatch('/yolo', live: true)`.
@@ -94,7 +94,7 @@ logic for various commands" the owner wants):
 
 | command  | unified-loop behavior                                   |
 |----------|---------------------------------------------------------|
-| /yolo    | posture write on Harness (main thread), no task event   |
+| /yolo    | posture write on TurnEngine (main thread), no task event   |
 | /model   | event to the foreground job: "change model" for its turn|
 | /compact | event to the foreground job to compact (improvement on  |
 |          | the current main-thread implementation)                 |
@@ -297,7 +297,7 @@ shown job got a spinner flashing on and off. `UI::StatusLine#show_spinner_if_wai
 reads the SHOWN JOB and nothing else - but `running?` alone is not enough: a resumed
 job carries its SAVED status and can come back `:running` with no worker, so the
 rule is `MainLoop#turn_busy?` (status AND a worker the job owns). A job the factory
-builds has its worker from the moment it gets a harness (`HarnessFactory#attach`),
+builds has its worker from the moment it gets a harness (`TurnEngineFactory#attach`),
 so `MainLoop#worker`'s lazy `worker_for` is the fallback for a job built outside the
 factory, not the normal path. The status line gives up its row AT THE PRINT
 (`MainLoop#print_line`), never per drained event: a `:spinner_detail` is the wait's
@@ -455,7 +455,7 @@ LIVE WORKER: a job stopped out of the run has no reader for its queue, so an
 ask to it is never consumed - the events pile up one per interval forever and
 the log shows `save requested` with no `saved on request` after it (measured:
 six beats, zero saves). A job the factory builds now HAS its worker the moment
-it has a harness (`HarnessFactory#attach`), so a restored job is no longer in
+it has a harness (`TurnEngineFactory#attach`), so a restored job is no longer in
 that no-reader class. Jobs with no live worker are quiescent, and quiescent
 jobs are exactly the ones `SystemSaver#save_run` writes itself at `/save` and
 at exit, so nothing is left unsaved by the rule.

@@ -24,7 +24,7 @@ def harness_for(dir)
   session = Session.new("system prompt", file_cache: SessionFileCache.new)
   session.add_user("foreground chain")
   file_list = FileList.new([], workdir: dir, logger: LOGGER)
-  # Job#attach_harness reaches this job through its session manager.
+  # Job#attach_turn_engine reaches this job through its session manager.
   manager = Object.new
   manager.define_singleton_method(:owner_job=) { |_job| nil }
   Object.new.tap do |h|
@@ -65,13 +65,13 @@ Dir.mktmpdir do |dir|
   locator  = SessionLocator.new(dir, session_id: RUN_ID)
   registry = JobRegistry.new(logger: LOGGER)
   main     = registry.add_job(kind: :main)
-  main.attach_harness(harness_for(dir))
+  main.attach_turn_engine(harness_for(dir))
 
   # The last full save the run ever made (an exit save or a /save).
   chain_only_save(locator, main.id, "foreground chain")
   # Every job's own auto-save writes that chain half; only this write names jobs.
   SystemSaver.new(locator, registry, settings: SETTINGS, logger: LOGGER).write_system_files(
-    main.harness.session.to_h(main.harness.file_list, chain: false)
+    main.turn_engine.session.to_h(main.turn_engine.file_list, chain: false)
   )
 
   # Then the run starts a job and only its own auto-save reaches it.
@@ -93,7 +93,7 @@ Dir.mktmpdir do |dir|
   locator2  = SessionLocator.new(dir, session_id: RUN_ID)
   registry2 = JobRegistry.new(logger: LOGGER)
   main2     = registry2.add_job(kind: :main)
-  main2.attach_harness(harness_for(dir))
+  main2.attach_turn_engine(harness_for(dir))
   chain_only_save(locator2, main2.id, "foreground chain")
   child2    = registry2.add_job(kind: :command, requested_by: main2)
   chain_only_save(locator2, child2.id, "child chain")

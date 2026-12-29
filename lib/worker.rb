@@ -2,7 +2,7 @@
 
 require_relative "job"
 require_relative "error_text"
-require_relative "harness_error"
+require_relative "turn_engine_error"
 require_relative "event_queue"
 require_relative "queued_event"
 require_relative "tool"
@@ -59,7 +59,7 @@ class Worker
   # The job's event queue (QueuedEvent items); see #start.
   attr_reader :event_queue
 
-  attr_accessor :harness
+  attr_accessor :turn_engine
 
   # A worker built for a job pushes onto the registry's ONE inbox and reads its
   # poll there; its own EventQueue is the worker's own inbox (see #start).
@@ -95,7 +95,7 @@ class Worker
     # this worker's round pushed its :done
     @turn_done = false
 
-    @harness = nil
+    @turn_engine = nil
 
     # the worker's own Thread#raise slot (see #signal_worker); nil once the
     # worker has taken the signal
@@ -128,7 +128,7 @@ class Worker
   # CONTINUES, :shutdown ends the loop. A turn ends with a :done event; the
   # thread ends only on :shutdown.
   def start
-    raise HarnessError,
+    raise TurnEngineError,
       "worker for job #{@job.id} already has a worker" if @thread&.alive?
 
     @job.worker = self
@@ -162,7 +162,7 @@ class Worker
         # The idle half of the claim point: the delivery gets a relay round, and
         # the round claims the texts on THIS thread. A held submit stays a turn
         # of its own, so it is never swept into a peer's turn.
-        event ||= relay_round_event if harness && @job.pending_peer_deliveries.positive?
+        event ||= relay_round_event if turn_engine && @job.pending_peer_deliveries.positive?
         break if dispatch(event) == :shutdown
       rescue StopSignal
         # A StopSignal that lands OUTSIDE a round is the abort's raise arriving
@@ -221,7 +221,7 @@ class Worker
       # in arrival order and runs each one.
       while event
         event_queue.dispatch(event)
-        run_round(:submit) { harness.session_manager.run_prompt(event.payload) }
+        run_round(:submit) { turn_engine.session_manager.run_prompt(event.payload) }
         event = next_staged_submit
       end
       :park
@@ -254,7 +254,7 @@ class Worker
       # claim runs HERE, on the thread that owns the staged window, so a
       # claimed text cannot be stranded between claim and injection.
       event_queue.dispatch(event)
-      run_round(:relay) { harness.session_manager.run_peer_messages }
+      run_round(:relay) { turn_engine.session_manager.run_peer_messages }
       :park
     when :save
       # A save is not a round: it writes this job's own session on THIS thread
@@ -279,7 +279,7 @@ class Worker
     QueuedEvent.build(
       kind: :relay,
       job_id: @job.id,
-      block: -> { harness.session_manager.run_peer_messages })
+      block: -> { turn_engine.session_manager.run_peer_messages })
   end
 
   # The next staged submit this worker runs, or nil when the round must go back
@@ -339,7 +339,7 @@ class Worker
   # +tag+ names the moment in the info line, so a save the run asked for and one
   # a worker takes before it blocks are told apart.
   def perform_save(tag: "on request")
-    saved = harness&.session_manager&.save_job_session
+    saved = turn_engine&.session_manager&.save_job_session
 
     if saved
       logger.info("job #{@job.id} saved #{tag}")
@@ -639,11 +639,11 @@ class Worker
     nil
   end
 
-  # The worker's own context: its harness. The renderer, the spinner, the
+  # The worker's own context: its engine. The renderer, the spinner, the
   # console and the note editor all belong to the drain loop (MainLoop), the
   # run's only writer of output and the owner of stdin.
-  def prepare(harness: nil)
-    @harness = harness if harness
+  def prepare(turn_engine: nil)
+    @turn_engine = turn_engine if turn_engine
     self
   end
 end

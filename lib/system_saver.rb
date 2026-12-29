@@ -88,7 +88,7 @@ class SystemSaver
     # A save is the SYSTEM's write: system.json plus every retained job's own
     # files, in ONE call by the run's owner. A SessionManager never assembles
     # this - system.json carries the SYSTEM's access list and digest cache, and
-    # each job Harness has its own SessionFileCache.
+    # each job TurnEngine has its own SessionFileCache.
     #
     # Every job with an agent is written, whatever its status: a job that ran a
     # turn and was never :done is still :pending, so gating on finished? left
@@ -105,26 +105,26 @@ class SystemSaver
     # violation this rule prevents; the exit save reaches it after MainLoop has
     # stopped the workers.
     @registry.jobs.each do |job|
-      harness = job.harness
-      next if harness.nil?
+      turn_engine = job.turn_engine
+      next if turn_engine.nil?
 
       next if ask_busy_worker?(job)
 
-      harness.session_manager.job_id = job.id
+      turn_engine.session_manager.job_id = job.id
       # A job whose files are already on disk writes nothing (#766), and its
       # line follows the write - the system line below still names every job.
-      log_job_save(job, "run save") if harness.session_manager.save_job_session
+      log_job_save(job, "run save") if turn_engine.session_manager.save_job_session
     end
 
     # The system half describes the system through its foreground job: the
     # foreground carries the run's own FileList, so its to_h is where the system's
     # access list, digest cache and workdir come from.
-    harness = @registry.foreground_job&.harness
-    return @locator.session_id if harness.nil?
+    turn_engine = @registry.foreground_job&.turn_engine
+    return @locator.session_id if turn_engine.nil?
 
     # chain: false - system.json carries no conversation, and reading the chain of
     # a job whose worker is live is what the threading rule forbids (issue #725).
-    write_system_files(harness.session.to_h(harness.file_list, chain: false))
+    write_system_files(turn_engine.session.to_h(turn_engine.file_list, chain: false))
     saved_file = File.basename(@locator.system_file_path)
 
     logger.info "system saved: #{@registry.jobs.size} job(s) (#{saved_file})"
@@ -145,12 +145,12 @@ class SystemSaver
   # the index it just wrote, and pruning mid-run could only remove what a
   # retention rule has already dropped. A beat whose system record is byte-identical
   # to the last one writes nothing. Answers the session id when it wrote, nil when
-  # there is no foreground harness or nothing changed.
+  # there is no foreground engine or nothing changed.
   def save_system_half
-    harness = @registry.foreground_job&.harness
-    return nil if harness.nil?
+    turn_engine = @registry.foreground_job&.turn_engine
+    return nil if turn_engine.nil?
 
-    session_h = harness.session.to_h(harness.file_list, chain: false)
+    session_h = turn_engine.session.to_h(turn_engine.file_list, chain: false)
     write_system_files(session_h, dedupe: true) ? @locator.session_id : nil
   end
 

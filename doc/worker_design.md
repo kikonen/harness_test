@@ -87,7 +87,7 @@ re-opens it, so a turn's `:done` ends the TURN and the registry's retain rule on
 ever drops a job nobody is driving.
 
 **Every job with a harness has a worker** (owner rule, 2026-12):
-`HarnessFactory#attach` calls `JobRegistry#worker_for` right after the harness is
+`TurnEngineFactory#attach` calls `JobRegistry#worker_for` right after the harness is
 attached, so the thread that reads the job's queue exists from the job's first
 moment - not lazily on the foreground's first use. A restored or background job
 with no reader was the defect that made a save ask to it unconsumable.
@@ -101,7 +101,7 @@ BEFORE pushing the turn's `:done`: the `:done` finishes the JOB, so servicing
 after it - or pushing a `:done` from the mini-turn - would finish the job
 mid-turn and drop the turn's result.
 
-## A worker error: one line out, the frames into harness.log
+## A worker error: one line out, the frames into context.log
 
 A worker thread owns no console (single-thread I/O rule), so an exception raised
 inside a round cannot be printed where it happened. It travels as one
@@ -117,10 +117,10 @@ story anywhere else, which was the bug - the frames died with the thread, so a
 crash reported as `[task error] NoMethodError: undefined method 'record' for
 nil` left nothing to trace it back from. `Worker#record_worker_error` logs the
 exception WITH ITS BACKTRACE via the harness logger (the session's
-`harness.log`) from inside the rescue, so the trace exists where the failure
+`context.log`) from inside the rescue, so the trace exists where the failure
 occurred. The event is pushed FIRST: a logger that cannot write must not swallow
 the error line the user is owed. A harness with no logger (a spec double, a worker
-run with `harness: nil`) still yields the one-line error - logging is additive,
+run with `turn_engine: nil`) still yields the one-line error - logging is additive,
 never load-bearing on the error path.
 The logger is a REQUIRED kwarg now (issue #286): every Worker, registry and
 tool is built with one, so `record_worker_error` calls it directly - no
@@ -182,17 +182,17 @@ so the spinner and any refreshed remote sink read the same object. The rebuild
 path (`UI::StatusLine#ensure_spinner_running`) reads the newest spinner head cell,
 so the head is both the live view and the memory a rebuilt spinner replays.
 
-Harness code never starts or stops spinners - it just emits `:spinner_detail`
+TurnEngine code never starts or stops spinners - it just emits `:spinner_detail`
 (or nothing at all) and is done. Tool execution renders output, it does not
 wait, so its OUTPUT never re-points the spinner. The EXECUTION, though, is a
 wait: a tool that waits (a slow command, a consent dialog, a model safety check)
 leaves the outbox quiet, so the drain loop animates - and what it animates is the
 detail the last wait left behind, i.e. the LLM request that already finished, so
 a long tool run reads as "Sending (model)..." (issue #362). A tool round therefore
-announces itself: `Harness#announce_tool_call` names the TOOL before the call
+announces itself: `TurnEngine#announce_tool_call` names the TOOL before the call
 runs, and `CommandRunner#announce_run` replaces that with the run's own handle
 while the child process runs. (The tool-call announce is `ToolCallRunner#announce`;
-`Harness#announce_tool_call` was the pre-#286 name of the same step.) The suffix
+`TurnEngine#announce_tool_call` was the pre-#286 name of the same step.) The suffix
 of a tool wait is the context estimate and NO rate segment - no request is in
 flight, so there is no speed to show.
 
@@ -316,7 +316,7 @@ support it); if the user is at the keyboard the MAIN thread opens a
 `UI::Editor` - tty gets Reline multiline (Enter = newline, submit key = one
 note, Esc = draft kept, Ctrl-D on an empty buffer = abort the turn), non-tty
 gets one line per read (a pipe has no submit key). The note is acked and stored
-on the harness (`Harness#user_note_text=`), where `Harness#call_llm` injects it
+on the harness (`TurnEngine#user_note_text=`), where `TurnEngine#call_llm` injects it
 into the chain before the next LLM call.
 
 `input_pending?` is a core `io/console` peek that only reports a keypress once
@@ -374,7 +374,7 @@ as a mid-turn note into the request about to leave, so it rides THAT request.
 A finished round NEVER claims one: doing so is what smuggled a steering note
 into an unrelated later prompt. A submit that lands while the FINAL request is
 in flight cannot steer that answer; it is reported by the NEXT
-`SessionManager#run_prompt` through `Harness#report_discarded_note` with a
+`SessionManager#run_prompt` through `TurnEngine#report_discarded_note` with a
 `#note` warn line naming the case AND the text, so the user knows WHICH line to
 resend (issue #430; #450). `/retry` deliberately keeps a held submit - it
 continues the same turn.
@@ -388,7 +388,7 @@ deliveries ONLY, so a held submit the user typed keeps its place as a turn of it
 and injects them into a turn of their own. Without that claim a delivery that arrives
 between turns sits staged until the NEXT prompt throws it away (the Step A field-test
 failure: a child answered and nothing reached the model). A leftover PEER message is
-reported by `Harness#report_unread_peer_message` - never as a discarded user note.
+reported by `TurnEngine#report_unread_peer_message` - never as a discarded user note.
 
 A submit with NO live turn is a TURN, not steering. The worker reads its own
 state: `@turn_live` is false, so `Worker#dispatch` runs the text through

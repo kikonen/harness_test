@@ -36,7 +36,7 @@ class WebFetcher
   MAX_BODY_BYTES  = 2_000_000
 
   ALLOWED_SCHEMES = %w[http https].freeze
-  USER_AGENT = "Mozilla/5.0 (compatible; harness-web.fetch/1.0; " \
+  USER_AGENT = "Mozilla/5.0 (compatible; turn_engine-web.fetch/1.0; " \
     "+https://github.com/kikonen/harness_test)".freeze
 
   Result = Data.define(:status, :content_type, :body, :final_url, :bytes, :redirects)

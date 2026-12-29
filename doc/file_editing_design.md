@@ -44,7 +44,7 @@ files.
   `File.read` - i.e. with the same translation that hides the damage. Any
   line-ending assertion must use `binread`/`binwrite`.
 - `Layout/EndOfLine` with the unconfigured `native` style fires **83 times**
-  over `lib/**/*.rb` + `harness.rb` (83 files, all LF on disk): `native` means
+  over `lib/**/*.rb` + `turn_engine.rb` (83 files, all LF on disk): `native` means
   "the platform's own style", which on Windows is CRLF. A cop whose idea of
   correct depends on the OS of whoever runs it cannot be a house rule here.
 - At the start of the fix 0 tracked files were CRLF on disk. While the fix

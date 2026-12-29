@@ -2,7 +2,7 @@
 
 require "yaml"
 
-require_relative "harness_error"
+require_relative "turn_engine_error"
 
 # Which tools an agent of a given kind is GIVEN (issue #286).
 #
@@ -55,7 +55,8 @@ module ToolManifest
       return registry.names if kind.nil? || kind == FULL
 
       entry = entry_for(kind)
-      raise HarnessError, "no tool manifest for job kind #{kind} in #{path}" if entry.nil?
+      raise TurnEngineError,
+        "no tool manifest for job kind #{kind} in #{path}" if entry.nil?
 
       return registry.names if entry == FULL
 
@@ -64,7 +65,7 @@ module ToolManifest
         catch_all?(pattern) || wildcard?(pattern) || mcp_token?(pattern) ||
           registry.get(pattern)
       end
-      raise HarnessError,
+      raise TurnEngineError,
         "tool manifest #{kind} names tools the run does not have: " \
           "#{missing.join(', ')}" if missing.any?
 
@@ -72,7 +73,7 @@ module ToolManifest
     end
 
     # Whether the manifest +manifest+ (a type or kind, or FULL/nil) gives the tool
-    # +name+. HarnessFactory derives its grants and its reach wording from this, so
+    # +name+. TurnEngineFactory derives its grants and its reach wording from this, so
     # both follow the table instead of a flag that could disagree with it.
     def admits_tool?(manifest, name)
       entry = entry_for(manifest)
@@ -83,7 +84,7 @@ module ToolManifest
 
     # Whether an agent whose manifest is +manifest+ (a job kind, or FULL/nil) would
     # be given ANY tool in +namespace+ - i.e. the whole "<namespace>.<tool>" space.
-    # HarnessFactory uses this to decide which MCP servers to connect (#652): a
+    # TurnEngineFactory uses this to decide which MCP servers to connect (#652): a
     # server's tools are "<server>.<tool>", so a server whose namespace no pattern
     # admits would have every tool filtered out anyway, and connecting it (a
     # subprocess spawn + handshake) is pure waste. A kind that lists only built-in
@@ -197,11 +198,11 @@ module ToolManifest
             entry.map(&:to_s)
           else
             msg = "tool manifest #{kind} in #{path} is neither '#{FULL}' nor a list"
-            raise HarnessError, msg
+            raise TurnEngineError, msg
           end
       end
     rescue Psych::SyntaxError => e
-      raise HarnessError, "invalid tool manifest file #{path}: #{e.message}"
+      raise TurnEngineError, "invalid tool manifest file #{path}: #{e.message}"
     end
   end
 end

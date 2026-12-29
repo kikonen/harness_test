@@ -3,7 +3,7 @@
 Some models (observed with qwen) emit a tool call as **text** in the answer's
 `content` instead of a structured `tool_calls` array, e.g. a `<tool_call>`
 wrapper around `<function=NAME>` blocks with `<parameter=KEY>value</parameter>`
-bodies. In `Harness#call_llm` the tool round is gated on `message[:tool_calls]`;
+bodies. In `TurnEngine#call_llm` the tool round is gated on `message[:tool_calls]`;
 a text-shaped call leaves it empty, so the harness took the **final-answer**
 branch, committed that pseudo-XML as the assistant's reply, and returned. No tool
 ran, no step line appeared, nothing reached the console - the turn just ended.
@@ -22,7 +22,7 @@ loud it was not JSON.* So a response with no `tool_calls` but carrying an
 the same synthetic `[{ id:, function: { name:, arguments: } }]` shape the tool
 loop already consumes, and the existing loop then runs it through
 `execute_tool_call` (so FileList grants and the CommandRunner consent floor are
-unchanged). Harness holds one `TextToolCallParser` per run (built over its tool
+unchanged). TurnEngine holds one `TextToolCallParser` per run (built over its tool
 registry) and `call_llm` calls it; only the *reporting* of an unrecovered call
 stays with the tool-call runner (`warn_unresolved_text_tool_call?`).
 

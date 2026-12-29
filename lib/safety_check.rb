@@ -1,6 +1,6 @@
 # frozen_string_literal: true
 
-require_relative "harness_error"
+require_relative "turn_engine_error"
 require_relative "chain"
 
 # The three invariants of the pre-dialog command safety check (issue #224):

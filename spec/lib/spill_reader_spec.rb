@@ -31,7 +31,7 @@ RSpec.describe SpillReader do
   end
 
   it 'returns nil for a path that is not this job spill dir' do
-    expect(reader.read_spilled_result('lib/harness.rb')).to be_nil
+    expect(reader.read_spilled_result('lib/turn_engine.rb')).to be_nil
     expect(reader.read_spilled_result('.harness/sessions/other/jobs/0/results/x-1.txt')).to be_nil
   end
 

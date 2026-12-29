@@ -1,6 +1,6 @@
 # frozen_string_literal: true
 
-require_relative "harness_error"
+require_relative "turn_engine_error"
 require_relative "config_scalar"
 
 # -- ModelProfile ---------------------------------------------------------
@@ -81,7 +81,7 @@ class ModelProfile
   end
 
   def valid!
-    raise HarnessError, problems.first unless valid?
+    raise TurnEngineError, problems.first unless valid?
   end
 
   def problems

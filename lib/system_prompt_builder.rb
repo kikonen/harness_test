@@ -5,8 +5,8 @@ require_relative "text_normalizer"
 # The system message a job is built from (#588): the base instructions file,
 # the working directory section, the project rules tail and the run-supplied
 # role note, assembled in that order and measured for the verbose log (#705).
-# One builder per Harness, built by Harness#initialize before the first
-# Session; the harness's prompt verbs delegate here. The rules file is a read
+# One builder per TurnEngine, built by TurnEngine#initialize before the first
+# Session; the engine's prompt verbs delegate here. The rules file is a read
 # boundary: its result is the first message of every chain and a model-editable
 # file, so every read normalizes before it leaves.
 class SystemPromptBuilder

@@ -1,7 +1,7 @@
 # Truncation: what a finish reason is for, and what it cannot say (issue #345)
 
 Why the normalized response carries `finish_reason`, what each wire shape
-reports, and what `Harness` does with it. Read this before treating a tool
+reports, and what `TurnEngine` does with it. Read this before treating a tool
 error as "the model wrote a bad call".
 
 Claims below marked **(ref)** come from the Ollama / OpenAI API reference; they
@@ -37,7 +37,7 @@ not even a value it was throwing away.
 | OpenAI `/v1/chat/completions` | `choices[0].finish_reason` | `stop`, `tool_calls`, `length` |
 | native `/api/chat` | `done_reason` (top level) | `stop`, `length` |
 
-`Harness::FINISH_EXPECTED = %w[stop tool_calls]` - the two NORMAL ends.
+`TurnEngine::FINISH_EXPECTED = %w[stop tool_calls]` - the two NORMAL ends.
 `length` means the budget ran out. A server may also report `content_filter` or
 a value this harness has never seen; anything not in the expected list gets a
 line, so an unknown value is visible rather than silently normal.
@@ -61,17 +61,17 @@ Top level rather than `choices[0][:finish_reason]` because the two wire shapes
 put the value in different places (inside `choices[0]` vs top level), and the
 normalized response has exactly one `choices[0]` member of our own making - the
 message. A sibling of `usage` is the one slot both paths can fill without
-inventing a member; `Harness` already reads `data[:usage]` the same way.
+inventing a member; `TurnEngine` already reads `data[:usage]` the same way.
 
 Omitting the key when the server sent nothing is deliberate (the same rule as
 `usage`): a spec or a consumer can then tell "no reason reported" from
 `finish_reason: nil` meaning "the reason was none".
 
-## What Harness does with it
+## What TurnEngine does with it
 
 1. **`truncated_by_finish_reason?(data, iteration, ports)`**, called once per request in
    `call_llm`. A reason outside `FINISH_EXPECTED` gets `logger.warn` (so it is
-   in the session's `harness.log`) AND a `Worker.emit(:warn, ...)` line (so it is
+   in the session's `context.log`) AND a `Worker.emit(:warn, ...)` line (so it is
    on the console - `:warn` is the existing "the turn survived, but" role in
    `UI::Renderer`, see `doc/output_rendering_design.md`). It returns true only
    for `length`.
@@ -96,7 +96,7 @@ Omitting the key when the server sent nothing is deliberate (the same rule as
    turn's bookkeeping (summed usage, the last request's performance). A turn
    that truncated on request 3 and finished cleanly on request 4 would persist a
    misleading "truncated" tag into the session JSON and a `/resume` would show
-   it as the turn's state. The durable record is the warn line in `harness.log`,
+   it as the turn's state. The durable record is the warn line in `context.log`,
    which already names the iteration.
 
 ## The silent swallows (issue #332's candidates 2 and 3)
@@ -108,7 +108,7 @@ Three sites used to rescue straight to `{}`, which erases the difference between
 | site | before | after |
 | --- | --- | --- |
 | `run_command_batch_commands` | `JSON.parse(...) rescue {}` - the command vanished, so a batch of two truncated `shell.run` calls was safety pre-checked as ZERO commands | the command is skipped AND `logger.warn` names it |
-| `execute_tool_call` | `JSON.parse` raised into the generic `error: <msg>` rescue | the parse error is in the tool result and in `harness.log`, with the truncation branch above |
+| `execute_tool_call` | `JSON.parse` raised into the generic `error: <msg>` rescue | the parse error is in the tool result and in `context.log`, with the truncation branch above |
 | `record_note` | `rescue StandardError` to nothing - a `session.note` whose arguments did not arrive was silently not buffered | the drop is logged, the turn still does not break |
 
 `record_note` keeps its outer `rescue StandardError`: a malformed note must

@@ -17,9 +17,9 @@ module UI
     # palette: how this sink paints (issue #388) - a UI::Palette, nil (no
     #   color), or a zero-arg callable answering one. The callable form is how
     #   a LIVE palette is wired (the same pattern FileList#posture uses for the
-    #   YOLO coverage, issue #274): /palette and a mid-run Harness rebuild take
-    #   effect on the next line, and a console built before the Harness exists
-    #   still resolves it once the Harness does.
+    #   YOLO coverage, issue #274): /palette and a mid-run TurnEngine rebuild take
+    #   effect on the next line, and a console built before the TurnEngine exists
+    #   still resolves it once the TurnEngine does.
     def initialize(stdout:, stdin: nil, palette: nil)
       raise ArgumentError, "UI::Console requires a non-nil stdout stream" \
         if stdout.nil?
@@ -37,7 +37,7 @@ module UI
     # One colored RUN (issue #388): the caller states the ROLE of the text and
     # this sink decides whether it has a color at all. With no palette the text
     # comes back byte-for-byte unchanged, which is what --no-color, a plain
-    # console in a spec and any console built before a Harness exists need.
+    # console in a spec and any console built before a TurnEngine exists need.
     def paint(role, text)
       p = palette
       p ? p.paint(role, text) : text

@@ -16,7 +16,7 @@ require 'model_config'
 require 'job_registry'
 
 # The tool-call half of a turn, tested at ITS OWN seam (issue #582): a fixture
-# supplies the ports and no Harness is built, which is the point of the cut -
+# supplies the ports and no TurnEngine is built, which is the point of the cut -
 # this behavior no longer needs the harness to be exercised.
 RSpec.describe ToolCallRunner do
   def build_fixture(options = {})
@@ -268,7 +268,7 @@ RSpec.describe ToolCallRunner do
       details = drain_outbox(task).select { |m| m[:type] == :spinner_detail }
       expect(details.size).to eq(1)
       # The origin is the emitter's symbol (the buffer records who spoke).
-      expect(details.first[:origin]).to eq(:harness)
+      expect(details.first[:origin]).to eq(:turn_engine)
       expect(details.first[:content][:message]).to eq('ui.notify')
       # A tool round has no request in flight, so it carries no rate segment -
       # the suffix is the live context estimate, not a tok/s number.
