@@ -13,7 +13,7 @@ RSpec.describe Tools::HarnessRestartTool do
     [described_class.new(settings, logger: Logger.new(File::NULL)), settings]
   end
 
-  it 'is offered under the turn_engine namespace, with only the optional note' do
+  it 'is offered under the harness namespace, with only the optional note' do
     tool, = build
 
     expect(tool.name).to eq('harness.restart')

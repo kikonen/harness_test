@@ -7,7 +7,7 @@ module Commands
   class ExitCommand < Command
     HELP = CommandHelp.new(
       usage: "exit",
-      summary: "Quit the turn_engine (the session is auto-saved on the way out)",
+      summary: "Quit the harness (the session is auto-saved on the way out)",
       group: :general,
       see_also: %w[save help])
 

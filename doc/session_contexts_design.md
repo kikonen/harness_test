@@ -61,7 +61,7 @@ the system/app; the class is always "TurnEngine".
 | piece | today | under contexts |
 |---|---|---|
 | identity | SessionLocator.resolve_id, one per process | one per context |
-| log | .harness/logs/<id>-context.log | per context; #791 drops "-harness" |
+| log | .harness/logs/<id>-context.log | per context |
 | JobRegistry | one per process | one per context |
 | FileList (grants) | one per process | one per context |
 | Mcp::Manager | one per run (#687) | one per context (D2) |
@@ -88,7 +88,7 @@ is the vocabulary until a rename slice says otherwise.
 
 ## Logging: process log vs context log
 
-#548 decided "one system-wide context.log" because one registry queue gives a
+#548 decided "one system-wide harness.log" because one registry queue gives a
 total order. Under contexts each context has its OWN queue, so the order
 survives per context and the decision is amended:
 
@@ -97,7 +97,7 @@ survives per context and the decision is amended:
   supervision, config resolution. The name carries no "session" (D3), e.g.
   .harness/logs/process.log.
 - **context log**: SessionLogger as today, one file per context id
-  (.harness/logs/<id>-context.log, renamed by #791: a session log), one
+  (.harness/logs/<id>-context.log), one
   Logger object per path (#548).
 - Once a process runs more than one context, a line that names a job also
   names its context (stamp rule).
@@ -199,7 +199,7 @@ StatusLine is one place to re-home.
 1. INC 0 - this document (vocabulary + split, no code).
 2. INC 1 - process log vs context log: the global logger, the ACP lifecycle
    lines move onto it, the #548 log section is amended; the per-context log
-   file naming is #791's (a session log, not "context.log").
+   file naming is #791's (a session log, not "harness.log").
 3. INC 2 - SessionContext object: the CLI's context build moves into it; the
    CLI builds/resumes exactly one; behaviour identical.
 4. INC 3 - ACP multi-context (#762 proper): a context per ACP session,

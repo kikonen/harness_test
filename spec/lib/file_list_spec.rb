@@ -243,7 +243,7 @@ RSpec.describe FileList do
     # The guard protects THIS project's git/harness state. A scratch repo the
     # harness cloned under tmp/keep/<n>/ is disposable, and that zone is exactly
     # the directory the scratch rule says must be deletable.
-    it 'lets a zone grant cover a nested .git, .turn_engine and .env' do
+    it 'lets a zone grant cover a nested .git, .harness and .env' do
       Dir.mktmpdir do |dir|
         list = FileList.new(workdir: dir, logger: Logger.new(File::NULL))
         list.add_dir('tmp/keep/318', :d)

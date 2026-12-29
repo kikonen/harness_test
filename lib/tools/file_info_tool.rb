@@ -14,7 +14,7 @@ module Tools
         name: "file.info",
         description: "Returns basic metadata about a file (size, modified time, permissions, line count) " \
                      "without reading its contents. " \
-                     "Paths are relative to the turn_engine working directory.",
+                     "Paths are relative to the harness working directory.",
         parameters: {
           type: "object",
           properties: {

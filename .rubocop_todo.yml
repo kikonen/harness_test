@@ -68,7 +68,7 @@ Layout/EmptyLineAfterGuardClause:
 # Configuration parameters: NumberOfEmptyLines.
 Layout/EmptyLineAfterMagicComment:
   Exclude:
-    - 'turn_engine.rb'
+    - 'harness.rb'
 
 # Offense count: 2
 # This cop supports safe autocorrection (--autocorrect).

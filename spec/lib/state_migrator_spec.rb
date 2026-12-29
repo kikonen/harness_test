@@ -40,12 +40,12 @@ RSpec.describe StateMigrator do
       expect(File.directory?(File.join(workdir, '.harness'))).to be false
     end
 
-    it 'does not move the legacy context.log (issue #120)' do
-      File.write(File.join(workdir, 'context.log'), "old\n")
+    it 'does not move the legacy harness.log (issue #120)' do
+      File.write(File.join(workdir, 'harness.log'), "old\n")
 
       described_class.run(workdir, '.harness')
 
-      expect(File.file?(File.join(workdir, 'context.log'))).to be true
+      expect(File.file?(File.join(workdir, 'harness.log'))).to be true
       expect(File.directory?(File.join(workdir, '.harness'))).to be false
     end
   end

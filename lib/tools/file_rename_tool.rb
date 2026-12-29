@@ -15,7 +15,7 @@ module Tools
       super(
         name: "file.rename",
         description: "Renames (moves) a file to a new path. " \
-                     "Paths are relative to the turn_engine working directory. " \
+                     "Paths are relative to the harness working directory. " \
                      "The file is moved on disk (contents unchanged). " \
                      "The destination must not already exist on disk.",
         parameters: {

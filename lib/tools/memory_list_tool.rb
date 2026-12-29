@@ -14,7 +14,7 @@ module Tools
         name: "memory.list",
         description: "Lists this project's stored memories (name + one-line " \
           "description each) and how many of the available slots " \
-          "are used. Memories are notes the turn_engine kept from " \
+          "are used. Memories are notes the harness kept from " \
           "EARLIER sessions in this project, so list them before " \
           "rediscovering something already known. Read one with " \
           "memory.read(name).",

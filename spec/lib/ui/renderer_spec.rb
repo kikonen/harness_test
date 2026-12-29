@@ -392,7 +392,7 @@ RSpec.describe UI::Renderer do
     # explicit count past the cap is honored as asked, proving the width is read
     # and not defaulted.
     it 'sizes a :table to a configured markdown_max_width (even with markdown off)' do
-      desc = "Executes a shell command in the turn_engine working directory. Most " \
+      desc = "Executes a shell command in the harness working directory. Most " \
              "commands require explicit user confirmation before they run; " \
              "approved prefixes auto-approve. Long prose wraps at 120 but not 176."
       payload = { kind: :table, columns: %i[tool description],
@@ -414,7 +414,7 @@ RSpec.describe UI::Renderer do
     # An explicit count past the cap is honored as asked (only clamped to the
     # terminal), so a caller who wants a wider table can still get one.
     it 'honors a count past the cap for a table' do
-      desc = "Executes a shell command in the turn_engine working directory. Most " \
+      desc = "Executes a shell command in the harness working directory. Most " \
              "commands require explicit user confirmation before they run; " \
              "approved prefixes auto-approve. Long prose wraps at 120 but not 176."
       payload = { kind: :table, columns: %i[tool description],

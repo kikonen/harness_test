@@ -18,7 +18,7 @@ module Tools
       super(
         name: "file.write",
         description: "Writes content to a file. " \
-                     "Paths are relative to the turn_engine working directory. " \
+                     "Paths are relative to the harness working directory. " \
                      "The content must be the COMPLETE file content. " \
                      "An existing file keeps its own line-ending style; content " \
                      "carrying the other style is normalized to it. " \

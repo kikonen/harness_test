@@ -53,7 +53,7 @@ RSpec.describe GitRunner do
   end
 
   describe '#run_git' do
-    it 'runs in the turn_engine working directory and returns status/stdout/stderr' do
+    it 'runs in the harness working directory and returns status/stdout/stderr' do
       Dir.mktmpdir do |dir|
         setup_repo(dir)
         result = runner_for(dir).send(:run_git, 'git', 'status', '--short')

@@ -15,7 +15,7 @@ module Tools
         name: "file.copy",
         description: "Copies a file to a new path. " \
                      "The destination must not already exist on disk. " \
-                     "Paths are relative to the turn_engine working directory.",
+                     "Paths are relative to the harness working directory.",
         parameters: {
           type: "object",
           properties: {

@@ -692,7 +692,7 @@ end
       cli.run
 
       expect(ui).not_to have_received(:puts).with(/^Command consent:/)
-      expect(ui).to have_received(:puts).with(/^TurnEngine ready/)
+      expect(ui).to have_received(:puts).with(/^Harness ready/)
     end
 
     it 'does not print the file consent line in the shortened banner' do
@@ -703,7 +703,7 @@ end
       cli.run
 
       expect(ui).not_to have_received(:puts).with(/^File consent:/)
-      expect(ui).to have_received(:puts).with(/^TurnEngine ready/)
+      expect(ui).to have_received(:puts).with(/^Harness ready/)
     end
   end
 
@@ -773,7 +773,7 @@ end
       stub_prompt_reader
 
       expect(ui).to receive(:puts).with(/^Resumed output/).ordered
-      expect(ui).to receive(:puts).with(/^TurnEngine ready/).ordered
+      expect(ui).to receive(:puts).with(/^Harness ready/).ordered
       expect(ui).to receive(:puts).at_least(:once)
 
       cli.run
@@ -789,7 +789,7 @@ end
       cli.run
 
       expect(ui).not_to have_received(:puts).with(/^Resumed output/)
-      expect(ui).to have_received(:puts).with(/^TurnEngine ready/)
+      expect(ui).to have_received(:puts).with(/^Harness ready/)
     end
   end
 
@@ -912,7 +912,7 @@ end
       stub_prompt_reader
 
       cli.run
-      expect(ui).to have_received(:puts).with(/^TurnEngine ready/)
+      expect(ui).to have_received(:puts).with(/^Harness ready/)
       expect(ui).not_to have_received(:puts).with(/^Tool-result images:/)
     end
   end
@@ -1034,7 +1034,7 @@ end
       cli.run
 
       expect(ui).not_to have_received(:puts).with(/^File consent:/)
-      expect(ui).to have_received(:puts).with(/^TurnEngine ready/)
+      expect(ui).to have_received(:puts).with(/^Harness ready/)
     end
   end
 
