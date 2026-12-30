@@ -1,6 +1,6 @@
 # frozen_string_literal: true
 
-require_relative "turn_engine_error"
+require_relative "engine_error"
 
 # The prose half of /help as DATA (issue #323): named topics whose bodies are
 # paragraphs, so a reader can ask for one topic instead of scrolling a dump,
@@ -249,11 +249,11 @@ module HelpTopics
   # than a /help that silently shows nothing.
   def self.validate!(registry_names, topic_set: TOPICS)
     clash = topic_set.keys.map(&:to_s) & registry_names.map(&:to_s)
-    raise TurnEngineError,
+    raise EngineError,
       "help topic name collides with a command: #{clash.join(', ')}" unless clash.empty?
 
     topic_set.each_value do |topic|
-      raise TurnEngineError,
+      raise EngineError,
         "help topic #{topic.name.inspect} has no body" if topic.paragraphs.empty?
     end
   end

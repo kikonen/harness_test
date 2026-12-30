@@ -3,8 +3,8 @@
 require 'spec_helper'
 require 'tmpdir'
 require 'job_registry'
-require 'turn_engine'
-require 'turn_engine_factory'
+require 'engine'
+require 'engine_factory'
 require 'file_list'
 require 'session_locator'
 require 'system_settings'
@@ -31,11 +31,11 @@ RSpec.describe Tools::AgentExploreTool do
   end
 
   def factory
-    @factory ||= TurnEngineFactory.new(
+    @factory ||= EngineFactory.new(
       registry:,
       locator: SessionLocator.new(workdir, session_id: SESSION_ID),
       settings: SystemSettings.from_options(
-        system_file: TurnEngine::DEFAULT_SYSTEM_PROMPT_FILE, num_ctx: 65_536),
+        system_file: Engine::DEFAULT_SYSTEM_PROMPT_FILE, num_ctx: 65_536),
       file_list: FileList.new([], workdir: workdir, logger: Logger.new(File::NULL)),
       logger: Logger.new(File::NULL),
       system_saver: nil)
@@ -47,11 +47,11 @@ RSpec.describe Tools::AgentExploreTool do
   # id onto its engine, which is what makes agent.explore part of its tool set.
   def main_job
     registry.job_factory = factory
-    @main_job ||= factory.add_turn_engine_job(kind: :main)
+    @main_job ||= factory.add_engine_job(kind: :main)
   end
 
   def tool
-    @tool ||= Tools::AgentExploreTool.new(main_job.turn_engine, logger: Logger.new(File::NULL))
+    @tool ||= Tools::AgentExploreTool.new(main_job.engine, logger: Logger.new(File::NULL))
   end
 
   def run_tool(args)
@@ -63,7 +63,7 @@ RSpec.describe Tools::AgentExploreTool do
   describe 'the handle' do
     it 'starts a sub_agent job on the registry and returns its handle at once' do
       main = main_job
-      allow(main.turn_engine.client).to receive(:chat)
+      allow(main.engine.client).to receive(:chat)
 
       answer = run_tool('instruction' => 'find the parser')
 
@@ -76,7 +76,7 @@ RSpec.describe Tools::AgentExploreTool do
 
     it 'names the asking job as the requester, not the foreground by guess' do
       main = main_job
-      allow(main.turn_engine.client).to receive(:chat)
+      allow(main.engine.client).to receive(:chat)
 
       run_tool('instruction' => 'x')
 
@@ -87,7 +87,7 @@ RSpec.describe Tools::AgentExploreTool do
     # peer was asked once the tool-call that carried it is gone from the chain.
     it 'records the instruction as the peer job mission' do
       main_job
-      allow(main_job.turn_engine.client).to receive(:chat)
+      allow(main_job.engine.client).to receive(:chat)
 
       run_tool('instruction' => 'find the parser')
 
@@ -100,7 +100,7 @@ RSpec.describe Tools::AgentExploreTool do
 
     it 'refuses when the run gave this agent no registry' do
       main = main_job
-      main.turn_engine.registry = nil
+      main.engine.registry = nil
 
       expect(tool.execute('instruction' => 'x')).to include('no registry')
     end
@@ -135,7 +135,7 @@ RSpec.describe Tools::AgentExploreTool do
       seen = []
       allow(registry).to receive(:spawn_job) do |kind:, requester:, launch:, type:,
                                                mission: nil, &task|
-        peer = factory.add_turn_engine_job(
+        peer = factory.add_engine_job(
           kind:, requested_by: requester, launch:, type:, mission:)
         # The synchronous call IS the race window: the round runs inside
         # spawn_job, before the tool could assign the returned handle.
@@ -159,12 +159,12 @@ RSpec.describe Tools::AgentExploreTool do
   describe 'the round runs on the peer, not in this call' do
     it 'posts the work as a round on the peer worker and does not block' do
       main = main_job
-      allow(main.turn_engine.client).to receive(:chat)
-      allow(main.turn_engine.client).to receive(:tools_payload).and_return(nil)
+      allow(main.engine.client).to receive(:chat)
+      allow(main.engine.client).to receive(:tools_payload).and_return(nil)
       peer = nil
       allow(registry).to receive(:spawn_job) do |kind:, requester:, launch:, type:,
                                                mission: nil, &task|
-        peer = factory.add_turn_engine_job(
+        peer = factory.add_engine_job(
           kind:, requested_by: requester, launch:, type:, mission:)
         # The job rides the call, as spawn_job itself does (issue #825).
         peer.worker.submit_block(kind: :task, block: -> { task.call(peer) })
@@ -172,7 +172,7 @@ RSpec.describe Tools::AgentExploreTool do
       end
 
       answer = run_tool('instruction' => 'read the parser')
-      allow(peer.turn_engine.client).to receive(:chat)
+      allow(peer.engine.client).to receive(:chat)
         .and_return({ choices: [{ message: { content: 'findings here', tool_calls: nil } }] })
 
       expect(answer).not_to include('findings here')
@@ -189,7 +189,7 @@ RSpec.describe Tools::AgentExploreTool do
     it 'delivers the findings into the asking job as a message naming the peer' do
       main = main_job
       main.mark_running
-      allow(main.turn_engine.client).to receive(:chat)
+      allow(main.engine.client).to receive(:chat)
       # This example claims the held delivery on the SPEC thread, so main's own
       # worker must not be reading that queue: its staged window belongs to the
       # first admit's thread forever (EventQueue#claim_worker_step), and which
@@ -198,7 +198,7 @@ RSpec.describe Tools::AgentExploreTool do
       peer = nil
       allow(registry).to receive(:spawn_job) do |kind:, requester:, launch:, type:,
                                                mission: nil, &task|
-        peer = factory.add_turn_engine_job(
+        peer = factory.add_engine_job(
           kind:, requested_by: requester, launch:, type:, mission:)
         # The job rides the call, as spawn_job itself does (issue #825).
         peer.worker.submit_block(kind: :task, block: -> { task.call(peer) })
@@ -206,7 +206,7 @@ RSpec.describe Tools::AgentExploreTool do
       end
 
       run_tool('instruction' => 'read the parser')
-      allow(peer.turn_engine.client).to receive(:chat)
+      allow(peer.engine.client).to receive(:chat)
         .and_return({ choices: [{ message: { content: 'the parser is in lib/x.rb', tool_calls: nil } }] })
 
       deadline = Time.now + 5
@@ -231,7 +231,7 @@ RSpec.describe Tools::AgentExploreTool do
                                                mission: nil, &_task|
         seen = type
         # No round is posted: these examples are about what the peer is BUILT as.
-        factory.add_turn_engine_job(kind:, requested_by: requester, launch:, type:, mission:)
+        factory.add_engine_job(kind:, requested_by: requester, launch:, type:, mission:)
       end
       answer = run_tool(args)
       [seen, answer]
@@ -243,7 +243,7 @@ RSpec.describe Tools::AgentExploreTool do
 
       expect(seen).to eq(:sub_agent_writer)
       expect(peer.type).to eq(:sub_agent_writer)
-      expect(peer.turn_engine.tool_registry.get('file.write')).not_to be_nil
+      expect(peer.engine.tool_registry.get('file.write')).not_to be_nil
       expect(answer).to include('writer sub-agent')
     end
 
@@ -253,7 +253,7 @@ RSpec.describe Tools::AgentExploreTool do
 
       expect(seen).to be_nil
       expect(peer.type).to be_nil
-      expect(peer.turn_engine.tool_registry.get('file.write')).to be_nil
+      expect(peer.engine.tool_registry.get('file.write')).to be_nil
       expect(answer).to include('read-only sub-agent')
     end
   end

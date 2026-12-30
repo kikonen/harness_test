@@ -9,7 +9,7 @@ require 'commands/retry_command'
 # single-thread I/O rule, issue #40). The bug: it ran synchronously on the
 # main thread, so the LLM round had no spinner and any dialog blocked the
 # console - the log moved but the console looked totally stuck. The command
-# reaches the TurnEngine through the foreground job (#286), so the
+# reaches the Engine through the foreground job (#286), so the
 # engine double rides on a real registry's main job.
 #
 # issue #742: a connection failure hits every live job, so /retry heals EVERY
@@ -20,7 +20,7 @@ RSpec.describe Commands::RetryCommand do
   # The command reads session.pending? itself: nothing to replay is its own
   # report line, not a round that raises.
   let(:session) { double('session', pending?: true) }
-  let(:turn_engine) do
+  let(:engine) do
     double('turn engine', session_manager: session_manager,
                      session: session, aborted_turn_stats_line: nil)
   end
@@ -30,8 +30,8 @@ RSpec.describe Commands::RetryCommand do
   # A second job (#742): a sub-agent whose chain also ends unanswered.
   let(:bg_session) { double('bg_session', pending?: true) }
   let(:bg_session_manager) { double('bg_session_manager', retry: nil) }
-  let(:bg_turn_engine) do
-    double('bg_turn_engine', session_manager: bg_session_manager,
+  let(:bg_engine) do
+    double('bg_engine', session_manager: bg_session_manager,
                         session: bg_session, aborted_turn_stats_line: nil)
   end
 
@@ -65,7 +65,7 @@ RSpec.describe Commands::RetryCommand do
 
   def command(main_loop = loop_double)
     registry = JobRegistry.new(logger: Logger.new(File::NULL))
-    registry.add_job(kind: :main, turn_engine:)
+    registry.add_job(kind: :main, engine:)
     described_class.new(registry:, file_list: nil, ui:, main_loop:)
   end
 
@@ -81,8 +81,8 @@ RSpec.describe Commands::RetryCommand do
   # its posted event waits on the real queue for the spec to admit.
   def two_job_command
     registry = JobRegistry.new(logger: Logger.new(File::NULL))
-    registry.add_job(kind: :main, turn_engine:)
-    bg = registry.add_job(kind: :sub_agent, turn_engine: bg_turn_engine)
+    registry.add_job(kind: :main, engine:)
+    bg = registry.add_job(kind: :sub_agent, engine: bg_engine)
     allow(bg).to receive(:worker).and_return(double('worker'))
     main_loop = loop_double
     cmd = described_class.new(registry:, file_list: nil, ui:, main_loop:)
@@ -156,10 +156,10 @@ RSpec.describe Commands::RetryCommand do
   # post a redundant round. Only the foreground is retried.
   it 'skips finished and mid-round jobs' do
     registry = JobRegistry.new(logger: Logger.new(File::NULL))
-    registry.add_job(kind: :main, turn_engine:)
-    done = registry.add_job(kind: :sub_agent, turn_engine: bg_turn_engine)
+    registry.add_job(kind: :main, engine:)
+    done = registry.add_job(kind: :sub_agent, engine: bg_engine)
     done.restore_status(:finished)
-    live = registry.add_job(kind: :sub_agent, turn_engine: bg_turn_engine)
+    live = registry.add_job(kind: :sub_agent, engine: bg_engine)
     live.mark_running
     allow(done).to receive(:worker).and_return(double('worker'))
     allow(live).to receive(:worker).and_return(double('worker'))

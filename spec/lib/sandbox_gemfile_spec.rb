@@ -179,7 +179,7 @@ RSpec.describe SandboxGemfile do
       end
     end
 
-    # ensure_starter! reports which of the two happened, so TurnEngine can log it.
+    # ensure_starter! reports which of the two happened, so Engine can log it.
     it 'ensure_starter! returns :seeded_locked when the starter could be locked' do
       Dir.mktmpdir do |dir|
         s = sandbox_in(dir)
@@ -210,7 +210,7 @@ RSpec.describe SandboxGemfile do
     end
   end
 
-  describe '#setup! (the construction-time setup the turn_engine used to inline)' do
+  describe '#setup! (the construction-time setup the engine used to inline)' do
     # The seed outcome is logged so a seed that could NOT lock is visible at
     # startup instead of surfacing later as a mid-run LoadError.
     it 'seeds a fresh sandbox and logs the locked branch' do

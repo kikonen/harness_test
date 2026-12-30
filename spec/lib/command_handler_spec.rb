@@ -7,7 +7,7 @@ require 'command_handler'
 require 'command_runner'
 require 'system_settings'
 require 'job_registry'
-require 'turn_engine_factory'
+require 'engine_factory'
 require 'session_locator'
 require 'system_saver'
 
@@ -20,7 +20,7 @@ RSpec.describe CommandHandler do
   # engine (logger, auto-approve posture, tool payload, spinner suffix, chain,
   # client), so the runner reads each straight through instead of asking
   # respond_to?.
-  def bang_turn_engine
+  def bang_engine
     Class.new do
       def logger = nil
       def command_safety_auto_approve_effective? = false
@@ -32,11 +32,11 @@ RSpec.describe CommandHandler do
   end
 
   def bang_registry
-    JobRegistry.new(logger: Logger.new(File::NULL)).tap { |r| r.add_job(kind: :main, turn_engine: bang_turn_engine) }
+    JobRegistry.new(logger: Logger.new(File::NULL)).tap { |r| r.add_job(kind: :main, engine: bang_engine) }
   end
 
   # The dispatcher's run collaborators: CLI#setup builds a locator, a
-  # SystemSaver and a TurnEngineFactory, wires the factory into the registry as
+  # SystemSaver and an EngineFactory, wires the factory into the registry as
   # the run's job factory, and only then builds the handler. This mirrors that
   # order with the real objects - a handler without them is a state the app
   # cannot reach, and each is inert until a command acts on it.
@@ -45,10 +45,10 @@ RSpec.describe CommandHandler do
     system_saver = SystemSaver.new(locator, registry, settings:,
                                    logger: Logger.new(File::NULL))
     file_list = FileList.new([], workdir: dir, logger: Logger.new(File::NULL))
-    turn_engine_factory = TurnEngineFactory.new(registry:, locator:, settings:,
+    engine_factory = EngineFactory.new(registry:, locator:, settings:,
                                          file_list:, system_saver:,
                                          logger: Logger.new(File::NULL))
-    registry.job_factory = turn_engine_factory
+    registry.job_factory = engine_factory
     described_class.new(
       logger: Logger.new(File::NULL),
       file_list:,
@@ -56,7 +56,7 @@ RSpec.describe CommandHandler do
       ui: console,
       registry:,
       system_saver:,
-      turn_engine_factory:,
+      engine_factory:,
       locator:)
   end
 
@@ -311,7 +311,7 @@ RSpec.describe CommandHandler do
     # answers no conversation, so /ctx reports and renders without an LLM.
     # The /jobs list reads each job's chain pending state (issue #742) and its
     # AgentStats cells; this double carries no model source, so those read "".
-    def ctx_turn_engine
+    def ctx_engine
       Class.new do
         def context_usage = nil
         def markdown_max_width = nil
@@ -326,7 +326,7 @@ RSpec.describe CommandHandler do
 
     def mid_handler(stdout)
       registry = JobRegistry.new(logger: Logger.new(File::NULL))
-      registry.add_job(kind: :main, turn_engine: ctx_turn_engine)
+      registry.add_job(kind: :main, engine: ctx_engine)
       handler_for(Dir.pwd, UI::Console.new(stdout: stdout, stdin: StringIO.new('')),
                   SystemSettings.from_options({}), registry)
     end
@@ -394,11 +394,11 @@ RSpec.describe CommandHandler do
   # that adds an agent builds through them, so build_command must hand both down
   # the way it hands the registry.
   describe 'the factory and locator passed to built commands (issue #548)' do
-    it 'gives a built command the run turn_engine_factory and locator' do
+    it 'gives a built command the run engine_factory and locator' do
       seen   = {}
       probe  = Class.new(Commands::JobsCommand) do
         def handle(_args)
-          @seen[:factory] = @turn_engine_factory
+          @seen[:factory] = @engine_factory
           @seen[:locator] = @locator
         end
       end
@@ -406,7 +406,7 @@ RSpec.describe CommandHandler do
 
       handler.send(:build_command, probe).tap { |c| c.instance_variable_set(:@seen, seen) }.handle('')
 
-      expect(seen[:factory]).to be(handler.instance_variable_get(:@turn_engine_factory))
+      expect(seen[:factory]).to be(handler.instance_variable_get(:@engine_factory))
       expect(seen[:locator]).to be(handler.instance_variable_get(:@locator))
     end
   end

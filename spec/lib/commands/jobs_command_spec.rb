@@ -4,8 +4,8 @@ require 'spec_helper'
 require 'stringio'
 require 'tmpdir'
 require 'job_registry'
-require 'turn_engine'
-require 'turn_engine_factory'
+require 'engine'
+require 'engine_factory'
 require 'system_settings'
 require 'session_locator'
 require 'commands/jobs_command'
@@ -14,10 +14,10 @@ require 'commands/jobs_command'
 # as DATA through UI::Renderer - the row shape is the renderer's, and the switch
 # goes through the registry's own guard.
 # /jobs add (issue #548): the command builds the agent through the run's
-# TurnEngineFactory - the same call the CLI used for the main turn, with only
-# `kind` changed - and never assembles a TurnEngine itself.
+# EngineFactory - the same call the CLI used for the main turn, with only
+# `kind` changed - and never assembles an Engine itself.
 # NAME_RUN_ID: a top-level constant is global across the suite, and
-# turn_engine_factory_spec.rb defines its own SESSION_ID with the same value.
+# engine_factory_spec.rb defines its own SESSION_ID with the same value.
 NAME_RUN_ID = 'aaaaaaaa-0000-0000-0000-000000000000'
 STATS_RUN_ID = 'eeeeeeee-0000-0000-0000-000000000000'
 
@@ -197,10 +197,10 @@ RSpec.describe Commands::JobsCommand do
       expect(run('switch', registry)).to include('jobs switch <id>')
     end
 
-    # The roster reads AgentStats off every job's engine. A real TurnEngine always
+    # The roster reads AgentStats off every job's engine. A real Engine always
     # carries the cells' sources; the double does too (#884 - the readers call
     # them straight through, a nil engine aside).
-    def roster_turn_engine
+    def roster_engine
       double('turn engine',
              session: double('session', pending?: true, context_used: nil),
              model_config: double('model_config', active_profile_name: nil, num_ctx: 0),
@@ -214,8 +214,8 @@ RSpec.describe Commands::JobsCommand do
     # status cell says so, so the roster names the retryable jobs.
     it 'marks an idle job with an unanswered chain as retryable' do
       registry = JobRegistry.new(logger: Logger.new(File::NULL))
-      turn_engine = roster_turn_engine
-      registry.add_job(kind: :main, turn_engine:)
+      engine = roster_engine
+      registry.add_job(kind: :main, engine:)
 
       rows = data_rows(run('', registry)).map { |l| split_row(l)[0, 5] }
 
@@ -226,8 +226,8 @@ RSpec.describe Commands::JobsCommand do
     # its in-flight request commits or fails the chain, and /retry skips it.
     it 'leaves a mid-round job reading running with an unanswered chain' do
       registry = JobRegistry.new(logger: Logger.new(File::NULL))
-      turn_engine = roster_turn_engine
-      job = registry.add_job(kind: :main, turn_engine:)
+      engine = roster_engine
+      job = registry.add_job(kind: :main, engine:)
       job.mark_running
 
       rows = data_rows(run('', registry)).map { |l| split_row(l)[0, 5] }
@@ -311,7 +311,7 @@ RSpec.describe Commands::JobsCommand do
   end
 
   # The per-job stats: model profile, reasoning effort and context use, read
-  # from each job's OWN agent (per-TurnEngine ModelConfig / ParamOverrides), so a
+  # from each job's OWN agent (per-Engine ModelConfig / ParamOverrides), so a
   # peer on a different profile shows its own values - exactly the reasoning=off
   # main vs reasoning=low sibling the owner saw behaving differently.
   describe 'the per-job stats columns' do
@@ -320,23 +320,23 @@ RSpec.describe Commands::JobsCommand do
     def stats_run
       workdir  = Dir.mktmpdir('jobs-stats-spec')
       registry = JobRegistry.new(logger: Logger.new(File::NULL))
-      factory  = TurnEngineFactory.new(
+      factory  = EngineFactory.new(
         registry:,
         locator: SessionLocator.new(workdir, session_id: STATS_RUN_ID),
         settings: SystemSettings.from_options({}),
         file_list: FileList.new([], workdir: workdir, logger: Logger.new(File::NULL)),
         system_saver: nil,
         logger: Logger.new(File::NULL))
-      main = factory.add_turn_engine_job(kind: :main)
+      main = factory.add_engine_job(kind: :main)
       [registry, main, workdir]
     end
 
     it 'shows model, reasoning effort and ctx for a job that has run' do
       registry, main, workdir = stats_run
-      main.turn_engine.model_config.active_profile_name = 'qwen-low'
-      main.turn_engine.model_config.num_ctx = 4096
-      main.turn_engine.session_manager.param_overrides.set(:reasoning_effort, 'low')
-      main.turn_engine.session.record_stats(usage: { prompt_tokens: 100, completion_tokens: 20, total_tokens: 120 })
+      main.engine.model_config.active_profile_name = 'qwen-low'
+      main.engine.model_config.num_ctx = 4096
+      main.engine.session_manager.param_overrides.set(:reasoning_effort, 'low')
+      main.engine.session.record_stats(usage: { prompt_tokens: 100, completion_tokens: 20, total_tokens: 120 })
 
       io = StringIO.new
       described_class.new(registry:, file_list: nil, ui: UI::Console.new(stdout: io)).handle('')
@@ -351,7 +351,7 @@ RSpec.describe Commands::JobsCommand do
     # a fabricated zero (the model/effort are still known).
     it 'leaves ctx blank for a job that has not run yet' do
       registry, main, workdir = stats_run
-      main.turn_engine.model_config.active_profile_name = 'plain'
+      main.engine.model_config.active_profile_name = 'plain'
 
       io = StringIO.new
       described_class.new(registry:, file_list: nil, ui: UI::Console.new(stdout: io)).handle('')
@@ -370,17 +370,17 @@ RSpec.describe Commands::JobsCommand do
     it 'shows a closed peer its model and reasoning in history, not blank' do
       workdir  = Dir.mktmpdir('jobs-closed-history')
       registry = JobRegistry.new(tasks_kept: 10, logger: Logger.new(File::NULL))
-      factory  = TurnEngineFactory.new(
+      factory  = EngineFactory.new(
         registry:,
         locator: SessionLocator.new(workdir, session_id: STATS_RUN_ID),
         settings: SystemSettings.from_options({}),
         file_list: FileList.new([], workdir: workdir, logger: Logger.new(File::NULL)),
         system_saver: nil,
         logger: Logger.new(File::NULL))
-      main  = factory.add_turn_engine_job(kind: :main)
-      child = factory.add_turn_engine_job(kind: :sub_agent, requested_by: main, launch: :spawn)
-      child.turn_engine.model_config.active_profile_name = 'closed-model'
-      child.turn_engine.session_manager.param_overrides.set(:reasoning_effort, 'low')
+      main  = factory.add_engine_job(kind: :main)
+      child = factory.add_engine_job(kind: :sub_agent, requested_by: main, launch: :spawn)
+      child.engine.model_config.active_profile_name = 'closed-model'
+      child.engine.session_manager.param_overrides.set(:reasoning_effort, 'low')
       # Close it exactly as agent.close does on the main drain: finish, then stop
       # the worker (NOT retire) - the engine stays for the history read.
       child.finish(nil)
@@ -446,43 +446,43 @@ RSpec.describe Commands::JobsCommand do
   end
 
   # /jobs add (issue #548): the command builds the agent through the run's
-  # TurnEngineFactory - the same call the CLI used for the main turn, with only
-  # `kind` changed - and never assembles a TurnEngine itself.
+  # EngineFactory - the same call the CLI used for the main turn, with only
+  # `kind` changed - and never assembles an Engine itself.
   describe '/jobs add' do
     before { allow_any_instance_of(SandboxGemfile).to receive(:lock_seeded?).and_return(true) }
 
     # The harness sandbox's own tree as workdir: the harness's real
-    # Gemfile/Gemfile.lock are there, so a TurnEngine built over it reaches the
+    # Gemfile/Gemfile.lock are there, so an Engine built over it reaches the
     # same sandbox state a real run of this project has.
     # Nothing is written here: no save runs, and the sandbox Gemfile is gitignored.
     def add_run(extra = {})
       workdir   = File.expand_path(File.join(__dir__, '../../..'))
       registry  = JobRegistry.new(logger: Logger.new(File::NULL))
-      factory   = TurnEngineFactory.new(
+      factory   = EngineFactory.new(
         registry:,
         locator: SessionLocator.new(workdir, session_id: NAME_RUN_ID),
         settings: SystemSettings.from_options({}),
         file_list: FileList.new([], workdir: workdir, logger: Logger.new(File::NULL)),
         system_saver: SystemSaver.new(SessionLocator.new(workdir, session_id: NAME_RUN_ID), registry, settings: SystemSettings.from_options({}), logger: Logger.new(File::NULL)),
         logger: Logger.new(File::NULL))
-      main = factory.add_turn_engine_job(kind: :main)
+      main = factory.add_engine_job(kind: :main)
       io = StringIO.new
       command = described_class.new(
         registry:, file_list: nil, ui: UI::Console.new(stdout: io),
-        turn_engine_factory: factory,
+        engine_factory: factory,
         locator: SessionLocator.new(workdir, session_id: NAME_RUN_ID), **extra)
       [command, io, registry, main]
     end
 
-    it 'adds a real TurnEngine-backed job and makes it foreground' do
+    it 'adds a real Engine-backed job and makes it foreground' do
       command, io, registry, main = add_run
       command.handle('add')
 
       added = registry.job(1)
       expect(added.kind).to eq(:sub_agent)
-      expect(added.turn_engine).to be_a(TurnEngine)
-      expect(added.turn_engine).not_to be(main.turn_engine)
-      expect(added.turn_engine.session_manager.job_id).to eq(1)
+      expect(added.engine).to be_a(Engine)
+      expect(added.engine).not_to be(main.engine)
+      expect(added.engine.session_manager.job_id).to eq(1)
       expect(registry.foreground).to eq(1)
       expect(added.requested_by).to be(main)
       expect(io.string).to include('job #1 (sub_agent) added')
@@ -494,12 +494,12 @@ RSpec.describe Commands::JobsCommand do
     # A sub-agent added by hand sits under the nesting cap (depth 1 < the default
     # max_spawn_depth 3), so it IS given the agent.* launchers and the run's
     # JobRegistry - a peer may start peers of its own (issue #631). At the cap it
-    # would be offered neither (see turn_engine_factory_spec).
+    # would be offered neither (see engine_factory_spec).
     it 'gives an added sub-agent the job-spawning tools (it sits under the cap)' do
       command, _io, registry, _main = add_run
       command.handle('add')
 
-      expect(registry.job(1).turn_engine.tool_registry.get('agent.explore')).not_to be_nil
+      expect(registry.job(1).engine.tool_registry.get('agent.explore')).not_to be_nil
     end
 
     # The record must land in the NEW job's own buffer (the one a resume redraws
@@ -592,7 +592,7 @@ RSpec.describe Commands::JobsCommand do
     end
   end
 
-  # /jobs delete <id> (#558): a real TurnEngineFactory + SystemSaver over a tmpdir,
+  # /jobs delete <id> (#558): a real EngineFactory + SystemSaver over a tmpdir,
   # so the disk half is exercised for real, not stubbed.
   describe '/jobs delete' do
     before { allow_any_instance_of(SandboxGemfile).to receive(:lock_seeded?).and_return(true) }
@@ -602,22 +602,22 @@ RSpec.describe Commands::JobsCommand do
     def delete_run(saved:)
       workdir  = Dir.mktmpdir('jobs-delete-spec')
       registry = JobRegistry.new(logger: Logger.new(File::NULL))
-      factory  = TurnEngineFactory.new(
+      factory  = EngineFactory.new(
         registry:,
         locator: SessionLocator.new(workdir, session_id: NAME_RUN_ID),
         settings: SystemSettings.from_options({}),
         file_list: FileList.new([], workdir: workdir, logger: Logger.new(File::NULL)),
         system_saver: SystemSaver.new(SessionLocator.new(workdir, session_id: NAME_RUN_ID), registry, settings: SystemSettings.from_options({}), logger: Logger.new(File::NULL)),
         logger: Logger.new(File::NULL))
-      main  = factory.add_turn_engine_job(kind: :main)
-      child = factory.add_turn_engine_job(kind: :sub_agent, requested_by: main)
+      main  = factory.add_engine_job(kind: :main)
+      child = factory.add_engine_job(kind: :sub_agent, requested_by: main)
       saver = SystemSaver.new(SessionLocator.new(workdir, session_id: NAME_RUN_ID), registry, settings: SystemSettings.from_options({}), logger: Logger.new(File::NULL))
       registry.foreground = main.id
       saver.save_run if saved
       io = StringIO.new
       command = described_class.new(
         registry:, file_list: nil, ui: UI::Console.new(stdout: io),
-        system_saver: saver, turn_engine_factory: factory,
+        system_saver: saver, engine_factory: factory,
         locator: SessionLocator.new(workdir, session_id: NAME_RUN_ID))
       [command, io, registry, child, workdir, saver]
     end

@@ -33,7 +33,7 @@ module UI
       @topics   = topics
       @ui       = ui
       # The palette this page paints with comes from the run's settings, never
-      # from a TurnEngine (the per-LLM object has no business painting main-thread help).
+      # from an Engine (the per-LLM object has no business painting main-thread help).
       @settings = settings
       @width    = width
     end
@@ -135,7 +135,7 @@ module UI
         # first word is not the registered name would advertise a form the
         # dispatcher does not accept (issue #323).
         unless help.usage.start_with?(name)
-          raise TurnEngineError, "#{name}: help usage #{help.usage.inspect} is not /#{name}"
+          raise EngineError, "#{name}: help usage #{help.usage.inspect} is not /#{name}"
         end
 
         [name, help]

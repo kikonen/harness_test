@@ -58,7 +58,7 @@ RSpec.describe HelpTopics do
       ) }
 
       expect { described_class.validate!(%w[help session], topic_set: colliding) }
-        .to raise_error(TurnEngineError, /topic name collides with a command: session/)
+        .to raise_error(EngineError, /topic name collides with a command: session/)
     end
 
     it 'refuses a topic with no body' do
@@ -67,7 +67,7 @@ RSpec.describe HelpTopics do
       ) }
 
       expect { described_class.validate!(%w[help], topic_set: hollow) }
-        .to raise_error(TurnEngineError, /help topic "hollow" has no body/)
+        .to raise_error(EngineError, /help topic "hollow" has no body/)
     end
   end
 end

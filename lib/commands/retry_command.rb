@@ -69,8 +69,8 @@ module Commands
     # worker (a restored one) gets one built first: an event no reader ever
     # takes is the stuck shape this command exists to fix.
     def post_retry(job, shown)
-      turn_engine = job.turn_engine
-      block = -> { turn_engine.session_manager.retry }
+      engine = job.engine
+      block = -> { engine.session_manager.retry }
       if job.equal?(shown)
         submit_turn(kind: :retry, job_id: job.id, block:)
       else

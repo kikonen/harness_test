@@ -3,7 +3,7 @@
 require "yaml"
 require "fileutils"
 
-require_relative "turn_engine_error"
+require_relative "engine_error"
 require_relative "image_store"
 require_relative "model_profile"
 require_relative "config_scalar"
@@ -61,7 +61,7 @@ class HarnessConfig
   # agent-launch kinds plus the catch-all every other sub-agent falls back to. An
   # unknown TYPE key is a config error (a typo would silently route nothing); the
   # PROFILE id it names is NOT checked here - it is resolved where the sub-agent is
-  # built (TurnEngineFactory), which falls back to the run profile with a warning,
+  # built (EngineFactory), which falls back to the run profile with a warning,
   # because the catalogue is owned there and a missing id is not fatal.
   SUB_AGENT_MODEL_TYPES = %i[explore spawn default].freeze
 
@@ -76,11 +76,11 @@ class HarnessConfig
     @default_profile_id = nonblank(data[:default_profile_id]) || nonblank(data[:default_model])
     if @default_profile_id
       default = @models.find { |m| m[:id] == @default_profile_id }
-      raise TurnEngineError, "'default_profile_id' must name a configured model profile" if
+      raise EngineError, "'default_profile_id' must name a configured model profile" if
         default.nil?
       # A default that is switched off cannot be what a new run uses, and saying so
       # here beats failing later with "unknown profile" for an id that IS configured.
-      raise TurnEngineError,
+      raise EngineError,
         "'default_profile_id' names a disabled model profile '#{@default_profile_id}'" unless
         default.enabled
     end
@@ -121,7 +121,7 @@ class HarnessConfig
     # Master switch (issue #622): false turns the whole sub-agent subsystem off -
     # no job is offered the agent.* launcher tools and no peer can be started,
     # regardless of depth. Default on; only an explicit false disables it, and
-    # TurnEngineFactory reads it as the gate on may_spawn for every job.
+    # EngineFactory reads it as the gate on may_spawn for every job.
     @sub_agents_enabled = sub_agents[:enabled].nil? ? true : !!sub_agents[:enabled]
 
     # The harness.restart tool gate (issue #695): off by default, a per-project
@@ -274,7 +274,7 @@ class HarnessConfig
   def self.parse(path)
     YAML.safe_load(File.read(path), symbolize_names: true) || {}
   rescue Psych::SyntaxError => e
-    raise TurnEngineError, "invalid config file #{path}: #{e.message}"
+    raise EngineError, "invalid config file #{path}: #{e.message}"
   end
 
   def models_configured?
@@ -347,7 +347,7 @@ class HarnessConfig
   # The per-type sub-agent model profiles (issue #630): a symbol-keyed hash
   # { explore:, spawn:, default: } naming a profile id for each, empty when nothing
   # is configured. The ids are resolved (and fall back with a warning) where the
-  # sub-agent is built, not here - see TurnEngineFactory#apply_sub_agent_profile.
+  # sub-agent is built, not here - see EngineFactory#apply_sub_agent_profile.
   def sub_agent_models
     @sub_agent_models
   end
@@ -363,7 +363,7 @@ class HarnessConfig
   # The per-type sub-agent parameter overrides (issue #714): a symbol-keyed
   # hash { explore:, spawn:, default: } each a { num_ctx: 32768, ... } mapping
   # keyed by the /param names (ParamOverrides::PARAM_KEYS), empty when nothing
-  # is configured. Applied where the sub-agent is built (TurnEngineFactory), on
+  # is configured. Applied where the sub-agent is built (EngineFactory), on
   # top of the profile that type resolved to - 'params' wins over 'models'.
   def sub_agent_params
     @sub_agent_params
@@ -371,7 +371,7 @@ class HarnessConfig
 
   # Master switch for the whole sub-agent subsystem (issue #622): true (default)
   # allows agent.explore / agent.spawn; false means no job is offered the
-  # launcher tools and no peer can be started. Read by TurnEngineFactory.
+  # launcher tools and no peer can be started. Read by EngineFactory.
   def sub_agents_enabled?
     @sub_agents_enabled
   end
@@ -516,16 +516,16 @@ class HarnessConfig
     return nil if selection.nil? && @default_profile_id.nil?
 
     key = nonblank(selection) || @default_profile_id
-    raise TurnEngineError, "no model profiles configured to select one from" if @models.empty?
+    raise EngineError, "no model profiles configured to select one from" if @models.empty?
 
     match = @models.find { |m| m[:id] == key }
     if match.nil?
-      raise TurnEngineError,
+      raise EngineError,
         "unknown profile '#{key}'. Available: #{@models.map { |m| m[:id] }.join(', ')}"
     end
     # 'enabled: false' keeps the entry but takes it out of selection, so naming it
     # is a config error rather than a run that starts and fails at the first call.
-    raise TurnEngineError, "model profile '#{key}' is disabled in the config" unless match.enabled
+    raise EngineError, "model profile '#{key}' is disabled in the config" unless match.enabled
 
     match
   end

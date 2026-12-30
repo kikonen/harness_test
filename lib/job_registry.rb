@@ -46,7 +46,7 @@ class JobRegistry
     :depth,
     :replay_tail) do
     def self.from_job(job, depth, replay_tail = [])
-      turn_engine = job.turn_engine
+      engine = job.engine
       new(
         job.id,
         job.kind,
@@ -54,9 +54,9 @@ class JobRegistry
         job.requester_id,
         job.status,
         job.mission,
-        AgentStats.model_of(turn_engine),
-        AgentStats.reason_of(turn_engine),
-        AgentStats.ctx_of(turn_engine),
+        AgentStats.model_of(engine),
+        AgentStats.reason_of(engine),
+        AgentStats.ctx_of(engine),
         depth,
         replay_tail)
     end
@@ -92,10 +92,10 @@ class JobRegistry
     @next_id    = next_id
     @logger = logger
     @foreground = nil
-    # The run's job builder (TurnEngineFactory), injected by its owner. A job that
+    # The run's job builder (EngineFactory), injected by its owner. A job that
     # starts another job asks the registry for it - the registry is the run's
     # job list, so it is the one place allowed to add one, and no tool ever
-    # assembles a TurnEngine.
+    # assembles an Engine.
     @job_factory = nil
   end
 
@@ -133,7 +133,7 @@ class JobRegistry
       raise NestingLimitError, message
     end
 
-    job = @job_factory.add_turn_engine_job(
+    job = @job_factory.add_engine_job(
       kind:, requested_by: requester, launch:, type:, mission:)
     # The job rides the call, not a captured local: the round can run the
     # instant it is posted, before spawn_job returns (issue #825).
@@ -159,7 +159,7 @@ class JobRegistry
   end
 
   # Whether +job+ may start another peer under the cap: exactly the allowance
-  # spawn_job enforces (one level deeper stays within max_spawn_depth). TurnEngineFactory
+  # spawn_job enforces (one level deeper stays within max_spawn_depth). EngineFactory
   # grants the JobRegistry - and so offers the agent.* launcher tools - only when
   # this is true, so a job sitting at the cap never sees tools it could not use.
   # (#520, #631)
@@ -172,7 +172,7 @@ class JobRegistry
     dependencies: [],
     requested_by: nil,
     launch: nil,
-    turn_engine: nil,
+    engine: nil,
     type: nil,
     mission: nil,
     id: nil
@@ -194,7 +194,7 @@ class JobRegistry
         launch:,
         type:,
         mission:,
-        turn_engine:)
+        engine:)
       # Copy-on-write: a NEW array, so a reader mid-iteration on the old array is
       # never disturbed by this append.
       @jobs = @jobs + [job]
@@ -226,7 +226,7 @@ class JobRegistry
     worker = Worker.new(registry: self, job:, logger:)
     # A worker needs its engine and nothing else: the console, the renderer,
     # the spinner and the note editor belong to the MainLoop.
-    worker.prepare(turn_engine: job.turn_engine)
+    worker.prepare(engine: job.engine)
     worker.start
   end
 
@@ -346,7 +346,7 @@ class JobRegistry
   end
 
   def any_job_has_session_state?
-    @jobs.any? { |job| job.turn_engine && !job.turn_engine.session.empty? }
+    @jobs.any? { |job| job.engine && !job.engine.session.empty? }
   end
 
   # -- Run record -------------------------------------------------------------

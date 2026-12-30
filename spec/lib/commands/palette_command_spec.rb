@@ -9,7 +9,7 @@ require 'commands/palette_command'
 # issue #303: /palette switches the rendered-output palette mid-session and
 # the choice travels with the session. The command only talks to
 # SystemSettings#output_palette / #output_palette= (#286): use the real one,
-# which resolves and validates the same way TurnEngine does.
+# which resolves and validates the same way Engine does.
 RSpec.describe Commands::PaletteCommand do
   def build_settings(name = nil)
     SystemSettings.new(output_palette: name)
@@ -133,14 +133,14 @@ RSpec.describe Commands::PaletteCommand do
 
     it 'rejects an unknown name with the available list' do
       expect { run_command('crayola') }
-        .to raise_error(TurnEngineError, /unknown output palette/)
+        .to raise_error(EngineError, /unknown output palette/)
     end
 
     it 'leaves the palette untouched when the name is rejected' do
       settings = build_settings('basic16')
       begin
         run_command('crayola', settings)
-      rescue TurnEngineError
+      rescue EngineError
         nil
       end
 

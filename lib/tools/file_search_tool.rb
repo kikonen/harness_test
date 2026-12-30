@@ -40,7 +40,7 @@ module Tools
 
       # A model-authored regex is where unbalanced parens and bad character
       # classes appear. Letting RegexpError escape meant the model saw only the
-      # generic "error: <message>" from TurnEngine#execute_tool_call's rescue -
+      # generic "error: <message>" from Engine#execute_tool_call's rescue -
       # indistinguishable from an engine failure, so it retried the SAME pattern.
       regex = Regexp.new(pattern_str)
     rescue RegexpError => e

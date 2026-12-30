@@ -26,13 +26,13 @@ record holds - the two keys are independent.
 `CLI#run` is the run's owner: it resolves identity, builds the registry, the
 SystemSaver, the factory and the command handler, then drives the prompt loop.
 The startup facts share none of that machinery - they read settings, the file
-list, the foreground TurnEngine and the registry, and write only through the UI. A
+list, the foreground Engine and the registry, and write only through the UI. A
 68-line `print_startup_banner` plus four display helpers
 (`consent_posture_display`, `file_access_display`, `session_log_path_display`,
 `print_resume_replay`) sat in the middle of the run mechanics.
 
 `StartupBanner` owns that display. The CLI builds it after `#setup` (so the
-foreground TurnEngine it reads exists) and calls `print`. The class takes the
+foreground Engine it reads exists) and calls `print`. The class takes the
 pieces it reads - `ui`, `settings`, `file_list`, `harness`, `registry`,
 `resumed` - and holds no run state of its own, so it has nothing to keep in
 step with the loop.
@@ -49,7 +49,7 @@ pid, consent postures, palette, streaming, MCP notes and four input tips - and i
 was gone after one scroll. The owner's ask: make the startup banner a brief
 one-liner and move the bulk into `/about`.
 
-`print_banner` now prints the one-liner (`TurnEngine ready. Type /help, /about,
+`print_banner` now prints the one-liner (`Engine ready. Type /help, /about,
 /exit.`) plus only the identity a user needs at a glance and the failures that
 must be said out loud: the session id + log path, the process id, a repaired
 harness.md, and any MCP status note. MCP notes stay because a run must never

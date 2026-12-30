@@ -1,6 +1,6 @@
 # frozen_string_literal: true
 
-require_relative "../turn_engine_error"
+require_relative "../engine_error"
 
 module LLM
   # A streamed response lost AFTER part of the answer had reached the caller:

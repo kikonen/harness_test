@@ -145,19 +145,19 @@ RSpec.describe LLM::BaseBackend do
 
     it 'reports a missing url as a config error naming the model' do
       expect { with_base_url(nil).chat([{ role: 'user', content: 'hi' }]) }
-        .to raise_error(TurnEngineError, /no endpoint configured for model 'test-model'/)
+        .to raise_error(EngineError, /no endpoint configured for model 'test-model'/)
     end
 
     it 'reports a blank url the same way' do
       expect { with_base_url('   ').chat([{ role: 'user', content: 'hi' }]) }
-        .to raise_error(TurnEngineError, /no endpoint configured for model 'test-model'/)
+        .to raise_error(EngineError, /no endpoint configured for model 'test-model'/)
     end
 
     # Config catches a bad scheme on a profile; this is the backstop for a
     # ModelConfig built by hand: a bare host has no host to connect to.
     it 'refuses a url that parses without a host' do
       expect { with_base_url('/v1').chat([{ role: 'user', content: 'hi' }]) }
-        .to raise_error(TurnEngineError, %r{is not a full endpoint \(it needs http:// or https://\)})
+        .to raise_error(EngineError, %r{is not a full endpoint \(it needs http:// or https://\)})
     end
   end
 

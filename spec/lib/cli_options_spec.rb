@@ -143,7 +143,7 @@ RSpec.describe CLIOptions do
     url: http://host.test/v1
     model: test-model\n"),
                  '--markdown-width', 'wide'])
-      }.to raise_error(TurnEngineError, /--markdown-width needs a column count or a percentage/)
+      }.to raise_error(EngineError, /--markdown-width needs a column count or a percentage/)
     end
   end
 
@@ -245,7 +245,7 @@ RSpec.describe CLIOptions do
   end
 
   # issue #458: how many OutputBuffer entries a resumed run redraws at startup.
-  # Config-only (no CLI flag). nil (key absent) = TurnEngine' built-in default;
+  # Config-only (no CLI flag). nil (key absent) = Engine' built-in default;
   # 0 is carried as 0 (an explicit disable), distinct from nil.
   describe 'resume.replay_entries (issue #458)' do
     def resolve_config(body)
@@ -253,7 +253,7 @@ RSpec.describe CLIOptions do
                '-c', write_config('resume-config.yml', body)])
     end
 
-    it 'is nil when the config says nothing (TurnEngine applies its default)' do
+    it 'is nil when the config says nothing (Engine applies its default)' do
       opts = resolve_config("models:
   - id: test-model
     url: http://host.test/v1
@@ -312,7 +312,7 @@ RSpec.describe CLIOptions do
     it 'raises when neither -m nor a default model is set (and not listing)' do
       expect {
         resolve(['-m', 'ghost', '-d', workdir, '-c', write_config('no-model.yml', "default_profile_id: \n")])
-      }.to raise_error(TurnEngineError, /no model profiles configured/)
+      }.to raise_error(EngineError, /no model profiles configured/)
     end
 
     it 'does not require a model for --list-sessions' do

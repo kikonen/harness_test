@@ -6,10 +6,10 @@ require 'output_buffer'
 RSpec.describe OutputBuffer do
   describe '.Entry' do
     it 'exposes type, origin and content as read-only fields' do
-      entry = described_class::Entry.new(type: :stats, origin: :turn_engine, content: 'line one')
+      entry = described_class::Entry.new(type: :stats, origin: :engine, content: 'line one')
 
       expect(entry.type).to eq(:stats)
-      expect(entry.origin).to eq(:turn_engine)
+      expect(entry.origin).to eq(:engine)
       expect(entry.content).to eq('line one')
 
       # Immutable Data object: no setter methods exist at all.
@@ -36,11 +36,11 @@ RSpec.describe OutputBuffer do
     it 'stores a structured entry and returns it' do
       buffer = described_class.new
 
-      entry = buffer.put(type: :stats, origin: 'turn_engine', content: '42 s')
+      entry = buffer.put(type: :stats, origin: 'engine', content: '42 s')
 
       expect(entry).to be_a(described_class::Entry)
       expect(entry.type).to eq(:stats)
-      expect(entry.origin).to eq(:turn_engine) # string origin is normalized to a symbol
+      expect(entry.origin).to eq(:engine) # string origin is normalized to a symbol
       expect(buffer.size).to eq(1)
     end
 
@@ -79,7 +79,7 @@ RSpec.describe OutputBuffer do
     it 'treats a no-argument call like Kernel.puts (single blank line)' do
       buffer = described_class.new
 
-      entry = buffer.puts(:turn_engine)
+      entry = buffer.puts(:engine)
 
       expect(entry.content).to eq('')
       expect(buffer.size).to eq(1)
@@ -206,7 +206,7 @@ RSpec.describe OutputBuffer do
     it 'skips the animated :spinner_detail entries' do
       buffer = described_class.new
       buffer.put(type: :response, origin: :session_manager, content: 'answer')
-      buffer.put(type: :spinner_detail, origin: :turn_engine, content: { message: 'Working' })
+      buffer.put(type: :spinner_detail, origin: :engine, content: { message: 'Working' })
       buffer.put(type: :status_ok, origin: 'file.read', content: 'ok')
 
       expect(buffer.replay_tail.map(&:type)).to eq(%i[response status_ok])
@@ -239,7 +239,7 @@ RSpec.describe OutputBuffer do
       buffer.max_memory.times { |i| buffer.put(type: :text, origin: :o, content: "old #{i}") }
       buffer.drain
       buffer.put(type: :text, origin: :user, content: 'kept a')
-      buffer.put(type: :spinner_detail, origin: :turn_engine, content: { message: 'x' })
+      buffer.put(type: :spinner_detail, origin: :engine, content: { message: 'x' })
       buffer.put(type: :text, origin: :session_manager, content: 'kept b')
 
       expect(buffer.replay_tail.map(&:content)).to eq(['kept a', 'kept b'])
@@ -303,7 +303,7 @@ RSpec.describe OutputBuffer do
 
     it 'never windows the head (the live half is not the record)' do
       buffer = described_class.new(max_saved: 1)
-      buffer.put(type: :spinner_detail, origin: :turn_engine, content: 'Working')
+      buffer.put(type: :spinner_detail, origin: :engine, content: 'Working')
       buffer.put(type: :text, origin: :o, content: 'kept')
       buffer.put(type: :text, origin: :o, content: 'newer')
 
@@ -341,7 +341,7 @@ RSpec.describe OutputBuffer do
       source = described_class.new
       source.put(type: :text, origin: :user, content: 'a')
       source.put(type: :status_ok, origin: 'file.read', content: 'b')
-      source.put(type: :spinner_detail, origin: :turn_engine, content: { message: 'ignored' })
+      source.put(type: :spinner_detail, origin: :engine, content: { message: 'ignored' })
       target = described_class.new
 
       target.restore(json_round_trip(source))
@@ -366,7 +366,7 @@ RSpec.describe OutputBuffer do
     it 'lands HEAD_TYPES as a live cell and everything else as a tail entry' do
       buffer = described_class.new
       buffer.put(type: :response, origin: :session_manager, content: 'answer')
-      buffer.put(type: :spinner_detail, origin: :turn_engine, content: { message: 'Working' })
+      buffer.put(type: :spinner_detail, origin: :engine, content: { message: 'Working' })
 
       expect(buffer.tail.map(&:type)).to eq([:response])
       expect(buffer.head.map(&:type)).to eq([:spinner_detail])
@@ -374,11 +374,11 @@ RSpec.describe OutputBuffer do
 
     it 'replaces a live cell instead of appending a second one' do
       buffer = described_class.new
-      buffer.put(type: :spinner_detail, origin: :turn_engine, content: 'Working')
-      buffer.put(type: :spinner_detail, origin: :turn_engine, content: 'Sending')
+      buffer.put(type: :spinner_detail, origin: :engine, content: 'Working')
+      buffer.put(type: :spinner_detail, origin: :engine, content: 'Sending')
 
       expect(buffer.head.size).to eq(1)
-      expect(buffer.cell(:turn_engine, :spinner_detail).content).to eq('Sending')
+      expect(buffer.cell(:engine, :spinner_detail).content).to eq('Sending')
     end
 
     # A streamed answer GROWS: chunks append to the one cell for its origin.
@@ -393,12 +393,12 @@ RSpec.describe OutputBuffer do
 
     it 'marks a cell dirty so the live half has its own poll' do
       buffer = described_class.new
-      buffer.put(type: :spinner_detail, origin: :turn_engine, content: 'Working')
+      buffer.put(type: :spinner_detail, origin: :engine, content: 'Working')
 
       expect(buffer.dirty_head.map(&:content)).to eq(['Working'])
       expect(buffer.dirty_head).to be_empty # not dirty until the next update
 
-      buffer.put(type: :spinner_detail, origin: :turn_engine, content: 'Sending')
+      buffer.put(type: :spinner_detail, origin: :engine, content: 'Sending')
       expect(buffer.dirty_head.map(&:content)).to eq(['Sending'])
     end
 

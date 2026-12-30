@@ -16,8 +16,8 @@ module Tools
   # started the peer may close it, so an agent cannot tear down a sibling or
   # another parent's child.
   class AgentCloseTool < Tool
-    def initialize(turn_engine, logger:)
-      @turn_engine = turn_engine
+    def initialize(engine, logger:)
+      @engine = engine
       super(
         name: "agent.close",
         description: "Closes a sub-agent peer you started (agent.spawn) and opened " \
@@ -37,10 +37,10 @@ module Tools
     end
 
     def execute(args)
-      registry = @turn_engine.registry
+      registry = @engine.registry
       return "error: no registry - this run cannot close a job" if registry.nil?
 
-      me = registry.job(@turn_engine.session_manager.job_id)
+      me = registry.job(@engine.session_manager.job_id)
       return "error: no job runs this call" if me.nil?
 
       id = args["to"].to_s.delete("#").strip.to_i

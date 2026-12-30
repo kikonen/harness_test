@@ -2,7 +2,7 @@
 
 require "json"
 
-require_relative "turn_engine_error"
+require_relative "engine_error"
 require_relative "error_text"
 require_relative "chain"
 require_relative "image_delivery"
@@ -15,9 +15,9 @@ require_relative "text_normalizer"
 require_relative "tool"
 require_relative "tool_result"
 
-# The tool-call half of a turn, cut off from TurnEngine (issue #582): it OWNS the
+# The tool-call half of a turn, cut off from Engine (issue #582): it OWNS the
 # step counter and the truncation budget, and reaches the run only through the
-# narrow ports TurnRunner hands it, so nothing here reads back into TurnEngine.
+# narrow ports TurnRunner hands it, so nothing here reads back into Engine.
 # The ports: logger, settings, tool_registry, session, client (a callable),
 # model_config, file_list, spill_reader, text_tool_call_parser, tool_wait_suffix.
 class ToolCallRunner
@@ -31,7 +31,7 @@ class ToolCallRunner
   def initialize(logger:)
     @logger = logger
 
-    # The "step N" label is a monotonic counter over the owning TurnEngine' whole
+    # The "step N" label is a monotonic counter over the owning Engine' whole
     # job, not the per-turn loop counter: a turn that restarts (retry, a context
     # re-send, or continuing after an interrupt) must not re-issue step numbers
     # already on the console (issue #577).
@@ -178,16 +178,16 @@ class ToolCallRunner
     logger.info "step #{@step_number} ctx #{context ? "#{context[:pct]}%" : "n/a"}#{iter}"
     Worker.emit(
       :step_label,
-      origin: :turn_engine,
+      origin: :engine,
       content: {
         number: @step_number,
         calls: tools.size,
         context:,
         iteration: iteration && { n: iteration, max: max_iteration }
       })
-    Worker.emit(:plan, origin: :turn_engine, content: reason) if reason
-    Worker.emit(:interstitial, origin: :turn_engine, content:) if content
-    Worker.emit(:tool_plan, origin: :turn_engine, content: tools.join(", "))
+    Worker.emit(:plan, origin: :engine, content: reason) if reason
+    Worker.emit(:interstitial, origin: :engine, content:) if content
+    Worker.emit(:tool_plan, origin: :engine, content: tools.join(", "))
   end
 
   def step_number
@@ -207,7 +207,7 @@ class ToolCallRunner
         "finish reason '#{reason}' (iteration #{iteration})"
       end
     logger.warn message
-    Worker.emit(:warn, origin: :turn_engine, content: message)
+    Worker.emit(:warn, origin: :engine, content: message)
     reason == "length"
   end
 
@@ -253,7 +253,7 @@ class ToolCallRunner
 
     Worker.emit(
       :spinner_detail,
-      origin: :turn_engine,
+      origin: :engine,
       content: { message: "Model safety check (#{unapproved.size} commands)" })
 
     ports.settings.safety_verdicts = SafetyCheck.run(
@@ -281,7 +281,7 @@ class ToolCallRunner
     logger.warn "text-shaped tool call in response (issue #461) - NOT executed\n" \
       "-----text_tool_call-----\n#{content}\n----------------"
 
-    Worker.emit(:warn, origin: :turn_engine, content: msg)
+    Worker.emit(:warn, origin: :engine, content: msg)
     true
   end
 
@@ -318,7 +318,7 @@ class ToolCallRunner
   def announce(name, ports)
     Worker.emit(
       :spinner_detail,
-      origin: :turn_engine,
+      origin: :engine,
       content: { message: name, suffix: ports.tool_wait_suffix })
   end
 

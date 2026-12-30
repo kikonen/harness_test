@@ -5,7 +5,7 @@ require_relative "../llm/usage_stats"
 
 # The job's reported stats surface (#588): the turn-stats report a finished or
 # aborted turn emits, the generation rate and wait lines the spinner reads, and
-# the context indicator. One instance per TurnEngine, built by TurnEngine#initialize;
+# the context indicator. One instance per Engine, built by Engine#initialize;
 # the engine's stats verbs delegate here. It owns no state: it reads the
 # engine's collaborators (TurnStats, RequestLog, ContextLines) LIVE through
 # +owner+, so construction order does not matter.
@@ -28,7 +28,7 @@ module Reporting
       line = stats_line(stats)
       return nil if line.nil?
 
-      Worker.emit(:stats, origin: :turn_engine, content: line)
+      Worker.emit(:stats, origin: :engine, content: line)
     end
 
     # CommandHandler#report_turn_error reads an aborted turn through the

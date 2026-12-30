@@ -50,7 +50,7 @@ RSpec.describe Tools::FileSearchTool do
 
   # issue #346: an INVALID pattern is not the same as an empty one, and the tool
   # already had a usage line for the empty case. Letting RegexpError escape meant
-  # the model saw TurnEngine#execute_tool_call's generic "error: <message>" -
+  # the model saw Engine#execute_tool_call's generic "error: <message>" -
   # indistinguishable from an engine failure, so it retried the same pattern.
   describe 'invalid pattern (issue #346)' do
     def tool_for(dir)

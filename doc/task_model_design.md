@@ -33,7 +33,7 @@ holds Jobs.
 ## Naming, renamed (owner decision, 2026-11-28)
 
 The class is now `Worker` (`lib/worker.rb`), and the ambient protocol follows it:
-`Worker.current`, `Thread.current[:harness_worker]`, `Worker.emit`, `Worker#poll`.
+`Worker.current`, `Thread.current[:worker]`, `Worker.emit`, `Worker#poll`.
 "Worker" names the thread that runs a Job's rounds, which is what the name is
 for - it is async, "Task" does not say so. The event origin label `:task` and the
 historical `TaskRunner` mixin name are NOT renamed. The renderer,
@@ -151,7 +151,7 @@ the child's work runs as a `:task` round on the child's own worker, its findings
 as the job's `:done` result, and `Job#finish` delivers that result into the requester's
 inbox. The TOOL LOOP IS NOT the sub-agent's own: `lib/sub_agent.rb` is a thin orchestrator
 that hands the instruction to the SHARED turn engine (`SessionManager#run_prompt` ->
-`TurnEngine#call_llm` -> `TurnRunner`) with two per-turn overrides - its own iteration bound
+`Engine#call_llm` -> `TurnRunner`) with two per-turn overrides - its own iteration bound
 and a buffered request - then clamps the findings. So a sub-agent logs tool calls, compacts,
 saves and reaches a dialog exactly like a foreground turn, on its own chain.
 
@@ -192,7 +192,7 @@ round claims via `Job#take_peer_messages` - deliveries ONLY, so a held submit th
 typed stays a turn of its own - and answers the messages as a turn. The `:relay` round's
 `:done` carries `round: :relay` and `JobRegistry#record` exempts it from finishing the
 job (a relay owes no result; closing the job on it ends an open conversation). A
-leftover peer message is reported by `TurnEngine#report_unread_peer_message`, never as a
+leftover peer message is reported by `Engine#report_unread_peer_message`, never as a
 discarded user note.
 
 Not yet decided (tracked, not blocking the substrate): the context budget for injected
@@ -237,7 +237,7 @@ still naming what it was asked.
 
 **The TYPE seam is filled in for divided work (#731): the writer is a ROW, not a flag.**
 `agent.explore` / `agent.spawn` take `write: true`; the launcher names the manifest row
-that means it (`:sub_agent_writer`), and `TurnEngineFactory` narrows the job with
+that means it (`:sub_agent_writer`), and `EngineFactory` narrows the job with
 `job.type || job.kind` - one lookup, no tool list in code. Its own row rather than a
 widening of `sub_agent`, so a reading ask stays read-only and "what may this peer do"
 has one source. The type rides the job's record, so a resume rebuilds it.
@@ -267,7 +267,7 @@ liveness test (the earlier worker-liveness key was the wrong discriminator and w
 STARTS on is keyed by `launch`, the same axis that fixes its lifetime - not by a
 model-level choice. Config `sub_agents.models` names a profile id per type (`explore` /
 `spawn`, plus `default` for any sub-agent whose launch has no row);
-`TurnEngineFactory#build_for` reads it when the job is fresh and applies it through that
+`EngineFactory#build_for` reads it when the job is fresh and applies it through that
 job's `SessionManager#apply_profile` (the exact `/model` path, so the profile carries its
 own context window / reasoning / sampling). The launch kind is the right axis because it
 is what drives the model choice (a cheap researcher vs a conversable peer); a deeper nest
@@ -279,7 +279,7 @@ profile its own session saved.
 profile just to move one value (typically `num_ctx` for a researcher) is heavy - a
 full copy of id/model/url/sampling that must be kept in sync. Config
 `sub_agents.params` instead maps the same types (`explore` / `spawn` / `default`) to a
-small parameter mapping keyed by the `/param` names, and `TurnEngineFactory` applies it
+small parameter mapping keyed by the `/param` names, and `EngineFactory` applies it
 through the job's own `SessionManager#param_overrides` (the exact `/param` path, issue
 #219) AFTER the profile step - so `params` win over whatever profile `models` resolved
 (or the inherited run profile when `models` names none). Being session overrides, they

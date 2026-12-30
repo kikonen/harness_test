@@ -5,14 +5,14 @@ require 'stringio'
 require 'job_registry'
 require 'commands/plan_command'
 
-# issue #359: /plan flips the planning posture. It is per-conversation TurnEngine
+# issue #359: /plan flips the planning posture. It is per-conversation Engine
 # state (#286: a #286 sub-agent must not be forced into planning mode by a
-# toggle on the foreground), so the command talks to the TurnEngine - a thin
+# toggle on the foreground), so the command talks to the Engine - a thin
 # engine double exposing the posture is enough. Advisory by the owner's
 # decision: the command gates nothing.
 RSpec.describe Commands::PlanCommand do
-  # A TurnEngine stand-in owning the planning posture exactly as TurnEngine does.
-  def build_turn_engine(plan: false)
+  # A Engine stand-in owning the planning posture exactly as Engine does.
+  def build_engine(plan: false)
     h = Object.new
     h.instance_variable_set(:@plan, plan)
     h.define_singleton_method(:plan?) { @plan }
@@ -28,9 +28,9 @@ RSpec.describe Commands::PlanCommand do
   let(:io) { StringIO.new }
   let(:ui) { UI::Console.new(stdout: io) }
 
-  def command(turn_engine = build_turn_engine)
+  def command(engine = build_engine)
     registry = JobRegistry.new(logger: Logger.new(File::NULL))
-    registry.add_job(kind: :main, turn_engine:)
+    registry.add_job(kind: :main, engine:)
     described_class.new(registry:, file_list: nil, ui: ui)
   end
 
@@ -45,49 +45,49 @@ RSpec.describe Commands::PlanCommand do
   end
 
   it 'toggles the posture on a bare /plan and acks the new label' do
-    turn_engine = build_turn_engine
-    command(turn_engine).handle('')
+    engine = build_engine
+    command(engine).handle('')
 
-    expect(turn_engine.plan?).to be(true)
+    expect(engine.plan?).to be(true)
     expect(io.string).to include('[PLAN]')
     expect(io.string).to include('Advisory mode: no tool is refused')
   end
 
   it 'toggles back off with a second /plan' do
-    turn_engine = build_turn_engine(plan: true)
-    command(turn_engine).handle('')
+    engine = build_engine(plan: true)
+    command(engine).handle('')
 
-    expect(turn_engine.plan?).to be(false)
+    expect(engine.plan?).to be(false)
     # Off is the default, so the ack names the off state, not a badge.
     expect(io.string).to include('[PLANNING OFF]')
   end
 
   it 'sets the posture explicitly with on and off' do
-    turn_engine = build_turn_engine
-    command(turn_engine).handle('on')
-    expect(turn_engine.plan?).to be(true)
+    engine = build_engine
+    command(engine).handle('on')
+    expect(engine.plan?).to be(true)
 
-    command(turn_engine).handle('off')
-    expect(turn_engine.plan?).to be(false)
+    command(engine).handle('off')
+    expect(engine.plan?).to be(false)
   end
 
   it 'reports the current posture with status without changing it' do
-    turn_engine = build_turn_engine(plan: true)
-    command(turn_engine).handle('status')
+    engine = build_engine(plan: true)
+    command(engine).handle('status')
 
-    expect(turn_engine.plan?).to be(true)
+    expect(engine.plan?).to be(true)
     expect(io.string).to include('[PLAN]')
   end
 
   it 'states the advisory expectation when the mode is on' do
-    command(build_turn_engine(plan: true)).handle('status')
+    command(build_engine(plan: true)).handle('status')
 
     expect(io.string).to include('draft and iterate a plan with plan.add')
     expect(io.string).to include('no tool is refused')
   end
 
   it 'shows usage for an argument that is not a posture keyword' do
-    command(build_turn_engine).handle('quiet-harbor')
+    command(build_engine).handle('quiet-harbor')
 
     expect(io.string).to include('usage: /plan')
   end

@@ -108,7 +108,7 @@ go into the payload sent with EVERY request, so they stay fixed for the run
   accepts no read timeout (its knobs bound a message size and a reconnection
   budget), so an HTTP connection uses the gem's own defaults. It does NOT
   `require "mcp"` itself; the `::MCP::` constants resolve at call time, after
-  TurnEngine required the gem.
+  Engine required the gem.
 - `Mcp::ToolAdapter` (`lib/mcp/tool_adapter.rb`) is a `Tool` that forwards to one
   tool on a server. It is registered as `"<server>.<tool>"` so each server is its
   own namespace, and its OpenAI `parameters` are the MCP `inputSchema` (already a
@@ -121,20 +121,20 @@ go into the payload sent with EVERY request, so they stay fixed for the run
   server that fails to start degrades to a status note rather than crashing the
   run - the connect rescue names `LoadError` beside `StandardError`, because a
   missing lazy gem dependency of the mcp gem raises one.
-- `TurnEngine#mcp_status_notes` records what startup had to report (a connected
+- `Engine#mcp_status_notes` records what startup had to report (a connected
   server's tool count, a failed start, a name collision). The CLI prints each in
   the startup banner, so a run never silently pretends its MCP tools are
   available.
-- `TurnEngineFactory#close_mcp` closes every connection the run opened, through
-  the run's one shared manager; the CLI calls it on shutdown. A `TurnEngine`
+- `EngineFactory#close_mcp` closes every connection the run opened, through
+  the run's one shared manager; the CLI calls it on shutdown. A `Engine`
   keeps a thin `close_mcp` delegator to the same manager.
 
 ### MCP and multi-job runs (issue #548, DECIDED)
 
-When a run gains a second job TurnEngine, the MCP machinery does **not** multiply: a
-run owns exactly one `Mcp::Manager`, shared into every job TurnEngine, which loads
+When a run gains a second job Engine, the MCP machinery does **not** multiply: a
+run owns exactly one `Mcp::Manager`, shared into every job Engine, which loads
 from it into its own per-kind `ToolRegistry` (a sub-agent's restricted manifest
-may admit fewer tools than the main job's). Building a manager per TurnEngine would
+may admit fewer tools than the main job's). Building a manager per Engine would
 re-spawn every declared server per job and leak the non-foreground ones
 (only the run owner closes them). **Concurrent `tools/call` on one live connection is
 guarded by a per-server connection pool** (size 1 now, expandable): a tool call
@@ -147,8 +147,8 @@ size-1 pool on it just serializes calls harmlessly. Decision and full rationale:
 **Implemented:** every connected server has a size-1
 `Mcp::ConnectionPool` in `Mcp::Manager` (`@pools`), `ToolAdapter#execute`
 borrows through it, and `Manager#close` closes the pools.
-**Sharing (issue #687, implemented):** the run owner - `TurnEngineFactory` -
-builds ONE `Mcp::Manager` and shares it with every job `TurnEngine`.
+**Sharing (issue #687, implemented):** the run owner - `EngineFactory` -
+builds ONE `Mcp::Manager` and shares it with every job `Engine`.
 `Manager#load` is idempotent per server: an already-reached server registers
 from its stored `tools/list` answer and the same pool, a failed server stays
 failed. The connect cost is paid once per run.
@@ -216,8 +216,8 @@ outcome of a run is queryable after startup rather than only being printed once.
   conversation had).
 - **Resume comparison.** The run owner (`CLI#setup`) calls
   `Mcp::Manager#report_saved_session(resume_data[:mcp_connected])` ONCE, after
-  every saved job's TurnEngine is rebuilt (#687 moved it out of
-  `TurnEngine#apply_resume_state`, where every job reported its own copy). Three
+  every saved job's Engine is rebuilt (#687 moved it out of
+  `Engine#apply_resume_state`, where every job reported its own copy). Three
   states are stated out loud, in the startup banner next to the
   run's own MCP lines: a saved server this run's config does not declare; one it
   declares but could not reach; and, for a connected server, the saved tool names

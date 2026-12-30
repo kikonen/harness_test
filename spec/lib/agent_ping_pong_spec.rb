@@ -4,8 +4,8 @@ require 'spec_helper'
 require 'tmpdir'
 require 'logger'
 require 'job_registry'
-require 'turn_engine'
-require 'turn_engine_factory'
+require 'engine'
+require 'engine_factory'
 require 'file_list'
 require 'session_locator'
 require 'system_settings'
@@ -35,11 +35,11 @@ RSpec.describe 'the agent ping-pong round trip (issue #286 Step B)' do
   end
 
   def factory
-    @factory ||= TurnEngineFactory.new(
+    @factory ||= EngineFactory.new(
       registry:,
       locator: SessionLocator.new(workdir, session_id: PING_PONG_SESSION_ID),
       settings: SystemSettings.from_options(
-        system_file: TurnEngine::DEFAULT_SYSTEM_PROMPT_FILE, num_ctx: 65_536),
+        system_file: Engine::DEFAULT_SYSTEM_PROMPT_FILE, num_ctx: 65_536),
       file_list: FileList.new([], workdir: workdir, logger:),
       logger:,
       system_saver: nil)
@@ -47,13 +47,13 @@ RSpec.describe 'the agent ping-pong round trip (issue #286 Step B)' do
 
   def main_job
     registry.job_factory = factory
-    @main_job ||= factory.add_turn_engine_job(kind: :main)
+    @main_job ||= factory.add_engine_job(kind: :main)
   end
 
-  def spawn_tool(main) = Tools::AgentSpawnTool.new(main.turn_engine, logger:)
-  def list_tool(main)  = Tools::AgentListTool.new(main.turn_engine, logger:)
-  def send_tool(main)  = Tools::AgentSendTool.new(main.turn_engine, logger:)
-  def close_tool(main) = Tools::AgentCloseTool.new(main.turn_engine, logger:)
+  def spawn_tool(main) = Tools::AgentSpawnTool.new(main.engine, logger:)
+  def list_tool(main)  = Tools::AgentListTool.new(main.engine, logger:)
+  def send_tool(main)  = Tools::AgentSendTool.new(main.engine, logger:)
+  def close_tool(main) = Tools::AgentCloseTool.new(main.engine, logger:)
 
   # Drain the registry inbox (its :done routing is what delivers a peer answer
   # into the asking job) until the parent holds `count` unread peer deliveries.
@@ -72,9 +72,9 @@ RSpec.describe 'the agent ping-pong round trip (issue #286 Step B)' do
     peer = nil
     allow(registry).to receive(:spawn_job) do |kind:, requester:, launch:, type:,
                                              mission: nil, &task|
-      peer = factory.add_turn_engine_job(
+      peer = factory.add_engine_job(
         kind:, requested_by: requester, launch:, type:, mission:)
-      allow(peer.turn_engine.client).to receive(:chat).and_return(
+      allow(peer.engine.client).to receive(:chat).and_return(
         { choices: [{ message: { content: 'round one', reasoning: nil, tool_calls: nil } }] },
         { choices: [{ message: { content: 'round two', reasoning: nil, tool_calls: nil } }] }
       )

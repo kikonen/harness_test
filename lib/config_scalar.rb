@@ -1,12 +1,12 @@
 # frozen_string_literal: true
 
-require_relative "turn_engine_error"
+require_relative "engine_error"
 
 # -- ConfigScalar ---------------------------------------------------------
 #
 # The scalar coercions config reading shares (HarnessConfig's other keys and a
 # ModelProfile both need them): a config value is raw data, so each coercion
-# raises a TurnEngineError on a bad value rather than silently coercing it.
+# raises an EngineError on a bad value rather than silently coercing it.
 module ConfigScalar
   # issue #422: a ${NAME} in a config string is the ENV of that name; a missing
   # reference is a config error (naming the var), never a silent empty.
@@ -36,7 +36,7 @@ module ConfigScalar
 
     Integer(val)
   rescue ArgumentError, TypeError
-    raise TurnEngineError, "expected an integer, got: #{val.inspect}"
+    raise EngineError, "expected an integer, got: #{val.inspect}"
   end
 
   def width_or_nil(val)
@@ -53,7 +53,7 @@ module ConfigScalar
 
     Float(val)
   rescue ArgumentError, TypeError
-    raise TurnEngineError, "expected a number, got: #{val.inspect}"
+    raise EngineError, "expected a number, got: #{val.inspect}"
   end
 
   # A tri-state flag: true, false, or nil for "not configured" (so a profile
@@ -73,10 +73,10 @@ module ConfigScalar
 
   def require_http_url(label, url)
     if url && !http_url?(url)
-      raise TurnEngineError,
+      raise EngineError,
         "#{label} url must start with http:// or https:// (got: #{url})"
     end
-    raise TurnEngineError,
+    raise EngineError,
       "#{label} needs a 'url' (there is no built-in endpoint default)" if url.nil?
 
     url
@@ -93,7 +93,7 @@ module ConfigScalar
     val.gsub(ENV_REF) do
       name = Regexp.last_match(1)
       unless ENV.key?(name)
-        raise TurnEngineError,
+        raise EngineError,
           "#{label} references \${#{name}} but #{name} is not set in the environment"
       end
       ENV[name]
@@ -117,7 +117,7 @@ module ConfigScalar
   def positive_int!(val)
     n = int_or_nil(val)
     unless n&.positive?
-      raise TurnEngineError,
+      raise EngineError,
         "an mcp_images limit must be a positive integer, got: #{val.inspect}"
     end
 

@@ -9,7 +9,7 @@ require_relative "../result_spill"
 module Tools
 
   class FileReadTool < Tool
-    # spill_reader: an object with read_spilled_result(path) (the run's TurnEngine),
+    # spill_reader: an object with read_spilled_result(path) (the run's Engine),
     # or nil. A tool result too large for the conversation is spilled into the
     # session dir, which FileList blocks as harness state, so the owner answers
     # a spill read (issue #551).

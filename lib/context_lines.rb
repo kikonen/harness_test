@@ -4,8 +4,8 @@ require_relative "llm_client"
 require_relative "llm/usage_stats"
 
 # The context and rate text a spinner frame shows (issue #582), extracted from
-# TurnEngine: it reads the session chain and the model window, and the live rate
-# from the request in flight - not from the engine. TurnEngine keeps only the
+# Engine: it reads the session chain and the model window, and the live rate
+# from the request in flight - not from the engine. Engine keeps only the
 # thin delegators the UI and SessionManager already call.
 class ContextLines
   def initialize(session:, window_source:)

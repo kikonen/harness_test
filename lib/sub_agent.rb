@@ -2,12 +2,12 @@
 
 require_relative "error_text"
 require_relative "chain"
-require_relative "turn_engine_error"
+require_relative "engine_error"
 require_relative "output_budget"
 
 # A read-only round over a sub_agent job the registry built: its own chain and
 # its own restricted tool set. The TOOL LOOP IS NOT ITS OWN - it drives the same
-# shared turn engine the foreground runs (TurnEngine#call_llm -> TurnRunner), so a
+# shared turn engine the foreground runs (Engine#call_llm -> TurnRunner), so a
 # sub-agent logs its tool calls the same way and reaches a dialog through the
 # same request protocol as every other job. SubAgent itself is only the thin
 # orchestrator: inject the instruction, bound the round (its own iteration cap),
@@ -49,15 +49,15 @@ class SubAgent
     @max_findings   = cap(max_findings, :max_findings, DEFAULT_MAX_FINDINGS)
   end
 
-  def turn_engine
-    job.turn_engine
+  def engine
+    job.engine
   end
 
   # One round over the job's own chain, driven by the SHARED turn engine. Returns
   # the findings text; a failure returns an error value rather than raising out
   # here, so the requester always gets something it can read.
   def run
-    missing_agent! if turn_engine.nil?
+    missing_agent! if engine.nil?
 
     findings =
       begin
@@ -66,10 +66,10 @@ class SubAgent
         # so a follow-up round continues from it (issue #677). The two overrides
         # it passes are the only sub-agent-specific parts of the turn: its own
         # iteration bound. The stream posture is NOT its call - a turn streams
-        # only for the run's foreground job (TurnEngine#stream?), which this is not.
-        @chain = turn_engine.session.chain
+        # only for the run's foreground job (Engine#stream?), which this is not.
+        @chain = engine.session.chain
         clamp(
-          turn_engine.session_manager.run_prompt(
+          engine.session_manager.run_prompt(
             @instruction, max_tool_iterations: @max_iterations))
       rescue StandardError => e
         # A request that died mid-loop still answers the ask: what was already
@@ -93,7 +93,7 @@ class SubAgent
   # entry (a /jobs-added sub_agent, launch nil) reads the :default entry. A
   # engine-less job (the missing-agent path) has no settings and reads empty.
   def limits_for_launch
-    settings = @job.turn_engine&.settings
+    settings = @job.engine&.settings
     return {} unless settings.respond_to?(:sub_agent_limits)
 
     limits = settings.sub_agent_limits || {}
@@ -103,7 +103,7 @@ class SubAgent
   # A job with no agent has no chain to build and nothing was learned, so this
   # is the one failure that must reach the caller instead of becoming a value.
   def missing_agent!
-    raise TurnEngineError, "sub agent job ##{job.id} has no agent"
+    raise EngineError, "sub agent job ##{job.id} has no agent"
   end
 
   # The chain this round already read, as a value the requester can act on.

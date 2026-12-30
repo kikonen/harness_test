@@ -67,7 +67,7 @@ RSpec.describe Reporting::JobStats do
       # The event carries the report as DATA ({ label:, message: }), never a
       # pre-rendered string: painting it is the sink's job (issue #146).
       expect(Worker).to have_received(:emit).with(
-        :stats, origin: :turn_engine,
+        :stats, origin: :engine,
         content: a_hash_including(
           label: "turn",
           message: a_string_including("🔄 2 iterations", "100→20 tokens (120 total)")))

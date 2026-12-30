@@ -7,12 +7,12 @@ require 'commands/ctx_command'
 
 RSpec.describe Commands::CtxCommand do
   def run_command(usage, args = '')
-    turn_engine = Object.new
-    turn_engine.define_singleton_method(:context_usage) { usage }
-    turn_engine.define_singleton_method(:markdown_max_width) { nil }
+    engine = Object.new
+    engine.define_singleton_method(:context_usage) { usage }
+    engine.define_singleton_method(:markdown_max_width) { nil }
     stdout = StringIO.new
     registry = JobRegistry.new(logger: Logger.new(File::NULL))
-    registry.add_job(kind: :main, turn_engine:)
+    registry.add_job(kind: :main, engine:)
     described_class.new(registry:, file_list: nil,
                         ui: UI::Console.new(stdout: stdout)).handle(args)
     stdout.string
@@ -97,9 +97,9 @@ RSpec.describe Commands::CtxCommand do
     end
   end
 
-  # The report's fields come from TurnEngine#context_usage, so the command must not
+  # The report's fields come from Engine#context_usage, so the command must not
   # invent a row the harness did not measure.
-  it 'reads nothing but the turn_engine fields' do
+  it 'reads nothing but the engine fields' do
     usage = { window: 65_536, tokens: 42_133, estimated: false, pct: 64,
               headroom: 23_403, trigger: 57_344, trigger_pct: 88, due: false }
 

@@ -71,7 +71,7 @@ RSpec.describe Memories do
     it 'refuses an empty note' do
       Dir.mktmpdir do |dir|
         expect { memories_in(dir).add('x', '   ') }
-          .to raise_error(TurnEngineError, /empty/)
+          .to raise_error(EngineError, /empty/)
         expect(Dir.children(dir)).to eq([])
       end
     end
@@ -81,7 +81,7 @@ RSpec.describe Memories do
         m = memories_in(dir)
 
         ['../secret', 'a/b', 'a\\b', '..', '.', '.hidden', 'c:d', 'a<b', 'a|b', 'a*b', "a\nb"].each do |bad|
-          expect { m.add(bad, 'text') }.to raise_error(TurnEngineError, /one path segment/)
+          expect { m.add(bad, 'text') }.to raise_error(EngineError, /one path segment/)
         end
         expect(m.names).to eq([])
       end
@@ -96,7 +96,7 @@ RSpec.describe Memories do
         File.write(session, '{}')
 
         expect { memories_in(dir).add('../sessions/abc/session.json', 'boom') }
-          .to raise_error(TurnEngineError, /one path segment/)
+          .to raise_error(EngineError, /one path segment/)
 
         expect(File.read(session)).to eq('{}')
       end
@@ -108,7 +108,7 @@ RSpec.describe Memories do
         m.add('fact', 'first version')
 
         expect { m.add('fact', 'second version') }
-          .to raise_error(TurnEngineError, /already exists/)
+          .to raise_error(EngineError, /already exists/)
         expect(m.body('fact')).to eq('first version')
       end
     end
@@ -131,7 +131,7 @@ RSpec.describe Memories do
         long = 'x' * (described_class::MAX_BODY_CHARS + 1)
 
         expect { memories_in(dir).add('huge', long) }
-          .to raise_error(TurnEngineError, /max #{described_class::MAX_BODY_CHARS}/)
+          .to raise_error(EngineError, /max #{described_class::MAX_BODY_CHARS}/)
         expect(memories_in(dir).count).to eq(0)
       end
     end
@@ -185,7 +185,7 @@ RSpec.describe Memories do
         m = memories_in(dir)
 
         expect { m.add('hand-written', 'duplicate') }
-          .to raise_error(TurnEngineError, /already exists/)
+          .to raise_error(EngineError, /already exists/)
 
         m.add('HAND-WRITTEN', 'replaced', overwrite: true)
 
@@ -206,7 +206,7 @@ RSpec.describe Memories do
         expect(m.full?).to be true
 
         expect { m.add('one-too-many', 'text') }
-          .to raise_error(TurnEngineError, /full \(#{described_class::MAX_MEMORIES} notes\)/)
+          .to raise_error(EngineError, /full \(#{described_class::MAX_MEMORIES} notes\)/)
         expect(m.count).to eq(described_class::MAX_MEMORIES)
       end
     end
@@ -253,7 +253,7 @@ RSpec.describe Memories do
 
         expect(m.full?).to be true
         expect { m.add('fourth', 'text') }
-          .to raise_error(TurnEngineError, /full \(3 notes\)/)
+          .to raise_error(EngineError, /full \(3 notes\)/)
       end
     end
 

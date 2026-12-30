@@ -6,7 +6,7 @@ require "json"
 
 require_relative "shared"
 require_relative "../keep_alive_http"
-require_relative "../turn_engine_error"
+require_relative "../engine_error"
 require_relative "../text_normalizer"
 require_relative "../error_text"
 require_relative "stream_accumulator"
@@ -18,7 +18,7 @@ module LLM
   # Shared request machinery for the per-backend clients: connection setup, the retry loop,
   # verbose logging and response normalisation. A backend implements #endpoint_path (URL to
   # append to the base), #build_body (request JSON) and #parse_response (raw JSON -> normalized).
-  # The normalized shape is what TurnEngine#call_llm consumes:
+  # The normalized shape is what Engine#call_llm consumes:
   #   { choices: [{ message: { role:, content:, reasoning:, tool_calls: } }],
   #     usage:   { prompt_tokens:, completion_tokens:, total_tokens: },
   #     finish_reason: 'length' }
@@ -28,7 +28,7 @@ module LLM
   class BaseBackend
     attr_reader :logger
 
-    # config: this TurnEngine' own ModelConfig - the per-connection live model / endpoint / sampling
+    # config: this Engine' own ModelConfig - the per-connection live model / endpoint / sampling
     # / transport values. Read on every request.
     def initialize(config, logger:)
       @config  = config
@@ -71,13 +71,13 @@ module LLM
     # as NoMethodError inside build_request and the run looked stuck rather than mis-configured.
     def build_uri
       if base_url.nil? || base_url.strip.empty?
-        raise TurnEngineError,
+        raise EngineError,
           "no endpoint configured for model '#{@config.active_profile_id}' - " \
             "a model needs a url (set 'url:' on its profile under 'models:')"
       end
 
       uri = URI("#{base_url}#{endpoint_path}")
-      raise TurnEngineError,
+      raise EngineError,
         "model url '#{base_url}' is not a full endpoint (it needs http:// or https://)" unless uri.host
 
       uri

@@ -22,7 +22,7 @@ require_relative "error_text"
 # others, but every failure is reported on stderr (issue #120 - it used
 # to fail completely silently).
 class StateMigrator
-  def self.run(workdir, harness_dir_name = TurnEngine::HARNESS_DIR)
+  def self.run(workdir, harness_dir_name = Engine::HARNESS_DIR)
     new(workdir, harness_dir_name).migrate
   end
 

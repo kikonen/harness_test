@@ -45,18 +45,18 @@ compaction fork's retry), #548 (the dir-per-job layout the trace dir sits in).
 Every compaction path already funnels through two methods, so archiving is two
 call sites, not one per entry point:
 
-- `SessionManager#compact_session` - captures `@turn_engine.session.chain.to_a[1..]`
+- `SessionManager#compact_session` - captures `@engine.session.chain.to_a[1..]`
   AFTER the summary is requested and BEFORE `Session#compact` mutates the chain
   (a conversation snapshot, including the just-written summary of any prior
   compaction), then archives it. The saved path rides back in the result hash as
   `trace_path:`.
 - `SessionManager#check_inloop_compaction` - captures `chain.to_a[1..]` BEFORE
-  `@turn_engine.session.chain.replace_with(new_chain)` (the whole mid-turn work
+  `@engine.session.chain.replace_with(new_chain)` (the whole mid-turn work
   trail), then archives it.
 
-The archive lives on the TurnEngine as `TurnEngine#compact_archive` (memoized, per-job),
+The archive lives on the Engine as `Engine#compact_archive` (memoized, per-job),
 built with `keep: settings.compact_traces_keep || CompactArchive::DEFAULT_KEEP` -
-exactly how `TurnEngine#result_spill` is built. The default therefore lives in the
+exactly how `Engine#result_spill` is built. The default therefore lives in the
 class, not in `SystemSettings`; the config key is a nil pass-through like
 `output_spill_keep`.
 

@@ -163,7 +163,7 @@ contract:
   (the workdir itself has no relative form, and a `nil` rel is what makes the whole
   tree covered - that is the point of the posture);
 - it rejects `protected_space?`, so a protected dir keeps its dialog;
-- it is read LIVE through a lambda (`TurnEngine#initialize` wires `-> { yolo? }`), so a
+- it is read LIVE through a lambda (`Engine#initialize` wires `-> { yolo? }`), so a
   `/yolo` at the idle prompt or a mid-turn flip applies to the very next tool call,
   and switching it off removes the coverage at once;
 - it stores NOTHING in `@grants` and never reaches `#accessible_paths`, because

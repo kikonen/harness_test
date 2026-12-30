@@ -55,7 +55,7 @@ module Tools
         overwrite: args["overwrite"] == true)
       status(:ok, "#{plan.name} (#{plan.chars} chars)")
       "ok: saved plan '#{plan.name}' (#{plan.chars} chars) in #{Plans::DIR}/"
-    rescue TurnEngineError => e
+    rescue EngineError => e
       # A refusal is returned, not raised: the message names the limit and the
       # way out, because re-sending the same call shape would fail identically.
       status(:fail, e.message[0, 80])

@@ -49,7 +49,7 @@ RSpec.describe Commands::HelpCommand do
     it 'a command needs help: the base class refuses one that declares none' do
       bare = Class.new(Command)
 
-      expect { bare.help }.to raise_error(TurnEngineError, /declares no HELP/)
+      expect { bare.help }.to raise_error(EngineError, /declares no HELP/)
     end
 
     it 'no topic name collides with a command name, and every topic has a body' do

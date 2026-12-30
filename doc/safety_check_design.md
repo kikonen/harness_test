@@ -1,7 +1,7 @@
 # SafetyCheck: the pre-dialog command safety check, and how a verdict is bound
 
 Verified against `lib/safety_check.rb`, `lib/command_runner.rb` and
-`lib/turn_engine.rb` on master-branch commits of 2026-10-26 (ruby 4.0.7, RuboCop
+`lib/engine.rb` on master-branch commits of 2026-10-26 (ruby 4.0.7, RuboCop
 1.92). Issue #224 built the check; issue #344 fixed the
 binding. Repro: `analysis/344/repro.rb`.
 
@@ -29,9 +29,9 @@ exists to inform.
 ## Purity contract (critical)
 
 `SafetyCheck` is a free function over a plain chain array and a client. It NEVER
-touches Session, TurnEngine state or the worker, so it cannot trigger in-loop
+touches Session, Engine state or the worker, so it cannot trigger in-loop
 compaction, prompt-token anchoring (the spinner ctx estimate), auto-save or any
-session mutation. Do not route it through `TurnEngine#call_llm` - that loop owns all
+session mutation. Do not route it through `Engine#call_llm` - that loop owns all
 of those. The only sink it may write to is a logger the CALLER injects, and only
 for the reason a verdict was dropped.
 
@@ -50,13 +50,13 @@ as it would have without the check.
   new prefill. The caller's array is never mutated.
 - "Prefix" is about the RENDERED prompt, and a chat template renders the tool
   definitions into it too, so the chain alone is not enough: `run` takes a
-  `tools:` payload and both callers pass `TurnEngine#tools_payload` - the same
+  `tools:` payload and both callers pass `Engine#tools_payload` - the same
   definitions the live turn sent. A fork that omits them is a different prompt,
   not a longer one, and re-prefills cold (issue #246, measured there:
   `doc/compaction_cache_design.md`; this was issue #238's cache reset).
 - The fork is disposable and SHARED: a batch of several unapproved `shell.run`
   calls is covered by ONE check call, one verdict line per command
-  (`TurnEngine#precheck_batch_safety`), not one call per command.
+  (`Engine#precheck_batch_safety`), not one call per command.
 - The main conversation's cache is NOT evicted: the fork's prefix IS the main
   prefix, so the next real turn re-prefills only the one dropped assistant
   tool_call message.
@@ -136,7 +136,7 @@ per CHECK (all the drop reasons joined) - measured output for the preamble
 answer: `safety check: line "Here are my verdicts:" carries no safe:/dangerous:
 shape; 2 unnumbered verdict line(s) cannot be placed`. Both consumers pass their
 harness logger in. The purity contract (above) forbids SafetyCheck from touching
-Session, TurnEngine or the worker - an injected logger is the only sink it may write
+Session, Engine or the worker - an injected logger is the only sink it may write
 to, and it is inert without one. Without this line, "AUTO-APPROVE silently
 stopped approving" would be the symptom and context.log would have nothing to
 say about it.
@@ -161,7 +161,7 @@ interchangeable:
 | AUTO-APPROVE | batch pre-check | check in `CommandRunner#run` | check in `CommandRunner#run`, verdict shown, never acted on |
 | YOLO | **skipped** | skipped | check in `CommandRunner#run`, verdict shown, never acted on |
 
-`TurnEngine#precheck_batch_safety` skips YOLO because YOLO's auto-approval branch
+`Engine#precheck_batch_safety` skips YOLO because YOLO's auto-approval branch
 returns before `safety_verdict_for` is reached: batch verdicts written there
 could only be thrown away, so the batch would pay a forked round trip (and print
 "checking N commands before the consent dialog...") for a dialog that never

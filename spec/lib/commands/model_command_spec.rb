@@ -21,7 +21,7 @@ RSpec.describe Commands::ModelCommand do
     sm.define_singleton_method(:vision?) { vision }
     sm.define_singleton_method(:switch_profile) do |id|
       profile = profiles.find { |p| p[:id] == id }
-      raise TurnEngineError, "no such profile '#{id}'" if profile.nil?
+      raise EngineError, "no such profile '#{id}'" if profile.nil?
 
       profile
     end
@@ -33,7 +33,7 @@ RSpec.describe Commands::ModelCommand do
     sm
   end
 
-  def turn_engine(manager)
+  def engine(manager)
     h = Object.new
     h.define_singleton_method(:session_manager) { manager }
     # /model reads the live endpoint from THIS engine's ModelConfig (#286),
@@ -47,10 +47,10 @@ RSpec.describe Commands::ModelCommand do
   def run_command(args = '', manager: nil, vision: false)
     manager ||= session_manager([{ name: 'qwen', id: 'qwen' }], 'qwen', vision: vision)
     stdout = StringIO.new
-    # #286: the command reaches the TurnEngine through the foreground job,
+    # #286: the command reaches the Engine through the foreground job,
     # so the spec builds a registry whose main job carries the double.
     registry = JobRegistry.new(logger: Logger.new(File::NULL))
-    registry.add_job(kind: :main, turn_engine: turn_engine(manager))
+    registry.add_job(kind: :main, engine: engine(manager))
     described_class.new(registry:, file_list: nil,
                         ui: UI::Console.new(stdout: stdout)).handle(args)
     stdout.string
@@ -130,7 +130,7 @@ RSpec.describe Commands::ModelCommand do
     # command print an empty line.
     it 'raises when the id matches no profile' do
       expect { run_command('ghost', manager: session_manager([{ name: 'qwen', id: 'qwen' }], 'qwen')) }
-        .to raise_error(TurnEngineError, /no such profile/)
+        .to raise_error(EngineError, /no such profile/)
     end
   end
 

@@ -3,7 +3,7 @@
 require "json"
 require "securerandom"
 
-require_relative "turn_engine_error"
+require_relative "engine_error"
 
 # The single place that knows WHERE a session lives and WHICH session this run is. Pure
 # path logic: it needs only the working directory. Identity is resolved here, BEFORE any
@@ -157,7 +157,7 @@ class SessionLocator
   end
 
   def find_session_file(id)
-    raise TurnEngineError, "invalid session id: #{id}" unless valid_id?(id)
+    raise EngineError, "invalid session id: #{id}" unless valid_id?(id)
 
     # The id is the session DIRECTORY name, so an abbreviated id is matched by prefix.
     matches = session_files.select do |p|
@@ -169,7 +169,7 @@ class SessionLocator
     when 1 then matches.first
     else
       found = matches.map { |p| File.basename(File.dirname(p)) }.join(", ")
-      raise TurnEngineError, "ambiguous session id '#{id}' - matches: #{found}"
+      raise EngineError, "ambiguous session id '#{id}' - matches: #{found}"
     end
   end
 
@@ -203,7 +203,7 @@ class SessionLocator
     id = find_id_by_tag(ref)
     return id if id
 
-    raise TurnEngineError, "no saved session matching '#{ref}' (see /sessions)"
+    raise EngineError, "no saved session matching '#{ref}' (see /sessions)"
   end
 
   # A label is unique within the working directory: it is taken if any saved
@@ -231,7 +231,7 @@ class SessionLocator
   # the degenerate one-job case: its flat file already IS that hash.
   def read_session
     path = find_session_file(@session_id)
-    raise TurnEngineError, "no saved session matching '#{@session_id}' (see /sessions)" \
+    raise EngineError, "no saved session matching '#{@session_id}' (see /sessions)" \
       unless path
 
     unless File.basename(path) == SYSTEM_FILE
@@ -246,7 +246,7 @@ class SessionLocator
   def read_system
     path = find_session_file(@session_id)
     unless path && File.basename(path) == SYSTEM_FILE
-      raise TurnEngineError,
+      raise EngineError,
         "no system record for session '#{@session_id}' (see /sessions)"
     end
 
@@ -258,7 +258,7 @@ class SessionLocator
   def read_job_session(job_id)
     path = job_session_file_path(job_id)
     unless File.file?(path)
-      raise TurnEngineError, "no session for job #{job_id} of session '#{@session_id}'"
+      raise EngineError, "no session for job #{job_id} of session '#{@session_id}'"
     end
 
     JSON.parse(File.read(path), symbolize_names: true)
@@ -296,7 +296,7 @@ class SessionLocator
   def read_job_record(job_id)
     path = job_file_path(job_id)
     unless File.file?(path)
-      raise TurnEngineError, "no job record for job #{job_id} of session '#{@session_id}'"
+      raise EngineError, "no job record for job #{job_id} of session '#{@session_id}'"
     end
 
     JSON.parse(File.read(path), symbolize_names: true)
@@ -418,7 +418,7 @@ class SessionLocator
   end
 
   # The session id whose saved tag equals ref (case-insensitive): nil when none
-  # match, TurnEngineError when several sessions carry the same tag.
+  # match, EngineError when several sessions carry the same tag.
   def find_id_by_tag(ref)
     want = ref&.strip&.downcase
     return nil if want.nil? || want.empty?
@@ -429,7 +429,7 @@ class SessionLocator
     when 1 then File.basename(File.dirname(matches.first))
     else
       found = matches.map { |p| File.basename(File.dirname(p)) }.join(", ")
-      raise TurnEngineError, "ambiguous tag '#{ref}' - matches: #{found}"
+      raise EngineError, "ambiguous tag '#{ref}' - matches: #{found}"
     end
   end
 

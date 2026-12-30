@@ -1,6 +1,6 @@
 # frozen_string_literal: true
 
-require_relative "turn_engine_error"
+require_relative "engine_error"
 
 # Session-level overrides for the adjustable LLM parameters (issue #219).
 #
@@ -15,7 +15,7 @@ require_relative "turn_engine_error"
 #
 # Kept as its own object (rather than inlined in SessionManager) so the
 # parameter-override logic has a single, testable home. It writes into a
-# TurnEngine' own ModelConfig (per-connection live state), so a /param on one
+# Engine' own ModelConfig (per-connection live state), so a /param on one
 # agent never changes another agent's parameters.
 class ParamOverrides
   # The adjustable parameters and how their values are parsed. The two
@@ -43,7 +43,7 @@ class ParamOverrides
 
   attr_reader :config
 
-  # config: this TurnEngine' ModelConfig - mutated in place so the backend and the
+  # config: this Engine' ModelConfig - mutated in place so the backend and the
   # compact trigger (which both read it) see changes immediately.
   # profile: a callable returning the active profile's value hash (or nil when
   # no profile is configured) - the source of the "default" value.
@@ -101,7 +101,7 @@ class ParamOverrides
     when :float  then Float(value)
     end
   rescue ArgumentError, TypeError
-    raise TurnEngineError, "invalid value for #{key}: #{value.inspect}"
+    raise EngineError, "invalid value for #{key}: #{value.inspect}"
   end
 
   # Set (or, with the 'default' value, reset) an override and make it take
@@ -109,7 +109,7 @@ class ParamOverrides
   def set(key, value)
     key = key.to_sym
     unless overrideable?(key)
-      raise TurnEngineError, "unknown parameter '#{key}'. Adjustable: #{keys.join(', ')}"
+      raise EngineError, "unknown parameter '#{key}'. Adjustable: #{keys.join(', ')}"
     end
 
     parsed    = parse_value(key, value)

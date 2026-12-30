@@ -32,7 +32,7 @@ class Command
   def self.help
     return const_get(:HELP) if const_defined?(:HELP, false)
 
-    raise TurnEngineError, "#{name} declares no HELP (see CommandHelp)"
+    raise EngineError, "#{name} declares no HELP (see CommandHelp)"
   end
 
   # Whether this command may run WHILE a turn is running (a mid-turn submit
@@ -53,7 +53,7 @@ class Command
     settings: nil,
     registry: nil,
     system_saver: nil,
-    turn_engine_factory: nil,
+    engine_factory: nil,
     main_loop: nil,
     locator: nil
   )
@@ -72,12 +72,12 @@ class Command
     # The run's single MainLoop (#286): #submit_turn posts a QueuedEvent to the
     # loop's worker. A command that never runs a turn ignores it.
     @main_loop = main_loop
-    # The run's TurnEngineFactory and SessionLocator (#548): a command that adds
+    # The run's EngineFactory and SessionLocator (#548): a command that adds
     # an agent builds through the factory; a command that names where a session
     # lives reads the locator. The dispatcher hands both to every command it
     # builds; CLI's terminal-mode SessionsCommand is handed the locator and no
     # factory.
-    @turn_engine_factory = turn_engine_factory
+    @engine_factory = engine_factory
     @locator = locator
   end
 
@@ -109,14 +109,14 @@ class Command
     @main_loop&.request_event(kind:, block:)
   end
 
-  # A command reaches the TurnEngine through the FOREGROUND job it acts on (#286),
-  # never a global: a TurnEngine lives INSIDE a Job, so this reads the one on the
+  # A command reaches the Engine through the FOREGROUND job it acts on (#286),
+  # never a global: an Engine lives INSIDE a Job, so this reads the one on the
   # job the run's registry marks foreground. The `&.` covers a registry with no
-  # foreground job; a job with no engine answers nil from #turn_engine on its own.
+  # foreground job; a job with no engine answers nil from #engine on its own.
   # Named for the job it reads off, so a later background/sub-agent engine reads
   # the same way.
-  def foreground_turn_engine
-    registry.foreground_job&.turn_engine
+  def foreground_engine
+    registry.foreground_job&.engine
   end
 
   # Print this command's usage on a bad argument (issue #471) from its own HELP

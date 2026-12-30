@@ -39,7 +39,7 @@ class MainLoop
 
       @next_save_beat = now + SAVE_HEARTBEAT_INTERVAL
       @registry.jobs.each do |job|
-        next if job.finished? || job.turn_engine.nil? || !job.worker&.alive?
+        next if job.finished? || job.engine.nil? || !job.worker&.alive?
 
         job.request_save
         # debug, not info: the beat is periodic, and an info line per job per

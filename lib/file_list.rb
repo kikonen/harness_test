@@ -21,7 +21,7 @@ class FileList
   # Both separators: an expanded path uses "/", a pattern may carry "\".
   PATH_SEPARATORS = %r{[/\\]}
 
-  # The YOLO posture reader (TurnEngine#yolo?). Read on EVERY check so a /yolo at the
+  # The YOLO posture reader (Engine#yolo?). Read on EVERY check so a /yolo at the
   # idle prompt or a mid-turn flip applies to the next tool call, and switching it
   # off removes coverage at once. nil = no posture.
   attr_accessor :posture

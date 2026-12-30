@@ -97,7 +97,7 @@ RSpec.describe HarnessConfig do
 
     it 'raises on a non-integer value' do
       expect { described_class.new(resume: { replay_entries: 'many' }) }
-        .to raise_error(TurnEngineError, /expected an integer/)
+        .to raise_error(EngineError, /expected an integer/)
     end
 
     it 'mentions the key in the default template (commented out)' do
@@ -173,7 +173,7 @@ RSpec.describe HarnessConfig do
 
     it 'raises on a non-integer value' do
       expect { described_class.new(max_tool_iterations: 'many') }
-        .to raise_error(TurnEngineError, /expected an integer/)
+        .to raise_error(EngineError, /expected an integer/)
     end
 
     it 'mentions the key in the default template' do
@@ -198,7 +198,7 @@ RSpec.describe HarnessConfig do
 
     it 'raises on a non-integer value' do
       expect { described_class.new(max_memories: 'many') }
-        .to raise_error(TurnEngineError, /expected an integer/)
+        .to raise_error(EngineError, /expected an integer/)
     end
 
     it 'mentions the key in the default template' do
@@ -237,7 +237,7 @@ RSpec.describe HarnessConfig do
   end
 
   # issue #630: per-type sub-agent model profiles. A symbol-keyed hash naming a
-  # profile id per launch kind; the ids are resolved later (TurnEngineFactory), so they
+  # profile id per launch kind; the ids are resolved later (EngineFactory), so they
   # are NOT validated against the catalogue here. An unknown TYPE key is a load error
   # (a typo would silently route nothing), a blank id is dropped.
   describe '#sub_agent_models (issue #630)' do
@@ -263,12 +263,12 @@ RSpec.describe HarnessConfig do
 
     it 'rejects an unknown sub-agent type rather than routing nothing silently' do
       expect { described_class.new(sub_agents: { models: { research: 'x' } }) }
-        .to raise_error(TurnEngineError, /unknown sub-agent type 'research'/)
+        .to raise_error(EngineError, /unknown sub-agent type 'research'/)
     end
 
     it 'rejects a models value that is not a mapping' do
       expect { described_class.new(sub_agents: { models: 'cheap' }) }
-        .to raise_error(TurnEngineError, /must be a mapping/)
+        .to raise_error(EngineError, /must be a mapping/)
     end
 
     it 'mentions the nested block in the default template' do
@@ -301,12 +301,12 @@ RSpec.describe HarnessConfig do
 
     it 'rejects an unknown sub-agent type rather than bounding nothing silently' do
       expect { described_class.new(sub_agents: { limits: { research: { max_iterations: 1 } } }) }
-        .to raise_error(TurnEngineError, /unknown sub-agent type 'research'/)
+        .to raise_error(EngineError, /unknown sub-agent type 'research'/)
     end
 
     it 'rejects a limits value that is not a mapping' do
       expect { described_class.new(sub_agents: { limits: 'big' }) }
-        .to raise_error(TurnEngineError, /must be a mapping/)
+        .to raise_error(EngineError, /must be a mapping/)
     end
 
     it 'mentions the limits block in the default template' do
@@ -347,27 +347,27 @@ RSpec.describe HarnessConfig do
 
     it 'rejects an unknown sub-agent type rather than overriding nothing silently' do
       expect { described_class.new(sub_agents: { params: { research: { num_ctx: 1 } } }) }
-        .to raise_error(TurnEngineError, /unknown sub-agent type 'research'/)
+        .to raise_error(EngineError, /unknown sub-agent type 'research'/)
     end
 
     it 'rejects an unknown parameter name rather than ignoring the typo' do
       expect { described_class.new(sub_agents: { params: { explore: { num_context: 8192 } } }) }
-        .to raise_error(TurnEngineError, /unknown parameter 'num_context'/)
+        .to raise_error(EngineError, /unknown parameter 'num_context'/)
     end
 
     it 'rejects a params value that is not a mapping' do
       expect { described_class.new(sub_agents: { params: 'big' }) }
-        .to raise_error(TurnEngineError, /must be a mapping/)
+        .to raise_error(EngineError, /must be a mapping/)
     end
 
     it 'rejects a per-type entry that is not a mapping' do
       expect { described_class.new(sub_agents: { params: { explore: 32_768 } }) }
-        .to raise_error(TurnEngineError, /'sub_agents\.params\.explore' must be a mapping/)
+        .to raise_error(EngineError, /'sub_agents\.params\.explore' must be a mapping/)
     end
 
     it 'rejects a parameter value that is not a scalar' do
       expect { described_class.new(sub_agents: { params: { explore: { num_ctx: [1, 2] } } }) }
-        .to raise_error(TurnEngineError, /'sub_agents\.params\.explore\.num_ctx' must be a scalar value/)
+        .to raise_error(EngineError, /'sub_agents\.params\.explore\.num_ctx' must be a scalar value/)
     end
 
     it 'mentions the params block in the default template' do
@@ -565,7 +565,7 @@ RSpec.describe HarnessConfig do
 
     it 'raises on an unrecognised mode rather than falling back silently' do
       expect { described_class.new(command_safety_auto_approve: 'yes') }
-        .to raise_error(TurnEngineError, /command_safety_auto_approve must be one of/)
+        .to raise_error(EngineError, /command_safety_auto_approve must be one of/)
     end
 
     it 'ORs the separate denylist boolean into the enum (two-key style works)' do
@@ -593,26 +593,26 @@ RSpec.describe HarnessConfig do
   describe 'model profile completeness (issue #556)' do
     it 'refuses a profile with no url' do
       expect { described_class.new(models: [{ id: 'nohost', model: 'nohost-m' }]) }
-        .to raise_error(TurnEngineError, /model profile 'nohost' needs a 'url'/)
+        .to raise_error(EngineError, /model profile 'nohost' needs a 'url'/)
     end
 
     it 'refuses a profile with no id' do
       expect { described_class.new(models: [{ url: 'http://host.test/v1' }]) }
-        .to raise_error(TurnEngineError, /model profile needs an 'id'/)
+        .to raise_error(EngineError, /model profile needs an 'id'/)
     end
 
     # A profile must name the model its endpoint answers for (#572); an id
     # selects the profile and a name only displays it - neither is a model.
     it 'refuses a profile with no model' do
       expect { described_class.new(models: [{ id: 'noModel', url: 'http://host.test/v1' }]) }
-        .to raise_error(TurnEngineError, /model profile 'noModel' needs a 'model'/)
+        .to raise_error(EngineError, /model profile 'noModel' needs a 'model'/)
     end
 
     # A blank name is a blank selection key: with no id either the entry
     # identifies nothing.
     it 'refuses a blank name when it is the only identity the entry carries' do
       expect { described_class.new(models: [{ name: '  ', url: 'http://host.test/v1' }]) }
-        .to raise_error(TurnEngineError, /model profile needs an 'id'/)
+        .to raise_error(EngineError, /model profile needs an 'id'/)
     end
 
     # 'name:' alone is the pre-'id:' config shape: it keys the profile. The model
@@ -645,14 +645,14 @@ RSpec.describe HarnessConfig do
           { id: 'strata', name: 'fast',  url: 'http://a:11434/v1', model: 'fast-m' },
           { id: 'strata', name: 'local', url: 'http://b:11434/v1', model: 'local-m' }
         ])
-      }.to raise_error(TurnEngineError, /profile id 'strata' is used by more than one entry/)
+      }.to raise_error(EngineError, /profile id 'strata' is used by more than one entry/)
     end
 
     it 'refuses a url that is not http(s) rather than failing inside the transport' do
       expect {
         described_class.new(models: [{ name: 'ws', url: 'ws://host.test/v1', model: 'ws-m' }])
       }
-        .to raise_error(TurnEngineError, /model profile 'ws' url must start with/)
+        .to raise_error(EngineError, /model profile 'ws' url must start with/)
     end
 
     it 'reads the model: key as the profile model (#572)' do
@@ -729,7 +729,7 @@ RSpec.describe HarnessConfig do
     it 'still requires an enabled profile token to resolve' do
       ENV.delete('MISSING_ENABLED_TOKEN')
       expect { described_class.new(models: [ref_entry]) }
-        .to raise_error(TurnEngineError, /references \$\{MISSING_ENABLED_TOKEN\}/)
+        .to raise_error(EngineError, /references \$\{MISSING_ENABLED_TOKEN\}/)
     end
 
     # A quoted "false" is refused rather than coerced: !!-style coercion reads the
@@ -737,15 +737,15 @@ RSpec.describe HarnessConfig do
     # the profile is off and a run selects it anyway - would be silent.
     it 'refuses an enabled that is not true or false' do
       expect { described_class.new(models: [profile_entry(enabled: 'false')]) }
-        .to raise_error(TurnEngineError, /model profile 'off' has an 'enabled' that is not/)
+        .to raise_error(EngineError, /model profile 'off' has an 'enabled' that is not/)
       expect { described_class.new(models: [profile_entry(enabled: nil)]) }
-        .to raise_error(TurnEngineError, /has an 'enabled' that is not true or false/)
+        .to raise_error(EngineError, /has an 'enabled' that is not true or false/)
     end
 
     it 'refuses to select a disabled profile' do
       cfg = described_class.new(models: [profile_entry(enabled: false)])
       expect { cfg.resolve_profile('off') }
-        .to raise_error(TurnEngineError, "model profile 'off' is disabled in the config")
+        .to raise_error(EngineError, "model profile 'off' is disabled in the config")
     end
 
     it 'still selects an enabled one' do
@@ -758,7 +758,7 @@ RSpec.describe HarnessConfig do
     it 'refuses a disabled default_profile_id' do
       expect { described_class.new(default_profile_id: 'off',
                                    models: [profile_entry(enabled: false)]) }
-        .to raise_error(TurnEngineError,
+        .to raise_error(EngineError,
           /'default_profile_id' names a disabled model profile 'off'/)
     end
   end
@@ -885,7 +885,7 @@ RSpec.describe HarnessConfig do
       )
     end
 
-    it 'reads the blob store dir, defaulting to the turn_engine content dir' do
+    it 'reads the blob store dir, defaulting to the engine content dir' do
       expect(described_class.new({}).mcp_images_dir).to eq('.harness/content')
       expect(described_class.new(mcp_images: { dir: 'build/images' }).mcp_images_dir)
         .to eq('build/images')
@@ -902,14 +902,14 @@ RSpec.describe HarnessConfig do
     # silent fallback to "inline nothing" would read as a broken MCP image path.
     it 'refuses a zero or negative limit' do
       expect { described_class.new(mcp_images: { inline_max_bytes: 0 }) }
-        .to raise_error(TurnEngineError, /positive integer/)
+        .to raise_error(EngineError, /positive integer/)
       expect { described_class.new(mcp_images: { inline_max_images: -3 }) }
-        .to raise_error(TurnEngineError, /positive integer/)
+        .to raise_error(EngineError, /positive integer/)
     end
 
     it 'refuses a non-numeric limit' do
       expect { described_class.new(mcp_images: { inline_max_images: 'many' }) }
-        .to raise_error(TurnEngineError, /integer/)
+        .to raise_error(EngineError, /integer/)
     end
 
     # Tri-state like 'streaming': a profile that says nothing must NOT shadow the
@@ -964,7 +964,7 @@ RSpec.describe HarnessConfig do
 
     it 'raises on a non-numeric value (a width is a count, not prose)' do
       expect { described_class.new(markdown_max_width: 'wide') }
-        .to raise_error(TurnEngineError, /expected an integer/)
+        .to raise_error(EngineError, /expected an integer/)
     end
 
     it 'mentions the key in the default template (commented out)' do
@@ -993,7 +993,7 @@ RSpec.describe HarnessConfig do
 
     it 'raises on a non-numeric value (a cap is a count, not prose)' do
       expect { described_class.new(reasoning_lines: 'all') }
-        .to raise_error(TurnEngineError, /expected an integer/)
+        .to raise_error(EngineError, /expected an integer/)
     end
 
     it 'mentions the key in the default template (commented out)' do
@@ -1042,14 +1042,14 @@ RSpec.describe HarnessConfig do
 
     it 'raises when an entry is not a mapping' do
       expect { described_class.new(mcp_servers: ['npx']) }
-        .to raise_error(TurnEngineError, /must be a mapping/)
+        .to raise_error(EngineError, /must be a mapping/)
     end
 
     it 'raises when an entry has neither a command nor a url' do
       expect { described_class.new(mcp_servers: [{ command: 'npx' }]) }
-        .to raise_error(TurnEngineError, /needs a 'name'/)
+        .to raise_error(EngineError, /needs a 'name'/)
       expect { described_class.new(mcp_servers: [{ name: 'fs', id: 'fs' }]) }
-        .to raise_error(TurnEngineError, /needs a 'name' and one of 'command' or 'url'/)
+        .to raise_error(EngineError, /needs a 'name' and one of 'command' or 'url'/)
     end
 
     it 'normalizes an http entry (name, url, headers)' do
@@ -1081,15 +1081,15 @@ RSpec.describe HarnessConfig do
 
     it 'rejects a url entry that is not http(s) rather than failing inside connect' do
       expect { described_class.new(mcp_servers: [{ name: 'r', url: 'ws://example.com/mcp' }]) }
-        .to raise_error(TurnEngineError, /url must start with http:\/\/ or https:\/\//)
+        .to raise_error(EngineError, /url must start with http:\/\/ or https:\/\//)
     end
 
-    it 'rejects an entry with both transports (the turn_engine would have to guess)' do
+    it 'rejects an entry with both transports (the engine would have to guess)' do
       expect {
         described_class.new(mcp_servers: [
           { name: 'both', command: 'npx', url: 'https://example.com/mcp' }
         ])
-      }.to raise_error(TurnEngineError, /'both' has both 'command' and 'url'/)
+      }.to raise_error(EngineError, /'both' has both 'command' and 'url'/)
     end
 
     it 'accepts both kinds in one list' do
@@ -1250,7 +1250,7 @@ RSpec.describe HarnessConfig do
     it 'a missing reference raises, naming the var' do
       ENV.delete('MISSING_422')
       expect { profile_token('${MISSING_422}') }
-        .to raise_error(TurnEngineError, /references \$\{MISSING_422\} but MISSING_422 is not set/)
+        .to raise_error(EngineError, /references \$\{MISSING_422\} but MISSING_422 is not set/)
     end
 
     it 'a var set to an empty string expands to empty' do

@@ -23,7 +23,7 @@ module Commands
         "jobs <id>" => "short form of 'switch <id>': /job 1 style switching",
         "jobs switch <id>" => "switch the foreground job to an id the registry retains",
         "jobs add [prompt]" => "add a sub-agent job built through the run's " \
-          "TurnEngineFactory and make it foreground, so the next prompt goes to it",
+          "EngineFactory and make it foreground, so the next prompt goes to it",
         "jobs delete <id>" => "remove a job from the run and its saved dir; the " \
           "foreground job and the run's main job cannot be deleted, a running job " \
           "cannot be interrupted here",
@@ -103,9 +103,9 @@ module Commands
           status: job.status,
           parent: parent_cell(job.requester_id),
           mission: job.mission,
-          model: AgentStats.model_of(job.turn_engine),
-          reason: AgentStats.reason_of(job.turn_engine),
-          ctx: AgentStats.ctx_of(job.turn_engine),
+          model: AgentStats.model_of(job.engine),
+          reason: AgentStats.reason_of(job.engine),
+          ctx: AgentStats.ctx_of(job.engine),
           depth: registry.depth_of(job))
       end
       trimmed = registry.history.map do |h|
@@ -152,12 +152,12 @@ module Commands
     end
 
     # A row is the job's identity plus what its OWN agent is running: the model
-    # profile and reasoning effort (both per-TurnEngine ModelConfig/ParamOverrides,
+    # profile and reasoning effort (both per-Engine ModelConfig/ParamOverrides,
     # so a sub-agent on a different profile shows its own) and its context use.
     # The words match the status line (profile (effort), ctx tokens/window) so the
     # two views agree.
     def job_row(registry, job)
-      turn_engine = job.turn_engine
+      engine = job.engine
       {
         mark: registry.foreground?(job.id) ? "*" : "",
         job: "##{job.id}",
@@ -166,9 +166,9 @@ module Commands
         status: status_cell(job),
         now: now_cell(job),
         mission: mission_cell(job),
-        model: AgentStats.model_of(turn_engine),
-        reason: AgentStats.reason_of(turn_engine),
-        ctx: AgentStats.ctx_of(turn_engine),
+        model: AgentStats.model_of(engine),
+        reason: AgentStats.reason_of(engine),
+        ctx: AgentStats.ctx_of(engine),
         depth: registry.depth_of(job)
       }
     end
@@ -243,9 +243,9 @@ module Commands
     end
 
     # Add an agent to the run and drive it (#548). Building it is the system
-    # owner's business, so the command goes through the run's TurnEngineFactory -
+    # owner's business, so the command goes through the run's EngineFactory -
     # the same call the CLI used for the main turn, with only `kind` changed -
-    # and never assembles a TurnEngine itself. Making the new job foreground is
+    # and never assembles an Engine itself. Making the new job foreground is
     # what makes it drivable: #run_direct_prompt sends the next prompt to
     # `registry.foreground_job`, so its agent runs the prompt on a worker thread
     # with the drain loop rendering it.
@@ -264,7 +264,7 @@ module Commands
       prompt = "" if prompt == "sub_agent"
       # No `dependencies`: those gate a job's START, and a foreground job the
       # user prompts has no gate to wait behind. `requested_by` is the link out.
-      job = @turn_engine_factory.add_turn_engine_job(
+      job = @engine_factory.add_engine_job(
         kind: :sub_agent,
         requested_by: registry.foreground_job)
       # The line is recorded BEFORE this job is made foreground, named as its

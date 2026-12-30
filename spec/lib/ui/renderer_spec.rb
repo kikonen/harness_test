@@ -73,7 +73,7 @@ RSpec.describe UI::Renderer do
     # The harness note types state LABEL + MESSAGE as data; the bracket and the indent are
     # this class's pattern (issue #146: a baked "  [..]" is unreadable to a sink that is not
     # a fixed-width terminal). A bare message takes its label from the event's origin.
-    it 'builds the turn_engine note bracket from label and message data' do
+    it 'builds the engine note bracket from label and message data' do
       expect(renderer.line(type: :stats, content: { message: '3 iterations' }, origin: 'turn')).to eq(
         '  [turn] 3 iterations'
       )
@@ -86,7 +86,7 @@ RSpec.describe UI::Renderer do
     end
 
     # A note with no message has nothing a sink could lay out, so it renders nothing.
-    it 'renders no line for a turn_engine note with an empty message' do
+    it 'renders no line for an engine note with an empty message' do
       expect(renderer.line(type: :compact, content: { message: '' }, origin: 'compactor')).to eq('')
       expect(renderer.line(type: :system, content: '', origin: 'session_manager')).to eq('')
     end
@@ -707,7 +707,7 @@ RSpec.describe UI::Renderer do
     end
   end
 
-  # TurnEngine explanatory prose (a command report body): the renderer re-wraps a
+  # Engine explanatory prose (a command report body): the renderer re-wraps a
   # single unwrapped paragraph to a FIXED width and indents every line, so the
   # wrap is the renderer's, not baked into the emitted string (#470). Unpainted.
   describe '#line (:note) - wrapped prose paragraphs (issue #470)' do

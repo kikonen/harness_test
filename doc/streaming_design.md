@@ -4,7 +4,7 @@ Design notes for the streamed request path: `lib/llm/base_backend.rb`
 (`#chat_streamed` and its helpers) plus `lib/llm/stream_reader.rb`,
 `stream_decoder.rb`, `stream_accumulator.rb`, `stream_preview.rb` and
 `stream_error.rb`, and the posture that drives them
-(`TurnEngine#stream?`, `TurnEngine#request_chain`, `/stream`).
+(`Engine#stream?`, `Engine#request_chain`, `/stream`).
 
 Transport behavior below was measured on Ruby 4.0.1 (2026-10-20) against a local
 chunked-response server, and it is asserted end-to-end by
@@ -24,7 +24,7 @@ at, issue #285) instead of only the context estimate, and the spinner badge read
 
 It is NOT a second response format. Both paths return the identical normalized
 shape (`{ choices: [{ message: { role:, content:, reasoning:, tool_calls: } }],
-usage: {...} }`), so `TurnEngine#call_llm` - the tool loop, usage accounting, the
+usage: {...} }`), so `Engine#call_llm` - the tool loop, usage accounting, the
 session chain, compaction - is untouched by the choice. That is the invariant
 the whole design is built around: streaming is a TRANSPORT decision, and the
 transport is where it stays.
@@ -33,31 +33,31 @@ transport is where it stays.
 
 Three layers, one owner each:
 
-- `TurnEngine#stream?` - the user's posture for this session. The config key
+- `Engine#stream?` - the user's posture for this session. The config key
   `streaming` (global) or a model profile's own `streaming` key (tri-state:
   true, false, or absent = "the global key decides") sets the initial value;
   `/stream on|off|status` switches it live; `SessionManager#save_session`
-  persists it and `TurnEngine#apply_resume_state` restores it, exactly like the
+  persists it and `Engine#apply_resume_state` restores it, exactly like the
   YOLO posture. It is a harness posture, not conversation state, so
   `Session#restore` never sees it.
 
-  `TurnEngine#stream?` is that posture AND a job fact: the run's shown job
+  `Engine#stream?` is that posture AND a job fact: the run's shown job
   (`MainLoop#shown_job` -> `JobRegistry#foreground`) is the only job with a
   spinner, and the spinner's tail is the stream's ONLY consumer, so the harness
-  streams only for that job. `TurnEngineFactory` injects the predicate beside the job
+  streams only for that job. `EngineFactory` injects the predicate beside the job
   id (`harness.foreground = -> { registry.foreground?(job.id) }`), and a job the
   user switches to (`/jobs`) streams from its NEXT request. This is why a
   sub-agent's request is buffered - it is a background job, NOT because it is a
   sub-agent - and why nothing may pass a `stream:` flag from the caller side: a
   turn does not choose the posture, the job's place in the run does. A bare
-  `TurnEngine` with no predicate (specs, a single-job run) keeps the run-wide posture.
+  `Engine` with no predicate (specs, a single-job run) keeps the run-wide posture.
 
 - `BaseBackend#chat(..., stream:, on_delta:)` - the per-request decision. A
   backend holds NO posture of its own: the caller passes the flag per request.
   That is what keeps the advisory calls buffered - `SafetyCheck.run` and the
   `/compact` summary call `chat` without the flag, so they keep the full retry
   policy and have nothing to show live.
-- `TurnEngine#request_chain` - the only caller that streams. It builds the
+- `Engine#request_chain` - the only caller that streams. It builds the
   `on_delta` callback for the request in flight and clears the preview in an
   `ensure` block.
 
@@ -196,7 +196,7 @@ The task thread never writes to an IO stream (the single-thread I/O rule,
 
 ```
 task thread (on_delta)  -> StreamPreview#record  -> one frozen [tail, dropped?, rate]
-main thread (spinner)   -> TurnEngine#request_wait_suffix -> tail_line / live_rate
+main thread (spinner)   -> Engine#request_wait_suffix -> tail_line / live_rate
 ```
 
 `SessionManager#request_spinner_detail` hands the spinner the harness's callable
@@ -222,7 +222,7 @@ consumer draws one line), `StreamPreview` keeps them STICKY for the request (a
 later fragment carries no name - the phase is what matters, not the last chunk),
 and `#tool_call_line` renders "writing tool call: <names>" with the live context
 estimate and **no rate** (the decaying number is the exact reading this segment
-exists to remove). `TurnEngine#streaming_wait_line` puts the phase FIRST: when one is
+exists to remove). `Engine#streaming_wait_line` puts the phase FIRST: when one is
 published, the tail is not shown at all.
 
 `StreamPreview` publishes a FROZEN snapshot into one slot rather than appending

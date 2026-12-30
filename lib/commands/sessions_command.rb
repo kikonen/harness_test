@@ -7,8 +7,8 @@ module Commands
   # /sessions - list saved sessions.
   #
   # Listing is pure path + JSON reading, so it goes through SessionLocator
-  # (issue #276) and needs NO turn_engine: CLI's --list-sessions runs this command
-  # with turn_engine: nil, before any TurnEngine exists. This class is the single
+  # (issue #276) and needs NO engine: CLI's --list-sessions runs this command
+  # with engine: nil, before any Engine exists. This class is the single
   # renderer of the session list (both entry points show the same columns).
   class SessionsCommand < Command
     # A job the run never got to end: a turn that never reached :done, or a round

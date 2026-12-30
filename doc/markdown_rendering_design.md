@@ -58,7 +58,7 @@ returns the text unchanged - there is nothing to seed from.
 ## Opt-in, default OFF
 
 Rendering is a posture, not a default. `UI::Renderer` takes `markdown:` (default
-false); `TurnEngine#markdown?` / `markdown=` / `toggle_markdown` own the posture;
+false); `Engine#markdown?` / `markdown=` / `toggle_markdown` own the posture;
 `/markdown [on|off|status]` switches it; `--markdown` and the config `markdown:`
 key seed it at startup; the choice is saved with the session and restored on
 resume - the same shape as `/palette` (see `output_rendering_design.md`).

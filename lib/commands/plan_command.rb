@@ -31,13 +31,13 @@ module Commands
       when "status"
         report
       when "on"
-        foreground_turn_engine.plan = true
+        foreground_engine.plan = true
         report
       when "off"
-        foreground_turn_engine.plan = false
+        foreground_engine.plan = false
         report
       when "", "toggle"
-        report(foreground_turn_engine.toggle_plan)
+        report(foreground_engine.toggle_plan)
       else
         render_usage
       end
@@ -47,11 +47,11 @@ module Commands
 
     # label defaults to the CURRENT state (used by /plan status). A nil label
     # means the posture is off - the badge only names a non-default.
-    def report(label = foreground_turn_engine.plan_mode_label)
+    def report(label = foreground_engine.plan_mode_label)
       emit_role(:ack, label || "PLANNING OFF")
       # The whole body is contiguous prose -> ONE note call, one paragraph per
       # array entry. No aligned-column block here to keep verbatim.
-      paras = if foreground_turn_engine.plan?
+      paras = if foreground_engine.plan?
                 [
                   "Planning mode is on: draft and iterate a plan with " \
                     "plan.add before modifying code, and keep it in the durable store.",

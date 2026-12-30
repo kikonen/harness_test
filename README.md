@@ -508,7 +508,7 @@ bin/rspec           # test runner: whole suite in parallel, serial with args or
 CHANGELOG.md        # GENERATED per-issue history, regenerated on request
                     # (doc/changelog_generation.md; harness.md holds coding rules only)
 lib/cli.rb          # option parsing, REPL loop, input handling
-lib/turn_engine.rb  # tool loop, tool execution, registry
+lib/engine.rb  # tool loop, tool execution, registry
 lib/llm_client.rb   # HTTP, retries, request building
 lib/session*.rb     # conversation state, save/resume/compact
 lib/file_list.rb    # access grants (read / write / delete, files and dirs)

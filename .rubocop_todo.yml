@@ -14,7 +14,7 @@ Layout/ArgumentAlignment:
   Exclude:
     - 'lib/command_runner.rb'
     - 'lib/commands/grant_command.rb'
-    - 'lib/turn_engine.rb'
+    - 'lib/engine.rb'
     - 'lib/poller.rb'
     - 'lib/session.rb'
     - 'lib/session_locator.rb'
@@ -37,7 +37,7 @@ Layout/ArrayAlignment:
 # ExpectedOrder: module_inclusion, constants, public_class_methods, initializer, public_methods, protected_methods, private_class_methods, private_methods
 Layout/ClassStructure:
   Exclude:
-    - 'lib/turn_engine.rb'
+    - 'lib/engine.rb'
     - 'lib/llm_client.rb'
     - 'lib/ui/spinner.rb'
 
@@ -55,7 +55,7 @@ Layout/EmptyLineAfterGuardClause:
     - 'lib/command_runner.rb'
     - 'lib/file_list.rb'
     - 'lib/git_runner.rb'
-    - 'lib/turn_engine.rb'
+    - 'lib/engine.rb'
     - 'lib/param_overrides.rb'
     - 'lib/session.rb'
     - 'lib/shell_tokenizer.rb'
@@ -131,7 +131,7 @@ Layout/ExtraSpacing:
   Exclude:
     - 'lib/cli.rb'
     - 'lib/file_list.rb'
-    - 'lib/turn_engine.rb'
+    - 'lib/engine.rb'
     - 'lib/worker.rb'
     - 'lib/turn_runner.rb'
 
@@ -163,7 +163,7 @@ Layout/FirstMethodArgumentLineBreak:
   Exclude:
     - 'lib/command_runner.rb'
     - 'lib/commands/grant_command.rb'
-    - 'lib/turn_engine.rb'
+    - 'lib/engine.rb'
     - 'lib/poller.rb'
     - 'lib/text_normalizer.rb'
     - 'lib/turn_runner.rb'
@@ -215,7 +215,7 @@ Layout/LineEndStringConcatenationIndentation:
     - 'lib/commands/yolo_command.rb'
     - 'lib/file_list.rb'
     - 'lib/git_runner.rb'
-    - 'lib/turn_engine.rb'
+    - 'lib/engine.rb'
     - 'lib/llm/base_backend.rb'
     - 'lib/tools/dialog_tool.rb'
     - 'lib/tools/dir_create_tool.rb'
@@ -252,7 +252,7 @@ Layout/LineLength:
     - 'lib/commands/save_command.rb'
     - 'lib/file_list.rb'
     - 'lib/git_runner.rb'
-    - 'lib/turn_engine.rb'
+    - 'lib/engine.rb'
     - 'lib/harness_config.rb'
     - 'lib/llm/base_backend.rb'
     - 'lib/main_loop.rb'
@@ -299,7 +299,7 @@ Layout/MultilineMethodArgumentLineBreaks:
   Exclude:
     - 'lib/cli.rb'
     - 'lib/command_runner.rb'
-    - 'lib/turn_engine.rb'
+    - 'lib/engine.rb'
     - 'lib/poller.rb'
     - 'lib/session.rb'
     - 'lib/text_normalizer.rb'
@@ -314,7 +314,7 @@ Layout/MultilineMethodCallBraceLayout:
   Exclude:
     - 'lib/command_runner.rb'
     - 'lib/file_list.rb'
-    - 'lib/turn_engine.rb'
+    - 'lib/engine.rb'
     - 'lib/tools/dialog_tool.rb'
     - 'lib/tools/dir_create_tool.rb'
     - 'lib/tools/file_list_tool.rb'
@@ -370,7 +370,7 @@ Lint/AmbiguousBlockAssociation:
 # This cop supports safe autocorrection (--autocorrect).
 Lint/AmbiguousOperatorPrecedence:
   Exclude:
-    - 'lib/turn_engine.rb'
+    - 'lib/engine.rb'
     - 'lib/tools/git_grep_tool.rb'
     - 'spec/lib/output_buffer_spec.rb'
 
@@ -386,7 +386,7 @@ Lint/AmbiguousRange:
 # AllowedMethods: enums
 Lint/ConstantDefinitionInBlock:
   Exclude:
-    - 'spec/lib/turn_engine/turn_engine_turn_support_spec.rb'
+    - 'spec/lib/engine/engine_turn_support_spec.rb'
     - 'spec/lib/llm/base_backend_spec.rb'
     - 'spec/lib/safety_check_spec.rb'
     - 'spec/lib/session_file_cache_spec.rb'
@@ -414,7 +414,7 @@ Lint/IneffectiveAccessModifier:
 # This cop supports safe autocorrection (--autocorrect).
 Lint/RedundantRequireStatement:
   Exclude:
-    - 'lib/turn_engine.rb'
+    - 'lib/engine.rb'
 
 # Offense count: 1
 # This cop supports safe autocorrection (--autocorrect).
@@ -444,7 +444,7 @@ Lint/UnusedBlockArgument:
 Lint/UnusedMethodArgument:
   Exclude:
     - 'lib/command_runner.rb'
-    - 'spec/lib/turn_engine/turn_engine_spec_support.rb'
+    - 'spec/lib/engine/engine_spec_support.rb'
     - 'spec/lib/turn_runner_spec.rb'
 
 # Offense count: 9
@@ -480,8 +480,8 @@ Naming/MethodParameterName:
     - 'lib/commands/yolo_command.rb'
     - 'lib/worker.rb'
     - 'lib/ui/spinner.rb'
-    - 'spec/lib/turn_engine/turn_engine_emit_spec.rb'
-    - 'spec/lib/turn_engine/turn_engine_turn_support_spec.rb'
+    - 'spec/lib/engine/engine_emit_spec.rb'
+    - 'spec/lib/engine/engine_turn_support_spec.rb'
     - 'spec/lib/session_manager_spec.rb'
     - 'spec/lib/text_normalizer_spec.rb'
     - 'spec/lib/turn_runner_spec.rb'
@@ -493,7 +493,7 @@ Naming/MethodParameterName:
 # WaywardPredicates: infinite?, nonzero?
 Naming/PredicateMethod:
   Exclude:
-    - 'lib/turn_engine.rb'
+    - 'lib/engine.rb'
     - 'lib/harness_config.rb'
     - 'lib/session_manager.rb'
     - 'lib/session_saver.rb'

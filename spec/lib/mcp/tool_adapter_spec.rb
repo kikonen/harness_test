@@ -32,7 +32,7 @@ RSpec.describe Mcp::ToolAdapter do
       expect(adapter.name).to eq('fs.read_file')
     end
 
-    it 'reports the MCP tool\'s own name (the turn_engine name is namespaced)' do
+    it 'reports the MCP tool\'s own name (the engine name is namespaced)' do
       expect(adapter.mcp_tool_name).to eq('read_file')
     end
 

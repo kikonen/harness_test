@@ -198,7 +198,7 @@ RSpec.describe LLM::UsageStats do
 
   # issue #285: the rate the spinner shows for the request that just finished.
   describe '.recent_generation_rate' do
-    it 'prefers the server-reported rate over the turn_engine clock' do
+    it 'prefers the server-reported rate over the engine clock' do
       usage = { completion_tokens: 50, completion_tokens_per_second: 31.4, eval_ms: 1600.0 }
 
       expect(described_class.recent_generation_rate(usage, 30.0)).to eq(
@@ -216,7 +216,7 @@ RSpec.describe LLM::UsageStats do
 
     # The engine's own clock is the LAST resort, and it is labeled as such by
     # the caller (server: false).
-    it 'falls back to the turn_engine clock when the server measured nothing' do
+    it 'falls back to the engine clock when the server measured nothing' do
       usage = { completion_tokens: 100 }
 
       expect(described_class.recent_generation_rate(usage, 4.0)).to eq(

@@ -18,7 +18,7 @@ require 'tool_call_ports'
 require 'safety_check'
 
 # The batch safety pre-check, tested at the ToolCallRunner seam (issue #582):
-# the fixture supplies the ports, no TurnEngine is built.
+# the fixture supplies the ports, no Engine is built.
 RSpec.describe ToolCallRunner do
   def build_fixture(options = {})
     workdir = Dir.mktmpdir('precheck-spec')
@@ -67,7 +67,7 @@ RSpec.describe ToolCallRunner do
 
     let(:fixture) { precheck_fixture[0] }
     let(:ports) { precheck_fixture[1] }
-    let(:turn_engine) { fixture }
+    let(:engine) { fixture }
 
     # YOLO's auto-approval branch in CommandRunner#run returns before
     # safety_verdict_for is reached, so batch verdicts produced here can only be
@@ -164,7 +164,7 @@ RSpec.describe ToolCallRunner do
 
       expect(captured.size).to eq(1)
       # #246: the fork carries the SAME tool definitions the live turn sends
-      # (TurnEngine#tools_payload -> the live turn's own payload), because a chat
+      # (Engine#tools_payload -> the live turn's own payload), because a chat
       # template renders them into the prompt - omitting them makes the fork a
       # different prompt, not a longer one. doc/compaction_cache_design.md.
       expect(captured[0][:tools]).to eq(ports.tool_registry.to_openai)

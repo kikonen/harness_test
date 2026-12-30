@@ -31,7 +31,7 @@ path = InputPath.new(ui: ui, editor: FakeEditor.new('note A'))
 commands = Object.new
 def commands.run_mid_turn(*) = nil
 worker = registry.worker_for(job, ui:)
-worker.turn_engine = harness
+worker.engine = harness
 loop_ = MainLoop.new(registry:, ui:, commands:, input_path: path, modeline: nil)
 loop_.poll_for_note
 sleep 0.4

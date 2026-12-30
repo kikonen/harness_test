@@ -14,8 +14,8 @@ module Tools
   # message a peer it did not start (a sibling or another parent's child). This is
   # the counterpart to agent.list, which finds the id to send to.
   class AgentSendTool < Tool
-    def initialize(turn_engine, logger:)
-      @turn_engine = turn_engine
+    def initialize(engine, logger:)
+      @engine = engine
       super(
         name: "agent.send",
         description: "Sends a message to a sub-agent peer you started (agent.spawn) " \
@@ -43,10 +43,10 @@ module Tools
       text = args["text"].to_s.strip
       return "error: agent.send needs text" if text.empty?
 
-      registry = @turn_engine.registry
+      registry = @engine.registry
       return "error: no registry - this run cannot message a job" if registry.nil?
 
-      me = registry.job(@turn_engine.session_manager.job_id)
+      me = registry.job(@engine.session_manager.job_id)
       return "error: no job runs this call" if me.nil?
 
       id = args["to"].to_s.delete("#").strip.to_i

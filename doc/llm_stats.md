@@ -16,7 +16,7 @@ Every extended key is OPTIONAL and appears only when the response carried it.
 Zero-valued fields are dropped (a cache miss is not a measurement), malformed
 ones are dropped, and nothing is ever derived from a field the server did not
 report. The three core keys (`prompt_tokens`, `completion_tokens`,
-`total_tokens`) are unchanged: `TurnEngine#call_llm` sums them and compaction /
+`total_tokens`) are unchanged: `Engine#call_llm` sums them and compaction /
 `/ctx` read them, so the arithmetic that decides a compaction is untouched.
 
 ## Wire names, and where each was read
@@ -86,7 +86,7 @@ Cache depth and durations describe ONE request. A turn is a loop of requests,
 and summing their cache depths would report a total no measurement supports.
 `performance_snapshot` therefore captures one response's performance with its
 own token counts riding along (a rate is never displayed next to another
-request's counts), and `TurnEngine#call_llm` keeps the LAST request's snapshot -
+request's counts), and `Engine#call_llm` keeps the LAST request's snapshot -
 the last call describes the cache state the next request will face, which is
 the same reason `last_prompt_tokens` is not summed (issue #81).
 
@@ -108,7 +108,7 @@ resume still reports the last measured turn.
 A turn killed mid-loop (a stream lost, a tool that raised) used to end on a bare
 `[task error]` line: no elapsed time, no idea how many rounds completed. The
 measurements are now published as harness state as the turn runs
-(`TurnEngine#open_turn_stats` before each request leaves, closed by
+(`Engine#open_turn_stats` before each request leaves, closed by
 `#close_turn_stats` when the answer commits), so `#aborted_turn_stats_line` can
 answer for the job that ran the turn after it stopped.
 

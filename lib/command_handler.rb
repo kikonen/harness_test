@@ -1,7 +1,7 @@
 # frozen_string_literal: true
 
 require_relative "queued_event"
-require_relative "turn_engine"
+require_relative "engine"
 require_relative "file_list"
 require_relative "worker"
 require_relative "reporting"
@@ -94,13 +94,13 @@ class CommandHandler
     settings:,
     registry:,
     system_saver:,
-    turn_engine_factory:,
+    engine_factory:,
     locator:,
     logger:
   )
     @file_list = file_list
     # The run-wide posture/consent state (#286): posture commands read and
-    # write it directly instead of routing through TurnEngine.
+    # write it directly instead of routing through Engine.
     @settings  = settings
     @exiting   = false
     @ui        = ui
@@ -118,9 +118,9 @@ class CommandHandler
     self.registry = registry
     # The run's single SystemSaver (#548), passed to every command built here.
     self.system_saver = system_saver
-    # The run's TurnEngineFactory and SessionLocator (#548), passed to every
+    # The run's EngineFactory and SessionLocator (#548), passed to every
     # command built here, like the registry.
-    @turn_engine_factory = turn_engine_factory
+    @engine_factory = engine_factory
     @locator = locator
   end
 
@@ -139,10 +139,10 @@ class CommandHandler
     @exiting
   end
 
-  # The dispatcher reaches the TurnEngine through the foreground job the run's
+  # The dispatcher reaches the Engine through the foreground job the run's
   # registry marks (its #run_prompt), never a global (#286).
-  def foreground_turn_engine
-    registry.foreground_job&.turn_engine
+  def foreground_engine
+    registry.foreground_job&.engine
   end
 
   # Classify and route ONE submitted line (issue #661): the single
@@ -235,7 +235,7 @@ class CommandHandler
       settings: @settings,
       registry:,
       system_saver:,
-      turn_engine_factory: @turn_engine_factory,
+      engine_factory: @engine_factory,
       main_loop: @main_loop,
       locator: @locator)
   end
@@ -271,7 +271,7 @@ class CommandHandler
       @settings,
       label: "shell",
       # failed commands traced in context.log (issue #185)
-      turn_engine: foreground_turn_engine,
+      engine: foreground_engine,
       title_fmt: CommandRunner::BANG_TITLE,
       ui: @ui,
       list: :shell,
@@ -298,7 +298,7 @@ class CommandHandler
   # the turn is over, an event would be read by the next one, #567).
   def report_turn_error(job, error)
     emit_role(:error, error) if error
-    summary = job.turn_engine&.aborted_turn_stats_line(job.id)
+    summary = job.engine&.aborted_turn_stats_line(job.id)
     return if summary.nil?
 
     # The summary is note DATA, so it goes through the renderer like every other

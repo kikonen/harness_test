@@ -4,7 +4,7 @@ require 'spec_helper'
 require 'fileutils'
 require 'tmpdir'
 require 'reline'
-require 'turn_engine' # for TurnEngine::HARNESS_DIR (previously relied on load order)
+require 'engine' # for Engine::HARNESS_DIR (previously relied on load order)
 require 'history_manager'
 
 # issue #119: command history is per session - each session id gets its own

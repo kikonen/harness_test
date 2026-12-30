@@ -29,7 +29,7 @@ end
 
 # The shown job's worker stand-in: the two reads the turn frame makes of it.
 class StatusLineWorkerStub
-  attr_accessor :turn_engine
+  attr_accessor :engine
 
   def elapsed_label
     '3s'
@@ -44,7 +44,7 @@ RSpec.describe UI::StatusLine do
   let(:ui) { UI::Console.new(stdout: StringIO.new, stdin: StringIO.new) }
 
   # An engine stand-in with the reads the modeline and the badges make.
-  def turn_engine_stub(profile: nil, effort: nil, consent: nil, stream: nil,
+  def engine_stub(profile: nil, effort: nil, consent: nil, stream: nil,
                    plan: nil, retry_pending: false, context: nil)
     overrides = Object.new
     overrides.define_singleton_method(:reasoning_effort_display) { effort }
@@ -73,10 +73,10 @@ RSpec.describe UI::StatusLine do
   end
 
   # A line over a REAL registry: real jobs, real buffers, real awaiting state.
-  def build(turn_engine: nil)
+  def build(engine: nil)
     registry = JobRegistry.new(logger:)
     shown = registry.add_job(kind: :main)
-    shown.attach_turn_engine(turn_engine) if turn_engine
+    shown.attach_engine(engine) if engine
     owner = StatusLineOwnerStub.new(shown_job: shown,
                                     worker: StatusLineWorkerStub.new)
     line = UI::StatusLine.new(owner:, ui:, settings:, registry:)
@@ -84,24 +84,24 @@ RSpec.describe UI::StatusLine do
   end
 
   it 'composes the modeline from profile, effort, tags and context' do
-    turn_engine = turn_engine_stub(profile: 'opus', effort: 'high', consent: 'YOLO',
+    engine = engine_stub(profile: 'opus', effort: 'high', consent: 'YOLO',
                            context: 'ctx 42%')
-    line, = build(turn_engine:)
+    line, = build(engine:)
 
     expect(line.modeline_text)
       .to eq('ctx 42% [opus (high)] [job 0 main] [YOLO] > ')
   end
 
-  it 'the modeline names the shown job even with no turn_engine' do
+  it 'the modeline names the shown job even with no engine' do
     line, = build
 
     expect(line.modeline_text).to eq('[job 0 main] > ')
   end
 
   it 'the modeline carries the stream, plan and retry tags' do
-    turn_engine = turn_engine_stub(profile: 'opus', effort: 'high', stream: 'STREAM',
+    engine = engine_stub(profile: 'opus', effort: 'high', stream: 'STREAM',
                            plan: 'PLAN', retry_pending: true)
-    line, = build(turn_engine:)
+    line, = build(engine:)
 
     expect(line.modeline_text)
       .to eq('[opus (high)] [job 0 main] [STREAM] [PLAN] [retry?] > ')
