@@ -9,10 +9,10 @@ RSpec.describe StartupBanner do
   let(:ui) { instance_double(UI::Console) }
   let(:workdir) { Dir.mktmpdir }
 
-  def banner(settings: SystemSettings.from_options({}), resumed: false, registry: nil, turn_engine: nil)
+  def banner(settings: SystemSettings.from_options({}), resumed: false, registry: nil, engine: nil)
     described_class.new(
       ui: ui, settings: settings,
-      turn_engine: turn_engine, registry: registry, resumed: resumed,
+      engine: engine, registry: registry, resumed: resumed,
       locator: SessionLocator.new(workdir, session_id: 'abc123'))
   end
 
@@ -89,35 +89,35 @@ RSpec.describe StartupBanner do
       entry  = OutputBuffer::Entry.new(type: :user, origin: :user, content: 'do the thing')
       buffer = double('buffer', replay_tail: [entry])
       registry = double('registry', foreground_buffer: buffer)
-      turn_engine = double('turn engine')
-      allow(turn_engine).to receive(:rules_repair_note).and_return(nil)
-      allow(turn_engine).to receive(:mcp_status_notes).and_return([])
-      allow(turn_engine).to receive(:logger).and_return(double(info: nil))
-      allow(turn_engine).to receive(:session_manager).and_return(
+      engine = double('turn engine')
+      allow(engine).to receive(:rules_repair_note).and_return(nil)
+      allow(engine).to receive(:mcp_status_notes).and_return([])
+      allow(engine).to receive(:logger).and_return(double(info: nil))
+      allow(engine).to receive(:session_manager).and_return(
         double(active_profile_name: 'm', target_display: 't'))
-      allow(turn_engine).to receive(:model_config).and_return(double(base_url: 'u'))
+      allow(engine).to receive(:model_config).and_return(double(base_url: 'u'))
 
       expect(ui).to receive(:puts).with(/^Resumed output/).ordered
       expect(ui).to receive(:puts).with(/^Harness ready/).ordered
       expect(ui).to receive(:puts).at_least(:once)
 
-      banner(resumed: true, registry: registry, turn_engine: turn_engine).print
+      banner(resumed: true, registry: registry, engine: engine).print
     end
 
     # issue #527: the pid is printed because the case it serves is a run that has to
     # be killed from outside, so it belongs with the other run-identity facts.
     it 'prints the process id after the session line' do
-      turn_engine = double('turn engine')
-      allow(turn_engine).to receive(:rules_repair_note).and_return(nil)
-      allow(turn_engine).to receive(:mcp_status_notes).and_return([])
-      allow(turn_engine).to receive(:logger).and_return(double(info: nil))
-      allow(turn_engine).to receive(:session_manager).and_return(
+      engine = double('turn engine')
+      allow(engine).to receive(:rules_repair_note).and_return(nil)
+      allow(engine).to receive(:mcp_status_notes).and_return([])
+      allow(engine).to receive(:logger).and_return(double(info: nil))
+      allow(engine).to receive(:session_manager).and_return(
         double(active_profile_name: 'm', target_display: 't'))
-      allow(turn_engine).to receive(:model_config).and_return(double(base_url: 'u'))
+      allow(engine).to receive(:model_config).and_return(double(base_url: 'u'))
 
       lines = []
       allow(ui).to receive(:puts) { |line = nil| lines << line }
-      banner(turn_engine: turn_engine).print
+      banner(engine: engine).print
 
       session_line = lines.index { |l| l.to_s.start_with?('Session: abc123') }
       expect(lines[session_line + 1]).to eq("Process: #{Process.pid}")
@@ -128,16 +128,16 @@ RSpec.describe StartupBanner do
       buffer = double('buffer', replay_tail: [entry])
       registry = double('registry', foreground_buffer: buffer)
       s = SystemSettings.from_options(resume_replay_on_startup: false)
-      turn_engine = double('turn engine')
-      allow(turn_engine).to receive(:rules_repair_note).and_return(nil)
-      allow(turn_engine).to receive(:mcp_status_notes).and_return([])
-      allow(turn_engine).to receive(:logger).and_return(double(info: nil))
-      allow(turn_engine).to receive(:session_manager).and_return(
+      engine = double('turn engine')
+      allow(engine).to receive(:rules_repair_note).and_return(nil)
+      allow(engine).to receive(:mcp_status_notes).and_return([])
+      allow(engine).to receive(:logger).and_return(double(info: nil))
+      allow(engine).to receive(:session_manager).and_return(
         double(active_profile_name: 'm', target_display: 't'))
-      allow(turn_engine).to receive(:model_config).and_return(double(base_url: 'u'))
+      allow(engine).to receive(:model_config).and_return(double(base_url: 'u'))
 
       allow(ui).to receive(:puts)
-      banner(resumed: true, registry: registry, turn_engine: turn_engine, settings: s).print
+      banner(resumed: true, registry: registry, engine: engine, settings: s).print
 
       expect(ui).not_to have_received(:puts).with(/^Resumed output/)
       expect(ui).to have_received(:puts).with(/^Harness ready/)

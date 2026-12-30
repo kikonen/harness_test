@@ -454,7 +454,7 @@ class MainLoop
   # throw(:turn_aborted) was caught by drain_tick's own catch on the NEXT tick,
   # where the loop read the swallowed EOF as "stdin ended" and the run exited.
   def read_pending_note?
-    return false unless worker&.turn_engine
+    return false unless worker&.engine
 
     return false unless input_path.pending?
 

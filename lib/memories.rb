@@ -3,7 +3,7 @@
 require "fileutils"
 
 require_relative "file_text"
-require_relative "turn_engine_error"
+require_relative "engine_error"
 require_relative "text_normalizer"
 
 # -- Memories ---------------------------------------------------------------
@@ -42,7 +42,7 @@ class Memories
   attr_reader :dir, :max_memories
 
   # max_memories: the note cap for THIS store (issue #435), normally the value
-  # the config 'max_memories:' key supplies through TurnEngine. nil (or a
+  # the config 'max_memories:' key supplies through Engine. nil (or a
   # non-positive value) falls back to MAX_MEMORIES, so a store built without a
   # configured cap - a tool spec, a standalone use - still has the default.
   def initialize(workdir, max_memories: nil)
@@ -120,30 +120,30 @@ class Memories
   end
 
   # Writes (or, when overwrite, replaces) one note and returns it. A name or a
-  # text this store will not accept RAISES TurnEngineError: the message is written
+  # text this store will not accept RAISES EngineError: the message is written
   # for the model to act on, and the tools hand it back as an error line.
   def add(raw_name, raw_text, overwrite: false)
     name = normalize_name(raw_name)
-    raise TurnEngineError, name_error(raw_name) if name.nil?
+    raise EngineError, name_error(raw_name) if name.nil?
 
     text = normalize_body(raw_text)
-    raise TurnEngineError, "memory text is empty" if text.empty?
+    raise EngineError, "memory text is empty" if text.empty?
 
     if text.length > MAX_BODY_CHARS
-      raise TurnEngineError,
+      raise EngineError,
         "memory text is #{text.length} chars (max #{MAX_BODY_CHARS}): " \
           "one note is one fact, write it that short or split it"
     end
 
     existing = stored_as(name)
     if existing.nil? && full?
-      raise TurnEngineError,
+      raise EngineError,
         "memory store is full (#{@max_memories} notes): consolidate what you " \
           "stored (memory.read, then one broader note) and memory.delete the " \
           "narrow ones before adding"
     end
     if existing && !overwrite
-      raise TurnEngineError,
+      raise EngineError,
         "memory '#{stem(existing)}' already exists - memory.delete it first, " \
           "pass overwrite: true to replace it, or pick a new name"
     end

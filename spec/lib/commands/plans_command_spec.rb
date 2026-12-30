@@ -18,7 +18,7 @@ RSpec.describe Commands::PlansCommand do
   end
 
   # The run's settings carry the palette (issue #286): the main-thread renderer
-  # paints with SystemSettings#output_palette, never with a TurnEngine. A palette
+  # paints with SystemSettings#output_palette, never with an Engine. A palette
   # renders the body as markdown (issue #416); 'none' renders structure with no ANSI.
   def settings_with_palette(name = 'default')
     SystemSettings.from_options({ output_palette: name })
@@ -262,7 +262,7 @@ RSpec.describe Commands::PlansCommand do
 
     # Without a palette to render with (a spec double, a bare console) the body
     # stays byte-for-byte what the file holds - the pre-#416 behaviour.
-    it 'prints the body verbatim when the turn_engine answers no palette' do
+    it 'prints the body verbatim when the engine answers no palette' do
       Dir.mktmpdir do |dir|
         write_plan(dir, 'raw', "# Title\n\nRun **bin/rspec** first.\n")
 

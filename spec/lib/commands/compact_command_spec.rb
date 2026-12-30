@@ -12,7 +12,7 @@ require 'commands/compact_command'
 # issue #253: the summary is an LLM round, so it must run on a worker thread
 # (the single-thread I/O rule, issue #40). Output lines are emitted through
 # the job's event queue (Reporting#emit_line), not written to a stream from
-# the worker thread. The command reaches the TurnEngine through the foreground
+# the worker thread. The command reaches the Engine through the foreground
 # job (#286), so the spec carries the engine on a real registry's
 # main job. Increment 4c runs the round for real: a worker on the registry and
 # a MainLoop double whose begin_turn only POSTS the QueuedEvent, exactly like
@@ -32,8 +32,8 @@ RSpec.describe Commands::CompactCommand do
   end
   let(:manager) { double('session_manager', compact_session: result) }
 
-  # A minimal stand-in for TurnEngine providing only what the command uses.
-  def build_turn_engine
+  # A minimal stand-in for Engine providing only what the command uses.
+  def build_engine
     Class.new do
       attr_accessor :session, :session_manager
 
@@ -47,14 +47,14 @@ RSpec.describe Commands::CompactCommand do
     end.new(session, manager)
   end
 
-  let(:turn_engine) { build_turn_engine }
+  let(:engine) { build_engine }
   let(:io) { StringIO.new }
   let(:ui) { UI::Console.new(stdout: io) }
 
   # A real registry whose main job carries the engine (#286): the command reads
-  # the engine through registry.foreground_job.turn_engine.
-  def registry_with_turn_engine
-    JobRegistry.new(logger: Logger.new(File::NULL)).tap { |r| r.add_job(kind: :main, turn_engine:) }
+  # the engine through registry.foreground_job.engine.
+  def registry_with_engine
+    JobRegistry.new(logger: Logger.new(File::NULL)).tap { |r| r.add_job(kind: :main, engine:) }
   end
 
   # A MainLoop stand-in for the drain STATE (#286 step 3): begin_turn only POSTS
@@ -99,7 +99,7 @@ RSpec.describe Commands::CompactCommand do
   end
 
   it 'runs the compaction inside a worker (I/O routed through the drain loop)' do
-    registry = registry_with_turn_engine
+    registry = registry_with_engine
     command(registry).handle('')
     drain_to(registry)
 
@@ -107,7 +107,7 @@ RSpec.describe Commands::CompactCommand do
   end
 
   it 'prints the resulting context size after compaction' do
-    registry = registry_with_turn_engine
+    registry = registry_with_engine
     command(registry).handle('')
     drain_to(registry)
 
@@ -123,7 +123,7 @@ RSpec.describe Commands::CompactCommand do
   it 'omits the context line when before or after is missing' do
     result[:context_before] = nil
 
-    registry = registry_with_turn_engine
+    registry = registry_with_engine
     command(registry).handle('')
     drain_to(registry)
     expect(io.string).not_to match(/🧠 ctx/)
@@ -131,7 +131,7 @@ RSpec.describe Commands::CompactCommand do
     result[:context_before] = '🧠 ctx ~62100/65536 (95%)'
     result[:context_line]   = nil
 
-    registry = registry_with_turn_engine
+    registry = registry_with_engine
     command(registry).handle('')
     drain_to(registry)
     expect(io.string).not_to match(/🧠 ctx/)
@@ -144,7 +144,7 @@ RSpec.describe Commands::CompactCommand do
   # has a spinner message of its own instead of the loop's bare default. The
   # loop renders it; this spec pins that the round carries it.
   it 'the round states its own wait so the spinner has a message' do
-    registry = registry_with_turn_engine
+    registry = registry_with_engine
     command(registry).handle('')
     drain_to(registry)
 
@@ -156,7 +156,7 @@ RSpec.describe Commands::CompactCommand do
   # to CommandHandler#report_turn_error), so a command spec no longer asserts
   # it - it asserts the worker SURVIVES a raising round.
   it 'keeps the worker parked after a raising round' do
-    registry = registry_with_turn_engine
+    registry = registry_with_engine
     allow(manager).to receive(:compact_session).and_raise(RuntimeError, 'boom')
     worker = registry.worker_for(registry.foreground_job)
 
@@ -167,7 +167,7 @@ RSpec.describe Commands::CompactCommand do
   end
 
   it 'emits lines as job events instead of writing to the stream' do
-    registry = registry_with_turn_engine
+    registry = registry_with_engine
     command(registry).handle('')
     drain_to(registry)
 

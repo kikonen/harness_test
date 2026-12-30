@@ -64,7 +64,7 @@ Verified against the seeded starter: it resolves offline via
 the measurement) works; a not-installed gem fails cleanly at `bundle install`
 rather than at `require`.
 
-## TurnEngine seeds and offline-locks it, the model manages it
+## Engine seeds and offline-locks it, the model manages it
 
 `.harness/` is a SENSITIVE path (`doc/sensitive_paths_design.md`): the model's
 file tools cannot write into it. So the scaffold has to be written by the
@@ -85,7 +85,7 @@ and no download to startup - it only records the versions ALREADY on this box. O
 a missing gem it leaves NO partial lock and the method returns false. It runs ONLY
 on a fresh seed: every later launch hits the `exist?` early return, so no bundler
 is ever spawned again. `ensure_starter!` returns `:existing` / `:seeded_locked` /
-`:seeded_unlocked` so TurnEngine can log which happened - a seed that could not lock
+`:seeded_unlocked` so Engine can log which happened - a seed that could not lock
 is visible at startup instead of surfacing later as a mid-run LoadError.
 
 A bundler failure must never crash harness startup, so any raise in `lock_seeded?`

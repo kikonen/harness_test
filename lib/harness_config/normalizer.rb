@@ -1,14 +1,14 @@
 # frozen_string_literal: true
 
 require_relative "../config_scalar"
-require_relative "../turn_engine_error"
+require_relative "../engine_error"
 require_relative "../model_profile"
 require_relative "../param_overrides"
 
 # -- HarnessConfig::Normalizer --------------------------------------------
 #
 # The normalizations HarnessConfig#initialize performs on the raw config
-# hash: defaults filled, blanks dropped, bad values raised as a TurnEngineError
+# hash: defaults filled, blanks dropped, bad values raised as an EngineError
 # naming the key. The constants they read stay on HarnessConfig (several are
 # public API); this file reopens the class and nests the module inside it,
 # so they resolve by lexical nesting.
@@ -33,7 +33,7 @@ class HarnessConfig
       profiles.each { |p| p.normalize_image_limits(MCP_IMAGE_LIMIT_DEFAULTS) }
 
       duplicate = profiles.map(&:id).tally.find { |_, count| count > 1 }&.first
-      raise TurnEngineError,
+      raise EngineError,
         "model profile id '#{duplicate}' is used by more than one entry " \
           "(an id selects exactly one profile)" if duplicate
 
@@ -51,7 +51,7 @@ class HarnessConfig
     # keep its args/env/headers and turn the server off, which deleting the entry would lose.
     def normalize_mcp_servers(list)
       list.map do |entry|
-        raise TurnEngineError,
+        raise EngineError,
           "each entry in 'mcp_servers' must be a mapping" unless entry.is_a?(Hash)
 
         name    = require_name(entry)
@@ -60,11 +60,11 @@ class HarnessConfig
         url     = ConfigScalar.nonblank(entry[:url])
 
         if command.nil? && url.nil?
-          raise TurnEngineError,
+          raise EngineError,
             "an mcp_servers entry needs a 'name' and one of 'command' or 'url' " \
               "(got: #{entry.keys.inspect})"
         end
-        raise TurnEngineError,
+        raise EngineError,
           "mcp_servers entry '#{name}' has both 'command' and 'url'" if command && url
 
         if command
@@ -96,7 +96,7 @@ class HarnessConfig
 
     def require_name(entry)
       name = ConfigScalar.nonblank(entry[:name])
-      raise TurnEngineError, "an mcp_servers entry needs a 'name'" if name.nil?
+      raise EngineError, "an mcp_servers entry needs a 'name'" if name.nil?
 
       name
     end
@@ -110,7 +110,7 @@ class HarnessConfig
       value = entry[:enabled]
       return value if value == true || value == false
 
-      raise TurnEngineError,
+      raise EngineError,
         "mcp_servers entry '#{name}' has an 'enabled' that is not true or false " \
           "(got: #{value.inspect})"
     end
@@ -142,7 +142,7 @@ class HarnessConfig
     # when it names no configured profile).
     def normalize_sub_agent_models(val)
       return {} if val.nil?
-      raise TurnEngineError,
+      raise EngineError,
         "'sub_agents.models' must be a mapping of sub-agent type to profile id" unless
         val.is_a?(Hash)
 
@@ -150,7 +150,7 @@ class HarnessConfig
       val.each do |key, id|
         type = key.to_sym
         unless SUB_AGENT_MODEL_TYPES.include?(type)
-          raise TurnEngineError,
+          raise EngineError,
             "unknown sub-agent type '#{key}' in 'sub_agents.models' " \
               "(known: #{SUB_AGENT_MODEL_TYPES.join(', ')})"
         end
@@ -168,7 +168,7 @@ class HarnessConfig
     # time - the limits are a cap, not a thing that must be named to work.
     def normalize_sub_agent_limits(val)
       return {} if val.nil?
-      raise TurnEngineError,
+      raise EngineError,
         "'sub_agents.limits' must be a mapping of sub-agent type to its limits" unless
         val.is_a?(Hash)
 
@@ -176,11 +176,11 @@ class HarnessConfig
       val.each do |key, entry|
         type = key.to_sym
         unless SUB_AGENT_MODEL_TYPES.include?(type)
-          raise TurnEngineError,
+          raise EngineError,
             "unknown sub-agent type '#{key}' in 'sub_agents.limits' " \
               "(known: #{SUB_AGENT_MODEL_TYPES.join(', ')})"
         end
-        raise TurnEngineError,
+        raise EngineError,
           "'sub_agents.limits.#{key}' must be a mapping" unless entry.is_a?(Hash)
 
         budget = {
@@ -200,7 +200,7 @@ class HarnessConfig
     # validates them where the sub-agent is built.
     def normalize_sub_agent_params(val)
       return {} if val.nil?
-      raise TurnEngineError,
+      raise EngineError,
         "'sub_agents.params' must be a mapping of sub-agent type to its " \
           "parameter overrides" unless val.is_a?(Hash)
 
@@ -208,24 +208,24 @@ class HarnessConfig
       val.each do |key, entry|
         type = key.to_sym
         unless SUB_AGENT_MODEL_TYPES.include?(type)
-          raise TurnEngineError,
+          raise EngineError,
             "unknown sub-agent type '#{key}' in 'sub_agents.params' " \
               "(known: #{SUB_AGENT_MODEL_TYPES.join(', ')})"
         end
-        raise TurnEngineError,
+        raise EngineError,
           "'sub_agents.params.#{key}' must be a mapping" unless entry.is_a?(Hash)
 
         overrides = {}
         entry.each do |param, value|
           name = param.to_sym
           unless ParamOverrides::PARAM_KEYS.key?(name)
-            raise TurnEngineError,
+            raise EngineError,
               "unknown parameter '#{param}' in 'sub_agents.params.#{key}' " \
                 "(adjustable: #{ParamOverrides::PARAM_KEYS.keys.join(', ')})"
           end
           next if value.nil?
           unless value.is_a?(String) || value.is_a?(Numeric)
-            raise TurnEngineError,
+            raise EngineError,
               "'sub_agents.params.#{key}.#{name}' must be a scalar value"
           end
           overrides[name] = value
@@ -245,7 +245,7 @@ class HarnessConfig
       mode = SAFETY_MODES[val.to_s.strip.downcase]
       return mode if mode
 
-      raise TurnEngineError,
+      raise EngineError,
         "command_safety_auto_approve must be one of " \
           "#{SAFETY_MODES.keys.join(', ')} (or true/false), got: #{val.inspect}"
     end

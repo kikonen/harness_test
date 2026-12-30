@@ -51,7 +51,7 @@ class CommandRunner
     label: "shell.run", title_fmt: TOOL_TITLE,
     ui: nil,
     list: :tool,
-    turn_engine: nil,
+    engine: nil,
     auto_approve_all: false,
     logger:
   )
@@ -63,7 +63,7 @@ class CommandRunner
     @ui        = ui
     @list      = list.to_sym
     @safety_client = nil
-    @turn_engine = turn_engine
+    @engine = engine
     @auto_approve_all = auto_approve_all
     @allowlist = CommandAllowlist.new(
       file_list.workdir,
@@ -338,7 +338,7 @@ class CommandRunner
       safety_client,
       session_chain,
       commands,
-      tools: turn_engine_tools,
+      tools: engine_tools,
       logger:)
 
     verdicts = results.values.compact
@@ -352,15 +352,15 @@ class CommandRunner
   end
 
   def safety_client
-    @safety_client ||= @turn_engine&.client
+    @safety_client ||= @engine&.client
   end
 
-  def turn_engine_tools
-    @turn_engine&.tools_payload
+  def engine_tools
+    @engine&.tools_payload
   end
 
   def session_chain
-    @turn_engine&.session&.chain&.to_a
+    @engine&.session&.chain&.to_a
   end
 
   def verdict_note(verdict)
@@ -432,7 +432,7 @@ class CommandRunner
     return nil unless worker
 
     handle = command_handle(command).sub(/ \.\.\.\z/, "")
-    suffix = @turn_engine&.tool_wait_suffix
+    suffix = @engine&.tool_wait_suffix
     worker.push_event(type: :spinner_detail, origin: @label,
                     content: { message: "#{@label}: #{handle}", suffix: })
   end

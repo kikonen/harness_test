@@ -14,11 +14,11 @@ RSpec.describe Commands::ToolsCommand do
   end
 
   def run_command(registry)
-    turn_engine = Object.new
-    turn_engine.define_singleton_method(:tool_registry) { registry }
+    engine = Object.new
+    engine.define_singleton_method(:tool_registry) { registry }
     stdout = StringIO.new
     job_registry = JobRegistry.new(logger: Logger.new(File::NULL))
-    job_registry.add_job(kind: :main, turn_engine:)
+    job_registry.add_job(kind: :main, engine:)
     described_class.new(registry: job_registry, file_list: nil,
                         ui: UI::Console.new(stdout: stdout)).handle('')
     stdout.string

@@ -69,13 +69,13 @@ So presentation hangs off the sink the dialog was ALREADY handed:
   answered per line (the live-reader pattern `FileList#posture` uses for YOLO,
   issue #274) - and answers `#paint(role, text)`. With no palette the text comes
   back byte-for-byte unchanged, which is what `--no-color`, a StringIO console in
-  a spec, and any console built before the TurnEngine exists need.
+  a spec, and any console built before the Engine exists need.
 - `UI::Dialog` asks the console it was given, guarded by
   `respond_to?(:paint)`, so a sink that only answers `puts`/`print` still gets a
   plain dialog.
 - One wiring point: `CLI#initialize` builds the single console every dialog and
-  status line reaches, with `palette: -> { @turn_engine&.output_palette }`. The
-  console exists before the TurnEngine that resolves the palette and `/palette` can
+  status line reaches, with `palette: -> { @engine&.output_palette }`. The
+  console exists before the Engine that resolves the palette and `/palette` can
   change it mid-run, hence the callable.
 - `MainLoop#handle_request` serves a task-routed dialog on **the run's own
   console** - the same stream pair the drain loop renders to, so it already

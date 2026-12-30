@@ -6,7 +6,7 @@ may produce an image too: `file.image` reads an image off disk and `web.fetch`
 fetches one over http. The harness' message chain is text-only,
 so the question is what the model is actually given when a tool returns
 pixels. This document owns the decision; `ImageDelivery` is the single place
-that makes it, and the MCP adapter, `TurnEngine` and the LLM backends may not
+that makes it, and the MCP adapter, `Engine` and the LLM backends may not
 each invent their own answer.
 
 ## The bug this fixes
@@ -165,7 +165,7 @@ bumped past a taken path (issue #276's resume rule).
 
 ## Base64 lives only in the live working chain
 
-`TurnEngine#call_llm` attaches the inlined payloads to the tool message as
+`Engine#call_llm` attaches the inlined payloads to the tool message as
 `images: [{ mime_type:, base64: }]`. This is deliberate: `Session#estimate_tokens`
 counts them, so the token estimate and the in-loop compact trigger SEE the cost
 - an uncounted 1.6 MB data URI is four times a 65536-token window, and the one

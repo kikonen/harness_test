@@ -16,7 +16,7 @@ RSpec.describe Chain::Messages do
   end
 
   describe 'the appenders' do
-    it 'builds one entry per thing the turn_engine adds' do
+    it 'builds one entry per thing the engine adds' do
       chain.user('do the thing')
       chain.assistant_turn({ role: 'assistant', content: nil,
                              tool_calls: [{ id: 'c1', function: { name: 'x' } }] })

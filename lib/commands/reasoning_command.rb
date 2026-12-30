@@ -91,7 +91,7 @@ module Commands
     # issue #98: the reasoning of the last response, which is otherwise only visible
     # in .harness/sessions/<session-id>/context.log. Explicit because it is lengthy.
     def dump
-      reasoning = foreground_turn_engine.session.last_reasoning
+      reasoning = foreground_engine.session.last_reasoning
       if reasoning.nil? || reasoning.strip.empty?
         emit_role(
           :note,

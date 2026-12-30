@@ -10,11 +10,11 @@ RSpec.describe Commands::SessionClearCommand do
     cleared = 0
     session = Object.new
     session.define_singleton_method(:clear) { cleared += 1 }
-    turn_engine = Object.new
-    turn_engine.define_singleton_method(:session) { session }
+    engine = Object.new
+    engine.define_singleton_method(:session) { session }
     stdout = StringIO.new
     registry = JobRegistry.new(logger: Logger.new(File::NULL))
-    registry.add_job(kind: :main, turn_engine:)
+    registry.add_job(kind: :main, engine:)
     described_class.new(registry:, file_list: nil,
                         ui: UI::Console.new(stdout: stdout)).handle('')
     [stdout.string, cleared]
@@ -38,15 +38,15 @@ RSpec.describe Commands::SessionClearCommand do
 
   it 'propagates a session failure rather than confirming a clear that never happened' do
     session = Object.new
-    session.define_singleton_method(:clear) { raise TurnEngineError, 'session locked' }
-    turn_engine = Object.new
-    turn_engine.define_singleton_method(:session) { session }
+    session.define_singleton_method(:clear) { raise EngineError, 'session locked' }
+    engine = Object.new
+    engine.define_singleton_method(:session) { session }
     registry = JobRegistry.new(logger: Logger.new(File::NULL))
-    registry.add_job(kind: :main, turn_engine:)
+    registry.add_job(kind: :main, engine:)
     cmd = described_class.new(registry:, file_list: nil,
                               ui: UI::Console.new(stdout: StringIO.new))
 
-    expect { cmd.handle('') }.to raise_error(TurnEngineError, /session locked/)
+    expect { cmd.handle('') }.to raise_error(EngineError, /session locked/)
   end
 
   it 'declares its HELP entry in the session group' do

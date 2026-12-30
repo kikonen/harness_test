@@ -18,7 +18,7 @@ of `{type, origin, content}` blobs:
 
 - `type` - what KIND of output this is (`:response`, `:stats`, `:plan`,
   `:status_ok`, `:system`, `:error`, ...), so a renderer can style it distinctly.
-- `origin` - WHERE it came from (`:session_manager`, `:turn_engine`, ...). For a
+- `origin` - WHERE it came from (`:session_manager`, `:engine`, ...). For a
   STATUS entry it is the tool or caller NAME (`"file.read"`, `"shell.run"`,
   `"access"`): the bracket label a renderer needs in order to rebuild the line.
 - `content` - the text itself. A status entry may hold a MULTI-LINE message (a
@@ -85,7 +85,7 @@ never an accumulation) and is never windowed.
 
 ## Ownership
 
-There is ONE buffer per run. It is held by the TurnEngine as a TEMPORARY home (the
+There is ONE buffer per run. It is held by the Engine as a TEMPORARY home (the
 registry owns it per job); a worker reads that buffer off its job (`job.buffer`), so a
 worker does not own a separate store any more. The DRAIN LOOP is the single writer
 (one put per output event it reads from the outbox); worker-thread code NEVER
@@ -117,7 +117,7 @@ redrawn exchange looks like the original one (labels, colors, markdown posture
 all respected).
 
 Ownership at the run level (issue #286): the run record is the FOREGROUND job's
-`OutputBuffer`, held by the `JobRegistry` - not by the TurnEngine, which is a
+`OutputBuffer`, held by the `JobRegistry` - not by the Engine, which is a
 single-LLM turn engine and "cannot be both". The CLI owns the registry, builds
 it from the resolved buffer limits and registers the main turn as job #0.
 A worker reads the buffer off its job (its own job's buffer under the registry), so

@@ -35,7 +35,7 @@ has its own name.
   save target. The CLI builds or resumes exactly one; ACP builds one per ACP
   session (D1, decided).
 - **ACP session** - a wire-level session (session/new, session/prompt, ...),
-  a protocol term fixed by the ACP spec. TurnEngine code says "ACP session" when
+  a protocol term fixed by the ACP spec. Engine code says "ACP session" when
   it means this, never bare "session".
 - **conversation** (chain) - a job's message chain: the `Session` class and
   its per-job messages.json / session.json.
@@ -48,13 +48,13 @@ Rule: at process/global level the word "session" does not appear; every use of
 ### The word "harness"
 
 The rename (#791) took the class sense out of the word: the per-job engine is
-`TurnEngine` (ONE per job - the turn engine and its conversation,
-doc/turn_engine_job_design.md), the per-context log is `context.log`, and the
-derived names are TurnEngineError, TurnEngineFactory, add_turn_engine_job.
+`Engine` (ONE per job - the turn engine and its conversation,
+doc/engine_job_design.md), the per-context log is `context.log`, and the
+derived names are EngineError, EngineFactory, add_engine_job.
 What is left of "harness" is the app sense, owned by #7 (the app name): the
 whole system, the `.harness/` state dir, `bin/harness`, the `harness.md` rules
 file, the `harness.restart` tool. Until #7 lands the rule: "the harness" means
-the system/app; the class is always "TurnEngine".
+the system/app; the class is always "Engine".
 
 ## What a session context owns
 
@@ -220,7 +220,7 @@ StatusLine is one place to re-home.
   them until a rename slice lands.
 - D5: this plan subsumes #762 (close it on the owner's word);
   #776 is the umbrella.
-- D6 (decided): the "harness" rename (TurnEngine class, derived names, log file
+- D6 (decided): the "harness" rename (Engine class, derived names, log file
   naming) is #791 - an isolated slice of this wave; bin/harness and
   .harness/ stay with #7 (app naming).
 

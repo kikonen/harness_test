@@ -51,7 +51,7 @@ no method call on user text.
 ## Missing variable: a config error, not a silent empty
 
 If `${NAME}` is referenced and `NAME` is not in the environment, `expand_env`
-raises `TurnEngineError` naming the variable. Expanding to `""` instead would let a
+raises `EngineError` naming the variable. Expanding to `""` instead would let a
 forgotten `export` surface later as an opaque 401 from the model or a failed MCP
 connect - the kind of failure that reads as "the server is broken" rather than
 "you did not set the variable the config points at". Failing at startup, with

@@ -1,15 +1,15 @@
 # frozen_string_literal: true
 
-require_relative "turn_engine_error"
+require_relative "engine_error"
 require_relative "chain"
 require_relative "tool"
 require_relative "turn_context"
 
-# The per-turn tool loop extracted off TurnEngine (issue #582). One short-lived
+# The per-turn tool loop extracted off Engine (issue #582). One short-lived
 # object per turn: everything it needs arrives in the TurnContext built by
-# TurnEngine#call_llm, and what the turn learns goes back through that context
+# Engine#call_llm, and what the turn learns goes back through that context
 # (stats, the last request's rate) and its return value. Nothing here names
-# TurnEngine.
+# Engine.
 class TurnRunner
   def initialize(context)
     @ctx = context

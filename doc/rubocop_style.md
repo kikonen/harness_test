@@ -6,7 +6,7 @@ and leaves the rest off. Read this before editing the config: a cop that looks
 
 Counts were measured with **RuboCop 1.92.0** (ruby 4.0.7 locally, CI pins
 ruby 4.0 on ubuntu-latest, which only builds the latest patch of a series) over
-`lib/**`, `spec/**` and `turn_engine.rb` at the state of the
+`lib/**`, `spec/**` and `engine.rb` at the state of the
 `feature/issue-302-rubocop` branch. Counts are a snapshot, not a live number.
 
 ---
@@ -79,7 +79,7 @@ candidate style against ONLY that file and seeing which setting accepts
 def not_this
   Worker.emit(:spinner_detail, origin: :session_manager,
             content: { message: "Compacting session (#{before} messages to summary)",
-                       suffix: -> { @turn_engine.context_indicator_live } })
+                       suffix: -> { @engine.context_indicator_live } })
 end
 
 # want_this - short lines, fixed continuation indent, the closing brackets end
@@ -90,7 +90,7 @@ def want_this
     origin: :session_manager,
     content: {
       message: "Compacting session (#{before} messages to summary)",
-      suffix: -> { @turn_engine.context_indicator_live }
+      suffix: -> { @engine.context_indicator_live }
     })
 end
 ```
@@ -126,7 +126,7 @@ line above, which is where a wall of text starts.
 
 `EmptyLinesAround{Class,Block}Body` are pinned to `no_empty_lines` (the repo's
 practice: the `empty_lines` style would fire 162 times on ClassBody and 204 on
-BlockBody over `lib/` + `turn_engine.rb`).
+BlockBody over `lib/` + `engine.rb`).
 `EmptyLinesAroundMethodBody` is plain `Enabled: true` - **it does not accept
 `EnforcedStyle`**, and rubocop warns on every run and ignores the setting, so a
 measurement made with that setting on is meaningless.
@@ -173,9 +173,9 @@ Ruby itself writes without parens (`puts`, `print`, `p`, `warn`, `raise`, `exit`
 `sleep`, `yield`, `emit_line` - the `yield` entry never fires). A log line reads
 as a sentence: the receiver says who speaks, the method says how loud, the
 argument IS the message; the brackets only interrupt it. Measured, the exemption
-is precise: no non-logger receiver in `lib/**` or `turn_engine.rb` answers to those
+is precise: no non-logger receiver in `lib/**` or `engine.rb` answers to those
 five names, so widening `AllowedMethods` cannot excuse a paren-free call
-anywhere else. Re-measured over `lib/**` + `turn_engine.rb` at RuboCop 1.92.0 after
+anywhere else. Re-measured over `lib/**` + `engine.rb` at RuboCop 1.92.0 after
 the sweep: 69 logger-level calls, 0 parenthesized (`info` 44, `warn` 20,
 `error` 4, `debug` 1).
 
@@ -230,7 +230,7 @@ baseline (1149 baselined offenses kept firing on a clean tree). Removing
 
 `Layout/EndOfLine` is **disabled** (issue #318). The default style `native`
 means CRLF on a Windows checkout and fires on all 83 files of `lib/**/*.rb` +
-`turn_engine.rb` there (measured with RuboCop 1.92.0; all 83 are LF on disk) - a cop
+`engine.rb` there (measured with RuboCop 1.92.0; all 83 are LF on disk) - a cop
 whose idea of correct depends on the OS of whoever runs it cannot be a house
 rule. `EnforcedStyle: lf` is not the fix either: the tree deliberately allows
 CRLF files (`*.bat`, `*.cmd` are `eol=crlf` in `.gitattributes`), so `lf` would
@@ -250,7 +250,7 @@ trailing whitespace where it split an argument list - `Layout/TrailingWhitespace
 
 Double quotes everywhere; the repo's older single-quote habit is dropped. Cost
 measured before deciding: 5062 offenses to flip vs 62 for the other direction.
-Applied as one mechanical commit over `lib/` + `turn_engine.rb` (989 lines, 81
+Applied as one mechanical commit over `lib/` + `engine.rb` (989 lines, 81
 files); 10 offenses remain baselined (heredocs and strings needing inner
 quotes).
 
@@ -270,7 +270,7 @@ reformat was verified that way, 1697 nodes, only the constant moved).
 `.c` runs on nil when `a` was nil) was baselined for exactly two files:
 `file_delete_tool.rb` and `file_rename_tool.rb`. Both were real bugs, not taste
 problems: the tool had already deleted / moved the file before the raise, and
-`TurnEngine#execute_tool_call` turned the exception into `error: undefined method
+`Engine#execute_tool_call` turned the exception into `error: undefined method
 'clear' for nil`, so the model was told a successful change had failed and would
 typically retry it (issue #335). `dir_delete_tool.rb` guards both hops and never
 appeared in the baseline - the sibling that was already right.

@@ -9,7 +9,7 @@ require 'fileutils'
 # specs drive the builder directly - a settings stand-in, a real temp workdir -
 # and pin the read-level behaviour (issues #223/#341); the engine-level shape
 # (the prompt reaching the session chain, the rules reload path) stays in
-# spec/lib/turn_engine/turn_engine_system_prompt_spec.rb.
+# spec/lib/engine/engine_system_prompt_spec.rb.
 RSpec.describe SystemPromptBuilder do
   let(:logger) { Logger.new(File::NULL) }
   let(:workdir) { Dir.mktmpdir('prompt-builder') }

@@ -11,10 +11,10 @@ require_relative "tool"
 # array (issue #461, observed with qwen): a <tool_call> wrapper around
 # <function=NAME> blocks with <parameter=KEY>value</parameter> bodies. Produces
 # the same synthetic [{ id:, function: { name:, arguments: } }] shape the tool
-# loop already consumes, so execution stays inside TurnEngine#execute_tool_call.
+# loop already consumes, so execution stays inside Engine#execute_tool_call.
 #
 # The one guard against running prose that merely QUOTES a call: a parsed name
-# only becomes a call when it maps to a registered tool (TurnEngine keeps a
+# only becomes a call when it maps to a registered tool (Engine keeps a
 # TextToolCallParser per run for exactly this registry). Rationale:
 # doc/text_tool_call_design.md.
 class TextToolCallParser

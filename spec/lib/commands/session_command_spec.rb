@@ -32,12 +32,12 @@ RSpec.describe Commands::SessionCommand do
     session.define_singleton_method(:session_id_seen) { @session_id }
     session.define_singleton_method(:tag_seen) { @tag }
     session.define_singleton_method(:log_file_seen) { @log_file }
-    turn_engine = Object.new
-    turn_engine.define_singleton_method(:session) { session }
-    turn_engine.define_singleton_method(:markdown_max_width) { nil }
+    engine = Object.new
+    engine.define_singleton_method(:session) { session }
+    engine.define_singleton_method(:markdown_max_width) { nil }
     stdout = StringIO.new
     registry = JobRegistry.new(logger: Logger.new(File::NULL))
-    registry.add_job(kind: :main, turn_engine:)
+    registry.add_job(kind: :main, engine:)
     described_class.new(registry:, file_list: nil, locator:,
                         ui: UI::Console.new(stdout: stdout)).handle('')
     [stdout.string, session]

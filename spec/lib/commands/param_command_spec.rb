@@ -18,7 +18,7 @@ RSpec.describe Commands::ParamCommand do
   let(:param) { ParamOverrides.new(config, profile: -> { profile }) }
 
   # Minimal engine double: the command only reads .session_manager.
-  let(:turn_engine) do
+  let(:engine) do
     po = param # captured: the singleton-method blocks run on a bare Object
     sm = Object.new
     sm.define_singleton_method(:param_overrides) { po }
@@ -30,7 +30,7 @@ RSpec.describe Commands::ParamCommand do
   def run_command(args = '')
     io = StringIO.new
     registry = JobRegistry.new(logger: Logger.new(File::NULL))
-    registry.add_job(kind: :main, turn_engine: turn_engine)
+    registry.add_job(kind: :main, engine: engine)
     described_class.new(registry:, file_list: nil,
                         ui: UI::Console.new(stdout: io)).handle(args)
     io.string
@@ -91,7 +91,7 @@ RSpec.describe Commands::ParamCommand do
 
   it 'reports an unknown parameter' do
     expect { run_command('bogus 1') }
-      .to raise_error(TurnEngineError, /unknown parameter 'bogus'/)
+      .to raise_error(EngineError, /unknown parameter 'bogus'/)
   end
 
   it 'prints usage when given too many arguments' do

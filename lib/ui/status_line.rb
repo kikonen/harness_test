@@ -43,22 +43,22 @@ module UI
     # only when the editor takes the line over. The job tag is on it whether or not
     # the job has an engine yet - it names WHICH job the next prompt goes to.
     def modeline_text
-      turn_engine = owner.shown_job&.turn_engine
+      engine = owner.shown_job&.engine
       tags = [Badges.job_tag(owner.shown_job, peers: active_agent_count)].compact
 
-      if turn_engine
-        manager = turn_engine.session_manager
+      if engine
+        manager = engine.session_manager
         profile = manager&.active_profile_name
         effort  = manager&.param_overrides&.reasoning_effort_display
         tags.unshift("[#{profile ? "#{profile} (#{effort})" : effort}]")
-        badge   = Badges.mode_badge(turn_engine)
+        badge   = Badges.mode_badge(engine)
         tags   << badge if badge
         retry_tag = Badges.retry_badge(owner.shown_job)
         tags     << retry_tag if retry_tag
       end
 
       prefix = "#{tags.join(' ')} > "
-      ctx = turn_engine&.context_indicator
+      ctx = engine&.context_indicator
       ctx ? "#{ctx} #{prefix}" : prefix
     end
 
@@ -81,7 +81,7 @@ module UI
       spinner.badge = lambda do
         Badges.turn_badge(
           job: owner.shown_job,
-          turn_engine: owner.worker.turn_engine,
+          engine: owner.worker.engine,
           peers: active_agent_count)
       end
       spinner.elapsed = -> { owner.worker.elapsed_label }

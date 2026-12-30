@@ -12,7 +12,7 @@ require 'file_list'
 # issue #276: SessionLocator is the single place that knows WHERE a session
 # lives and WHICH session this run is. It is pure path logic - constructing it
 # must never create anything on disk (that is what lets CLI settle identity
-# before any TurnEngine, logger or history file exists).
+# before any Engine, logger or history file exists).
 RSpec.describe SessionLocator do
   let(:workdir) { Dir.mktmpdir('locator-spec') }
   let(:locator) { described_class.new(workdir) }
@@ -165,15 +165,15 @@ RSpec.describe SessionLocator do
       seed_session('abcdef02-1111-2222-3333-444444444444')
 
       expect { locator.find_session_file('abcdef') }
-        .to raise_error(TurnEngineError, /ambiguous session id 'abcdef'/)
+        .to raise_error(EngineError, /ambiguous session id 'abcdef'/)
     end
 
     it 'rejects an id that cannot be a directory name' do
       # A path-shaped id must not be globbed against the sessions dir.
       expect { locator.find_session_file('../escape') }
-        .to raise_error(TurnEngineError, /invalid session id/)
-      expect { locator.find_session_file('') }.to raise_error(TurnEngineError, /invalid/)
-      expect { locator.find_session_file(nil) }.to raise_error(TurnEngineError, /invalid/)
+        .to raise_error(EngineError, /invalid session id/)
+      expect { locator.find_session_file('') }.to raise_error(EngineError, /invalid/)
+      expect { locator.find_session_file(nil) }.to raise_error(EngineError, /invalid/)
     end
   end
 
@@ -200,14 +200,14 @@ RSpec.describe SessionLocator do
       seed_session(sid_a)
 
       expect { locator.find_id!('no-such-tag') }
-        .to raise_error(TurnEngineError, /no saved session matching 'no-such-tag'/)
+        .to raise_error(EngineError, /no saved session matching 'no-such-tag'/)
     end
 
     it 'is ambiguous when two saved sessions carry the same tag' do
       seed_tagged(sid_a, 'dup')
       seed_tagged(sid_b, 'dup')
 
-      expect { locator.find_id!('dup') }.to raise_error(TurnEngineError, /ambiguous tag 'dup'/)
+      expect { locator.find_id!('dup') }.to raise_error(EngineError, /ambiguous tag 'dup'/)
     end
 
     it '#tag_taken? is true for another session and false for the current run' do
@@ -256,7 +256,7 @@ RSpec.describe SessionLocator do
       # A typo'd resume id must not silently start an unrelated empty session
       # the user believes is theirs.
       expect { locator.resolve_id(resume: 'deadbeef') }
-        .to raise_error(TurnEngineError, /no saved session matching 'deadbeef'/)
+        .to raise_error(EngineError, /no saved session matching 'deadbeef'/)
     end
   end
 
@@ -272,7 +272,7 @@ RSpec.describe SessionLocator do
 
     it 'raises for an unknown id' do
       expect { locator_for('deadbeef').read_session }
-        .to raise_error(TurnEngineError, /no saved session matching/)
+        .to raise_error(EngineError, /no saved session matching/)
     end
   end
 
@@ -639,7 +639,7 @@ RSpec.describe SessionLocator do
       seed_system(sid_a, jobs: [0])
 
       expect { locator_for(sid_a).read_job_record(5) }
-        .to raise_error(TurnEngineError, /no job record for job 5 of session/)
+        .to raise_error(EngineError, /no job record for job 5 of session/)
     end
 
     it 'reports a layered system dir as a run, and a #207 dir as not' do
@@ -674,16 +674,16 @@ RSpec.describe SessionLocator do
       seed_session(sid_b)
 
       expect { locator_for(sid_b).read_system }
-        .to raise_error(TurnEngineError, /no system record for session/)
+        .to raise_error(EngineError, /no system record for session/)
       expect { locator_for(sid_c).read_system }
-        .to raise_error(TurnEngineError, /no system record for session/)
+        .to raise_error(EngineError, /no system record for session/)
     end
 
     it 'raises reading a job session that is not there' do
       seed_system(sid_a, jobs: [0])
 
       expect { locator_for(sid_a).read_job_session(5) }
-        .to raise_error(TurnEngineError, /no session for job 5 of session/)
+        .to raise_error(EngineError, /no session for job 5 of session/)
     end
   end
 end

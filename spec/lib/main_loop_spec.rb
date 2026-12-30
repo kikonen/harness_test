@@ -3,7 +3,7 @@
 require 'logger'
 require 'main_loop'
 require 'worker'
-require 'turn_engine'
+require 'engine'
 require 'input_path'
 require 'job_registry'
 require 'ui/spinner'
@@ -223,9 +223,9 @@ RSpec.describe MainLoop do
   # issue #224 follow-up: the spinner badge ALWAYS shows the command
   # consent mode (live, re-read every frame) when the harness exposes it.
   describe 'MainLoop#ensure_spinner_running mode badge (issue #224 follow-up)' do
-    def mode_turn_engine(label)
+    def mode_engine(label)
       # #286: the consent/stream labels live under engine#settings; the plan
-      # label is TurnEngine-owned. A stand-in settings answers the posture labels.
+      # label is Engine-owned. A stand-in settings answers the posture labels.
       settings = Object.new
       settings.define_singleton_method(:command_mode_label) { label }
       settings.define_singleton_method(:stream_mode_label) { nil }
@@ -235,24 +235,24 @@ RSpec.describe MainLoop do
       h
     end
 
-    def loop_with_turn_engine(turn_engine)
+    def loop_with_engine(engine)
       loop_ = spec_loop
-      loop_.worker.turn_engine = turn_engine
+      loop_.worker.engine = engine
       loop_
     end
 
-    it 'installs a live badge callable when the turn_engine has a mode label' do
-      loop_with_turn_engine(mode_turn_engine('AUTO-APPROVE')).ensure_spinner_running
+    it 'installs a live badge callable when the engine has a mode label' do
+      loop_with_engine(mode_engine('AUTO-APPROVE')).ensure_spinner_running
 
-      expect(loop_with_turn_engine(nil).worker).not_to be_nil
-      loop_ = loop_with_turn_engine(mode_turn_engine('AUTO-APPROVE'))
+      expect(loop_with_engine(nil).worker).not_to be_nil
+      loop_ = loop_with_engine(mode_engine('AUTO-APPROVE'))
       loop_.ensure_spinner_running
       expect(loop_.visible_spinner.badge).to respond_to(:call)
       expect(loop_.visible_spinner.badge.call).to eq('[job 0 main] [AUTO-APPROVE]')
     end
 
-    it 'installs no badge when there is no turn_engine at all (unit-test turn_engine)' do
-      loop_ = loop_with_turn_engine(nil) # the job half of the badge needs no turn_engine
+    it 'installs no badge when there is no engine at all (unit-test engine)' do
+      loop_ = loop_with_engine(nil) # the job half of the badge needs no engine
       loop_.ensure_spinner_running
 
       # The job half exists on its own: a badge names which job is working even
@@ -263,13 +263,13 @@ RSpec.describe MainLoop do
     # #548: the spinner line must say WHICH job is working once a run has more
     # than one agent. The badge carries it ahead of the posture tags.
     describe 'the job half of the badge (issue #548)' do
-      def job_loop(kind, turn_engine: nil)
+      def job_loop(kind, engine: nil)
         registry = JobRegistry.new(logger:)
         registry.add_job(kind: kind)
         ui = UI::Console.new(stdout: StringIO.new, stdin: StringIO.new)
         loop_ = MainLoop.new(system_saver: LoopBeatSaver.new, registry:, ui:, commands: Object.new,
                                     input_path: InputPath.new(ui:, logger:), settings:, logger:)
-        loop_.worker.turn_engine = turn_engine
+        loop_.worker.engine = engine
         loop_
       end
 
@@ -280,7 +280,7 @@ RSpec.describe MainLoop do
       end
     end
 
-    def posture_turn_engine(consent, stream, plan = nil)
+    def posture_engine(consent, stream, plan = nil)
       settings = Object.new
       settings.define_singleton_method(:command_mode_label) { consent }
       settings.define_singleton_method(:stream_mode_label) { stream }
@@ -290,36 +290,36 @@ RSpec.describe MainLoop do
       h
     end
 
-    it 'installs a badge when the turn_engine only exposes the plan label' do
-      turn_engine = posture_turn_engine(nil, nil, 'PLAN')
-      loop_ = loop_with_turn_engine(turn_engine)
+    it 'installs a badge when the engine only exposes the plan label' do
+      engine = posture_engine(nil, nil, 'PLAN')
+      loop_ = loop_with_engine(engine)
       loop_.ensure_spinner_running
 
       expect(loop_.visible_spinner.badge.call).to eq('[job 0 main] [PLAN]')
     end
 
-    it 'installs a badge when the turn_engine only exposes the stream label' do
-      turn_engine = posture_turn_engine(nil, 'STREAM')
-      loop_ = loop_with_turn_engine(turn_engine)
+    it 'installs a badge when the engine only exposes the stream label' do
+      engine = posture_engine(nil, 'STREAM')
+      loop_ = loop_with_engine(engine)
       loop_.ensure_spinner_running
 
       expect(loop_.visible_spinner.badge.call).to eq('[job 0 main] [STREAM]')
     end
 
     it 're-reads both tags on every frame (a mid-turn toggle shows at once)' do
-      turn_engine = posture_turn_engine('MANUAL', nil)
-      loop_ = loop_with_turn_engine(turn_engine)
+      engine = posture_engine('MANUAL', nil)
+      loop_ = loop_with_engine(engine)
       loop_.ensure_spinner_running
       badge = loop_.visible_spinner.badge
 
       expect(badge.call).to eq('[job 0 main] [MANUAL]')
-      turn_engine.settings.define_singleton_method(:command_mode_label) { 'YOLO' }
-      turn_engine.settings.define_singleton_method(:stream_mode_label) { 'STREAM' }
+      engine.settings.define_singleton_method(:command_mode_label) { 'YOLO' }
+      engine.settings.define_singleton_method(:stream_mode_label) { 'STREAM' }
       expect(badge.call).to eq('[job 0 main] [YOLO] [STREAM]')
     end
 
     it 'does not replace an already running spinner' do
-      loop_ = loop_with_turn_engine(nil)
+      loop_ = loop_with_engine(nil)
       first = UI::Spinner.new('first', nil, ui: loop_.ui)
       first.start
       loop_.spinner = first
@@ -330,7 +330,7 @@ RSpec.describe MainLoop do
     end
 
     it 'a rebuilt spinner re-plays the recorded spinner detail' do
-      loop_ = loop_with_turn_engine(nil)
+      loop_ = loop_with_engine(nil)
       event = { type: :spinner_detail, origin: :task, job: 0,
                 content: { message: 'Sending', suffix: 'ctx 9%' } }
       loop_.registry.record(event)
@@ -342,14 +342,14 @@ RSpec.describe MainLoop do
     end
 
     it 'installs a live elapsed clock on the spinner' do
-      loop_ = loop_with_turn_engine(nil)
+      loop_ = loop_with_engine(nil)
       loop_.ensure_spinner_running
 
       expect(loop_.visible_spinner.elapsed).to respond_to(:call)
     end
 
     it 'elapsed_label is nil before the worker has served a turn' do
-      loop_ = loop_with_turn_engine(nil)
+      loop_ = loop_with_engine(nil)
       loop_.ensure_spinner_running
 
       expect(loop_.worker.elapsed_label).to be_nil
@@ -554,19 +554,19 @@ RSpec.describe MainLoop do
     end
   end
 
-  describe 'MainLoop#read_pending_note? with no turn_engine (the guard, at unit level)' do
+  describe 'MainLoop#read_pending_note? with no engine (the guard, at unit level)' do
     # The CLI always builds the worker with the job's engine, so the
     # engine-less loop is not a production path any more. The guard itself is
     # still real and is pinned at unit level: a worker with no engine never
     # reads stdin, so nothing on the note path can consume a line the dialog
     # needs.
-    it 'never polls stdin for a worker with no turn_engine' do
+    it 'never polls stdin for a worker with no engine' do
       fake_in = Object.new
       def fake_in.input_pending?
-        raise 'stdin must not be polled without a turn_engine'
+        raise 'stdin must not be polled without an engine'
       end
       def fake_in.gets
-        raise 'stdin must not be read without a turn_engine'
+        raise 'stdin must not be read without an engine'
       end
 
       ui = UI::Console.new(stdout: StringIO.new, stdin: fake_in)
@@ -614,10 +614,10 @@ RSpec.describe MainLoop do
     # A stand-in engine whose session manager records the instructions its
     # turns ran: the worker's :submit round calls run_prompt with the submit's
     # text, so what lands here proves an idle submit ran as its own turn.
-    def note_turn_engine
+    def note_engine
       recorded = []
       manager  = Class.new do
-        # Job#attach_turn_engine wires the manager to its job, as for a real one.
+        # Job#attach_engine wires the manager to its job, as for a real one.
         attr_accessor :owner_job
 
         def initialize(recorded)
@@ -660,13 +660,13 @@ RSpec.describe MainLoop do
       path = InputPath.new(ui: ui, editor: editor, logger:)
       loop_, worker = worker_loop(ui:, input_path: path, commands:)
       # The engine is wired on the JOB, so the turn's session manager - the
-      # claim point - is the double's, exactly as Job#attach_turn_engine wires it.
-      worker.job.attach_turn_engine(note_turn_engine)
-      worker.turn_engine = worker.job.turn_engine
+      # claim point - is the double's, exactly as Job#attach_engine wires it.
+      worker.job.attach_engine(note_engine)
+      worker.engine = worker.job.engine
       loop_
     end
 
-    # note_turn_engine is wired onto the job (not only the worker) so the turn's
+    # note_engine is wired onto the job (not only the worker) so the turn's
     # session manager - the claim point - is the double's.
     it "sends a '/command' submit to the handler, not the note path" do
       loop_ = loop_for_submit('/yolo')
@@ -674,7 +674,7 @@ RSpec.describe MainLoop do
       loop_.read_pending_note?
 
       expect(loop_.commands.seen).to eq(['/yolo'])
-      expect(loop_.worker.turn_engine.notes).to be_empty # never injected as a steering note
+      expect(loop_.worker.engine.notes).to be_empty # never injected as a steering note
     end
 
     # A bare submit with NO live turn is not steering for some later turn: the
@@ -691,10 +691,10 @@ RSpec.describe MainLoop do
 
       # The worker ran it as a run_prompt round on its own thread.
       deadline = Time.now + 2.0
-      while worker.turn_engine.notes.empty? && Time.now < deadline
+      while worker.engine.notes.empty? && Time.now < deadline
         loop_.drain_tick(loop_.shown_job)
       end
-      expect(worker.turn_engine.notes).to eq(['please run it with yolo off'])
+      expect(worker.engine.notes).to eq(['please run it with yolo off'])
       expect(worker.job.event_queue.pending_kinds).to be_empty
       worker.stop
     end
@@ -720,7 +720,7 @@ RSpec.describe MainLoop do
       # admit it, so the main thread reads the probes rather than the window.
       expect(loop_.shown_job.event_queue.inbox_empty?).to be false
       expect(loop_.shown_job.inbox_empty?).to be false
-      expect(loop_.worker.turn_engine.notes).to be_empty
+      expect(loop_.worker.engine.notes).to be_empty
       worker.stop
     end
 
@@ -730,7 +730,7 @@ RSpec.describe MainLoop do
       loop_.read_pending_note?
 
       expect(loop_.commands.seen).to eq(['/yolo on'])
-      expect(loop_.worker.turn_engine.notes).to be_empty
+      expect(loop_.worker.engine.notes).to be_empty
     end
 
     # The loop always dispatches a "/command" submit to its commands object:
@@ -742,7 +742,7 @@ RSpec.describe MainLoop do
       loop_.read_pending_note?
 
       expect(loop_.commands.seen).to eq(['/stream'])
-      expect(loop_.worker.turn_engine.notes).to be_empty
+      expect(loop_.worker.engine.notes).to be_empty
     end
 
     # #647: the live note read used to special-case only "/", so a "!cmd" typed
@@ -757,7 +757,7 @@ RSpec.describe MainLoop do
       expect(loop_.commands.bangs).to eq(['ls -la'])
       expect(loop_.commands.seen).to be_empty
       # Never injected as a steering note, and the loop never acked it as one.
-      expect(loop_.worker.turn_engine.notes).to be_empty
+      expect(loop_.worker.engine.notes).to be_empty
       expect(loop_.ui.stdout.string).not_to include('got it')
       expect(loop_.shown_job.buffer.tail.map(&:content)).not_to include('! ls -la')
     end
@@ -770,7 +770,7 @@ RSpec.describe MainLoop do
   # is not a submission, and a note that reaches the model just because an
   # editor was closed would inject text the user never sent.
   describe 'MainLoop#read_pending_note? and the Ctrl+G hand-off (issue #298)' do
-    let(:note_turn_engine) do
+    let(:note_engine) do
       Class.new do
         attr_reader :notes
 
@@ -807,7 +807,7 @@ RSpec.describe MainLoop do
       commands = Object.new
       def commands.dispatch(_text, **) = :text
       loop_, worker = worker_loop(ui:, input_path: path, commands:)
-      worker.turn_engine = note_turn_engine
+      worker.engine = note_engine
       [loop_, editor]
     end
 
@@ -834,7 +834,7 @@ RSpec.describe MainLoop do
       loop_.read_pending_note?
 
       expect(loop_.shown_job.note_draft).to eq('draft from vim')
-      expect(note_turn_engine.notes).to be_empty
+      expect(note_engine.notes).to be_empty
     end
 
     it 'prefills the draft on the next note read (the round-trip is not lost)' do
@@ -852,7 +852,7 @@ RSpec.describe MainLoop do
       expect(editor).to have_received(:read_multiline).with(
         prefill: 'draft from vim', prompt: MainLoop::NOTE_PROMPT
       )
-      expect(note_turn_engine.notes).to be_empty
+      expect(note_engine.notes).to be_empty
     end
 
     # issue #469 follow-up: the draft-kept aside is a :note role line, not a
@@ -1370,9 +1370,9 @@ RSpec.describe MainLoop do
   # render the queue until the shown job's :done. #drain_to mirrors what one
   # run of #run does.
   describe 'MainLoop drain state (issue #286 steps 3-4)' do
-    def turn_loop(turn_engine: nil)
+    def turn_loop(engine: nil)
       registry = JobRegistry.new(logger:)
-      registry.add_job(kind: :main, turn_engine:)
+      registry.add_job(kind: :main, engine:)
       ui = UI::Console.new(stdout: StringIO.new, stdin: StringIO.new)
       commands = Object.new
       def commands.report_turn_error(_job, _error); end
@@ -1440,27 +1440,27 @@ RSpec.describe MainLoop do
     # the live turn (before its :done), so the job is never finished out from
     # under the turn and the turn keeps running.
     describe 'the block-event path (issue #286 step 3)' do
-      def request_turn_engine
-        turn_engine = Object.new
-        turn_engine.define_singleton_method(:settings) do
+      def request_engine
+        engine = Object.new
+        engine.define_singleton_method(:settings) do
           Class.new do
             def output_palette = nil
             def markdown?      = false
             def markdown_max_width = nil
           end.new
         end
-        turn_engine.define_singleton_method(:logger) { Logger.new(File::NULL) }
-        turn_engine
+        engine.define_singleton_method(:logger) { Logger.new(File::NULL) }
+        engine
       end
 
       it 'routes a block event straight onto the worker queue, off the console' do
-        turn_engine = request_turn_engine
-        loop_ = turn_loop(turn_engine:)
+        engine = request_engine
+        loop_ = turn_loop(engine:)
 
         drain_to(loop_, loop_.begin_turn(
           QueuedEvent.build(kind: :compact, job_id: 0, block: -> {
             loop_.request_event(kind: :compact,
-                                block: -> { turn_engine.session_manager.compact_session })
+                                block: -> { engine.session_manager.compact_session })
             nil
           })))
 
@@ -1473,7 +1473,7 @@ RSpec.describe MainLoop do
       end
 
       it 'services the requested work on the worker thread inside the live turn' do
-        turn_engine = request_turn_engine
+        engine = request_engine
         manager = Object.new
         manager.instance_variable_set(:@ran_on, nil)
         manager.define_singleton_method(:ran_on) { @ran_on }
@@ -1481,8 +1481,8 @@ RSpec.describe MainLoop do
           @ran_on = Thread.current.name
           { summary: 'S', before: 9, after: 3, retained: 0 }
         end
-        turn_engine.define_singleton_method(:session_manager) { manager }
-        loop_ = turn_loop(turn_engine:)
+        engine.define_singleton_method(:session_manager) { manager }
+        loop_ = turn_loop(engine:)
         reported = []
         loop_.commands.define_singleton_method(:report_turn_error) do |job, error|
           reported << [job.id, error]
@@ -1491,10 +1491,10 @@ RSpec.describe MainLoop do
         drain_to(loop_, loop_.begin_turn(
           QueuedEvent.build(kind: :compact, job_id: 0, block: -> {
             loop_.request_event(kind: :compact,
-                                block: -> { turn_engine.session_manager.compact_session })
+                                block: -> { engine.session_manager.compact_session })
           })))
 
-        expect(turn_engine.session_manager.ran_on).to eq('job-0')
+        expect(engine.session_manager.ran_on).to eq('job-0')
         # The round's :done ends the FOREGROUND job's TURN, not the job: it is
         # not finished, so the next prompt still has it.
         expect(loop_.shown_job.finished?).to be false
@@ -1607,7 +1607,7 @@ RSpec.describe MainLoop do
       loop_ = MainLoop.new(system_saver: LoopBeatSaver.new, registry:, ui:, commands:, input_path:, settings:, logger:)
       # read_pending_note? only reads for a worker that HAS an engine; the real CLI
       # always builds one, so give the unit loop one too.
-      loop_.worker.turn_engine = Object.new
+      loop_.worker.engine = Object.new
       commands.define_singleton_method(:handle) do |_text|
         loop_.begin_turn(QueuedEvent.build(kind: :compact, job_id: 0, block: -> { sleep 10 }))
         nil
@@ -1725,7 +1725,7 @@ RSpec.describe MainLoop do
       # stand-in engine answers the one call a real SessionManager gets: a
       # bare Object would raise NoMethodError there and surface as a spurious
       # :error_ctrl the turn would carry.
-      loop_.worker.turn_engine = Class.new do
+      loop_.worker.engine = Class.new do
         def session_manager = Class.new { def save_job_session = nil }.new
       end.new
       [loop_, registry, input_path]
@@ -2055,7 +2055,7 @@ RSpec.describe MainLoop do
   # possible instead of trying /retry blind. The predicate is the one /retry
   # itself gates on (Session#pending?), and it shows on the idle line only.
   describe 'idle line retry indicator (issue #671)' do
-    def modeline_turn_engine(pending)
+    def modeline_engine(pending)
       session = Object.new
       session.define_singleton_method(:pending?) { pending }
       manager = Object.new
@@ -2077,7 +2077,7 @@ RSpec.describe MainLoop do
 
     def loop_with_pending_shown(pending, status: nil)
       registry = JobRegistry.new(logger:)
-      job = registry.add_job(kind: :main, turn_engine: modeline_turn_engine(pending))
+      job = registry.add_job(kind: :main, engine: modeline_engine(pending))
       job.finish(nil) if status == :finished
       job.mark_running if status == :running
       ui = UI::Console.new(stdout: StringIO.new, stdin: StringIO.new)

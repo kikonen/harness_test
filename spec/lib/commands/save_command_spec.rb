@@ -11,7 +11,7 @@ RSpec.describe Commands::SaveCommand do
   # The engine double answers active_profile_name like the real SessionManager
   # does, so a spec can prove resume_cli_string leaves the model OUT of the
   # command line even when a model is live.
-  def turn_engine_with(id, path, active_profile_id: 'qwen3:8b')
+  def engine_with(id, path, active_profile_id: 'qwen3:8b')
     sm = Object.new
     sm.define_singleton_method(:save_session) { id }
     sm.define_singleton_method(:session_file_path) { path % id }
@@ -25,7 +25,7 @@ RSpec.describe Commands::SaveCommand do
   def run_command(locator, id: 'abc123', path: '.harness/sessions/%s/session.json')
     stdout = StringIO.new
     registry = JobRegistry.new(logger: Logger.new(File::NULL))
-    registry.add_job(kind: :main, turn_engine: turn_engine_with(id, path))
+    registry.add_job(kind: :main, engine: engine_with(id, path))
     saver = Object.new
     saver.define_singleton_method(:save_run) { id }
     described_class.new(registry:, locator:,
@@ -56,14 +56,14 @@ RSpec.describe Commands::SaveCommand do
     it 'builds the command line as bin/harness --resume <id>, with no -m' do
       Dir.mktmpdir do |_dir|
         registry = JobRegistry.new(logger: Logger.new(File::NULL))
-        registry.add_job(kind: :main, turn_engine: turn_engine_with('abc123', 'x'))
+        registry.add_job(kind: :main, engine: engine_with('abc123', 'x'))
         cli = described_class.new(registry:,
                                   locator: SessionLocator.new(Dir.pwd),
                                   ui: UI::Console.new(stdout: StringIO.new))
           .resume_cli_string('abc123')
 
         expect(cli).to start_with('bin/harness')
-        expect(cli).not_to include('ruby turn_engine.rb')
+        expect(cli).not_to include('ruby engine.rb')
         expect(cli).not_to include('-m ')
         expect(cli).to include('--resume abc123')
         # No -d: the workdir IS Dir.pwd, so the plain command line already
@@ -77,7 +77,7 @@ RSpec.describe Commands::SaveCommand do
     it 'names no model even when the run switched to one' do
       Dir.mktmpdir do |_dir|
         registry = JobRegistry.new(logger: Logger.new(File::NULL))
-        registry.add_job(kind: :main, turn_engine: turn_engine_with('abc123', 'x', active_profile_id: 'big'))
+        registry.add_job(kind: :main, engine: engine_with('abc123', 'x', active_profile_id: 'big'))
         cli = described_class.new(registry:,
                                   locator: SessionLocator.new(Dir.pwd),
                                   ui: UI::Console.new(stdout: StringIO.new))
@@ -90,7 +90,7 @@ RSpec.describe Commands::SaveCommand do
     it 'adds -d <workdir> only when the workdir differs from the current directory' do
       Dir.mktmpdir do |dir|
         registry = JobRegistry.new(logger: Logger.new(File::NULL))
-        registry.add_job(kind: :main, turn_engine: turn_engine_with('abc123', 'x'))
+        registry.add_job(kind: :main, engine: engine_with('abc123', 'x'))
         cli = described_class.new(registry:,
                                   locator: SessionLocator.new(dir),
                                   ui: UI::Console.new(stdout: StringIO.new))

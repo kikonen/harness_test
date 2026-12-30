@@ -9,8 +9,8 @@ module Badges
   module_function
 
   # The spinner's badge: the job that is working then the posture tags.
-  def turn_badge(job:, turn_engine: nil, peers: 0)
-    tags = [job_tag(job, peers:), mode_badge(turn_engine)].compact
+  def turn_badge(job:, engine: nil, peers: 0)
+    tags = [job_tag(job, peers:), mode_badge(engine)].compact
     tags.empty? ? nil : tags.join(" ")
   end
 
@@ -24,14 +24,14 @@ module Badges
     "[job #{job.id} #{job.kind}#{marker}]"
   end
 
-  def mode_badge(turn_engine)
-    return nil if turn_engine.nil?
+  def mode_badge(engine)
+    return nil if engine.nil?
 
-    settings = turn_engine.settings
+    settings = engine.settings
     tags = []
     tags << "[#{settings.command_mode_label}]" if settings.command_mode_label
     tags << "[#{settings.stream_mode_label}]" if settings.stream_mode_label
-    tags << "[#{turn_engine.plan_mode_label}]" if turn_engine.plan_mode_label
+    tags << "[#{engine.plan_mode_label}]" if engine.plan_mode_label
     tags.empty? ? nil : tags.join(" ")
   end
 

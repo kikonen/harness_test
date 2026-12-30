@@ -1,15 +1,15 @@
 # frozen_string_literal: true
 
 require_relative "file_list"
-require_relative "turn_engine_error"
-require_relative "turn_engine"
+require_relative "engine_error"
+require_relative "engine"
 require_relative "mcp/manager"
 require_relative "tool_manifest"
 require_relative "session_locator"
 require_relative "system_saver"
 
 # Build engine - and with it the run's ONE Mcp::Manager (#687).
-class TurnEngineFactory
+class EngineFactory
   def initialize(
     registry:,
     locator:,
@@ -25,7 +25,7 @@ class TurnEngineFactory
     @system_saver = system_saver
     @logger       = logger
     # The run's ONE MCP manager (#687): built here, shared by every job's
-    # TurnEngine, so each server connects once per run.
+    # Engine, so each server connects once per run.
     @mcp_manager = Mcp::Manager.new(logger:)
   end
 
@@ -55,7 +55,7 @@ class TurnEngineFactory
     accepted
   end
 
-  def add_turn_engine_job(
+  def add_engine_job(
     kind:,
     dependencies: [],
     requested_by: nil,
@@ -72,8 +72,8 @@ class TurnEngineFactory
   end
 
   def build_for(job, resume_data: nil, base_file_list: nil)
-    raise TurnEngineError, "no job to attach a turn_engine to" if job.nil?
-    raise TurnEngineError, "job #{job.id} already has a turn_engine" if job.turn_engine
+    raise EngineError, "no job to attach an engine to" if job.nil?
+    raise EngineError, "job #{job.id} already has an engine" if job.engine
 
     # Whether this job may start peers (still under the nesting cap) decides both
     # whether the agent.* launcher tools are offered and whether it gets the run's
@@ -82,7 +82,7 @@ class TurnEngineFactory
     # hides the whole agent.* family and blocks starting peers. (#631, #520)
     may_spawn = @settings.sub_agents_enabled? && @registry.may_spawn?(job)
 
-    turn_engine = TurnEngine.new(
+    engine = Engine.new(
       job_file_list(base_file_list, job),
       settings: @settings,
       mcp: @mcp_manager,
@@ -94,30 +94,30 @@ class TurnEngineFactory
       may_spawn:,
       role_note: sub_agent_role_note(job, may_spawn))
 
-    turn_engine.model_config.active_profile_id ||= @settings.resolved_profile_id
-    turn_engine.model_config.active_profile_name ||= @settings.resolved_profile_name
-    turn_engine.model_config.model ||= @settings.active_profile&.model
+    engine.model_config.active_profile_id ||= @settings.resolved_profile_id
+    engine.model_config.active_profile_name ||= @settings.resolved_profile_name
+    engine.model_config.model ||= @settings.active_profile&.model
 
     # A sub-agent may start on a different profile than the run: config
     # 'sub_agents.models' names one per launch kind (#630). Applied AFTER the
     # seed above, so it wins over the inherited run profile. Only a FRESH job is
     # routed: a resumed job already restored its own saved profile (via resume),
     # and re-routing it would undo that. The main job is never routed.
-    apply_sub_agent_profile(turn_engine, job) if resume_data.nil?
+    apply_sub_agent_profile(engine, job) if resume_data.nil?
 
     # It knows whether its job is the run's shown job, which is what decides
-    # the stream posture (TurnEngine#stream?): the stream feeds the spinner, and only
+    # the stream posture (Engine#stream?): the stream feeds the spinner, and only
     # the shown job has one. A job the user switches to (/jobs) streams from its
     # next turn; a background job never does, whatever --stream says.
-    turn_engine.foreground = -> { @registry.foreground?(job.id) }
+    engine.foreground = -> { @registry.foreground?(job.id) }
     # A job that may start peers (may_spawn above) also gets the run's JobRegistry,
     # so its offered agent.* tools can actually reach it; a job at the cap gets
     # neither the tools nor the registry. (#631, #520)
-    turn_engine.registry = @registry if may_spawn
+    engine.registry = @registry if may_spawn
 
-    attach(turn_engine, job)
+    attach(engine, job)
 
-    turn_engine
+    engine
   end
 
   private
@@ -128,7 +128,7 @@ class TurnEngineFactory
   end
 
   def manifest_for(kind_or_type)
-    raise TurnEngineError, "no tool manifest for job kind or type #{kind_or_type}" \
+    raise EngineError, "no tool manifest for job kind or type #{kind_or_type}" \
       unless ToolManifest.manifests.key?(kind_or_type.to_sym)
 
     kind_or_type
@@ -210,7 +210,7 @@ class TurnEngineFactory
   # is just the model a research peer starts on, not something that should end a run.
   # The apply goes through the job's own session_manager (the exact /model path), so
   # the profile carries its per-connection params (context window, reasoning, sampling).
-  def apply_sub_agent_profile(turn_engine, job)
+  def apply_sub_agent_profile(engine, job)
     return unless job.kind.to_sym == :sub_agent
 
     models = @settings.sub_agent_models
@@ -218,13 +218,13 @@ class TurnEngineFactory
     if profile_id
       profile = @settings.find_profile(profile_id)
       if profile
-        turn_engine.session_manager.apply_profile(profile)
+        engine.session_manager.apply_profile(profile)
       else
         @logger.warn "no model profile '#{profile_id}' for sub-agent " \
           "#{job.launch || :default} - using the run's default profile"
       end
     end
-    apply_sub_agent_params(turn_engine, job)
+    apply_sub_agent_params(engine, job)
   end
 
   # The per-type parameter overrides of 'sub_agents.params' (issue #714): the
@@ -233,12 +233,12 @@ class TurnEngineFactory
   # job's OWN session-level ParamOverrides (the #219 machinery), so they
   # persist with the sub-agent's session, survive a profile switch, and never
   # touch the foreground's parameters.
-  def apply_sub_agent_params(turn_engine, job)
+  def apply_sub_agent_params(engine, job)
     params = @settings.sub_agent_params
     entry  = params[job.launch] || params[:default]
     return if entry.nil? || entry.empty?
 
-    overrides = turn_engine.session_manager.param_overrides
+    overrides = engine.session_manager.param_overrides
     entry.each { |key, value| overrides.set(key, value) }
     @logger.info "sub-agent ##{job.id} params from config: " \
       "#{entry.map { |key, value| "#{key}=#{value}" }.join(', ')}"
@@ -256,7 +256,7 @@ class TurnEngineFactory
 
   # A writing peer works inside the reach of the agent that divided the work.
   def inherited_grants(job)
-    job.requested_by&.turn_engine&.file_list || @file_list
+    job.requested_by&.engine&.file_list || @file_list
   end
 
   def fresh_file_list
@@ -267,10 +267,10 @@ class TurnEngineFactory
       logger:)
   end
 
-  def attach(turn_engine, job)
-    manager        = turn_engine.session_manager
+  def attach(engine, job)
+    manager        = engine.session_manager
     manager.job_id = job.id
-    job.attach_turn_engine(turn_engine)
+    job.attach_engine(engine)
     # A job's worker is part of what makes it a job: the thread that reads its
     # inbox and writes its own session. Built HERE, not lazily on the foreground's
     # first use - which left a restored or background job with no reader for its

@@ -44,12 +44,12 @@ end
 # 1. The direct shape: a staged control signal reaches the sweep.
 %i[stop shutdown].each do |kind|
   registry, job = new_job
-  job.attach_turn_engine(Object.new)
+  job.attach_engine(Object.new)
   harness = Object.new
   harness.define_singleton_method(:session_manager) { nil }
   job.event_queue.post(QueuedEvent.build(kind: kind, job_id: job.id))
   task = Worker.new(registry: registry, job: job,
-                    logger: Logger.new(File::NULL)).prepare(turn_engine: harness)
+                    logger: Logger.new(File::NULL)).prepare(engine: harness)
   task.service_block_events
   errors = drain(registry).select { |e| e[:type] == :error_ctrl }
   puts "sweep over a staged :#{kind}"
@@ -70,7 +70,7 @@ end.new
 harness = Object.new
 harness.define_singleton_method(:session_manager) { manager }
 task = Worker.new(registry: registry, job: job,
-                  logger: Logger.new(File::NULL)).prepare(turn_engine: harness)
+                  logger: Logger.new(File::NULL)).prepare(engine: harness)
 task.submit_prompt("turn that opens a dialog")
 task.start
 

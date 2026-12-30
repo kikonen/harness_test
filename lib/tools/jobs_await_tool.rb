@@ -25,8 +25,8 @@ module Tools
     # list of them, and the error says exactly that.
     BAD_IDS = "error: job_id must be a non-negative integer or a list of them"
 
-    def initialize(turn_engine, logger:)
-      @turn_engine = turn_engine
+    def initialize(engine, logger:)
+      @engine = engine
       super(
         name: "jobs.await",
         description: "Blocks the calling worker until the named job delivers " \
@@ -92,10 +92,10 @@ module Tools
       capped = wait > MAX_WAIT_SECONDS
       wait   = MAX_WAIT_SECONDS if capped
 
-      registry = @turn_engine.registry
+      registry = @engine.registry
       return "error: no registry - this run has no jobs" if registry.nil?
 
-      job = registry.job(@turn_engine.session_manager.job_id)
+      job = registry.job(@engine.session_manager.job_id)
       return "error: no job runs this call" if job.nil?
       return "error: a job cannot await itself" if ids.include?(job.id)
 

@@ -250,7 +250,7 @@ escalates the same way for the console).
 ## Stdout discipline (the protocol's lifeline)
 
 Nothing that is not JSON-RPC touches stdout - the ACP writer owns it exclusively.
-Three seams hold that: `turn_engine.rb`'s top-level error paths write to `$stderr`;
+Three seams hold that: `engine.rb`'s top-level error paths write to `$stderr`;
 `CLI#initialize` gives the console a `UI::LogSink` under ACP, so every terminal
 line the run would print (banner, spinner, goodbye, a dropped-jobs aside, a save
 warning) lands in the SESSION LOG - a file the harness owns, whose path the
@@ -375,7 +375,7 @@ log is the only honest record of who answered - "asks the client", "offered [...
    `session/set_config_option` and initial `configOptions` on `session/new`.
 4. DONE: tool_call / tool_call_update from the tool boundary event, and the
    rounds' text and reasoning as chunks (`Acp::Updates`). Token-level deltas
-   would need the `RequestLog#chat` seam and the `TurnEngine#stream?` foreground
+   would need the `RequestLog#chat` seam and the `Engine#stream?` foreground
    gate, which ACP mode does not have.
 5. MOSTLY DONE: consent over `session/request_permission` (a single-choice
    dialog) and a typed-answer `ui.dialog` over `elicitation/create` form mode.

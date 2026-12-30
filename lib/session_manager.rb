@@ -1,6 +1,6 @@
 # frozen_string_literal: true
 
-require_relative "turn_engine_error"
+require_relative "engine_error"
 require_relative "session_locator"
 require_relative "param_overrides"
 require_relative "error_text"
@@ -12,13 +12,13 @@ require_relative "session_saver"
 
 # Manages all session-related logic: prompt flow, compaction, rules file,
 # model switching, and persistence (save/resume/list).
-# Extracted from TurnEngine to keep the LLM-call logic focused.
+# Extracted from Engine to keep the LLM-call logic focused.
 class SessionManager
   SESSION_FILE = SessionLocator::SESSION_FILE
 
   RULES_FILE   = "harness.md"
 
-  # The Job that owns this engine (set by Job#attach_turn_engine). A turn claims
+  # The Job that owns this engine (set by Job#attach_engine). A turn claims
   # the submits its queue is holding, at its request boundary (TurnRunner).
   # An engine with no job behind it (a unit-test engine) has none.
   attr_accessor :owner_job
@@ -26,31 +26,31 @@ class SessionManager
   attr_reader :logger
 
   def initialize(
-    turn_engine,
+    engine,
     file_list,
     logger:
   )
     @logger = logger
-    @turn_engine = turn_engine
+    @engine = engine
     @file_list   = file_list
-    @locator     = turn_engine.locator
+    @locator     = engine.locator
     @rules_mtime = current_rules_mtime
     # The persistence writer (#588): the two job files, the interval gates
     # and the #822 lock. param_overrides resolves lazily - the manager
     # builds the shared instance on first use, and the /param and /model
     # commands share it.
     @saver = SessionSaver.new(
-      session: @turn_engine.session,
+      session: @engine.session,
       file_list: @file_list,
       locator: @locator,
-      settings: @turn_engine.settings,
-      model_config: @turn_engine.model_config,
+      settings: @engine.settings,
+      model_config: @engine.model_config,
       param_overrides: -> { param_overrides },
       logger: @logger)
   end
 
   # The job whose files the saver writes; the SessionSaver owns the value
-  # (the run's owner sets it - TurnEngine, TurnEngineFactory, SystemSaver).
+  # (the run's owner sets it - Engine, EngineFactory, SystemSaver).
   def job_id
     @saver.job_id
   end
@@ -92,8 +92,8 @@ class SessionManager
     # One faithful user entry per message that arrived, then a single framing
     # entry that states the relay's job once rather than repeating it inline in
     # each. The framing trails the messages so it is the last thing read.
-    messages.each { |text, _kind| @turn_engine.session.add_user(text) }
-    @turn_engine.session.add_user(relay_instruction(messages.size))
+    messages.each { |text, _kind| @engine.session.add_user(text) }
+    @engine.session.add_user(relay_instruction(messages.size))
     # The reply is returned so the worker's relay round hands it back as the
     # round's value: a stays-open peer routes it to the peer it is answering
     # (JobRegistry#record), which is how a conversable sub-agent's follow-up
@@ -130,7 +130,7 @@ class SessionManager
   # bound, not the foreground's); nil keeps the run-wide default.
   def run_prompt(instruction, max_tool_iterations: nil)
     take_held_notes.each do |text, kind|
-      kind == :peer ? @turn_engine.report_unread_peer_message(text) : @turn_engine.report_discarded_note(text)
+      kind == :peer ? @engine.report_unread_peer_message(text) : @engine.report_discarded_note(text)
     end
 
     if check_rules_reload
@@ -146,18 +146,18 @@ class SessionManager
 
     user_prompt = build_user_prompt(instruction)
 
-    if @turn_engine.settings.verbose
+    if @engine.settings.verbose
       # The system prompt (base + working dir + harness.md rules) is constant and
       # multi-KB; dumping it every turn buried the log (#705). Log a manifest -
       # each section's size plus the working directory - instead of the body.
-      # TurnEngine#system_prompt_manifest computes it; it never re-reads the files.
-      logger.info "--- system --- #{@turn_engine.system_prompt_manifest}"
+      # Engine#system_prompt_manifest computes it; it never re-reads the files.
+      logger.info "--- system --- #{@engine.system_prompt_manifest}"
       logger.info "--- user ---\n#{user_prompt}"
-      config = @turn_engine.model_config
+      config = @engine.model_config
       logger.info "--- #{config.active_profile_name} @ #{config.base_url} ---"
     end
 
-    @turn_engine.session.add_user(user_prompt)
+    @engine.session.add_user(user_prompt)
 
     # Persist BEFORE sending so an in-flight prompt survives a mid-turn death.
     maybe_auto_save("pre-send")
@@ -167,17 +167,17 @@ class SessionManager
   # Resumes from the pending point the session ends on (unanswered prompt, or
   # a tool round killed mid-loop).
   def retry
-    unless @turn_engine.session.pending?
-      raise TurnEngineError,
+    unless @engine.session.pending?
+      raise EngineError,
         "nothing to retry - the session ends on an answered reply (send a prompt first)"
     end
 
     # The previous attempt may have failed because the context was full:
     # compact first, then re-send.
-    if @turn_engine.session.auto_compact_due?(
-      @turn_engine.model_config.num_ctx || LLMClient::NUM_CTX,
-      @turn_engine.settings.compact_auto_threshold,
-      reserved_tokens: @turn_engine.settings.compact_reserved_tokens)
+    if @engine.session.auto_compact_due?(
+      @engine.model_config.num_ctx || LLMClient::NUM_CTX,
+      @engine.settings.compact_auto_threshold,
+      reserved_tokens: @engine.settings.compact_reserved_tokens)
 
       Worker.emit(
         :compact,
@@ -198,7 +198,7 @@ class SessionManager
       end
     end
 
-    logger.info "--- retry: re-sending session chain (#{@turn_engine.session.chain.size} messages) ---"
+    logger.info "--- retry: re-sending session chain (#{@engine.session.chain.size} messages) ---"
     send_session
   end
 
@@ -217,24 +217,24 @@ class SessionManager
   # compaction instead of being captured at startup.
   def compactor
     Compactor.new(
-      client: @turn_engine.client,
-      tools_payload: @turn_engine.tools_payload,
-      max_words: @turn_engine.settings.compact_max_size,
+      client: @engine.client,
+      tools_payload: @engine.tools_payload,
+      max_words: @engine.settings.compact_max_size,
       logger:)
   end
 
   def compact_session
-    before = @turn_engine.session.chain.size
+    before = @engine.session.chain.size
     # Message count alone understates the token reduction.
-    context_before = @turn_engine.context_indicator
+    context_before = @engine.context_indicator
 
-    if @turn_engine.session.conversation_size < 4
-      raise TurnEngineError,
+    if @engine.session.conversation_size < 4
+      raise EngineError,
         "session too small to compact (need at least 4 conversation messages)"
     end
 
     # The FULL chain keeps the summary call a prefix of the live prompt.
-    chain = @turn_engine.session.chain
+    chain = @engine.session.chain
 
     # A callable suffix re-evaluates the CURRENT chain every frame.
     Worker.emit(
@@ -242,19 +242,19 @@ class SessionManager
       origin: :session_manager,
       content: {
         message: "Compacting session (#{before} messages to summary)",
-        suffix: -> { @turn_engine.context_indicator_live }
+        suffix: -> { @engine.context_indicator_live }
       })
 
     summary_text = compactor.summarize(chain.to_a, Compactor::END_INSTRUCTION)
     # Park the conversation about to be replaced in the job's trace dir BEFORE
     # compact() mutates the chain (issue #611).
-    trace_path = archive_compacted(@turn_engine.session.chain.to_h_array[1..])
-    @turn_engine.session.compact(summary_text, recent_count: @turn_engine.settings.compact_recent_messages)
-    after = @turn_engine.session.chain.size
+    trace_path = archive_compacted(@engine.session.chain.to_h_array[1..])
+    @engine.session.compact(summary_text, recent_count: @engine.settings.compact_recent_messages)
+    after = @engine.session.chain.size
     retained = [after - 3, 0].max
 
     # Dump the whole post-compaction chain so the summary itself is inspectable.
-    log_retained_window(@turn_engine.session.chain.to_a)
+    log_retained_window(@engine.session.chain.to_a)
 
     # The previews that cited the oldest spills just left the chain.
     prune_spills
@@ -269,7 +269,7 @@ class SessionManager
       after:,
       retained:,
       context_before:,
-      context_line: @turn_engine.context_indicator,
+      context_line: @engine.context_indicator,
       trace_path:
     }
   end
@@ -282,8 +282,8 @@ class SessionManager
   # true when compaction ran (the caller must then drop loop state such as
   # loop_warning_injected).
   def check_inloop_compaction(last_prompt_tokens)
-    chain   = @turn_engine.session.chain
-    window  = @turn_engine.model_config.num_ctx || LLMClient::NUM_CTX
+    chain   = @engine.session.chain
+    window  = @engine.model_config.num_ctx || LLMClient::NUM_CTX
     trigger = compact_trigger_tokens
 
     return false if trigger.nil? || last_prompt_tokens.to_i < trigger
@@ -302,14 +302,14 @@ class SessionManager
       origin: :session_manager,
       content: {
         message: "Compacting session mid-task (summarizing full work trail)",
-        suffix: -> { @turn_engine.context_indicator_live(chain.to_a) }
+        suffix: -> { @engine.context_indicator_live(chain.to_a) }
       })
 
     # The same #503 fallback applies here: the in-loop chain is the largest chain
     # a run ever holds, so it is the one most likely to reject its own summary call.
     summary_text = compactor.summarize(chain.to_a, Compactor::INLOOP_INSTRUCTION)
     new_chain = [
-      Chain::System.new(content: @turn_engine.session.system_prompt),
+      Chain::System.new(content: @engine.session.system_prompt),
       Chain::User.new(
         content: "This is a summary of our previous conversation:\n\n#{summary_text}"),
       Chain::Assistant.new(
@@ -326,9 +326,9 @@ class SessionManager
     # replace, which drops it from the live chain and the next save.
     archive_compacted(chain.to_h_array[1..])
 
-    @turn_engine.session.chain.replace_with(new_chain)
-    @turn_engine.session.reset_stats
-    @turn_engine.session.flush_notes # pending notes must survive the compaction
+    @engine.session.chain.replace_with(new_chain)
+    @engine.session.reset_stats
+    @engine.session.flush_notes # pending notes must survive the compaction
     log_retained_window(chain.to_a)
 
     # The whole work trail - every spill path it named - is now only in the summary.
@@ -353,25 +353,25 @@ class SessionManager
   # Only the API TYPE is named here: the endpoint path is already in the
   # startup banner and printed by /model, and was the longest part of the line.
   def request_spinner_detail
-    who = [@turn_engine.model_config.active_profile_name.to_s.strip, api_type_label].reject(&:empty?)
+    who = [@engine.model_config.active_profile_name.to_s.strip, api_type_label].reject(&:empty?)
     Worker.emit(
       :spinner_detail,
       origin: :session_manager,
       content: {
         message: who.empty? ? "Sending" : "Sending (#{who.join(' / ')})",
-        suffix: @turn_engine.request_wait_suffix
+        suffix: @engine.request_wait_suffix
       })
   end
 
   def send_session(max_tool_iterations: nil)
     response = nil
     begin
-      response = @turn_engine.call_llm(max_tool_iterations:)
+      response = @engine.call_llm(max_tool_iterations:)
     rescue LLMError => e
       # A context-exceeded rejection: compact and re-send once (the pending
       # prompt and any mid-loop tool trail survive). Anything else re-raises.
       raise unless Compactor.context_exceeded?(e.message) &&
-        @turn_engine.session.conversation_size >= 4
+        @engine.session.conversation_size >= 4
 
       Worker.emit(
         :compact,
@@ -392,7 +392,7 @@ class SessionManager
           content: { label: "context", message: "#{result[:context_before]} -> #{result[:context_line]}" })
       end
 
-      response = @turn_engine.call_llm(max_tool_iterations:)
+      response = @engine.call_llm(max_tool_iterations:)
     end
 
     # context.log is the authoritative record, so this is never gated on --verbose.
@@ -404,7 +404,7 @@ class SessionManager
     content = response[:content].to_s
     Worker.emit(:response, origin: :session_manager, content:)
 
-    @turn_engine.emit_stats(response[:stats])
+    @engine.emit_stats(response[:stats])
 
     # Persist the reply too, so a crash right after the response loses nothing.
     maybe_auto_save("post-turn")
@@ -413,10 +413,10 @@ class SessionManager
 
   # Best-effort: a failure here must not break the prompt flow.
   def compact_if_due
-    return unless @turn_engine.session.auto_compact_due?(
-      @turn_engine.model_config.num_ctx || LLMClient::NUM_CTX,
-      @turn_engine.settings.compact_auto_threshold,
-      reserved_tokens: @turn_engine.settings.compact_reserved_tokens)
+    return unless @engine.session.auto_compact_due?(
+      @engine.model_config.num_ctx || LLMClient::NUM_CTX,
+      @engine.settings.compact_auto_threshold,
+      reserved_tokens: @engine.settings.compact_reserved_tokens)
 
     trigger = compact_trigger_tokens
     Worker.emit(
@@ -445,7 +445,7 @@ class SessionManager
   end
 
   def compact_trigger_tokens
-    @turn_engine.compact_trigger_tokens
+    @engine.compact_trigger_tokens
   end
 
   def log_response(reasoning:, content:)
@@ -473,7 +473,7 @@ class SessionManager
   # (issue #595). Best-effort: a failed remove must not fail the compaction that
   # already succeeded.
   def prune_spills
-    removed = @turn_engine.result_spill.prune
+    removed = @engine.result_spill.prune
     return if removed.nil? || removed.empty?
 
     logger.info "spill files pruned: #{removed.size} (kept the newest " \
@@ -491,7 +491,7 @@ class SessionManager
   def archive_compacted(conversation)
     return nil if conversation.nil? || conversation.empty?
 
-    archive = @turn_engine.compact_archive
+    archive = @engine.compact_archive
     path    = archive.write(conversation)
     pruned  = archive.prune
     Worker.emit(
@@ -510,7 +510,7 @@ class SessionManager
   end
 
   def build_system_prompt
-    @turn_engine.build_system_prompt
+    @engine.build_system_prompt
   end
 
   def current_rules_mtime
@@ -525,7 +525,7 @@ class SessionManager
 
     @rules_mtime   = mtime
     new_prompt     = build_system_prompt
-    @turn_engine.session.update_system_prompt(new_prompt)
+    @engine.session.update_system_prompt(new_prompt)
     logger.info "harness.md reloaded (mtime changed)"
     true
   end
@@ -533,7 +533,7 @@ class SessionManager
   # -- Model management ----------------------------------------------------
 
   def active_profile
-    find_profile(@turn_engine.model_config.active_profile_id)
+    find_profile(@engine.model_config.active_profile_id)
   end
 
   def vision?
@@ -543,40 +543,40 @@ class SessionManager
   # Active profile's mcp_images block, else config-level, else built-in defaults.
   def image_limits
     (active_profile&.mcp_images) ||
-      @turn_engine.model_config.mcp_image_limits ||
+      @engine.model_config.mcp_image_limits ||
       HarnessConfig::MCP_IMAGE_LIMIT_DEFAULTS
   end
 
   def active_profile_name
-    @turn_engine.model_config.active_profile_name
+    @engine.model_config.active_profile_name
   end
 
   def target_display
-    backend = @turn_engine.client.backend
+    backend = @engine.client.backend
     "#{backend.api_type} #{backend.endpoint_path}"
   end
 
   def switch_profile(profile_id)
     profile = find_profile(profile_id.to_s.strip)
-    raise TurnEngineError, "no such profile '#{profile_id}' - list them with /models" if profile.nil?
+    raise EngineError, "no such profile '#{profile_id}' - list them with /models" if profile.nil?
 
     # The recent tok/s rate was measured against the server being left.
-    @turn_engine.forget_last_rate
+    @engine.forget_last_rate
 
     apply_profile(profile)
     profile
   end
 
-  # The catalogue is run-wide static config; which profile this TurnEngine is on
+  # The catalogue is run-wide static config; which profile this Engine is on
   # is live state owned here.
   def find_profile(id)
-    @turn_engine.settings.find_profile(id)
+    @engine.settings.find_profile(id)
   end
 
   def apply_profile(profile)
-    # Per-connection values land in THIS TurnEngine' ModelConfig, never the
+    # Per-connection values land in THIS Engine' ModelConfig, never the
     # settings a sub-agent shares.
-    @turn_engine.model_config.apply_profile(profile)
+    @engine.model_config.apply_profile(profile)
 
     # A profile change resets parameters; re-apply overrides so a /model
     # switch does not silently undo /param tweaks made this session.
@@ -591,7 +591,7 @@ class SessionManager
 
     match = find_profile(id)
     unless match
-      raise TurnEngineError,
+      raise EngineError,
         "session's profile '#{id}' is not configured anymore - reset to the default profile"
     end
 
@@ -602,9 +602,9 @@ class SessionManager
   # /param and /model commands and persisted with the session.
   def param_overrides
     @param_overrides ||= ParamOverrides.new(
-      @turn_engine.model_config,
+      @engine.model_config,
       profile: -> {
-        find_profile(@turn_engine.model_config.active_profile_id)
+        find_profile(@engine.model_config.active_profile_id)
       })
   end
 
@@ -614,7 +614,7 @@ class SessionManager
     # Stated to the MODEL every turn while on (rebuilt here, not in the system
     # prompt, so it survives compaction and a rules re-read and vanishes when
     # off). Advisory only - it states an expectation, it gates no tool.
-    if @turn_engine.plan?
+    if @engine.plan?
       parts << "## Planning mode (advisory)\n\n" \
         "Planning mode is ON. Draft and iterate a plan with plan.add before " \
         "modifying code, and keep it in the durable store. Do not rush to edit " \
@@ -638,16 +638,16 @@ class SessionManager
 
   def restore_session_profile(id)
     restore_active_profile(id)
-  rescue TurnEngineError => e
+  rescue EngineError => e
     Worker.emit(:error, origin: :session_manager, content: e.message)
 
-    profile = @turn_engine.settings.active_profile
+    profile = @engine.settings.active_profile
     apply_profile(profile) if profile
   end
 
   private
 
   def api_type_label
-    @turn_engine.client.backend&.api_type.to_s.strip
+    @engine.client.backend&.api_type.to_s.strip
   end
 end

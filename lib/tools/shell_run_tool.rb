@@ -31,13 +31,13 @@ module Tools
     def initialize(
       file_list,
       settings,
-      turn_engine: nil,
+      engine: nil,
       logger:
     )
       @runner = CommandRunner.new(
         file_list,
         settings,
-        turn_engine:,
+        engine:,
         logger:)
 
       super(

@@ -3,7 +3,7 @@
 require "fileutils"
 
 require_relative "file_text"
-require_relative "turn_engine_error"
+require_relative "engine_error"
 require_relative "text_normalizer"
 
 # -- Plans ----------------------------------------------------------------
@@ -125,16 +125,16 @@ class Plans
   end
 
   # Writes (or, when overwrite, replaces) one plan and returns it. A name or a
-  # text this store will not accept RAISES TurnEngineError: the message is written
+  # text this store will not accept RAISES EngineError: the message is written
   # for the model to act on, and the tools hand it back as an error line. A
   # nil/empty name gets a generated mnemonic name (always fresh, so overwrite
   # is irrelevant for it).
   def add(raw_name, raw_text, overwrite: false)
     text = normalize_body(raw_text)
-    raise TurnEngineError, "plan text is empty" if text.empty?
+    raise EngineError, "plan text is empty" if text.empty?
 
     if text.length > MAX_BODY_CHARS
-      raise TurnEngineError,
+      raise EngineError,
         "plan text is #{text.length} chars (max #{MAX_BODY_CHARS}): " \
           "a plan is the agreed approach, not a transcript - write it that " \
           "short or split it into sub-plans"
@@ -145,19 +145,19 @@ class Plans
         generate_name
       else
         normalized = normalize_name(raw_name)
-        raise TurnEngineError, name_error(raw_name) if normalized.nil?
+        raise EngineError, name_error(raw_name) if normalized.nil?
 
         normalized
       end
 
     existing = stored_as(name)
     if existing.nil? && full?
-      raise TurnEngineError,
+      raise EngineError,
         "plan store is full (#{MAX_PLANS} plans): delete the plans that are " \
           "done or superseded (plan.list, plan.delete) before adding"
     end
     if existing && !overwrite
-      raise TurnEngineError,
+      raise EngineError,
         "plan '#{stem(existing)}' already exists - plan.delete it first, " \
           "pass overwrite: true to replace it, or pick a new name"
     end
@@ -228,7 +228,7 @@ class Plans
       return name if stored_as(name).nil?
     end
 
-    raise TurnEngineError, "could not generate a free plan name (#{count} stored)"
+    raise EngineError, "could not generate a free plan name (#{count} stored)"
   end
 
   def plan_files

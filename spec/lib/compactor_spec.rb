@@ -33,8 +33,8 @@ RSpec.describe Compactor do
   # Drains the events one summarize call pushed onto a worker's outbox.
   def with_task
     task = compactor_emit_task
-    old = Thread.current[:harness_worker]
-    Thread.current[:harness_worker] = task
+    old = Thread.current[:worker]
+    Thread.current[:worker] = task
     begin
       value = yield
       events = []
@@ -45,7 +45,7 @@ RSpec.describe Compactor do
       end
       [value, events]
     ensure
-      Thread.current[:harness_worker] = old
+      Thread.current[:worker] = old
     end
   end
 
@@ -99,7 +99,7 @@ RSpec.describe Compactor do
       )
 
       expect { compactor.request_summary(chain, 'Summarize.') }
-        .to raise_error(TurnEngineError, /tool call \(file.write\) instead of a summary/)
+        .to raise_error(EngineError, /tool call \(file.write\) instead of a summary/)
     end
 
     it 'keeps a text answer that also carries tool calls, and logs the calls' do
@@ -116,7 +116,7 @@ RSpec.describe Compactor do
       allow(client).to receive(:chat).and_return(answer('   '))
 
       expect { compactor.request_summary(chain, 'Summarize.') }
-        .to raise_error(TurnEngineError, /empty summary/)
+        .to raise_error(EngineError, /empty summary/)
     end
   end
 
@@ -216,7 +216,7 @@ RSpec.describe Compactor do
       allow(client).to receive(:chat).and_return(answer('   '))
 
       expect { compactor.summarize(chain, 'Summarize.') }
-        .to raise_error(TurnEngineError, /empty summary/)
+        .to raise_error(EngineError, /empty summary/)
       expect(client).to have_received(:chat).once
     end
   end

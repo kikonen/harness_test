@@ -1,23 +1,23 @@
 # frozen_string_literal: true
 
-require_relative 'turn_engine_spec_support'
+require_relative 'engine_spec_support'
 
 # issue #449: the harness half of the tool-result image path. A ToolResult (an
 # MCP server that returned image blocks) must reach the chain as text + a
 # stored file + (only for a vision profile, within budget) an inline payload,
 # and the inline payload must never survive into the committed session.
 RSpec.describe ToolCallRunner, 'tool-result images (issue #449)' do
-  include TurnEngineSpecSupport
+  include EngineSpecSupport
 
   def build(options = {})
     file_list = FileList.new([], workdir: workdir, logger: Logger.new(File::NULL))
-    opts = { system_file: TurnEngine::DEFAULT_SYSTEM_PROMPT_FILE,
+    opts = { system_file: Engine::DEFAULT_SYSTEM_PROMPT_FILE,
              num_ctx: 65_536 }.merge(options)
     session_id  = opts.delete(:session_id) || SessionLocator.new(workdir).fresh_id
     resume_data = opts.delete(:resume_data)
     run_locator = SessionLocator.new(workdir, session_id:)
     logger      = SessionLogger.build(run_locator.session_log_path)
-    TurnEngine.new(file_list, settings: SystemSettings.from_options(opts),
+    Engine.new(file_list, settings: SystemSettings.from_options(opts),
                 mcp: Mcp::Manager.new(logger:),
                 locator: run_locator, logger:, resume_data:)
   end
@@ -30,11 +30,11 @@ RSpec.describe ToolCallRunner, 'tool-result images (issue #449)' do
     { id:, function: { name: name, arguments: '{}' } }
   end
 
-  def build_turn_engine_vision(options = {})
+  def build_engine_vision(options = {})
     # A profile that declares vision (SessionManager#vision? reads the active one).
     # model_profiles is run-wide config (settings); active_profile_id is live per-
     # connection state (#286), so a #286 settings carries only the catalogue and
-    # the TurnEngine seeds its ModelConfig from it at build time.
+    # the Engine seeds its ModelConfig from it at build time.
     opts = { model_profiles: [{ name: 'v', vision: true }],
              active_profile_id: 'v' }.merge(options)
     build(opts)
@@ -55,7 +55,7 @@ RSpec.describe ToolCallRunner, 'tool-result images (issue #449)' do
   end
 
   it 'a vision profile gets an inline payload beside the text' do
-    h = build_turn_engine_vision
+    h = build_engine_vision
     msg = h.tool_call_runner.result_message(tool_call, ToolResult.new(text: 'shot', images: [image]),
                                             h.image_delivery, h.tool_call_ports)
 
@@ -77,7 +77,7 @@ RSpec.describe ToolCallRunner, 'tool-result images (issue #449)' do
   # The strip is the chain's now (#801): it owns its entries, so purging the
   # base64 before a commit is a chain operation, not a tool-runner one.
   it 'the chain strips the inline payload but keeps the text' do
-    h = build_turn_engine_vision
+    h = build_engine_vision
     msg = h.tool_call_runner.result_message(tool_call, ToolResult.new(text: 'shot', images: [image]),
                                             h.image_delivery, h.tool_call_ports)
     chain = h.session.chain

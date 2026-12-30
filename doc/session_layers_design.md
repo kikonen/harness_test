@@ -10,7 +10,7 @@ until the layout is implemented.
 Cross-refs: #548 (this), #286 (agent tasks / the Job model), #458 (the system record),
 #207 (session dir layout), #276 (identity resolution), #188 (the `state_changed`
 workaround this replaces), #405 (`mcp_connected`). Ownership decomposition:
-`doc/turn_engine_job_design.md`; the job/queue model: `doc/task_model_design.md`.
+`doc/engine_job_design.md`; the job/queue model: `doc/task_model_design.md`.
 
 Verified against `master` `7ecb88c` (the merged slice-A postures branch).
 
@@ -21,23 +21,23 @@ Verified against `master` `7ecb88c` (the merged slice-A postures branch).
 Session persistence has **one owner and one file** but carries **two structurally
 different kinds of state welded together**:
 
-- the **per-agent conversation** - a TurnEngine' `Session` message chain, its file
+- the **per-agent conversation** - an Engine' `Session` message chain, its file
   digest cache, its access grants, and that agent's own model / param-override
   state; and
 - the **system / world** - the `JobRegistry` record (the job list, which job was
   foreground, the replay tail), the system-wide postures (`yolo`/`stream`/`markdown`/
   `output_palette`), and `mcp_connected`.
 
-`doc/turn_engine_job_design.md` already states that a TurnEngine is three things welded
+`doc/engine_job_design.md` already states that an Engine is three things welded
 together (the per-LLM turn engine, the conversation, and system/world state) and that
 the system/world half is being moved out increment by increment - postures went to
 `SystemSettings`, the system record went to `JobRegistry`, the FS-backed stores went
 to the tools/commands. **The persistence layer never got that split.** `save_session`
-is a method on `SessionManager`, which is built by and owned by ONE TurnEngine, yet
+is a method on `SessionManager`, which is built by and owned by ONE Engine, yet
 it serializes system-wide keys. The ownership doc names the smell directly in the
 present tense:
 
-> "SessionManager is built by TurnEngine, which holds no registry, so its owner
+> "SessionManager is built by Engine, which holds no registry, so its owner
 > injects it."
 
 That injection is the tell: an object is being made to serialize a run it does not
@@ -52,7 +52,7 @@ it concrete.
 `CLI#setup` resolves `@session_id` exactly once (`@locator.resolve_id`), and keys
 everything off it: the session directory, `SessionLogger.build(@locator.session_log_path(session_id))`,
 `HistoryManager.new(@file_list.workdir, session_id:)`, and the saved `session.json`.
-That same id is passed straight into `TurnEngine.new(..., session_id:)`, which feeds it
+That same id is passed straight into `Engine.new(..., session_id:)`, which feeds it
 to `Session.new(..., session_id: log_id ...)` where `log_id = session_id || @locator.fresh_id`.
 So the **system's directory name** and the **foreground agent's conversation id** are the
 same number, and there is no place left for a second id that means "this run".
@@ -60,11 +60,11 @@ same number, and there is no place left for a second id that means "this run".
 **2. A sub-agent's session is minted but never saved.**
 `Job::KINDS` already includes `:sub_agent`, and `doc/task_model_design.md` Phase 1
 gives a sub-agent "its own session". `Session#initialize` defaults `@session_id ||=
-SecureRandom.uuid`, so a sub-agent TurnEngine built without an injected id gets its own
+SecureRandom.uuid`, so a sub-agent Engine built without an injected id gets its own
 id, would resolve its own directory, and its own log - but **nothing ever saves it**.
-Every save trigger in the codebase is the *foreground* TurnEngine' `SessionManager`:
-`CLI#auto_save_session` -> `foreground_turn_engine.session_manager.save_session`,
-`SaveCommand` -> `foreground_turn_engine.session_manager.save_session`, and
+Every save trigger in the codebase is the *foreground* Engine' `SessionManager`:
+`CLI#auto_save_session` -> `foreground_engine.session_manager.save_session`,
+`SaveCommand` -> `foreground_engine.session_manager.save_session`, and
 `SessionManager#maybe_auto_save` from inside the foreground turn loop. A `#286`
 agent that does real work has no persistence path at all.
 
@@ -72,8 +72,8 @@ agent that does real work has no persistence path at all.
 `CLI#auto_save_session`:
 
 ```ruby
-return nil if foreground_turn_engine.session.empty? && !state_changed
-foreground_turn_engine.session_manager.save_session
+return nil if foreground_engine.session.empty? && !state_changed
+foreground_engine.session_manager.save_session
 ```
 
 The system-level decision ("does this run deserve a saved session?") is made by reading
@@ -84,13 +84,13 @@ saving, and the foreground conversation alone cannot see that.
 
 ## The seam: two sessions, two owners
 
-Split persistence along the ownership line `doc/turn_engine_job_design.md` already draws -
-a TurnEngine is ONE LLM tool-loop and belongs to a Job; the CLI/`JobRegistry` is the
+Split persistence along the ownership line `doc/engine_job_design.md` already draws -
+an Engine is ONE LLM tool-loop and belongs to a Job; the CLI/`JobRegistry` is the
 "System / world" half, exactly one per process:
 
-- **TurnEngine session** - one per agent/Job. Holds: the `Session` message chain, the
+- **Engine session** - one per agent/Job. Holds: the `Session` message chain, the
   file digest cache, the access grants, and that agent's own `active_profile_id` /
-  `param_overrides`. Owned by that agent's TurnEngine / `SessionManager` (its persistence
+  `param_overrides`. Owned by that agent's Engine / `SessionManager` (its persistence
   half). Saved under the agent's own session id.
 - **System session** - exactly one per process. Holds: the `JobRegistry` record
   (job list, the foreground id, the replay tail), the system-wide postures, `mcp_connected`,
@@ -98,11 +98,11 @@ a TurnEngine is ONE LLM tool-loop and belongs to a Job; the CLI/`JobRegistry` is
   CLI / `JobRegistry`.
 
 The distinction is not new vocabulary invented for this issue - it is exactly the
-`doc/turn_engine_job_design.md` split of "conversation" from "system / world", applied to the
+`doc/engine_job_design.md` split of "conversation" from "system / world", applied to the
 one subsystem that never received it.
 
 With the seam in place, save is **system-driven, not foreground-driven**: the CLI owns the
-system session and, at exit, enumerates the retained Jobs and lets each Job's TurnEngine
+system session and, at exit, enumerates the retained Jobs and lets each Job's Engine
 persist its own harness session; resume reads the system record first (identity, job list,
 postures) and then restores each retained agent's harness session. `auto_save_session`
 then asks the honest question - "did ANY job in this run accumulate session-worthy
@@ -115,9 +115,9 @@ The keys `save_session` writes today, partitioned by which layer they belong to:
 
 | key | layer | today's owner | honest owner |
 |-----|-------|---------------|--------------|
-| `messages`, `file_cache`, `access`, `workdir`, `user_prompts`, `last_stats`, `created_at`, `session_id` | harness | `Session#to_h` | TurnEngine session (correct already) |
-| `active_profile_id`, `param_overrides` | harness | `SessionManager` | TurnEngine session (per-agent model state) |
-| `yolo`, `stream`, `markdown`, `output_palette` | system | `SessionManager` (per-TurnEngine) | system session |
+| `messages`, `file_cache`, `access`, `workdir`, `user_prompts`, `last_stats`, `created_at`, `session_id` | harness | `Session#to_h` | Engine session (correct already) |
+| `active_profile_id`, `param_overrides` | harness | `SessionManager` | Engine session (per-agent model state) |
+| `yolo`, `stream`, `markdown`, `output_palette` | system | `SessionManager` (per-Engine) | system session |
 | `foreground_job`, `replay_tail` | system | `SessionManager` via injected `registry` | system session (the registry's own data) |
 | `mcp_connected` | system | `SessionManager` | system session |
 
@@ -125,7 +125,7 @@ The `yolo`/`stream`/`markdown`/`palette` keys already carry comments calling the
 "harness posture, not conversation state" and "harness consent state, not conversation
 state" - they are system-level choices the harness happens to read, not part of any one
 agent's message chain. They belong to the system session. The `registry` injection exists
-only because a per-TurnEngine object was asked to reach the system record; moving the record
+only because a per-Engine object was asked to reach the system record; moving the record
 to its owner deletes the injection.
 
 ## File-layout options (fork resolved: A, as dir per job)
@@ -169,20 +169,20 @@ option B as a destination.
    the resolver that follows a system id to the agent ids it names, so list/resume/delete
    understand both layers.
 4. **Save/resume enumerate the retained Jobs.** `CLI#auto_save_session` walks
-   `@registry.jobs` and asks each Job's TurnEngine to persist its harness session; resume
+   `@registry.jobs` and asks each Job's Engine to persist its harness session; resume
    reads the system record, restores postures/foreground, then restores each agent session.
    Sub-agent sessions become saved objects.
 5. **Replace `state_changed`.** Exit decides on "any retained job has session state?"
    rather than the history-entry heuristic.
 
-`doc/turn_engine_job_design.md` already defers "the SessionManager split (per-LLM loop vs
+`doc/engine_job_design.md` already defers "the SessionManager split (per-LLM loop vs
 persistence/profile catalogue)" to a later increment; #548 is that deferral scheduled.
 
 ## What this is NOT
 
 - **Not a rename of `Session`.** The `Session` class stays the conversation chain. The
   new thing is a system-level record and a map to agent sessions, plus moving the system-level
-  keys out of a per-TurnEngine writer.
+  keys out of a per-Engine writer.
 - **Not the KV cache or prefix cache.** Those are about what a single request sends
   (`doc/compaction_cache_design.md`, #238); this is about what a whole run persists.
 - **Not #286's task scheduler.** #548 is a prerequisite seam: agent tasks cannot persist
@@ -273,8 +273,8 @@ reach those directories.
 
 **`system.json` has exactly one writer: `SystemSaver#save_run`, never a job's
 `SessionManager`.** `system.json` carries the **system's** `access` list and
-`file_cache` digest cache, and every job TurnEngine builds its **own**
-`SessionFileCache` (`lib/turn_engine.rb`). A per-job writer would rewrite those
+`file_cache` digest cache, and every job Engine builds its **own**
+`SessionFileCache` (`lib/engine.rb`). A per-job writer would rewrite those
 system-wide keys with its own job's grants and digests on every auto-save (pre-send,
 post-turn, after in-loop compaction) - so `SessionManager#save_session` writes only its
 own `jobs/<id>/session.json`. The single system write happens once, by the run owner:
@@ -305,16 +305,16 @@ carries the run's own `FileList`: its `to_h` is where `access`, the digest cache
 the workdir come from. A foreground id that names no retained job has no system half
 to write.
 
-### How a run gets its main turn_engine: the factory, from the first job on
+### How a run gets its main engine: the factory, from the first job on
 
-`CLI#setup` no longer builds `TurnEngine.new` and hand-attaches it to a pre-made
-job. It calls `TurnEngineFactory#add_turn_engine_job(kind: :main, ...)` - the factory's
+`CLI#setup` no longer builds `Engine.new` and hand-attaches it to a pre-made
+job. It calls `EngineFactory#add_engine_job(kind: :main, ...)` - the factory's
 first production caller - so the main turn is created the SAME way a second agent
 will be (job added, agent built and attached, `session_manager.job_id` wired in
 one step). A run starts with no jobs, so the main add takes id 0.
 
 One deliberate exception: the **initial (main) job reuses the run's own
-`FileList`** (`add_turn_engine_job(..., base_file_list: @file_list)`). The main turn's
+`FileList`** (`add_engine_job(..., base_file_list: @file_list)`). The main turn's
 access grants and digest cache are system-wide state today - the CLI and every
 command hold `@file_list` - so the main harness must keep that object. A *second*
 agent gets a fresh per-job `FileList` rooted at the run workdir (the isolation the
@@ -392,15 +392,15 @@ survive, and `/jobs` on the resumed run shows a plain pending job.
 ### MCP when a run has several jobs: one manager per run, shared (DECIDED)
 
 **A run owns exactly one `Mcp::Manager` and one `ToolRegistry`; every job
-TurnEngine shares them.** MCP is run/world state, not per-TurnEngine state, and this
+Engine shares them.** MCP is run/world state, not per-Engine state, and this
 decision follows three facts already in the design rather than inventing a new
 rule:
 
-1. `doc/turn_engine_job_design.md` already lists `mcp` and `tool_registry` under
+1. `doc/engine_job_design.md` already lists `mcp` and `tool_registry` under
    target #3, "Run / world (exactly one per process)" - the machinery is meant
-   to leave the per-TurnEngine turn engine; only the code has not moved it yet.
+   to leave the per-Engine turn engine; only the code has not moved it yet.
    The `mcp_connected` key is already a **system** key in the layer map above.
-2. `settings` is the shared run-wide `SystemSettings` handed to every TurnEngine
+2. `settings` is the shared run-wide `SystemSettings` handed to every Engine
    (the CLI's only run-config holder), so `settings.mcp_servers` is identical
    across jobs. Nothing job-specific decides **which** servers to reach.
 3. `doc/mcp_design.md` states the tool set is **fixed for the run** and MCP
@@ -410,13 +410,13 @@ rule:
    not merely the cheaper option. The single-`Logger`-per-path rule (above) is
    the same shape: run-wide machinery is built once by the run owner.
 
-The cost today is latent, not paid: every `TurnEngine.new` runs
+The cost today is latent, not paid: every `Engine.new` runs
 `ToolRegistryBuilder#build`, which does `Mcp::Manager.new(logger)` then
 `@mcp.load(registry, settings.mcp_servers)` -> `connect_server` ->
 `ServerConnection` **spawns a subprocess (or opens an HTTP endpoint) per
-declared server**. Because today's run has exactly one TurnEngine (job 0), each
-server connects once. The moment `/jobs add` builds a second TurnEngine, every
-server is re-spawned, and only `foreground_turn_engine.close_mcp` runs at exit
+declared server**. Because today's run has exactly one Engine (job 0), each
+server connects once. The moment `/jobs add` builds a second Engine, every
+server is re-spawned, and only `foreground_engine.close_mcp` runs at exit
 (`CLI#run`), so a second job's spawned subprocesses **leak** - the leak is a
 correctness bug, not only a cost.
 
@@ -432,7 +432,7 @@ the answer is measured in the `mcp` gem (1.10.0 on this box), not inferable from
   `SecureRandom.uuid`). If two job threads call one shared stdio client at once, one
   read loop can consume the other's response line (id mismatch, discarded) and then
   both stall. One stdio connection is safe for **one caller at a time**; today that
-  holds only because there is exactly one TurnEngine. Sharing it across concurrently
+  holds only because there is exactly one Engine. Sharing it across concurrently
   running jobs therefore needs the call serialized on that connection (or more
   connections) - the pool below is what provides exactly that.
 - **HTTP is effectively per-request.** `MCP::Client::HTTP#send_request` issues its own
@@ -442,7 +442,7 @@ the answer is measured in the `mcp` gem (1.10.0 on this box), not inferable from
   a benign first-time write race, not a per-call one.
 
 The chosen mechanism is a **per-server connection pool**, not a global one and not
-a per-TurnEngine one. It is the shape that satisfies the thread-safety rule above for
+a per-Engine one. It is the shape that satisfies the thread-safety rule above for
 *every* transport uniformly, so the run does not have to branch on stdio vs HTTP at
 the call site.
 
@@ -455,7 +455,7 @@ server name (`@pools`), so a pool is per server exactly the way the Manager alre
 keys a connection - `ToolAdapter#execute` -> `pool.checkout { |c| c.call_tool(...) }`.
 
 - **Pool unit = a server's connection. Pool per server, never global.** Two job
-  TurnEngines calling *different* servers draw from *different* pools and never block
+  Engines calling *different* servers draw from *different* pools and never block
   each other. Contention exists only when two jobs call the *same* server at the same
   time - which is exactly the stdio hazard, and exactly what a size-1 pool forbids.
 - **Pool size 1 today, expandable later.** With size 1 the pool is a per-server
@@ -495,20 +495,20 @@ Consequences the decision commits to:
   call borrows the server's connection and gives it back; a concurrent call to the
   same server waits, a call to a different server does not. See the subsection above.
 - **Close once**, by the run owner through the pool (`Mcp::Manager#close` closes the
-  pool's connections), not per-TurnEngine. The single `Mcp::Manager` is owned by the
-  object that builds the run's TurnEngines.
+  pool's connections), not per-Engine. The single `Mcp::Manager` is owned by the
+  object that builds the run's Engines.
 - **`mcp_connected` stays a system key**: one `connected_summary` for the run,
   not one per job, matching the layer map above.
 
 **First version implemented** (in `Mcp::Manager` / `Mcp::ConnectionPool` /
 `Mcp::ToolAdapter`): each connected server gets a size-1 `ConnectionPool` in
 `Manager`'s `@pools`; `ToolAdapter#execute` borrows through `pool.checkout` (always
-returned); `Manager#close` closes every pool's connections. For today's single-TurnEngine
+returned); `Manager#close` closes every pool's connections. For today's single-Engine
 run this is behavior-preserving (one caller, so a size-1 pool never blocks).
 
-**Still deferred** (lands with the main polling loop, when a second job TurnEngine
+**Still deferred** (lands with the main polling loop, when a second job Engine
 exists): build the `ToolRegistry` + `Mcp::Manager` ONCE in the run owner/factory and
-hand them into `TurnEngine.new` as collaborators instead of every TurnEngine assembling its
+hand them into `Engine.new` as collaborators instead of every Engine assembling its
 own builder - that is what stops the re-spawn/leak, and it is also the point where a
 pool is shared across real concurrent jobs. Growing a server's pool size > 1 (N
 connections to one server) is a later capacity knob, not a redesign: `ConnectionPool`
@@ -653,7 +653,7 @@ is suspended inside that call, so there is nothing left behind the write. The bo
 case above is untouched - a long tool call still delays an ask until the tool returns,
 and main still may not read the chain to close that gap.
 
-`analysis/792/repro_spec.rb` proves it end to end against a real TurnEngine, reading
+`analysis/792/repro_spec.rb` proves it end to end against a real Engine, reading
 the job's `messages.json` back off disk: with the write in place a blocked worker's
 chain is there and carries the unanswered `ui.dialog` call; delete the one line in
 `lib/worker.rb` and no such file exists at all (measured). The guard that runs in
@@ -718,8 +718,8 @@ deleted or edited behind the run's back.
 ### Adding an agent to a run: `/jobs add` (issue #548 G)
 
 The seam this whole layout exists for: a SECOND agent joins the run through the
-SAME call the first agent used. `TurnEngineFactory#add_turn_engine_job` is the only
-builder of a job's TurnEngine, so `/jobs add` cannot invent a second path - it passes
+SAME call the first agent used. `EngineFactory#add_engine_job` is the only
+builder of a job's Engine, so `/jobs add` cannot invent a second path - it passes
 along the run owner's factory and the SYSTEM id (the id a job's directory is named
 under), which is why `CommandHandler` and `Command` now carry both, the way they
 already carry the registry and the saver.
@@ -866,10 +866,10 @@ its own directory. Four results constrain the implementation:
   class-level `@log_mutex` (so lines never interleave) yet **lose writes**: 400 concurrent
   writes leave 365-391 lines across eight runs (~10% gone), because each object keeps its
   own file position. One object hammered from two threads leaves 400 lines in every run.
-  `TurnEngine#initialize` currently does `@logger = logger || SessionLogger.build(...)`
-  (`lib/turn_engine.rb:143`), so a TurnEngine built with an injected session id and no injected
+  `Engine#initialize` currently does `@logger = logger || SessionLogger.build(...)`
+  (`lib/engine.rb:143`), so an Engine built with an injected session id and no injected
   logger opens its own writer on the same path - which is exactly what a per-job
-  sub-agent TurnEngine will do. Enforce one writer per session in the same increment that
+  sub-agent Engine will do. Enforce one writer per session in the same increment that
   gives sub-agents persistence.
 - **Stamp the job id, not the thread id.** One job is serviced by its task thread, by the
   MainLoop on the main thread, and by nested threads; a thread-id stamp splits a single
@@ -878,7 +878,7 @@ its own directory. Four results constrain the implementation:
 - **Whatever channel carries the stamp must be propagated explicitly at every
   `Thread.new`.** `Logger#formatter` runs on the calling thread, so it *can* read
   thread-local state, but `Thread.current.name` is `nil` inside a nested thread - as is
-  the channel the tree already uses (`Worker` publishes `Thread.current[:harness_worker]`,
+  the channel the tree already uses (`Worker` publishes `Thread.current[:worker]`,
   `Worker.current`; `Worker.emit` reads it). `Logger#progname` does reach the
   formatter as its third argument, and so does the block form `logger.info("tag") { ... }`;
   both are viable per-call carriers.
@@ -905,7 +905,7 @@ breaks no reader.
   Per-job storage forces edges into ids that resume must re-resolve, and a dropped job's
   id can dangle in another job's `dependencies`. That re-resolution is the real work of
   this change, not the file split.
-- Access grants are **system-wide today** (`doc/turn_engine_job_design.md`: `Session#restore_access_grants`
+- Access grants are **system-wide today** (`doc/engine_job_design.md`: `Session#restore_access_grants`
   still reaches the system-wide `FileList`), so `access` and `file_cache` stay in `system.json`
   until `FileList` itself becomes per-job. That is a code dependency, not a design choice.
 - `replay_tail` moves to the job directory on **ownership** grounds, not size:
@@ -926,7 +926,7 @@ breaks no reader.
 
 - "One file for system state is already true" is **wrong**: that claim read the filename
   instead of the writers. `session.json` mixes system state and foreground-job state, and the
-  writers are per-TurnEngine.
+  writers are per-Engine.
 - The 370 MB `context.log` (`stat` size 0, 377,984 blocks allocated) is a **Windows**
   artifact: a file held open by the live `SessionLogger` cannot be truncated, so blocks
   stay allocated after the size is zeroed. Judge log growth by `du`/block count rather
@@ -971,13 +971,13 @@ breaks no reader.
   and **`system.json`** - never in a job's `session.json` / `job.json`. A job is identified by
   its directory (`jobs/<id>/`) plus the `id` in `job.json`; it does not need the run UUID,
   and a job file that also stores a `session_id` is a second source of one identity - which
-  is what invites drift bugs. Today's `TurnEngine#initialize` already polices that copy (it
+  is what invites drift bugs. Today's `Engine#initialize` already polices that copy (it
   raises when `resume_data[:session_id]` disagrees with the directory id); dropping the field
   removes that bug class rather than guarding it. The directory name IS the system id - there is
   no separate run-UUID to invent.
 - **MCP-per-job reconnect (DECIDED: one manager per run, shared)**: see the section above.
-  A run owns one `Mcp::Manager` + one `ToolRegistry` shared into every job TurnEngine; the
-  deferred step is to build them in the run owner and hand them to `TurnEngine.new`. Sharing
+  A run owns one `Mcp::Manager` + one `ToolRegistry` shared into every job Engine; the
+  deferred step is to build them in the run owner and hand them to `Engine.new`. Sharing
   a live connection across concurrent jobs is guarded by a **per-server connection pool**
   (size 1 now, expandable): a call borrows the server's connection and always returns
   it, so a concurrent call to the same server waits and a call to a different server does

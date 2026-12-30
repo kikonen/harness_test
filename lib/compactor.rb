@@ -1,6 +1,6 @@
 # frozen_string_literal: true
 
-require_relative "turn_engine_error"
+require_relative "engine_error"
 require_relative "chain"
 
 # The compact fork: turn a message chain into one summary via an LLM request.
@@ -117,7 +117,7 @@ class Compactor
     text    = message[:content]
     if text.nil? || text.strip.empty?
       named = calls.join(", ")
-      raise TurnEngineError,
+      raise EngineError,
         calls.empty? ? "LLM returned empty summary" :
           "LLM answered the summary request with a tool call (#{named}) " \
             "instead of a summary"

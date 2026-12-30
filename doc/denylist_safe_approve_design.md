@@ -127,7 +127,7 @@ second forked LLM call.
 A legacy `true`/`false` is read as `safe`/`manual`, so every existing config keeps
 working. `command_safety_denylist_safe_approve: true` still works as the denylist
 half on its own and is ORed into the mode. An unrecognised value raises
-`TurnEngineError` rather than falling back: a posture that quietly became `manual`
+`EngineError` rather than falling back: a posture that quietly became `manual`
 would read as "my relaxation is on", and the reverse would quietly relax the
 floor. Both halves are meaningless without `command_safety_check: true`.
 

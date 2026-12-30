@@ -13,7 +13,7 @@ require_relative "../tool_result"
 # the same for both: the gem's Client API (connect / tools / call_tool) is
 # transport-agnostic, so only #connect branches.
 #
-# The `MCP` gem is NOT required here: TurnEngine requires it lazily only when
+# The `MCP` gem is NOT required here: Engine requires it lazily only when
 # mcp_servers: is configured, so a run with no MCP servers never loads it. The
 # ::MCP:: constants below resolve at call time, after that require.
 module Mcp
@@ -50,7 +50,7 @@ module Mcp
 
     # Open the transport, run the initialize handshake, and return its tool
     # list. For stdio this SPAWNS the server; for HTTP it connects to an already
-    # running endpoint. Raises if the server cannot be reached - TurnEngine turns
+    # running endpoint. Raises if the server cannot be reached - Engine turns
     # that into a status note rather than crashing the run.
     def connect
       @transport = http? ? http_transport : stdio_transport

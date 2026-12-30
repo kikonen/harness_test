@@ -5,7 +5,7 @@ require 'tool_manifest'
 require 'tool_registry'
 require 'tool'
 require 'job'
-require 'turn_engine_error'
+require 'engine_error'
 
 ManifestProbe = Class.new(Tool) do
   def initialize(name, logger: Logger.new(File::NULL))
@@ -46,7 +46,7 @@ RSpec.describe ToolManifest do
       expect(Job::KINDS - described_class.manifests.keys).to be_empty
     end
 
-    it 'gives the turn_engine-driven kinds the full set' do
+    it 'gives the engine-driven kinds the full set' do
       %i[main command timed].each do |kind|
         expect(described_class.manifests[kind]).to eq(described_class::FULL)
       end
@@ -108,7 +108,7 @@ RSpec.describe ToolManifest do
 
     it 'raises on a kind the file does not name' do
       expect { described_class.names_for(:nope, registry_with('file.read')) }
-        .to raise_error(TurnEngineError, /no tool manifest for job kind nope/)
+        .to raise_error(EngineError, /no tool manifest for job kind nope/)
     end
 
     it 'is the whole registry for the FULL marker and for no kind at all' do
@@ -123,7 +123,7 @@ RSpec.describe ToolManifest do
       reg = registry_with(described_class.manifests[:sub_agent] - ['file.info'])
 
       expect { described_class.names_for(:sub_agent, reg) }
-        .to raise_error(TurnEngineError, /does not have: file.info/)
+        .to raise_error(EngineError, /does not have: file.info/)
     end
   end
 
@@ -179,7 +179,7 @@ RSpec.describe ToolManifest do
       reg = registry_with('file.read')
 
       expect { described_class.names_for(:kind, reg) }
-        .to raise_error(TurnEngineError, /does not have: file.nope/)
+        .to raise_error(EngineError, /does not have: file.nope/)
     end
   end
 
@@ -286,7 +286,7 @@ RSpec.describe ToolManifest do
 
       expect(described_class.manifests).to eq({})
       expect { described_class.names_for(:sub_agent, registry_with('file.read')) }
-        .to raise_error(TurnEngineError, /no tool manifest for job kind sub_agent/)
+        .to raise_error(EngineError, /no tool manifest for job kind sub_agent/)
     end
 
     it 'accepts a kind named by a string and an entry given as full' do
@@ -302,7 +302,7 @@ RSpec.describe ToolManifest do
       File.write(@path, "sub_agent: file.read\n")
 
       expect { described_class.manifests }
-        .to raise_error(TurnEngineError, /sub_agent in .* is neither 'full' nor a list/)
+        .to raise_error(EngineError, /sub_agent in .* is neither 'full' nor a list/)
     end
 
     it 'raises on a malformed YAML file' do
@@ -310,7 +310,7 @@ RSpec.describe ToolManifest do
       File.write(@path, "sub_agent: [file.read\n")
 
       expect { described_class.manifests }
-        .to raise_error(TurnEngineError, /invalid tool manifest file/)
+        .to raise_error(EngineError, /invalid tool manifest file/)
     end
   end
 end

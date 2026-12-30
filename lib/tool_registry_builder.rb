@@ -59,17 +59,17 @@ require_relative "tools/agent_send_tool"
 require_relative "tools/agent_close_tool"
 require_relative "tools/harness_restart_tool"
 
-# Builds the run's ToolRegistry from collaborators handed in, not from TurnEngine
+# Builds the run's ToolRegistry from collaborators handed in, not from Engine
 # state (#286): the file cache, the run settings, the logger and the session
 # locator all arrive as arguments, so the registry (and the MCP::Manager it
 # loads) can be owned by the run's creator instead of being assembled inside
 # the turn engine.
 #
-# The one remaining TurnEngine dependency is shell.run: CommandRunner's
+# The one remaining Engine dependency is shell.run: CommandRunner's
 # AUTO-APPROVE safety fork needs a live turn (client + session chain +
 # tools_payload), so an engine-shaped object is passed straight through to the
 # tool. Its spill_reader is the standalone SpillReader (issue #582), not the
-# turn_engine: a spill read needs the job's own ResultSpill, not the turn engine.
+# engine: a spill read needs the job's own ResultSpill, not the turn engine.
 class ToolRegistryBuilder
   # The run's SHARED Mcp::Manager (#687): its owner closes it, reports the
   # startup notes, saves the connected summary, and compares a resumed
@@ -86,10 +86,10 @@ class ToolRegistryBuilder
     locator:,
     mcp:,
     result_spill: nil,
-    turn_engine: nil,
+    engine: nil,
     # The job kind whose manifest (config/tool_manifests.yml) narrows this registry.
     manifest: ToolManifest::FULL,
-    # Whether this job may start peers under the nesting cap (TurnEngineFactory
+    # Whether this job may start peers under the nesting cap (EngineFactory
     # computes JobRegistry#may_spawn?(job)); when false the agent.* launchers are
     # neither registered nor offered. (#631)
     may_spawn: false
@@ -101,7 +101,7 @@ class ToolRegistryBuilder
     @locator   = locator
     @mcp       = mcp
     @result_spill = result_spill
-    @turn_engine = turn_engine
+    @engine = engine
     @manifest  = manifest
     @may_spawn = may_spawn
   end
@@ -113,7 +113,7 @@ class ToolRegistryBuilder
     registry.register(Tools::DialogTool.new(logger:))
     registry.register(Tools::GetTimeTool.new(logger:))
     registry.register(Tools::SleepTool.new(logger:))
-    registry.register(Tools::JobsAwaitTool.new(@turn_engine, logger:))
+    registry.register(Tools::JobsAwaitTool.new(@engine, logger:))
     registry.register(Tools::FileListTool.new(@file_list, logger:))
 
     registry.register(
@@ -153,7 +153,7 @@ class ToolRegistryBuilder
       Tools::ShellRunTool.new(
         @file_list,
         @settings,
-        turn_engine: @turn_engine,
+        engine: @engine,
         logger:))
     registry.register(
       Tools::WebFetchTool.new(
@@ -163,7 +163,7 @@ class ToolRegistryBuilder
     registry.register(Tools::ToolsListTool.new(registry, logger:))
     registry.register(Tools::ToolsSearchTool.new(registry, logger:))
 
-    # The FS-backed stores (memories, plans, skills) are not TurnEngine state: each
+    # The FS-backed stores (memories, plans, skills) are not Engine state: each
     # is a stateless reader over its on-disk dir, so the tools that serve them get
     # their own instance built here from the run's workdir. /memory, /plans and
     # /skills build the same store from the same workdir - the dir is the single
@@ -188,7 +188,7 @@ class ToolRegistryBuilder
 
     # issue #279: let the model FIND a saved session by what it was ABOUT, not
     # just count them. Read-only, over the run's own SessionLocator (the single
-    # place that knows where sessions live) - no TurnEngine, no resume, no delete.
+    # place that knows where sessions live) - no Engine, no resume, no delete.
     registry.register(Tools::SessionsSearchTool.new(@locator, logger:))
 
     # harness.restart (issue #695): opt-in per run by config 'restart_tool'.
@@ -208,15 +208,15 @@ class ToolRegistryBuilder
     # present for that pattern to match, so a job at the cap simply has none.
     # (#631, #520)
     if @may_spawn
-      registry.register(Tools::AgentExploreTool.new(@turn_engine, logger:))
+      registry.register(Tools::AgentExploreTool.new(@engine, logger:))
       # agent.spawn is the same launcher with a stays-open lifetime.
-      registry.register(Tools::AgentSpawnTool.new(@turn_engine, logger:))
+      registry.register(Tools::AgentSpawnTool.new(@engine, logger:))
       # agent.list / agent.send are the parent-scoped half of the conversation:
       # find your own peers, message them.
-      registry.register(Tools::AgentListTool.new(@turn_engine, logger:))
-      registry.register(Tools::AgentSendTool.new(@turn_engine, logger:))
+      registry.register(Tools::AgentListTool.new(@engine, logger:))
+      registry.register(Tools::AgentSendTool.new(@engine, logger:))
       # agent.close: the parent closes a peer it started.
-      registry.register(Tools::AgentCloseTool.new(@turn_engine, logger:))
+      registry.register(Tools::AgentCloseTool.new(@engine, logger:))
     end
 
     # MCP last, so a server tool whose name collides with a built-in is skipped
@@ -225,7 +225,7 @@ class ToolRegistryBuilder
     # (#652): a server's tools are "<server>.<tool>", so a kind that grants no MCP
     # namespace (patterns naming neither a server nor the "mcp:*" token) would have
     # every one filtered out by #only below - connecting it would be a wasted
-    # subprocess spawn + handshake per job, and resume builds a TurnEngine per saved
+    # subprocess spawn + handshake per job, and resume builds an Engine per saved
     # job. Availability is declared in config/tool_manifests.yml, not decided here.
     @mcp.load(registry, admitted_mcp_servers)
 
@@ -263,7 +263,7 @@ class ToolRegistryBuilder
   # (#652). A server's tools are "<server>.<tool>"; if no pattern in the kind's
   # manifest can admit that namespace, every tool the server would contribute is
   # dropped by #only anyway, so connecting it (a subprocess spawn + handshake) is
-  # pure waste - and resume builds one TurnEngine per saved job. The manifest is the
+  # pure waste - and resume builds one Engine per saved job. The manifest is the
   # single place that decides MCP availability.
   def admitted_mcp_servers
     Array(@settings.mcp_servers).select do |server|

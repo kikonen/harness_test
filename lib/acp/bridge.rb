@@ -53,11 +53,11 @@ module Acp
     # so every request is declined. The CLI builds it over the connection, the
     # same way the emit block reaches #prompt.
     def initialize(
-      registry:, turn_engine_factory:, file_list:, logger:, request: nil,
+      registry:, engine_factory:, file_list:, logger:, request: nil,
       cancel_window: CANCEL_WINDOW
     )
       @registry = registry
-      @factory  = turn_engine_factory
+      @factory  = engine_factory
       @file_list = file_list
       @logger = logger
       @request = request
@@ -78,7 +78,7 @@ module Acp
       # The durable half of the session map, off the run's locator: which run and
       # job a client's sessionId belongs to, so a restart in a NEW process can
       # find the conversation again.
-      @store = SessionStore.new(locator: turn_engine_factory.locator, logger:)
+      @store = SessionStore.new(locator: engine_factory.locator, logger:)
     end
 
     # Set from the initialize request: whether the client advertised form-mode
@@ -154,7 +154,7 @@ module Acp
       end
 
       job = entry[:job]
-      job.turn_engine.session_manager.switch_profile(value) if job
+      job.engine.session_manager.switch_profile(value) if job
       @sessions_lock.synchronize { entry[:model] = value }
       config_options(session_id)
     end
@@ -550,13 +550,13 @@ module Acp
     # A job is remembered the moment it exists, before its first turn: the
     # mapping is the only way a later process finds this conversation again.
     def build_job(session_id, entry, resume: nil)
-      job = @factory.add_turn_engine_job(
+      job = @factory.add_engine_job(
         kind: :main,
         launch: :spawn,
         base_file_list: @file_list,
         resume_data: resume)
       if entry[:model]
-        job.turn_engine.session_manager.switch_profile(entry[:model])
+        job.engine.session_manager.switch_profile(entry[:model])
         @logger.info("acp: session #{session_id} model: #{entry[:model]}")
       end
       @store.remember(session_id, job.id)
@@ -602,7 +602,7 @@ module Acp
       return entry[:model] if entry && entry[:model]
 
       job = entry && entry[:job]
-      return job.turn_engine.model_config.active_profile_id if job
+      return job.engine.model_config.active_profile_id if job
 
       @factory.settings.resolved_profile_id
     end
@@ -638,7 +638,7 @@ module Acp
     # The restored chain, replayed entry by entry. A caller with no channel to
     # replay to simply gets the session back.
     def replay(job, &emit)
-      Acp::Replay.new(job.turn_engine.session.chain.to_a).updates.each do |update|
+      Acp::Replay.new(job.engine.session.chain.to_a).updates.each do |update|
         emit.call(update)
       end
     end

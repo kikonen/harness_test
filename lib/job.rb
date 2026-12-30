@@ -56,7 +56,7 @@ class Job
   DEFAULT_POLL_TIMEOUT = 0.1
 
   attr_reader :id, :kind, :status, :result, :registry, :buffer
-  attr_reader :dependencies, :requested_by, :turn_engine
+  attr_reader :dependencies, :requested_by, :engine
   # The ONE queue of this job's incoming events (QueuedEvent items).
   attr_reader :event_queue
 
@@ -95,7 +95,7 @@ class Job
     buffer:,
     dependencies: [],
     requested_by: nil,
-    turn_engine: nil,
+    engine: nil,
     launch: nil,
     type: nil,
     mission: nil,
@@ -110,7 +110,7 @@ class Job
     @event_queue  = EventQueue.new
     @dependencies = dependencies
     @requested_by = requested_by
-    @turn_engine  = turn_engine
+    @engine       = engine
     @launch       = launch
     @type         = type
     @mission      = mission
@@ -127,14 +127,14 @@ class Job
     @delivery = Delivery.new(self)
   end
 
-  def attach_turn_engine(turn_engine)
-    raise TurnEngineError, "job #{@id} already has a turn_engine" if @turn_engine
+  def attach_engine(engine)
+    raise EngineError, "job #{@id} already has an engine" if @engine
 
     # The engine reaches this job through its session manager: the turn on
     # this engine claims the steering notes held for THIS job (TurnRunner).
-    turn_engine.session_manager.owner_job = self
-    @turn_engine = turn_engine
-    turn_engine
+    engine.session_manager.owner_job = self
+    @engine = engine
+    engine
   end
 
   # Re-link this job's requester AFTER construction. A resume rebuilds saved jobs
@@ -168,9 +168,9 @@ class Job
   # all read THIS one predicate, so no surface can advertise a retry the
   # command then refuses.
   def retryable?
-    return false if finished? || running? || turn_engine.nil?
+    return false if finished? || running? || engine.nil?
 
-    turn_engine.session.pending?
+    engine.session.pending?
   end
 
   # The capability row for this job's launch. A job with no launch (a legacy or
@@ -235,7 +235,7 @@ class Job
   # it. A job with no engine has no session of its own to write, so the ask is
   # dropped rather than queued.
   def request_save
-    return nil unless @turn_engine
+    return nil unless @engine
 
     event_queue.post(QueuedEvent.build(kind: :save, job_id: id))
   end
@@ -248,11 +248,11 @@ class Job
   # parked or missing worker mutates nothing, so THIS thread writes it. A failed
   # write is reported, never fatal - the exit save still covers the job.
   def save_finished_chain
-    return nil unless @turn_engine
+    return nil unless @engine
 
     return request_save if @worker&.turn_live?
 
-    @turn_engine.session_manager.save_job_session
+    @engine.session_manager.save_job_session
     @registry.logger.info("job #{id} saved (finish)")
     nil
   rescue StandardError => e
@@ -401,7 +401,7 @@ class Job
   def retire
     @worker&.stop
     @worker = nil
-    @turn_engine = nil
+    @engine = nil
     self
   end
 

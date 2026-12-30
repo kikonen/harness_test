@@ -11,8 +11,8 @@ module Tools
   # with the sending job. Waiting here would freeze the asking worker, which is
   # the one shape the message-return design cannot use (doc/task_model_design.md).
   class AgentExploreTool < Tool
-    def initialize(turn_engine, logger:)
-      @turn_engine = turn_engine
+    def initialize(engine, logger:)
+      @engine = engine
       super(
         name: "agent.explore",
         description: "Starts one sub-agent as a job of its own and returns " \
@@ -51,10 +51,10 @@ module Tools
 
       return "error: agent.explore needs an instruction" if instruction.empty?
 
-      registry = @turn_engine.registry
+      registry = @engine.registry
       return "error: no registry - this run cannot start a job" if registry.nil?
 
-      requester = registry.job(@turn_engine.session_manager.job_id)
+      requester = registry.job(@engine.session_manager.job_id)
       return "error: no job runs this call" if requester.nil?
 
       # The block takes its job from its ARGUMENT, not the `peer` local: the

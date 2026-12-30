@@ -5,7 +5,7 @@ require "time"
 require "thread"
 require "fileutils"
 
-require_relative "turn_engine_error"
+require_relative "engine_error"
 require_relative "ui"
 require_relative "tool"
 require_relative "llm_client"
@@ -44,11 +44,11 @@ require_relative "reporting/job_stats"
 require_relative "system_prompt_builder"
 
 require_relative "text_tool_call_parser"
-# -- TurnEngine --------------------------------------------------------------
+# -- Engine --------------------------------------------------------------
 
-class TurnEngine
+class Engine
   # The builder owns the default prompt file (#588); the name stays on the
-  # TurnEngine for the settings option and the specs that reference it.
+  # Engine for the settings option and the specs that reference it.
   DEFAULT_SYSTEM_PROMPT_FILE = SystemPromptBuilder::DEFAULT_SYSTEM_PROMPT_FILE
 
   HARNESS_DIR = ".harness"
@@ -78,18 +78,18 @@ class TurnEngine
 
   attr_accessor :history
 
-  # The run's JobRegistry, injected by the run's job builder (TurnEngineFactory)
+  # The run's JobRegistry, injected by the run's job builder (EngineFactory)
   # for an agent that may start another job - a job still under the nesting cap
   # (JobRegistry#may_spawn?); a job at the cap gets none, so nesting is a wiring
-  # decision, not a tool's guess. TurnEngine itself still holds no registry
-  # reference of its own (doc/turn_engine_job_design.md).
+  # decision, not a tool's guess. Engine itself still holds no registry
+  # reference of its own (doc/engine_job_design.md).
   attr_accessor :registry
 
   # Whether THIS job is the run's foreground (shown) job, as a predicate the job
-  # builder injects (TurnEngineFactory) beside the job id:
+  # builder injects (EngineFactory) beside the job id:
   # `-> { registry.foreground?(job.id) }`. It is what decides the stream posture
   # (#stream?): the spinner tail is the stream's only consumer and only the shown
-  # job has a spinner. nil means "the only job there is" (a bare TurnEngine), which
+  # job has a spinner. nil means "the only job there is" (a bare Engine), which
   # keeps the run-wide posture.
   attr_accessor :foreground
 
@@ -146,7 +146,7 @@ class TurnEngine
     # writes THIS job's session file and not the foreground's, and a resume
     # trace names the job it restores (issue #842).
     job_id: 0,
-    # Whether this job may start peers under the nesting cap (TurnEngineFactory
+    # Whether this job may start peers under the nesting cap (EngineFactory
     # computes JobRegistry#may_spawn?(job)) - gates the agent.* launcher tools.
     may_spawn: false,
     # A run-supplied block stating this agent's identity in the system message
@@ -167,7 +167,7 @@ class TurnEngine
 
     @logger = logger
 
-    # The system prompt build (#588): one builder per TurnEngine, built before the
+    # The system prompt build (#588): one builder per Engine, built before the
     # first Session so the prompt is its output; the verbs below delegate here.
     @prompt_builder = SystemPromptBuilder.new(
       settings:, workdir: @locator.workdir, logger:, role_note:)
@@ -194,10 +194,10 @@ class TurnEngine
       logger:,
       locator: @locator,
       # A spill belongs to the job running NOW, so the reader resolves it live.
-      # The lambda is bound to THIS TurnEngine on purpose: a spill read must use the
+      # The lambda is bound to THIS Engine on purpose: a spill read must use the
       # reading agent's own ResultSpill, never another agent's.
       result_spill: -> { result_spill },
-      turn_engine: self,
+      engine: self,
       manifest: @manifest,
       may_spawn: @may_spawn)
 
@@ -205,8 +205,8 @@ class TurnEngine
     @mcp           = builder.mcp
     @text_tool_call_parser = TextToolCallParser.new(@tool_registry)
 
-    # Per-TurnEngine model state (not shared settings): writing the model there
-    # would switch every sub-agent's model at once. doc/turn_engine_job_design.md.
+    # Per-Engine model state (not shared settings): writing the model there
+    # would switch every sub-agent's model at once. doc/engine_job_design.md.
     @model_config = ModelConfig.from_settings(settings)
     @client = LLMClient.new(@model_config, logger:)
     @session_manager = SessionManager.new(
@@ -215,7 +215,7 @@ class TurnEngine
       logger:)
     @session_manager.job_id = job_id
 
-    # The planning posture is per-conversation TurnEngine state, not run-wide
+    # The planning posture is per-conversation Engine state, not run-wide
     # settings: a foreground [PLAN] toggle must not drag a sub-agent into planning.
     @plan = settings.plan_seed?
 
@@ -230,13 +230,13 @@ class TurnEngine
     @job_stats = Reporting::JobStats.new(self)
 
     # The tool-call half of a turn (issue #582): it sees the ports below and
-    # never reads back into TurnEngine.
+    # never reads back into Engine.
     @tool_call_runner = ToolCallRunner.new(logger:)
     @tool_call_ports  = build_tool_call_ports
 
     # The last completed request's rate lives here, for the spinner; nil until
     # one finishes. The turn's stats bookkeeping and its per-request plumbing
-    # are TurnEngine-owned objects the turn is handed (issue #582).
+    # are Engine-owned objects the turn is handed (issue #582).
     @context_lines = ContextLines.new(
       session: @session,
       window_source: -> { model_config.num_ctx || LLMClient::NUM_CTX }
@@ -324,7 +324,7 @@ class TurnEngine
   # rounds and /retry resumes from that point, not from the prompt.
   # The turn engine entry: hand this turn its context and let the runner loop.
   # The loop state lives in TurnRunner and everything it may touch is in the
-  # TurnContext (issue #582), so the loop never names TurnEngine.
+  # TurnContext (issue #582), so the loop never names Engine.
   # notes: optional caller-owned list; the turn's injected notes land in it.
   # A sub-agent turn overrides the iteration cap: its own bound, not the
   # foreground's. nil keeps the run-wide default.
@@ -341,7 +341,7 @@ class TurnEngine
     @settings.stream? && (@foreground.nil? || @foreground.call)
   end
 
-  # The one place that reads TurnEngine ivars for a turn (issue #582): the turn is
+  # The one place that reads Engine ivars for a turn (issue #582): the turn is
   # handed the collaborator objects, not this object.
   def build_turn_context(max_tool_iterations: nil)
     TurnContext.new(

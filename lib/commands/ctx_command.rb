@@ -5,7 +5,7 @@ require_relative "../command"
 module Commands
   # /ctx - report current context usage on demand (issue #63).
   #
-  # The token arithmetic stays in TurnEngine#context_usage (the same numbers that
+  # The token arithmetic stays in Engine#context_usage (the same numbers that
   # decide a compaction), and the command states them as the fields of a two-column
   # table (field | value) so the padding UI::Renderer owns is not baked here
   # (issue #474, increment 21).
@@ -18,7 +18,7 @@ module Commands
       see_also: %w[compact session conversation])
 
     def handle(_args)
-      usage = foreground_turn_engine.context_usage
+      usage = foreground_engine.context_usage
       return emit_role(:note, "No conversation yet - nothing to measure.") if usage.nil?
 
       emit_list(

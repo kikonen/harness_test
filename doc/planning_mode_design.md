@@ -37,7 +37,7 @@ Both compaction paths replace the chain with a summary:
 
 - `SessionManager#compact_session` (the `/compact` and auto-compact path) calls
   `Session#compact`, which collapses the chain to a summary plus a retained tail.
-- `SessionManager#check_inloop_compaction` (mid-turn, from `TurnEngine#call_llm`)
+- `SessionManager#check_inloop_compaction` (mid-turn, from `Engine#call_llm`)
   replaces the whole working chain with a fresh four-message hand-off.
 
 The summary instructions already ask the model to carry "the original goal",
@@ -67,7 +67,7 @@ doc/memory_design.md).
 So the plan store mirrors `Memories`:
 
 - A `Plans` class (`lib/plans.rb`) is the ONLY reader and writer of
-  `.harness/plans/`, one markdown file per plan. `TurnEngine#plans` hands it to the
+  `.harness/plans/`, one markdown file per plan. `Engine#plans` hands it to the
   tools and to `/plans`, so what the owner inspects and what the model reads
   cannot drift apart (the same single-reader rule as `Memories` and `Skills`).
 - A plan is named by a **NAME, never a path**: the directory comes from
@@ -81,7 +81,7 @@ So the plan store mirrors `Memories`:
   name exists", the cap, and "one plan per topic" mean the same thing on both).
 - Writes need **no FileList grant and no dialog**: a plan call cannot choose a
   path, only a name inside one fixed harness-owned directory - the same consent
-  reasoning as a memory write. Writes are still visible: `TurnEngine#execute_tool_call`
+  reasoning as a memory write. Writes are still visible: `Engine#execute_tool_call`
   already logs every call (`tool plan.add → ok: saved plan 'brave-curie'`).
 - `.harness/plans/` is gitignored with no new rule (`.gitignore` already ignores
   `.harness/*` and re-includes only `.harness/skills/`), so plans are this
@@ -105,7 +105,7 @@ follows the streaming posture (`/stream`, issue #28), the proven shape for a
 user-side mode that is toggled live, shown in the prompt/spinner tags, and
 persisted with the session:
 
-- `TurnEngine#plan?` / `plan=` / `toggle_plan` / `plan_mode_label` own the posture
+- `Engine#plan?` / `plan=` / `toggle_plan` / `plan_mode_label` own the posture
   (a harness posture, NOT conversation state, so `Session#restore` never sees
   it).
 - `Commands::PlanCommand` (`/plan [on|off|status]`) toggles it and reports.
@@ -147,7 +147,7 @@ in session" (the pointer):
 
 - The **store** is durable and shared across sessions in the workdir.
 - The **active-plan pointer** is session state: saved in `session.json`
-  (`data[:active_plan]`) and restored by `TurnEngine#apply_resume_state`, like the
+  (`data[:active_plan]`) and restored by `Engine#apply_resume_state`, like the
   streaming posture, so a resumed session picks up where it left off.
 - "Active" is what the planning loop iterates and what hard mode gates on (see
   enforcement). A session with no active plan is in planning mode but has not
@@ -258,9 +258,9 @@ approve the plan first"). Read-only tools (`file.read`, `file.search`, `git.*`,
 investigate and draft. This is a real guarantee and matches the issue's literal
 "instead of rushing to modify code".
 
-- Seam: the gate belongs in `TurnEngine#execute_tool_call` (the one place every tool
+- Seam: the gate belongs in `Engine#execute_tool_call` (the one place every tool
   call passes through). The YOLO posture is the precedent for a posture-driven
-  gate: `TurnEngine` installs `@file_list.posture = -> { yolo? }` and `FileList`
+  gate: `Engine` installs `@file_list.posture = -> { yolo? }` and `FileList`
   consults it live, so a planning gate can be a second live posture the same way.
   A refusal must push a status line (`Tool.push_status`) so it is visible, and
   its text must tell the model what to do instead (draft the plan), not just
@@ -289,7 +289,7 @@ A concrete loop for the active plan:
 
 1. Model drafts a plan (text, no edits - guaranteed only in hard mode) and saves
    it; it becomes the session's active plan.
-2. TurnEngine shows it and asks via `UI::Dialog`: **Approve** / **Iterate** /
+2. Engine shows it and asks via `UI::Dialog`: **Approve** / **Iterate** /
    **Cancel**.
 3. **Iterate**: the user types feedback (a normal prompt), the model revises the
    stored plan, loop back to 2.

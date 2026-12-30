@@ -3,7 +3,7 @@
 # Issue #792 repro: a worker blocked in Worker#request (a ui.dialog waiting on a
 # human) reaches no safe point, so a :save ask posted meanwhile never gets served
 # and the chain never reaches disk. The fix writes the job's own session BEFORE
-# the block. This proves it end to end against a REAL TurnEngine/SessionManager and
+# the block. This proves it end to end against a REAL Engine/SessionManager and
 # reads the job's messages.json back off disk - no doubles.
 #
 # Run from a fresh clone (rspec, not the suite - bin/rspec runs spec/ only):
@@ -14,16 +14,16 @@
 
 require 'spec_helper'
 require 'json'
-require_relative '../../spec/lib/turn_engine/turn_engine_spec_support'
+require_relative '../../spec/lib/engine/engine_spec_support'
 
 RSpec.describe 'a blocked request writes the chain (#792)' do
-  include TurnEngineSpecSupport
+  include EngineSpecSupport
 
   it 'the job messages.json on disk carries the question while the worker waits' do
-    engine = build_turn_engine_with_responses([{ content: 'done' }])
+    engine = build_engine_with_responses([{ content: 'done' }])
     registry = JobRegistry.new(logger: Logger.new(File::NULL))
     job = registry.add_job(kind: :main)
-    job.attach_turn_engine(engine)
+    job.attach_engine(engine)
     engine.session_manager.job_id = job.id
 
     session = engine.session
@@ -34,7 +34,7 @@ RSpec.describe 'a blocked request writes the chain (#792)' do
     )
 
     worker = Worker.new(registry:, job:, logger: Logger.new(File::NULL))
-    worker.prepare(turn_engine: engine)
+    worker.prepare(engine: engine)
     worker.start
     worker.submit_block(kind: :compact,
                         block: -> { Worker.current.request(:dialog) })

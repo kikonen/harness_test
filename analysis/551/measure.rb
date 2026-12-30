@@ -13,7 +13,7 @@
 # they were BEFORE the fix, so it still prints 'cut? false' for the huge-line
 # shapes - that is the point of it, and it must not be read as current
 # behaviour. Fixed on master by OutputBudget (lib/output_budget.rb): every tool
-# result is bounded in BYTES at the harness boundary (TurnEngine#budget_tool_result)
+# result is bounded in BYTES at the harness boundary (Engine#budget_tool_result)
 # with the full text spilled, and a grossly oversized single line is clipped
 # within itself. Same shapes through the live OutputBudget today: 1 line 4MB
 # 4_000_000 B -> 20_042 B (clipped), 500 x 20KB -> 40_098 B, 1000 x 4KB json

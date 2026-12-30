@@ -28,12 +28,12 @@ RSpec.describe Reporting do
   let(:host) do
     Class.new do
       include Reporting
-      attr_accessor :foreground_turn_engine, :ui, :settings, :registry, :input_path
+      attr_accessor :foreground_engine, :ui, :settings, :registry, :input_path
     end.new
   end
 
   def setup_host
-    host.foreground_turn_engine = Object.new
+    host.foreground_engine = Object.new
     host.settings = spec_settings
     host.ui = ui
     host.registry = registry
@@ -110,7 +110,7 @@ RSpec.describe Reporting do
   describe 'emit_list (issue #474: structured command report)' do
     it 'renders the bullet list AND records the payload as structure' do
       recorded = []
-      host.foreground_turn_engine = Object.new
+      host.foreground_engine = Object.new
       host.ui = ui
       reg = Object.new
       reg.define_singleton_method(:record_report_output) do |type:, origin:, content:|
@@ -133,7 +133,7 @@ RSpec.describe Reporting do
     end
 
     it 'renders without a record path when the host has no registry' do
-      host.foreground_turn_engine = Object.new
+      host.foreground_engine = Object.new
       host.ui = ui
       allow(Worker).to receive(:current).and_return(nil)
       host.emit_list(title: 'L:', items: [{ value: 'x' }], columns: [:value])
@@ -157,7 +157,7 @@ RSpec.describe Reporting do
 
     it 'records the stored markdown while printing the rendered line' do
       registry, recorded = recording_registry
-      host.foreground_turn_engine = Object.new
+      host.foreground_engine = Object.new
       host.registry = registry
       host.ui = UI::Console.new(stdout: io, palette: UI::Palette.fetch('default'))
       allow(Worker).to receive(:current).and_return(nil)
@@ -175,8 +175,8 @@ RSpec.describe Reporting do
       expect(io.string).not_to include('# Title')
     end
 
-    it 'still prints when turn_engine has no record path' do
-      host.foreground_turn_engine = Object.new
+    it 'still prints when engine has no record path' do
+      host.foreground_engine = Object.new
       host.registry = nil
       host.ui = ui
       allow(Worker).to receive(:current).and_return(nil)

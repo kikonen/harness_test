@@ -88,7 +88,7 @@ class SystemSaver
     # A save is the SYSTEM's write: system.json plus every retained job's own
     # files, in ONE call by the run's owner. A SessionManager never assembles
     # this - system.json carries the SYSTEM's access list and digest cache, and
-    # each job TurnEngine has its own SessionFileCache.
+    # each job Engine has its own SessionFileCache.
     #
     # Every job with an agent is written, whatever its status: a job that ran a
     # turn and was never :done is still :pending, so gating on finished? left
@@ -105,26 +105,26 @@ class SystemSaver
     # violation this rule prevents; the exit save reaches it after MainLoop has
     # stopped the workers.
     @registry.jobs.each do |job|
-      turn_engine = job.turn_engine
-      next if turn_engine.nil?
+      engine = job.engine
+      next if engine.nil?
 
       next if ask_busy_worker?(job)
 
-      turn_engine.session_manager.job_id = job.id
+      engine.session_manager.job_id = job.id
       # A job whose files are already on disk writes nothing (#766), and its
       # line follows the write - the system line below still names every job.
-      log_job_save(job, "run save") if turn_engine.session_manager.save_job_session
+      log_job_save(job, "run save") if engine.session_manager.save_job_session
     end
 
     # The system half describes the system through its foreground job: the
     # foreground carries the run's own FileList, so its to_h is where the system's
     # access list, digest cache and workdir come from.
-    turn_engine = @registry.foreground_job&.turn_engine
-    return @locator.session_id if turn_engine.nil?
+    engine = @registry.foreground_job&.engine
+    return @locator.session_id if engine.nil?
 
     # chain: false - system.json carries no conversation, and reading the chain of
     # a job whose worker is live is what the threading rule forbids (issue #725).
-    write_system_files(turn_engine.session.to_h(turn_engine.file_list, chain: false))
+    write_system_files(engine.session.to_h(engine.file_list, chain: false))
     saved_file = File.basename(@locator.system_file_path)
 
     logger.info "system saved: #{@registry.jobs.size} job(s) (#{saved_file})"
@@ -147,10 +147,10 @@ class SystemSaver
   # to the last one writes nothing. Answers the session id when it wrote, nil when
   # there is no foreground engine or nothing changed.
   def save_system_half
-    turn_engine = @registry.foreground_job&.turn_engine
-    return nil if turn_engine.nil?
+    engine = @registry.foreground_job&.engine
+    return nil if engine.nil?
 
-    session_h = turn_engine.session.to_h(turn_engine.file_list, chain: false)
+    session_h = engine.session.to_h(engine.file_list, chain: false)
     write_system_files(session_h, dedupe: true) ? @locator.session_id : nil
   end
 

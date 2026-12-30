@@ -33,7 +33,7 @@ Thread.current.name = "main"
 
 begin
   exit CLI.new.run
-rescue TurnEngineError => e
+rescue EngineError => e
   # stderr, never stdout: a boot error must not pollute a piped stdout - and in
   # ACP mode (--acp) stdout is the protocol's wire (issue #756).
   $stderr.puts "Error: #{e.message}"

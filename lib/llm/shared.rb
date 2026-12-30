@@ -3,7 +3,7 @@
 require "net/http"
 require "openssl"
 
-require_relative "../turn_engine_error"
+require_relative "../engine_error"
 
 # -- LLM ------------------------------------------------------------------
 #

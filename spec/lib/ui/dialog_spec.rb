@@ -66,13 +66,13 @@ RSpec.describe UI::Dialog do
       expect { dialog.show }.to raise_error(ArgumentError, /explicit ui: console/)
     end
 
-    context 'on a task thread (Thread.current[:harness_worker] set)' do
+    context 'on a task thread (Thread.current[:worker] set)' do
       around do |example|
-        old = Thread.current[:harness_worker]
-        Thread.current[:harness_worker] = emit_task
+        old = Thread.current[:worker]
+        Thread.current[:worker] = emit_task
         example.run
       ensure
-        Thread.current[:harness_worker] = old
+        Thread.current[:worker] = old
       end
 
       it 'routes through the task and rejects a named console' do

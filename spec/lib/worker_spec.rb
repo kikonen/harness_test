@@ -2,16 +2,16 @@
 
 require 'logger'
 require 'worker'
-require 'turn_engine'
+require 'engine'
 require 'job_registry'
 require 'ui/spinner'
 require 'stringio'
 
 RSpec.describe Worker do
-  # attach_turn_engine wires the job's session manager, so a stand-in engine answers
+  # attach_engine wires the job's session manager, so a stand-in engine answers
   # one. The specs below prepare the worker with an engine of their OWN (the one
   # whose writes they assert); this is only the job's half of the wiring.
-  def bare_turn_engine
+  def bare_engine
     manager = Object.new
     manager.define_singleton_method(:owner_job=) { |_job| nil }
     Object.new.tap do |h|
@@ -75,7 +75,7 @@ RSpec.describe Worker do
       registry = JobRegistry.new(logger: Logger.new(File::NULL))
       job = registry.add_job(kind: :main)
       task = Worker.new(registry:, job:, logger: Logger.new(File::NULL))
-      task.prepare(turn_engine: PROMPT_ENGINE)
+      task.prepare(engine: PROMPT_ENGINE)
       if kind == :submit
         task.submit_prompt('go')
       else
@@ -116,8 +116,8 @@ RSpec.describe Worker do
     it 'delivers messages to the outbox in order' do
       task = new_task
       round(task) do
-        Worker.current.push_event(type: :output, origin: :turn_engine, content: 'hello')
-        Worker.current.push_event(type: :stats, origin: :turn_engine, content: '3 iterations')
+        Worker.current.push_event(type: :output, origin: :engine, content: 'hello')
+        Worker.current.push_event(type: :stats, origin: :engine, content: '3 iterations')
       end
       task.start
 
@@ -194,9 +194,9 @@ RSpec.describe Worker do
       saves = []
       manager = Object.new
       manager.define_singleton_method(:save_job_session) { saves << :save; true }
-      turn_engine = Object.new
-      turn_engine.define_singleton_method(:session_manager) { manager }
-      task = Worker.new(registry:, job:, logger: Logger.new(File::NULL)).prepare(turn_engine:)
+      engine = Object.new
+      engine.define_singleton_method(:session_manager) { manager }
+      task = Worker.new(registry:, job:, logger: Logger.new(File::NULL)).prepare(engine:)
       round(task) { Worker.current.request(:dialog) }
       task.start
 
@@ -257,12 +257,12 @@ RSpec.describe Worker do
 
       # A request writes the job's session before it blocks (#792), so the
       # stand-in answers the one call a real SessionManager gets.
-      turn_engine = Class.new do
+      engine = Class.new do
         def logger = Logger.new(File::NULL)
         def session_manager = Class.new { def save_job_session = nil }.new
       end.new
       task = Worker.new(registry:, job: main, logger: Logger.new(File::NULL))
-      task.prepare(turn_engine:)
+      task.prepare(engine:)
       round(task) do
         Worker.current.push_event(type: :result, origin: :task, content: Worker.current.request(:dialog))
       end
@@ -368,7 +368,7 @@ RSpec.describe Worker do
   # later prompt (issue #286).
   # An engine double whose session manager records the claims a turn makes, so
   # a spec can prove which round claimed which submit.
-  def note_turn_engine
+  def note_engine
     Class.new do
       attr_reader :claims
       def initialize
@@ -393,11 +393,11 @@ RSpec.describe Worker do
   # the live turn's NEXT request, which is the only claim point.
   describe 'a submit held during a request stays held for the next request' do
     it 'stays in the queue when the request is answered' do
-      turn_engine = note_turn_engine
+      engine = note_engine
       registry = JobRegistry.new(logger: Logger.new(File::NULL))
       main     = registry.add_job(kind: :main)
       task = Worker.new(registry:, job: main, logger: Logger.new(File::NULL))
-      task.prepare(turn_engine:)
+      task.prepare(engine:)
       round(task) do
         Worker.current.push_event(type: :result, origin: :task, content: Worker.current.request(:dialog))
       end
@@ -423,7 +423,7 @@ RSpec.describe Worker do
       end
       expect(answer).to eq('allow')
       expect(main.event_queue.pending_kinds).to eq([:submit])
-      expect(turn_engine.claims).to be_empty
+      expect(engine.claims).to be_empty
     end
   end
 
@@ -432,11 +432,11 @@ RSpec.describe Worker do
   # the text as a turn.
   describe 'a submit on an idle worker runs a turn' do
     it 'runs it as a turn on the worker that already exists' do
-      turn_engine = note_turn_engine
+      engine = note_engine
       registry = JobRegistry.new(logger: Logger.new(File::NULL))
       main = registry.add_job(kind: :main)
       task = Worker.new(registry:, job: main, logger: Logger.new(File::NULL))
-      task.prepare(turn_engine:)
+      task.prepare(engine:)
       task.start
       thread = task.thread
 
@@ -450,7 +450,7 @@ RSpec.describe Worker do
         sleep 0.05
       end
       expect(main.event_queue.pending_kinds).to be_empty
-      expect(turn_engine.claims).to be_empty
+      expect(engine.claims).to be_empty
 
       event = nil
       100.times do
@@ -472,7 +472,7 @@ RSpec.describe Worker do
       registry = JobRegistry.new(logger: Logger.new(File::NULL))
       job = registry.add_job(kind: :sub_agent)
       task = Worker.new(registry:, job:, logger: Logger.new(File::NULL))
-      task.prepare(turn_engine: note_turn_engine)
+      task.prepare(engine: note_engine)
       task.start
       task.submit_block(kind: :task, block: -> { 'findings from the peer' })
       [task, registry, job]
@@ -513,7 +513,7 @@ RSpec.describe Worker do
   # held, the worker idled, and the NEXT prompt threw the answer away as a
   # leftover note. A held delivery needs a round of its own.
   describe 'a peer delivery on an idle worker (the idle claim)' do
-    def peer_turn_engine
+    def peer_engine
       Class.new do
         attr_reader :peer_runs
         def initialize
@@ -542,7 +542,7 @@ RSpec.describe Worker do
       registry = JobRegistry.new(logger: Logger.new(File::NULL))
       main = registry.add_job(kind: :main)
       task = Worker.new(registry:, job: main, logger: Logger.new(File::NULL))
-      task.prepare(turn_engine: peer_turn_engine)
+      task.prepare(engine: peer_engine)
       task.start
       [task, registry, main]
     end
@@ -587,14 +587,14 @@ RSpec.describe Worker do
       registry = JobRegistry.new(logger: Logger.new(File::NULL))
       main = registry.add_job(kind: :main)
       task = Worker.new(registry:, job: main, logger: Logger.new(File::NULL))
-      task.prepare(turn_engine: PROMPT_ENGINE)
+      task.prepare(engine: PROMPT_ENGINE)
       task.start
       [task, main]
     end
 
     # The stand-in the idle claim runs a relay round against (the same shape
     # the peer-delivery describe uses).
-    def relay_turn_engine
+    def relay_engine
       Class.new do
         def logger = Logger.new(File::NULL)
         def session_manager = self
@@ -651,7 +651,7 @@ RSpec.describe Worker do
       main = registry.add_job(kind: :main)
       stale = registry.add_job(kind: :sub_agent, requested_by: main)
       task = Worker.new(registry:, job: stale, logger: Logger.new(File::NULL))
-      task.prepare(turn_engine: relay_turn_engine)
+      task.prepare(engine: relay_engine)
       task.start
       stale.restore_status('finished')
       stale.deliver('late answer', from: main.id)
@@ -880,7 +880,7 @@ RSpec.describe Worker do
 
     # A turn that opens a dialog and waits for its answer, the way a tool call
     # or a ui.dialog does: the block is inside the round, on the worker thread.
-    def dialog_turn_engine
+    def dialog_engine
       manager = Class.new do
         def run_prompt(*)
           Worker.current.request(:confirm, question: 'Proceed?')
@@ -889,9 +889,9 @@ RSpec.describe Worker do
         # A request writes the job's session before it blocks (#792).
         def save_job_session = nil
       end.new
-      turn_engine = Object.new
-      turn_engine.define_singleton_method(:session_manager) { manager }
-      turn_engine
+      engine = Object.new
+      engine.define_singleton_method(:session_manager) { manager }
+      engine
     end
 
     it 'posts :stop, not :shutdown, on its own queue' do
@@ -975,7 +975,7 @@ RSpec.describe Worker do
       registry = JobRegistry.new(logger: Logger.new(File::NULL))
       main     = registry.add_job(kind: :main)
       task     = Worker.new(registry:, job: main, logger: Logger.new(File::NULL))
-                           .prepare(turn_engine: dialog_turn_engine)
+                           .prepare(engine: dialog_engine)
       task.submit_prompt('a turn that opens a dialog')
       task.start
       wait_for { main.awaiting? }
@@ -1020,14 +1020,14 @@ RSpec.describe Worker do
   describe 'Worker.puts (single event queue)' do
     it 'pushes :text events onto the active task outbox' do
       task = new_task
-      old_current = Thread.current[:harness_worker]
-      Thread.current[:harness_worker] = task
+      old_current = Thread.current[:worker]
+      Thread.current[:worker] = task
 
       begin
         Worker.puts 'hello from task'
         Worker.puts 'second line'
       ensure
-        Thread.current[:harness_worker] = old_current
+        Thread.current[:worker] = old_current
       end
 
       events = drain_outbox(task)
@@ -1046,8 +1046,8 @@ RSpec.describe Worker do
   describe 'Tool#status (tools push a verdict event onto the active task outbox)' do
     it 'pushes the verdict type with the tool name as origin' do
       task = new_task
-      old_current = Thread.current[:harness_worker]
-      Thread.current[:harness_worker] = task
+      old_current = Thread.current[:worker]
+      Thread.current[:worker] = task
       tool = Class.new(Tool) do
         def initialize(logger: Logger.new(File::NULL))
           super(name: 'test.tool', description: 'spec tool', parameters: {}, logger:)
@@ -1057,7 +1057,7 @@ RSpec.describe Worker do
       begin
         tool.status(:ok, 'ok')
       ensure
-        Thread.current[:harness_worker] = old_current
+        Thread.current[:worker] = old_current
       end
 
       events = drain_outbox(task)
@@ -1077,35 +1077,35 @@ RSpec.describe Worker do
   describe 'Worker.emit (structured events on the outbox)' do
     it 'pushes a typed event onto the active task outbox' do
       task = new_task
-      old_current = Thread.current[:harness_worker]
-      Thread.current[:harness_worker] = task
+      old_current = Thread.current[:worker]
+      Thread.current[:worker] = task
 
       begin
-        Worker.emit(:plan, origin: :turn_engine, content: 'read the tool first')
+        Worker.emit(:plan, origin: :engine, content: 'read the tool first')
       ensure
-        Thread.current[:harness_worker] = old_current
+        Thread.current[:worker] = old_current
       end
 
       events = drain_outbox(task)
       expect(events[0][:type]).to eq(:plan)
-      expect(events[0][:origin]).to eq(:turn_engine)
+      expect(events[0][:origin]).to eq(:engine)
       expect(events[0][:content]).to eq('read the tool first')
     end
 
     it 'is a no-op when no task is active (nothing to drain for)' do
-      expect { Worker.emit(:stats, origin: :turn_engine, content: '3 iterations') }.not_to raise_error
+      expect { Worker.emit(:stats, origin: :engine, content: '3 iterations') }.not_to raise_error
     end
 
     it 'stores non-string payloads (e.g. spinner_detail Hashes) intact' do
       task = new_task
-      old_current = Thread.current[:harness_worker]
-      Thread.current[:harness_worker] = task
+      old_current = Thread.current[:worker]
+      Thread.current[:worker] = task
 
       begin
         payload = { message: 'Sending', suffix: 'ctx 99%' }
         Worker.emit(:spinner_detail, origin: :session_manager, content: payload)
       ensure
-        Thread.current[:harness_worker] = old_current
+        Thread.current[:worker] = old_current
       end
 
       events = drain_outbox(task)
@@ -1208,7 +1208,7 @@ RSpec.describe Worker do
     describe 'a :save event on the job queue (issue #548 F)' do
       def save_job(registry)
         job = registry.add_job(kind: :main)
-        job.attach_turn_engine(bare_turn_engine)
+        job.attach_engine(bare_engine)
         job.request_save
         job
       end
@@ -1225,17 +1225,17 @@ RSpec.describe Worker do
         registry = JobRegistry.new(logger: Logger.new(File::NULL))
         job      = save_job(registry)
         manager  = recording_manager
-        turn_engine = Object.new
-        turn_engine.define_singleton_method(:session_manager) { manager }
-        turn_engine.define_singleton_method(:logger) { Logger.new(File::NULL) }
-        task = Worker.new(registry:, job:, logger: Logger.new(File::NULL)).prepare(turn_engine: turn_engine)
+        engine = Object.new
+        engine.define_singleton_method(:session_manager) { manager }
+        engine.define_singleton_method(:logger) { Logger.new(File::NULL) }
+        task = Worker.new(registry:, job:, logger: Logger.new(File::NULL)).prepare(engine: engine)
 
         task.dispatch(job.event_queue.admit_next(timeout: 0))
 
         expect(manager.hits).to eq(1)
       end
 
-      it 'a job with no turn_engine saves nothing and raises nothing' do
+      it 'a job with no engine saves nothing and raises nothing' do
         registry = JobRegistry.new(logger: Logger.new(File::NULL))
         job      = save_job(registry)
         task     = Worker.new(registry:, job:, logger: Logger.new(File::NULL))
@@ -1252,15 +1252,15 @@ RSpec.describe Worker do
       it 'a sweep of several asks performs one write, whatever the asks carry' do
         registry = JobRegistry.new(logger: Logger.new(File::NULL))
         job      = registry.add_job(kind: :main)
-        job.attach_turn_engine(bare_turn_engine)
+        job.attach_engine(bare_engine)
         3.times do |i|
           job.event_queue.post(
             QueuedEvent.build(kind: :save, job_id: job.id, correlation: "beat#{i}"))
         end
         manager = recording_manager
-        turn_engine = Object.new
-        turn_engine.define_singleton_method(:session_manager) { manager }
-        task = Worker.new(registry:, job:, logger: Logger.new(File::NULL)).prepare(turn_engine:)
+        engine = Object.new
+        engine.define_singleton_method(:session_manager) { manager }
+        task = Worker.new(registry:, job:, logger: Logger.new(File::NULL)).prepare(engine:)
 
         task.service_block_events
 
@@ -1277,12 +1277,12 @@ RSpec.describe Worker do
         order    = []
         manager  = Object.new
         manager.define_singleton_method(:save_job_session) { order << :save }
-        turn_engine  = Object.new
-        turn_engine.define_singleton_method(:session_manager) { manager }
+        engine  = Object.new
+        engine.define_singleton_method(:session_manager) { manager }
         job.request_save
         job.event_queue.post(QueuedEvent.build(kind: :compact, job_id: job.id,
                                                block: -> { order << :compact }))
-        task = Worker.new(registry:, job:, logger: Logger.new(File::NULL)).prepare(turn_engine:)
+        task = Worker.new(registry:, job:, logger: Logger.new(File::NULL)).prepare(engine:)
 
         task.service_block_events
 
@@ -1297,15 +1297,15 @@ RSpec.describe Worker do
       def dispatch_one_save(log_io, returned)
         registry = JobRegistry.new(logger: Logger.new(File::NULL))
         job      = registry.add_job(kind: :main)
-        job.attach_turn_engine(bare_turn_engine)
+        job.attach_engine(bare_engine)
         job.request_save
         manager = Object.new
         manager.define_singleton_method(:save_job_session) { returned }
-        turn_engine = Object.new
-        turn_engine.define_singleton_method(:session_manager) { manager }
-        turn_engine.define_singleton_method(:logger) { Logger.new(File::NULL) }
+        engine = Object.new
+        engine.define_singleton_method(:session_manager) { manager }
+        engine.define_singleton_method(:logger) { Logger.new(File::NULL) }
         task = Worker.new(registry:, job:,
-                          logger: Logger.new(log_io)).prepare(turn_engine: turn_engine)
+                          logger: Logger.new(log_io)).prepare(engine: engine)
 
         task.dispatch(job.event_queue.admit_next(timeout: 0))
       end
@@ -1334,20 +1334,20 @@ RSpec.describe Worker do
     describe 'a control signal at the safe point (issue #716)' do
       def signal_job(registry)
         job = registry.add_job(kind: :main)
-        job.attach_turn_engine(bare_turn_engine)
+        job.attach_engine(bare_engine)
         job
       end
 
-      def quiet_turn_engine(order = [])
+      def quiet_engine(order = [])
         manager = Object.new
         manager.define_singleton_method(:save_job_session) { order << :save }
-        turn_engine = Object.new
-        turn_engine.define_singleton_method(:session_manager) { manager }
-        turn_engine
+        engine = Object.new
+        engine.define_singleton_method(:session_manager) { manager }
+        engine
       end
 
-      def sweep_task(registry, job, turn_engine)
-        Worker.new(registry:, job:, logger: Logger.new(File::NULL)).prepare(turn_engine:)
+      def sweep_task(registry, job, engine)
+        Worker.new(registry:, job:, logger: Logger.new(File::NULL)).prepare(engine:)
       end
 
       %i[stop shutdown].each do |kind|
@@ -1355,7 +1355,7 @@ RSpec.describe Worker do
           registry = JobRegistry.new(logger: Logger.new(File::NULL))
           job      = signal_job(registry)
           job.event_queue.post(QueuedEvent.build(kind: kind, job_id: job.id))
-          task     = sweep_task(registry, job, quiet_turn_engine)
+          task     = sweep_task(registry, job, quiet_engine)
 
           task.service_block_events
 
@@ -1376,7 +1376,7 @@ RSpec.describe Worker do
         job.event_queue.post(QueuedEvent.build(kind: :compact, job_id: job.id,
                                                block: -> { order << :compact }))
         job.request_save
-        task = sweep_task(registry, job, quiet_turn_engine(order))
+        task = sweep_task(registry, job, quiet_engine(order))
 
         task.service_block_events
 
@@ -1403,7 +1403,7 @@ RSpec.describe Worker do
         registry = JobRegistry.new(logger: Logger.new(File::NULL))
         job      = signal_job(registry)
         task = Worker.new(registry:, job:, logger: Logger.new(File::NULL))
-                     .prepare(turn_engine: quiet_turn_engine)
+                     .prepare(engine: quiet_engine)
         # A round that queues a submit and then a :stop: the round's own sweep
         # admits both into the window and leaves the signal there.
         task.submit_block(kind: :compact, block: lambda {

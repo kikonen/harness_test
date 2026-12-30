@@ -33,7 +33,7 @@ RSpec.describe MainLoop::SaveBeat do
   # An engine light enough for the save path: the beat only checks the job
   # has one (a chain of its own), and the manager answers the one call a real
   # SessionManager gets.
-  def beat_turn_engine
+  def beat_engine
     manager = Object.new
     manager.define_singleton_method(:owner_job=) { |_job| nil }
     manager.define_singleton_method(:save_job_session) { nil }
@@ -49,9 +49,9 @@ RSpec.describe MainLoop::SaveBeat do
   def build_beat(system_saver: BeatSaver.new, settings: self.settings)
     registry = JobRegistry.new(logger:)
     main = registry.add_job(kind: :main)
-    main.attach_turn_engine(beat_turn_engine)
+    main.attach_engine(beat_engine)
     background = registry.add_job(kind: :command, requested_by: main)
-    background.attach_turn_engine(beat_turn_engine)
+    background.attach_engine(beat_engine)
     beat = described_class.new(registry:, system_saver:, settings:, logger:)
     [beat, registry, main, background]
   end

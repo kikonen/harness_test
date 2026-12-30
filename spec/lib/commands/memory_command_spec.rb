@@ -18,7 +18,7 @@ RSpec.describe Commands::MemoryCommand do
   end
 
   # The run's settings carry the palette (issue #286): the main-thread renderer
-  # paints with SystemSettings#output_palette, never with a TurnEngine. A palette
+  # paints with SystemSettings#output_palette, never with an Engine. A palette
   # renders the body as markdown (#474): the emitter states the RAW stored text,
   # the markers are consumed by the render. 'none' keeps every line uncolored, so
   # the pins below compare text, not ANSI runs.

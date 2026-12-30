@@ -417,7 +417,7 @@ RSpec.describe FileList do
   # live coverage rule (a lambda), NOT a stored grant - so it never persists, never
   # shows up in the access lists a session saves, and stops the instant it is off.
   describe 'YOLO posture coverage (issue #274)' do
-    # The posture is read live through a lambda, exactly as TurnEngine wires it.
+    # The posture is read live through a lambda, exactly as Engine wires it.
     def list_with_posture(dir, active)
       list    = FileList.new(workdir: dir, logger: Logger.new(StringIO.new))
       state   = { on: active, logger: nil }

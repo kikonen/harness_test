@@ -19,7 +19,7 @@ require "queued_event"
 def sweep(post_asks: 0, distinct: false, with_compact: false)
   registry = JobRegistry.new(logger: Logger.new(File::NULL))
   job      = registry.add_job(kind: :main)
-  job.attach_turn_engine(Object.new)
+  job.attach_engine(Object.new)
 
   hits    = { writes: 0, order: [] }
   manager = Object.new
@@ -45,7 +45,7 @@ def sweep(post_asks: 0, distinct: false, with_compact: false)
   end
 
   task = Worker.new(registry: registry, job: job, logger: Logger.new(File::NULL))
-  task.prepare(turn_engine: harness)
+  task.prepare(engine: harness)
   task.service_block_events
   [hits[:writes], hits[:order], job.event_queue.staged_size]
 end

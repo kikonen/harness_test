@@ -1,7 +1,7 @@
 # Truncation: what a finish reason is for, and what it cannot say (issue #345)
 
 Why the normalized response carries `finish_reason`, what each wire shape
-reports, and what `TurnEngine` does with it. Read this before treating a tool
+reports, and what `Engine` does with it. Read this before treating a tool
 error as "the model wrote a bad call".
 
 Claims below marked **(ref)** come from the Ollama / OpenAI API reference; they
@@ -37,7 +37,7 @@ not even a value it was throwing away.
 | OpenAI `/v1/chat/completions` | `choices[0].finish_reason` | `stop`, `tool_calls`, `length` |
 | native `/api/chat` | `done_reason` (top level) | `stop`, `length` |
 
-`TurnEngine::FINISH_EXPECTED = %w[stop tool_calls]` - the two NORMAL ends.
+`Engine::FINISH_EXPECTED = %w[stop tool_calls]` - the two NORMAL ends.
 `length` means the budget ran out. A server may also report `content_filter` or
 a value this harness has never seen; anything not in the expected list gets a
 line, so an unknown value is visible rather than silently normal.
@@ -61,13 +61,13 @@ Top level rather than `choices[0][:finish_reason]` because the two wire shapes
 put the value in different places (inside `choices[0]` vs top level), and the
 normalized response has exactly one `choices[0]` member of our own making - the
 message. A sibling of `usage` is the one slot both paths can fill without
-inventing a member; `TurnEngine` already reads `data[:usage]` the same way.
+inventing a member; `Engine` already reads `data[:usage]` the same way.
 
 Omitting the key when the server sent nothing is deliberate (the same rule as
 `usage`): a spec or a consumer can then tell "no reason reported" from
 `finish_reason: nil` meaning "the reason was none".
 
-## What TurnEngine does with it
+## What Engine does with it
 
 1. **`truncated_by_finish_reason?(data, iteration, ports)`**, called once per request in
    `call_llm`. A reason outside `FINISH_EXPECTED` gets `logger.warn` (so it is

@@ -15,8 +15,8 @@ module Tools
     # long instruction is head-cut with "..." beyond it.
     MISSION_WIDTH = 80
 
-    def initialize(turn_engine, logger:)
-      @turn_engine = turn_engine
+    def initialize(engine, logger:)
+      @engine = engine
       super(
         name: "agent.list",
         description: "Lists the OPEN peer jobs THIS agent started - the ones " \
@@ -33,10 +33,10 @@ module Tools
     end
 
     def execute(_args)
-      registry = @turn_engine.registry
+      registry = @engine.registry
       return "error: no registry - this run tracks no jobs" if registry.nil?
 
-      me = registry.job(@turn_engine.session_manager.job_id)
+      me = registry.job(@engine.session_manager.job_id)
       return "error: no job runs this call" if me.nil?
 
       # Only OPEN peers: the model's actionable set. A finished/closed peer cannot
@@ -50,10 +50,10 @@ module Tools
         cells = [job.kind, job.status, lifetime]
         mission = mission_cell(job.mission)
         cells << "mission=#{mission}" unless mission.empty?
-        turn_engine = job.turn_engine
-        model = AgentStats.model_of(turn_engine)
-        reason = AgentStats.reason_of(turn_engine)
-        ctx = AgentStats.ctx_of(turn_engine)
+        engine = job.engine
+        model = AgentStats.model_of(engine)
+        reason = AgentStats.reason_of(engine)
+        ctx = AgentStats.ctx_of(engine)
         cells << "model=#{model}" unless model.empty?
         cells << "reason=#{reason}" unless reason.empty?
         cells << "ctx=#{ctx}" unless ctx.empty?

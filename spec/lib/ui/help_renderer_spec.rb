@@ -213,14 +213,14 @@ RSpec.describe UI::HelpRenderer do
     it 'asks every registered class for its help - a class with none raises' do
       broken = described_class.new(registry: { 'broken' => Class.new(Command) }, topics: {})
 
-      expect { broken.overview }.to raise_error(TurnEngineError, /declares no HELP/)
+      expect { broken.overview }.to raise_error(EngineError, /declares no HELP/)
     end
 
     it 'refuses a help entry whose usage is not the registered name' do
       mismatched = stub_command(usage: 'deimo [thing]', summary: 'Wrong slot', group: :general)
       renderer = described_class.new(registry: { 'demo' => mismatched }, topics: {})
 
-      expect { renderer.overview }.to raise_error(TurnEngineError, /is not \/demo/)
+      expect { renderer.overview }.to raise_error(EngineError, /is not \/demo/)
     end
   end
 end

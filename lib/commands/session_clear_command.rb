@@ -13,7 +13,7 @@ module Commands
       see_also: %w[session compact save conversation])
 
     def handle(_args)
-      foreground_turn_engine.session.clear
+      foreground_engine.session.clear
       emit_role(:note, "Session cleared (conversation history reset).")
     end
   end

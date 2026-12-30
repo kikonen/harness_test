@@ -35,7 +35,7 @@ room to answer in the context (256000); requests are never truncated
 ```
 
 `SessionManager#send_session` catches it as a context-exceeded error and calls
-`compact_session`, which summarizes `@turn_engine.session.chain` - the chain that
+`compact_session`, which summarizes `@engine.session.chain` - the chain that
 still holds the giant tool result - so it fails with the identical 400, and a
 manual `/compact` fails the same way. `Session#compact` retains
 `conversation.last(recent_count)`, so an oversized message inside the retained
@@ -58,11 +58,11 @@ the session file by hand.
    beside the job that produced it.
 3. **The cap is configured, not magic** - `output_result_bytes:` (config-only, no
    CLI flag: the overflow cannot be repaired from inside the run that caused it),
-   default `OutputBudget::DEFAULT_RESULT_BYTES`. Read per TurnEngine, because a #286
+   default `OutputBudget::DEFAULT_RESULT_BYTES`. Read per Engine, because a #286
    sub-agent can run a different profile with a different window.
 4. **Reading the overflow back is capped too** - `OutputBudget.read_capped` reads
    a file's head and tail BYTES without ever loading it whole. `FileReadTool`
-   uses it on any file over its `byte_budget`, `TurnEngine#read_spilled_result` on
+   uses it on any file over its `byte_budget`, `Engine#read_spilled_result` on
    any spill, and `OutputBudget.log_excerpt` bounds the `tool <name> -> ...` line
    in context.log. Without this the fix would only move the overflow one step
    later: the model reads its own 4 MB spill whole.
@@ -85,7 +85,7 @@ ordinary whole-file reads; that coupling is the reason it is stated here.
 
 ## Where the gate sits
 
-`TurnEngine#budget_tool_result` (lib/turn_engine.rb), called from `execute_tool_call`
+`Engine#budget_tool_result` (lib/engine.rb), called from `execute_tool_call`
 after `TextNormalizer` and before the result becomes a `role: "tool"` message.
 That seam is the last point where the size is still the harness' own decision, and
 it covers EVERY tool - `shell.run`, `file.read`, `file.search`, `git.*`,
@@ -104,7 +104,7 @@ tool result is about to grow.
 zone and `.harness/skills` are exempt - `SensitiveFiles::SENSITIVE_DIRS`), so
 `file.read` cannot open a spill path and no grant can make it readable. The bypass
 therefore runs BEFORE the grant dialog: `FileReadTool` asks
-`spill_reader` (the TurnEngine, wired by `ToolRegistryBuilder`) via
+`spill_reader` (the Engine, wired by `ToolRegistryBuilder`) via
 `read_spilled_result`, which `ResultSpill#covers?` restricts to this job's own
 results dir and which refuses a name carrying `..`. Measured in a second session:
 a spill path reached `file.read`'s denial first and the bypass was never consulted
