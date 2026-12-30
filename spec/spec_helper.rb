@@ -27,7 +27,7 @@ end
 
 RSpec.configure { |config| config.include SpecModelProfile }
 
-# Temp paths a spec creates, reclaimed after each example so a suite run leaves
+# Temp paths a spec creates, reclaimed after each example so tracked paths leave
 # nothing in the system tmp dir. Use tmp_dir / track_tmp (example context only);
 # cleanup is guarded and idempotent.
 module TmpRegistry

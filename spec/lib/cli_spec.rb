@@ -283,7 +283,7 @@ end
       expect(line).not_to include('ruby engine.rb')
       expect(line).not_to include('-m ')
       expect(line).to include("--resume #{id}")
-      # The workdir IS this spec's Dir.mktmpdir, not Dir.pwd, so -d must appear:
+      # The workdir IS this spec's tmp_dir, not Dir.pwd, so -d must appear:
       # bin/harness resumes in the CALLER's cwd, so a different workdir needs it.
       expect(line).to include("-d #{workdir}")
     end
