@@ -7,7 +7,7 @@ require_relative "engine_error"
 
 # Config FILE PARSING: file discovery, YAML parse and the default-template
 # write - the raw symbol-keyed hash and nothing else. The typed entity
-# (HarnessConfig) and the resolution pipeline (CLIOptions) sit on top; the
+# (HarnessConfig) and the resolution pipeline (ConfigResolver) sit on top; the
 # precedence CLI flag > config file > built-in default is theirs, not this.
 module ConfigLoader
   HARNESS_DIR = ".harness"
