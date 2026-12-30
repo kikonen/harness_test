@@ -11,7 +11,7 @@ RSpec.describe Tools::PlanReadTool do
   end
 
   it 'has the plan.read name and a name argument required' do
-    tool = tool_with(Dir.mktmpdir)
+    tool = tool_with(tmp_dir)
 
     expect(tool.name).to eq('plan.read')
     expect(tool.namespace).to eq('plan')

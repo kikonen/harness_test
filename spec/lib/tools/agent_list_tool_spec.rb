@@ -17,7 +17,7 @@ require 'tools/agent_list_tool'
 LIST_SESSION_ID = 'cccccccc-0000-0000-0000-000000000000'
 
 RSpec.describe Tools::AgentListTool do
-  let(:workdir) { Dir.mktmpdir('list-spec') }
+  let(:workdir) { tmp_dir('list-spec') }
   after { FileUtils.remove_entry(workdir) if File.directory?(workdir) }
 
   before { allow_any_instance_of(SandboxGemfile).to receive(:lock_seeded?).and_return(true) }

@@ -10,7 +10,7 @@ require "logger"
 
 RSpec.describe Acp::SessionStore do
   let(:logger) { Logger.new(File::NULL) }
-  let(:workdir) { Dir.mktmpdir("acp-store") }
+  let(:workdir) { tmp_dir("acp-store") }
   let(:locator) { SessionLocator.new(workdir, session_id: "run1") }
   subject(:store) { described_class.new(locator:, logger:) }
 

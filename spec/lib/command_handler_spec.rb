@@ -402,7 +402,7 @@ RSpec.describe CommandHandler do
           @seen[:locator] = @locator
         end
       end
-      handler = make_handler(Dir.mktmpdir, UI::Console.new(stdout: StringIO.new))
+      handler = make_handler(tmp_dir, UI::Console.new(stdout: StringIO.new))
 
       handler.send(:build_command, probe).tap { |c| c.instance_variable_set(:@seen, seen) }.handle('')
 

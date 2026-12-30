@@ -9,7 +9,7 @@ require 'session_locator'
 # goes beside the job that produced it.
 RSpec.describe ResultSpill do
   def workdir
-    @workdir ||= Dir.mktmpdir('spill-spec')
+    @workdir ||= tmp_dir('spill-spec')
   end
 
   after { FileUtils.remove_entry(@workdir) if @workdir && File.directory?(@workdir) }

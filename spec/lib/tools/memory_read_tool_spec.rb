@@ -11,7 +11,7 @@ RSpec.describe Tools::MemoryReadTool do
   end
 
   it 'has the memory.read name and one required name parameter' do
-    tool = tool_with(Dir.mktmpdir)
+    tool = tool_with(tmp_dir)
 
     expect(tool.name).to eq('memory.read')
     expect(tool.namespace).to eq('memory')

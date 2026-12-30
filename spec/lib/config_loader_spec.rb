@@ -10,8 +10,8 @@ require 'config_loader'
 # HARNESS_CONFIG is deleted (and any ambient value restored) and Dir.home is
 # stubbed to a tmp dir, so a real user config is never read or written.
 RSpec.describe ConfigLoader do
-  let(:workdir) { Dir.mktmpdir }
-  let(:fake_home) { Dir.mktmpdir }
+  let(:workdir) { tmp_dir }
+  let(:fake_home) { tmp_dir }
 
   around do |example|
     had = ENV.fetch('HARNESS_CONFIG', nil)

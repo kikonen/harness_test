@@ -11,7 +11,7 @@ RSpec.describe Tools::PlanAddTool do
   end
 
   it 'has the plan.add name and text required (name optional)' do
-    tool = tool_for(Dir.mktmpdir)
+    tool = tool_for(tmp_dir)
 
     expect(tool.name).to eq('plan.add')
     expect(tool.namespace).to eq('plan')

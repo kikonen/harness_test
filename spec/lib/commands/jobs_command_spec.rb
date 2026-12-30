@@ -318,7 +318,7 @@ RSpec.describe Commands::JobsCommand do
     before { allow_any_instance_of(SandboxGemfile).to receive(:lock_seeded?).and_return(true) }
 
     def stats_run
-      workdir  = Dir.mktmpdir('jobs-stats-spec')
+      workdir  = tmp_dir('jobs-stats-spec')
       registry = JobRegistry.new(logger: Logger.new(File::NULL))
       factory  = EngineFactory.new(
         registry:,
@@ -368,7 +368,7 @@ RSpec.describe Commands::JobsCommand do
     # kept, so /jobs history reads its model/reasoning - the latest closed entry
     # is not a row of blank cells.
     it 'shows a closed peer its model and reasoning in history, not blank' do
-      workdir  = Dir.mktmpdir('jobs-closed-history')
+      workdir  = tmp_dir('jobs-closed-history')
       registry = JobRegistry.new(tasks_kept: 10, logger: Logger.new(File::NULL))
       factory  = EngineFactory.new(
         registry:,
@@ -600,7 +600,7 @@ RSpec.describe Commands::JobsCommand do
     # A run with two saved jobs (main #0 foreground + sub_agent #1) written to a
     # tmpdir, plus the command wired with the real saver/factory/session id.
     def delete_run(saved:)
-      workdir  = Dir.mktmpdir('jobs-delete-spec')
+      workdir  = tmp_dir('jobs-delete-spec')
       registry = JobRegistry.new(logger: Logger.new(File::NULL))
       factory  = EngineFactory.new(
         registry:,

@@ -3,6 +3,8 @@
 # Spec helper: load the harness library from lib/.
 $LOAD_PATH.unshift(File.expand_path('../lib', __dir__))
 
+require 'tmpdir'
+require 'fileutils'
 require 'tins/terminal'
 require 'ui/console'
 require 'ui/dialog'
@@ -24,6 +26,44 @@ module SpecModelProfile
 end
 
 RSpec.configure { |config| config.include SpecModelProfile }
+
+# Temp paths a spec creates, reclaimed after each example so a suite run leaves
+# nothing in the system tmp dir. Use tmp_dir / track_tmp (example context only);
+# cleanup is guarded and idempotent.
+module TmpRegistry
+  def self.register(path)
+    (@tracked ||= []) << path
+    path
+  end
+
+  def self.dir(prefix = nil)
+    register(prefix ? Dir.mktmpdir(prefix) : Dir.mktmpdir)
+  end
+
+  def self.cleanup!
+    Array(@tracked).each do |path|
+      FileUtils.remove_entry(path) if File.exist?(path) || File.symlink?(path)
+    end
+
+    @tracked = []
+  end
+end
+
+module TmpHelpers
+  def tmp_dir(prefix = nil)
+    TmpRegistry.dir(prefix)
+  end
+
+  def track_tmp(path)
+    TmpRegistry.register(path)
+  end
+end
+
+RSpec.configure do |config|
+  config.include TmpHelpers
+  config.after { TmpRegistry.cleanup! }
+  config.after(:suite) { TmpRegistry.cleanup! }
+end
 # The terminal width specs wrap at. Specs assert exact WRAPPED text, so that
 # width must be a spec fact, never the machine's: Tins' last-resort answer is
 # this box's real terminal (176 here, something else in CI), so a wrapped spec

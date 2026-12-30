@@ -12,7 +12,7 @@ require 'system_settings'
 # message, so it is tested at that seam - ToolCallRunner#budget_result, reached
 # through #execute (issue #582).
 RSpec.describe ToolCallRunner, 'tool-result byte budget (issue #551)' do
-  let(:workdir) { Dir.mktmpdir('budget-spec') }
+  let(:workdir) { tmp_dir('budget-spec') }
   after { FileUtils.remove_entry(workdir) if File.directory?(workdir) }
   before { allow_any_instance_of(SandboxGemfile).to receive(:lock_seeded?).and_return(true) }
 

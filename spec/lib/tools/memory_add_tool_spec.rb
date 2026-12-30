@@ -11,7 +11,7 @@ RSpec.describe Tools::MemoryAddTool do
   end
 
   it 'has the memory.add name and name+text required' do
-    tool = tool_for(Dir.mktmpdir)
+    tool = tool_for(tmp_dir)
 
     expect(tool.name).to eq('memory.add')
     expect(tool.namespace).to eq('memory')

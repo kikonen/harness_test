@@ -8,7 +8,7 @@ require 'cli_options'
 # specs run it directly (with -c, so no user-home config is touched) because
 # they are about option resolution, not the CLI run itself.
 RSpec.describe CLIOptions do
-  let(:workdir) { Dir.mktmpdir }
+  let(:workdir) { tmp_dir }
 
   def resolve(argv)
     original = ARGV.dup

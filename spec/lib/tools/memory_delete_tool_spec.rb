@@ -11,7 +11,7 @@ RSpec.describe Tools::MemoryDeleteTool do
   end
 
   it 'has the memory.delete name and one required name parameter' do
-    tool = tool_for(Dir.mktmpdir)
+    tool = tool_for(tmp_dir)
 
     expect(tool.name).to eq('memory.delete')
     expect(tool.namespace).to eq('memory')

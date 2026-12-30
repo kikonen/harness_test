@@ -20,7 +20,7 @@ require 'job_registry'
 # this behavior no longer needs the harness to be exercised.
 RSpec.describe ToolCallRunner do
   def build_fixture(options = {})
-    workdir = Dir.mktmpdir('tool-call-spec')
+    workdir = tmp_dir('tool-call-spec')
     (@workdirs ||= []) << workdir
     log_dir = File.join(workdir, ".harness", "sessions", "spec")
     FileUtils.mkdir_p(File.dirname(log_dir))
@@ -600,7 +600,7 @@ RSpec.describe ToolCallRunner do
     # collides with a log file already sitting there) - the shared build_fixture
     # parks its log at sessions/spec, which an actual spill write trips on.
     def cap_ports(output_result_bytes)
-      wd = Dir.mktmpdir('cap-spec')
+      wd = tmp_dir('cap-spec')
       (@workdirs ||= []) << wd
       locator = SessionLocator.new(wd, session_id: "cap")
       logger  = SessionLogger.build(locator.session_log_path)

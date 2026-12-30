@@ -12,7 +12,7 @@ require 'commands/sessions_command'
 # constructed (the old path built a whole Engine, minting a fresh random session
 # id on the way to reading a few files).
 RSpec.describe Commands::SessionsCommand do
-  let(:workdir) { Dir.mktmpdir('sessions-cmd-spec') }
+  let(:workdir) { tmp_dir('sessions-cmd-spec') }
   let(:sid) { 'f7931611-30b4-4b4b-aec6-f7083ef2942a' }
   let(:fixed_saved_at) { Time.new(2026, 1, 1, 10, 0, 0) }
 

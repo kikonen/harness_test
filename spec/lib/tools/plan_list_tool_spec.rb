@@ -15,7 +15,7 @@ RSpec.describe Tools::PlanListTool do
   end
 
   it 'has the plan.list name and a namespace of plan' do
-    tool = tool_with(Dir.mktmpdir)
+    tool = tool_with(tmp_dir)
 
     expect(tool.name).to eq('plan.list')
     expect(tool.namespace).to eq('plan')
@@ -25,7 +25,7 @@ RSpec.describe Tools::PlanListTool do
   # The description is the ONLY place a model learns the feature exists (plans
   # are not injected into the system prompt), so it has to name the point of them.
   it 'says in its description that plans survive compaction and later sessions' do
-    desc = tool_with(Dir.mktmpdir).description
+    desc = tool_with(tmp_dir).description
 
     expect(desc).to include('compaction')
     expect(desc).to include('later sessions')

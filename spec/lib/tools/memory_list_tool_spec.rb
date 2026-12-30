@@ -16,7 +16,7 @@ RSpec.describe Tools::MemoryListTool do
   end
 
   it 'has the memory.list name and a namespace of memory' do
-    tool = tool_with(Dir.mktmpdir)
+    tool = tool_with(tmp_dir)
 
     expect(tool.name).to eq('memory.list')
     expect(tool.namespace).to eq('memory')
@@ -26,7 +26,7 @@ RSpec.describe Tools::MemoryListTool do
   # The description is the ONLY place a model learns the feature exists (memories
   # are not injected into the system prompt), so it has to name the point of them.
   it 'says in its description that these notes came from earlier sessions' do
-    expect(tool_with(Dir.mktmpdir).description).to include('EARLIER sessions')
+    expect(tool_with(tmp_dir).description).to include('EARLIER sessions')
   end
 
   it 'lists each note as "name - description" under a count header' do

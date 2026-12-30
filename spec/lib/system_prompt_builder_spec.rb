@@ -12,7 +12,7 @@ require 'fileutils'
 # spec/lib/engine/engine_system_prompt_spec.rb.
 RSpec.describe SystemPromptBuilder do
   let(:logger) { Logger.new(File::NULL) }
-  let(:workdir) { Dir.mktmpdir('prompt-builder') }
+  let(:workdir) { tmp_dir('prompt-builder') }
   after { FileUtils.remove_entry(workdir) if File.directory?(workdir) }
 
   def builder(system_file: nil, role_note: nil)

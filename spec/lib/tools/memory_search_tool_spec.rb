@@ -11,7 +11,7 @@ RSpec.describe Tools::MemorySearchTool do
   end
 
   it 'has the memory.search name and a query argument required' do
-    tool = tool_with(Dir.mktmpdir)
+    tool = tool_with(tmp_dir)
 
     expect(tool.name).to eq('memory.search')
     expect(tool.namespace).to eq('memory')
