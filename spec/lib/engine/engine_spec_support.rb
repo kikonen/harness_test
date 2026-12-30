@@ -20,7 +20,7 @@ module EngineSpecSupport
     Worker.new(registry:, job:, logger: Logger.new(File::NULL))
   end
 
-  let(:workdir) { Dir.mktmpdir('harness-spec') }
+  let(:workdir) { tmp_dir('harness-spec') }
   let(:locator) { SessionLocator.new(workdir) }
   after { FileUtils.remove_entry(workdir) if File.directory?(workdir) }
 

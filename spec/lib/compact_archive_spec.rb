@@ -9,7 +9,7 @@ require 'session_locator'
 # chain is parked beside the job that produced it, and the dir is kept bounded.
 RSpec.describe CompactArchive do
   def workdir
-    @workdir ||= Dir.mktmpdir('compact-archive-spec')
+    @workdir ||= tmp_dir('compact-archive-spec')
   end
 
   after { FileUtils.remove_entry(@workdir) if @workdir && File.directory?(@workdir) }

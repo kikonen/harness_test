@@ -7,7 +7,7 @@ require 'session_locator'
 
 RSpec.describe StartupBanner do
   let(:ui) { instance_double(UI::Console) }
-  let(:workdir) { Dir.mktmpdir }
+  let(:workdir) { tmp_dir }
 
   def banner(settings: SystemSettings.from_options({}), resumed: false, registry: nil, engine: nil)
     described_class.new(

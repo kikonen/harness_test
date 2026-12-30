@@ -16,7 +16,7 @@ require 'history_manager'
 # re-bind (#bind_session) is gone - a mid-run /resume builds a NEW manager
 # under the resumed id, exactly like startup does.
 RSpec.describe HistoryManager do
-  let(:workdir) { Dir.mktmpdir('history-spec') }
+  let(:workdir) { tmp_dir('history-spec') }
   after { FileUtils.remove_entry(workdir) if File.directory?(workdir) }
 
   let(:sid_a) { 'aaaaaaaa-bbbb-cccc-dddd-111111111111' }

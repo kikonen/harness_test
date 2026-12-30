@@ -7,7 +7,7 @@ require 'spec_helper'
 require 'state_migrator'
 
 RSpec.describe StateMigrator do
-  let(:workdir) { Dir.mktmpdir('migrator-spec') }
+  let(:workdir) { tmp_dir('migrator-spec') }
   after { FileUtils.remove_entry(workdir) if File.directory?(workdir) }
 
   describe '#migrate - sessions and history' do

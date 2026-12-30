@@ -752,7 +752,7 @@ RSpec.describe Session do
         prompt_tokens: 1000,
         performance: { cached_tokens: 768, eval_ms: 1310.2, completion_tokens: 50 }
       )
-      workdir = Dir.mktmpdir('session-spec')
+      workdir = tmp_dir('session-spec')
       begin
         saved = JSON.parse(JSON.generate(session.to_h(FileList.new([], workdir: workdir, logger: Logger.new(File::NULL)))),
                            symbolize_names: true)
@@ -774,7 +774,7 @@ RSpec.describe Session do
           created_at: Time.now.iso8601,
           messages:   [{ role: 'system' }, { role: 'user', content: 'go' }] }
       ), symbolize_names: true)
-      restored = described_class.new('sys', file_cache: SessionFileCache.new).restore(saved, FileList.new([], workdir: Dir.mktmpdir, logger: Logger.new(File::NULL)))
+      restored = described_class.new('sys', file_cache: SessionFileCache.new).restore(saved, FileList.new([], workdir: tmp_dir, logger: Logger.new(File::NULL)))
 
       expect(value_for(restored.summary, 'Last request')).not_to include('tok/s')
     end

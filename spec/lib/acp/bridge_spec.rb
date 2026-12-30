@@ -33,7 +33,7 @@ RSpec.describe Acp::Bridge do
   end
   # The run's own state dir: the bridge's session map is written beside it, so
   # the load examples round-trip real files instead of a stub.
-  let(:workdir) { Dir.mktmpdir("acp-bridge") }
+  let(:workdir) { tmp_dir("acp-bridge") }
   let(:locator) { SessionLocator.new(workdir, session_id: "run1") }
   let(:factory) do
     d = double("factory")

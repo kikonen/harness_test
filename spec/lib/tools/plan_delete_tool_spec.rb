@@ -11,7 +11,7 @@ RSpec.describe Tools::PlanDeleteTool do
   end
 
   it 'has the plan.delete name and a name argument required' do
-    tool = tool_with(Dir.mktmpdir)
+    tool = tool_with(tmp_dir)
 
     expect(tool.name).to eq('plan.delete')
     expect(tool.namespace).to eq('plan')

@@ -12,7 +12,7 @@ require 'commands/tag_command'
 # and usable with --resume. It is a pure state write on the run's SessionLocator,
 # so it runs mid-turn and needs no harness beyond the locator.
 RSpec.describe Commands::TagCommand do
-  let(:workdir) { Dir.mktmpdir('tag-cmd-spec') }
+  let(:workdir) { tmp_dir('tag-cmd-spec') }
   let(:sid) { 'f7931611-30b4-4b4b-aec6-f7083ef2942a' }
 
   after { FileUtils.remove_entry(workdir) if File.directory?(workdir) }

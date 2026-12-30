@@ -10,7 +10,7 @@ require 'output_budget'
 
 RSpec.describe SpillReader do
   def workdir
-    @workdir ||= Dir.mktmpdir('spill-reader-spec')
+    @workdir ||= tmp_dir('spill-reader-spec')
   end
 
   after { FileUtils.remove_entry(@workdir) if @workdir && File.directory?(@workdir) }

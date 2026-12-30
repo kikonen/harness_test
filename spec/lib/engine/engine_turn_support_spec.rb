@@ -658,6 +658,7 @@ RSpec.describe Engine, 'turn support: waits, stores, web.fetch, MCP wiring' do
 
     it 'does NOT connect MCP for a manifest that drops the mcp:* token' do
       path = File.join(Dir.tmpdir, "harness-turn-manifest-#{Process.pid}.yml")
+      track_tmp(path)
       File.write(path, "sub_agent:\n  - file.*\n")
       ToolManifest.file = path
       ToolManifest.instance_variable_set(:@manifests, nil)

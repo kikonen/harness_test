@@ -15,7 +15,7 @@ require 'cli'
 # history file and the session directory are all created under ONE id.
 
 RSpec.describe CLI do
-  let(:workdir) { Dir.mktmpdir }
+  let(:workdir) { tmp_dir }
   # #stdin is read by the worker build (Worker#prepare) and the loop's raw-stdin
   # hold; nil keeps both paths out of the way, as a real console with no stdin is.
   # #puts/#print/#flush are called by the idle modeline and by the status line the

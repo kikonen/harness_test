@@ -12,7 +12,7 @@ require 'tools/sessions_search_tool'
 # session's message text and shows a window around a hit, so "the session
 # where I was doing X" has an answer. Read-only: it never resumes or deletes.
 RSpec.describe Tools::SessionsSearchTool do
-  let(:workdir) { Dir.mktmpdir('sessions-search-spec') }
+  let(:workdir) { tmp_dir('sessions-search-spec') }
   after { FileUtils.remove_entry(workdir) if File.directory?(workdir) }
 
   def tool

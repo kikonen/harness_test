@@ -14,7 +14,7 @@ require 'file_list'
 # must never create anything on disk (that is what lets CLI settle identity
 # before any Engine, logger or history file exists).
 RSpec.describe SessionLocator do
-  let(:workdir) { Dir.mktmpdir('locator-spec') }
+  let(:workdir) { tmp_dir('locator-spec') }
   let(:locator) { described_class.new(workdir) }
 
   # A locator that already names one session: the shape every id-taking read uses.

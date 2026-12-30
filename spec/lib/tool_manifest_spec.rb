@@ -25,6 +25,7 @@ RSpec.describe ToolManifest do
 
   # Point the module at a file this example controls.
   def with_manifest_file(path)
+    track_tmp(path)
     ToolManifest.file = path
     ToolManifest.instance_variable_set(:@manifests, nil)
   end

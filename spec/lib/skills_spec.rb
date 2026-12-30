@@ -7,7 +7,7 @@ require 'skills'
 
 RSpec.describe Skills do
   def workdir
-    Dir.mktmpdir
+    tmp_dir
   end
 
   def skills_in(dir)

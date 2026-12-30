@@ -11,7 +11,7 @@ require 'commands/grant_command'
 # grants (read, write, delete) and command allowlist prefixes - replacing
 # the constant grant display that used to be printed above every prompt.
 RSpec.describe Commands::GrantCommand do
-  let(:workdir) { Dir.mktmpdir }
+  let(:workdir) { tmp_dir }
   after { FileUtils.remove_entry(workdir) }
 
   let(:file_list) { FileList.new([], workdir: workdir, logger: Logger.new(File::NULL)) }

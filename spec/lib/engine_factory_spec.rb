@@ -19,7 +19,7 @@ require 'system_settings'
 SESSION_ID = 'aaaaaaaa-0000-0000-0000-000000000000'
 
 RSpec.describe EngineFactory do
-  let(:workdir) { Dir.mktmpdir('factory-spec') }
+  let(:workdir) { tmp_dir('factory-spec') }
   after { FileUtils.remove_entry(workdir) if File.directory?(workdir) }
 
   before { allow_any_instance_of(SandboxGemfile).to receive(:lock_seeded?).and_return(true) }

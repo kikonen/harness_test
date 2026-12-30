@@ -11,7 +11,7 @@ RSpec.describe Tools::PlanSearchTool do
   end
 
   it 'has the plan.search name and a query argument required' do
-    tool = tool_with(Dir.mktmpdir)
+    tool = tool_with(tmp_dir)
 
     expect(tool.name).to eq('plan.search')
     expect(tool.namespace).to eq('plan')

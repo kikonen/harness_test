@@ -23,7 +23,7 @@ require 'tools/agent_close_tool'
 PING_PONG_SESSION_ID = 'f1f1f1f1-0000-0000-0000-000000000000'
 
 RSpec.describe 'the agent ping-pong round trip (issue #286 Step B)' do
-  let(:workdir) { Dir.mktmpdir('ping-pong-spec') }
+  let(:workdir) { tmp_dir('ping-pong-spec') }
   after { FileUtils.remove_entry(workdir) if File.directory?(workdir) }
 
   before { allow_any_instance_of(SandboxGemfile).to receive(:lock_seeded?).and_return(true) }

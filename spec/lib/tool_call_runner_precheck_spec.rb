@@ -21,7 +21,7 @@ require 'safety_check'
 # the fixture supplies the ports, no Engine is built.
 RSpec.describe ToolCallRunner do
   def build_fixture(options = {})
-    workdir = Dir.mktmpdir('precheck-spec')
+    workdir = tmp_dir('precheck-spec')
     (@workdirs ||= []) << workdir
     log_path = File.join(workdir, ".harness", "sessions", "spec", "context.log")
     FileUtils.mkdir_p(File.dirname(log_path))

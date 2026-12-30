@@ -19,7 +19,7 @@ require 'tools/agent_spawn_tool'
 SPAWN_SESSION_ID = 'bbbbbbbb-0000-0000-0000-000000000000'
 
 RSpec.describe Tools::AgentSpawnTool do
-  let(:workdir) { Dir.mktmpdir('spawn-spec') }
+  let(:workdir) { tmp_dir('spawn-spec') }
   after { FileUtils.remove_entry(workdir) if File.directory?(workdir) }
 
   before { allow_any_instance_of(SandboxGemfile).to receive(:lock_seeded?).and_return(true) }
