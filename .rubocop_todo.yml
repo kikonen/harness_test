@@ -451,7 +451,6 @@ Lint/UnusedMethodArgument:
 # This cop supports safe autocorrection (--autocorrect).
 Lint/UselessAssignment:
   Exclude:
-    - 'lib/harness_config.rb'
     - 'lib/shell_tokenizer.rb'
     - 'lib/tools/git_grep_tool.rb'
     - 'spec/lib/command_runner_spec.rb'

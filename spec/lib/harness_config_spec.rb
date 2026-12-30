@@ -6,7 +6,7 @@ require 'harness_config'
 RSpec.describe HarnessConfig do
   # The template is the repo file config/config.example.yml (issue #215
   # follow-up): no embedded copy in the code to drift from it.
-  let(:template) { File.read(described_class::TEMPLATE_FILE) }
+  let(:template) { File.read(ConfigLoader::TEMPLATE_FILE) }
 
   describe '#auto_save_enabled (issue #107)' do
     it 'defaults to true when the key is absent' do
