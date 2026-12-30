@@ -31,7 +31,7 @@ The three targets:
   carries the resolved config, never the bag it was resolved from. Engine holds
   NO posture/consent delegators - every consumer reads the posture off the
   settings it already has (a consumer holding settings reads `settings.X`; one
-  holding only an Engine reads `harness.settings.X`, via its `attr_reader
+  holding only an Engine reads `engine.settings.X`, via its `attr_reader
   :settings`). Static config (`markdown_max_width`, the three output-buffer
   limits) is read through the settings too. A resumed run applies its saved
   postures over the settings via `SystemSettings#restore_persisted`.
