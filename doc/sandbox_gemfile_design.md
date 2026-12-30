@@ -41,7 +41,7 @@ it when it opens the file.
 ## Where the starter comes from: a repo file, not a string in the source
 
 The default is `config/sandbox_gemfile.example.rb` (`SandboxGemfile::STARTER_TEMPLATE_FILE`),
-copied verbatim on a fresh seed - the same arrangement `HarnessConfig::TEMPLATE_FILE`
+copied verbatim on a fresh seed - the same arrangement `ConfigLoader::TEMPLATE_FILE`
 uses for `config/config.example.yml`. It is text in the repo, so changing the default
 gem list is an edit of a config file rather than an edit of `lib/`.
 

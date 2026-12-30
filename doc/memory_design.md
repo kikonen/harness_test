@@ -198,7 +198,7 @@ sensitive-path rule in this project treats as off-limits. Storing notes beside
 `refs/` and `objects/` would make the harness' state part of the repository's
 object store, which is a worse contract than the one it replaces.
 
-**B. In the user home config dir.** `HarnessConfig::HOME_CONFIG_DIR` is already
+**B. In the user home config dir.** `ConfigLoader::HOME_CONFIG_DIR` is already
 `~/.config/harness` (issue #260), so a store there is one directory the harness
 already owns. It needs what the issue itself calls "the project, determined some
 how" - a KEY naming which project a note belongs to - and every candidate key has
