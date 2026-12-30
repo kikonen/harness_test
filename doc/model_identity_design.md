@@ -96,7 +96,7 @@ split into id + name. Issue #572 then settled the wire value: the profile's own
 | Fact | Owner | Notes |
 | --- | --- | --- |
 | the catalogue (`models:`) | `HarnessConfig` -> `SystemSettings#model_profiles` | run-wide, fixed config, shared by every agent (#286); each entry normalized to a `ModelProfile` |
-| the selection (`-m`, nil = config default) | `CLIOptions#apply_profile_tracking` -> `SystemSettings#active_profile_id` | `nil` means "whatever the default profile is", so a session outlives a changed default |
+| the selection (`-m`, nil = config default) | `ConfigResolver#apply_profile_tracking` -> `SystemSettings#active_profile_id` | `nil` means "whatever the default profile is", so a session outlives a changed default |
 | the live connection (profile id, display name, model, endpoint, sampling) | `ModelConfig#active_profile_id`, `#active_profile_name`, `#model`, `#base_url`, ... | per Engine (#286): a `/model` switch must not flip every agent at once |
 | the request body's `model:` field | `LLM::OpenAIBackend#build_body`, `LLM::OllamaBackend#build_body` | reads `@config.model`, the profile's `model:` |
 

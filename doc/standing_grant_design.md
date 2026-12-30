@@ -103,8 +103,8 @@ File consent: standing grant on C:/work/project - read, write and delete inside 
 ## Where the change lives (and where it does NOT)
 
 `CLI#build_file_list` seeds it, `CLI#seed_standing_grant` / `#grant_workdir?`
-apply the key, `CLIOptions` carries `grant_workdir:` from the config (no CLI
-flag - a run that starts with no file consent must not be reachable by a
+apply the key, `ConfigResolver` carries `grant_workdir:` from the config (no
+CLI flag - a run that starts with no file consent must not be reachable by a
 mistyped flag), `HarnessConfig#grant_workdir?` holds the tri-state, and
 `/grant` labels the workdir entry. `FileList` itself is untouched: its
 constructor default stays "no standing grant", so every caller that builds a

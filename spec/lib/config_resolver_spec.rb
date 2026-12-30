@@ -78,6 +78,18 @@ RSpec.describe ConfigResolver do
       opts = resolve(cfg, { model: 'test-model' })
       expect(opts[:markdown]).to be(true)
     end
+
+    it 'keeps the --output-palette value over the config one' do
+      cfg = HarnessConfig.new(models: [model_entry], output_palette: 'basic16')
+      opts = resolve(cfg, { model: 'test-model', output_palette: 'default' })
+      expect(opts[:output_palette]).to eq('default')
+    end
+
+    it 'fills output_palette from the config when the flag is absent' do
+      cfg = HarnessConfig.new(models: [model_entry], output_palette: 'basic16')
+      opts = resolve(cfg, { model: 'test-model' })
+      expect(opts[:output_palette]).to eq('basic16')
+    end
   end
 
   describe 'streaming precedence' do
